@@ -44,3 +44,9 @@ Before you create or change an `AGENTS.md` file or a doc in `docs/`, read
 Before you change files in a directory, read every `AGENTS.md` from that
 directory up to the root. When your change alters behaviour or a contract a node
 describes, update that node in the same change.
+
+# Pull requests and issues
+
+Write PR descriptions with the sections of `.github/pull_request_template.md`,
+also when you pass the body on the command line (`gh pr create --body`).
+Issues follow `.github/ISSUE_TEMPLATE/`.
