@@ -701,6 +701,12 @@ and this project adheres to
   `make policy-check` and the rego job in CI) fails when that file is stale or
   when the DVTP onboarding register's `demo.json` names a peer that `peers.txt`
   does not hold. Decisions are unchanged.
+- **Consent proof may expire before its consent** (#647): the source PDP
+  (`policies/gbo/consent.rego`) no longer requires a consent proof's `exp` to
+  equal its `valid_until`; it accepts `exp <= valid_until` and refuses a proof
+  that outlives its consent with `CONSENT_CONTEXT_INVALID`. This prepares for
+  short-lived proofs that keep the end of the consent in `valid_until`. Proof
+  lifetimes are unchanged.
 - **The safety audit runs in CI** (`safety` job, `make check-safety`) and scans
   every tracked file. It now flags OINs with a real register prefix; test data
   uses demo OINs (`99999999…`) instead.
