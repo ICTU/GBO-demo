@@ -128,12 +128,13 @@ sequenceDiagram
     BE->>BE: Controleer state
     BE->>Portal: POST /token via FSC (code, code_verifier)
     Portal-->>BE: access_token (het consent-token), expires_in, refresh_token
-    BE->>BE: Bewaar het token in de sessie (HttpOnly-cookie)
+    BE->>BE: Bewaar token, refresh token en verloopmoment in de sessie (HttpOnly-cookie)
     BE-->>UI: Uitkomst, zonder token
 ```
 
 Later vernieuwt de provider het consent-token met zijn refresh token, zonder de
-burger:
+burger (wanneer, staat in
+[Vernieuwen bij de provider](#vernieuwen-bij-de-provider)):
 
 ```mermaid
 sequenceDiagram
@@ -352,6 +353,71 @@ ervan uit dat het mag; de BSNk-mock transformeert altijd.
 Intrekken werkt al bij de eerstvolgende vraag, omdat de PDP de status bij elke
 vraag ophaalt; die controle blijft ook met korte tokens nodig.
 
+### Vernieuwen bij de provider
+
+De provider-backend (`dienstverlener-backend`, ook als `ir-backend`) bewaart in
+de sessie het token, het refresh token en het moment waarop het token verloopt
+(nu plus `expires_in`). Vóór elke vraag met het token uit de sessie kijkt hij of
+het binnen 60 seconden verloopt; zo ja, dan haalt hij eerst een nieuw token. Die
+marge ligt ruim boven de 30 seconden klokverschil die de PDP toestaat, zodat een
+token onderweg niet als verlopen wordt geweigerd, en ruim onder een looptijd van
+minuten, zodat een sessie ongeveer één keer per looptijd vernieuwt. Hij
+vernieuwt bij gebruik, niet op de achtergrond: een sessie zonder vragen kost
+geen refreshes. Het refresh token blijft gelijk, dus de sessie bewaart na een
+refresh alleen het nieuwe token en zijn verloopmoment. Twee vragen tegelijk
+mogen allebei vernieuwen: elk krijgt een geldig token, en de sessie houdt het
+token dat het langst geldt.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Citizen as "Burger"
+    participant UI as "Dienstverlener frontend"
+    participant BE as "Dienstverlener backend"
+    participant Portal as "Toestemmingsportaal"
+
+    UI->>BE: POST /api/dvtp/query, zonder token
+    BE->>BE: Lees token en verloopmoment uit de sessie
+    opt Token verloopt binnen 60 s
+        BE->>Portal: POST /token via FSC (grant_type=refresh_token, refresh_token)
+        Portal->>Portal: Register controleert, BSNk transformeert, register ondertekent (diagram hierboven)
+        alt Toestemming loopt
+            Portal-->>BE: access_token en expires_in
+            BE->>BE: Nieuw token en verloopmoment in de sessie, zelfde refresh token
+        else Ingetrokken of voorbij valid_until
+            Portal-->>BE: 400 invalid_grant
+            BE->>BE: Haal de toestemming uit de sessie
+        end
+    end
+    alt Toestemming uit de sessie gehaald
+        BE-->>UI: 403 consent_ended
+        UI-->>Citizen: "De toestemming is beëindigd. Vraag opnieuw toestemming." met een knop
+    else Geldig token
+        BE->>BE: Stel de vraag met het token (zie Toestemming gebruiken)
+        BE-->>UI: Antwoord van de bron
+    end
+```
+
+- **`invalid_grant`**: de toestemming is ingetrokken of voorbij `valid_until`.
+  De backend haalt haar uit de sessie en stelt de vraag niet; deze en elke
+  volgende vraag in die sessie krijgt `403` met
+  `{"allowed": false, "error": "consent_ended", "error_description": "…"}`.
+  Hypotheek-BV en het Installatie Register tonen dan "De toestemming is
+  beëindigd. Vraag opnieuw toestemming." met een knop die een nieuw verzoek
+  start.
+- **Portaal, BSNk of register onbereikbaar** (of een andere weigering): de
+  backend gebruikt het huidige token tot het verloopt en logt dat; daarna geeft
+  de vraag `502` `consent_portal_unavailable`, en de volgende vraag probeert het
+  opnieuw.
+
+De backend logt elke refresh (`consent token refreshed`, met `consent_id` en het
+nieuwe verloopmoment), nooit een token. Geen antwoord aan de browser bevat het
+token of het refresh token.
+
+Demo shortcut: de sessie leeft 12 uur, dus de provider houdt het refresh token
+niet langer vast dan dat, ook al geldt de toestemming 90 dagen. Een echte
+provider bewaart het per toestemming, server-side.
+
 Demo shortcuts: beide endpoints van het register zijn, net als `POST /consents`,
 zonder authenticatie bereikbaar op het `backend`-netwerk; een echte uitrol
 beperkt ze tot de portal-backend. De binding van het refresh token aan de client
@@ -370,6 +436,11 @@ default `99999999900000000300`. Handmatig ingevoerde en opgeslagen payloads
 worden niet door deze configuratie overschreven.
 
 ## 2. Toestemming gebruiken
+
+Verloopt het token uit de sessie binnen 60 seconden, dan vernieuwt de
+provider-backend het eerst (zie
+[Vernieuwen bij de provider](#vernieuwen-bij-de-provider)); dit diagram begint
+met een geldig token.
 
 ```mermaid
 sequenceDiagram
@@ -519,6 +590,11 @@ ongewijzigd en er komt geen nieuw `toestemming-intrekken`-record in het logboek.
 Een ander actief consent voor dezelfde burger kan het ingetrokken consent niet
 vervangen: de PDP controleert altijd uitsluitend het `consent_id` uit het
 ondertekende token.
+
+Na de intrekking weigert het register ook elke refresh (`invalid_grant`). Zodra
+het token van de provider binnen de marge komt, haalt de provider-backend de
+toestemming daarom uit de sessie en krijgt de vraag `consent_ended` (zie
+[Vernieuwen bij de provider](#vernieuwen-bij-de-provider)).
 
 ## 4. Gebruik van een toestemming inzien
 
