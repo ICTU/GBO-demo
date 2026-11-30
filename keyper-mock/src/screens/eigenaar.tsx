@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { formatDay, loadAanvraag, updateAanvraag, type Aanvraag } from '../lib/aanvraag'
 import { checkOwnership, type Outcome } from '../lib/ownership'
-import { completeConsent, readPortalReturn, startConsent } from '../lib/consentFlow'
+import { CONSENT_ENDED_MESSAGE, completeConsent, readPortalReturn, restartConsent } from '../lib/consentFlow'
 import { ownershipConsentRequest } from '../lib/portal'
 import { ApprovalShell } from '../components/gir'
 import { ArrowRight, CheckIcon, HouseMark, InfoIcon, ShieldIcon } from '../components/icons'
@@ -28,7 +28,7 @@ function usePortalStart() {
   const start = async () => {
     setState('busy')
     try {
-      window.location.assign(await startConsent(ownershipConsentRequest()))
+      await restartConsent(ownershipConsentRequest())
     } catch {
       setState('failed')
     }
@@ -324,6 +324,24 @@ export function Goedkeuren() {
     navigate('/verzoek/geactiveerd')
   }
 
+  if (check === 'consent-ended') {
+    return (
+      <ApprovalShell>
+        <OutcomeCard tone="wait" chip="Toestemming beëindigd" border="var(--g-amber-bd)">
+          <span role="alert">{CONSENT_ENDED_MESSAGE}</span> Er worden geen gegevens gedeeld.
+          <button
+            className="g-btn g-o"
+            style={{ width: '100%', marginTop: '16px' }}
+            onClick={portal.start}
+            disabled={portal.busy}
+          >
+            Opnieuw via MijnOverheid
+          </button>
+          {portal.failed && <StartFailed />}
+        </OutcomeCard>
+      </ApprovalShell>
+    )
+  }
   if (check === 'not-owner' || check === 'unconfirmed') {
     return (
       <ApprovalShell>

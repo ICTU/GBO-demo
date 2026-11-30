@@ -1,13 +1,7 @@
 import { useEffect, useState } from 'react'
 import { startConsent } from '../lib/consentFlow'
+import { hypotheekConsentRequest } from '../lib/consentRequest'
 import { ChecklistItem, CompletedDossierItems, DossierUser, HeaderBar } from '../components/dossier'
-
-// What Hypotheek-BV asks consent for. The name and purpose the citizen sees
-// come from Hypotheek-BV's registration, not from this request.
-const CONSENT_REQUEST = {
-  service: 'aangiftegegevens',
-  scopes: ['bd:ib:2025', 'bd:ib:2024'],
-}
 
 export default function Start() {
   const [busy, setBusy] = useState(false)
@@ -25,8 +19,7 @@ export default function Start() {
     setBusy(true)
     setFailed(false)
     try {
-      const validUntil = new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString()
-      window.location.assign(await startConsent({ ...CONSENT_REQUEST, valid_until: validUntil }))
+      window.location.assign(await startConsent(hypotheekConsentRequest()))
     } catch {
       setFailed(true)
       setBusy(false)
