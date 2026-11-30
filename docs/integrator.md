@@ -186,6 +186,11 @@ curl -sS -X POST localhost:9423/api/dvtp/query \
   -d "{\"consent_token\":\"$token\",\"belastingjaren\":[2025]}"
 ```
 
+Het token van deze developer-API is vijf minuten geldig
+(`CONSENT_PROOF_LIFETIME`, standaard `5m`) en heeft geen refresh token: geef na
+die vijf minuten opnieuw consent, anders weigert de PDP met
+`CONSENT_TOKEN_EXPIRED`.
+
 | Situatie                                                       | Uitkomst                                                                                                      |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | consent aan Hypotheek-BV, integrator gemandateerd voor DVT0001 | ALLOW                                                                                                         |

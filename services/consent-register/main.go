@@ -101,8 +101,9 @@ type config struct {
 	TokenIssuer   string
 	TokenAudience string
 	// ProofLifetime bounds how long one consent proof is valid
-	// (CONSENT_PROOF_LIFETIME, a duration such as 5m). Zero, the default,
-	// means a proof is valid until its consent ends.
+	// (CONSENT_PROOF_LIFETIME, a duration such as 5m; default
+	// defaultProofLifetime). Zero means a proof is valid until its consent
+	// ends.
 	ProofLifetime time.Duration
 	// UsageIndexURL is the register Outway's grant link for the lookup
 	// service of the data usage index. Without it the register answers
@@ -123,6 +124,15 @@ const (
 	storePostgres = "postgres"
 )
 
+// defaultProofLifetime is the lifetime of a consent proof when
+// CONSENT_PROOF_LIFETIME is unset: short enough that a leaked proof, or one
+// signed with a replaced signing key of this register, stops counting within
+// minutes, while the client refreshes the proof with its refresh token for as
+// long as the consent runs. The bound is about this register's key only: the
+// encrypted values in a proof keep the BSNk key version each source had when
+// they were made, until a refresh makes them again.
+const defaultProofLifetime = 5 * time.Minute
+
 func loadConfig() (config, error) {
 	cfg := config{
 		Port:           getEnv("PORT", "4002"),
@@ -133,6 +143,7 @@ func loadConfig() (config, error) {
 		SigningKeyID:   os.Getenv("CONSENT_SIGNING_KEY_ID"),
 		TokenIssuer:    getEnv("CONSENT_TOKEN_ISSUER", "https://consent-register.gbo.test"),
 		TokenAudience:  getEnv("CONSENT_TOKEN_AUDIENCE", "gbo:dvtp:pdp"),
+		ProofLifetime:  defaultProofLifetime,
 
 		UsageIndexURL: os.Getenv("DATA_USAGE_INDEX_URL"),
 		UsageSources:  parseSources(os.Getenv("CONSENT_USAGE_SOURCES")),

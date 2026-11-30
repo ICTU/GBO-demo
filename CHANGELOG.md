@@ -13,8 +13,8 @@ and this project adheres to
 - **Short-lived consent proofs and a refresh token in the consent register**
   (#647). `CONSENT_PROOF_LIFETIME` (a duration such as `5m`) bounds a proof:
   `exp` is the earlier of now plus the lifetime and `valid_until`, which stays
-  the end of the consent. Unset (the default for now), `exp` is `valid_until` as
-  before. `POST /consents` returns `expires_at`, and, when the request names
+  the end of the consent; the default is `5m`, and `0` makes `exp` `valid_until`
+  as before. `POST /consents` returns `expires_at`, and, when the request names
   `client_peer`, an opaque refresh token bound to that FSC peer; the register
   keeps only its SHA-256 and the peer. A refresh takes two internal calls:
   `POST /proofs/refresh/check` checks the token and answers the consent without
@@ -717,6 +717,19 @@ and this project adheres to
 
 ### Changed
 
+- **Consent proofs are valid for five minutes by default** (#647).
+  `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in
+  compose (`0` keeps a proof valid until its consent ends). The providers
+  refresh the proof while the consent runs. A leaked proof stops counting within
+  five minutes, and so does a proof signed with a replaced signing key of the
+  register. That bound is about the register's key: the encrypted values in a
+  proof are made for one BSNk key version of each source, and a source keeps an
+  old key version as long as proofs with it are in use. Because each refresh has
+  BSNk make the values again, a refreshed proof carries the key version of that
+  moment, which shortens that time. The direct developer API
+  (`POST /portal/consents`) gives a five-minute proof without a refresh token.
+  The developer portal no longer fills in an expired proof (it reads `exp` from
+  the token) and shows "Bewijs verlopen: geef opnieuw toestemming" instead.
 - **Consent requires the citizen to confirm having read the information**
   (#598). The consent screen of the toestemmingsportaal has a checkbox "Ik heb
   gelezen wie mijn gegevens opvraagt, met welk doel, welke gegevens dat zijn en
