@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { outcomeOf } from '../src/lib/ownership.ts'
+import { checkOwnership, outcomeOf } from '../src/lib/ownership.ts'
 
 const VBO = '0632010000099412'
 
@@ -23,4 +24,23 @@ test('a null that comes with GraphQL errors is not a "not the owner"', () => {
 test('an answer IR cannot read releases nothing', () => {
   assert.equal(outcomeOf({ allowed: true, data: {} }, VBO), 'unconfirmed')
   assert.equal(outcomeOf({ allowed: true, data: { data: { vbo: { vboId: 'other' } } } }, VBO), 'unconfirmed')
+})
+
+test('consent_ended is its own outcome, not an unconfirmed ownership', async () => {
+  const ended = { allowed: false, error: 'consent_ended', error_description: 'the consent was revoked or has ended' }
+  assert.equal(outcomeOf(ended, VBO), 'consent-ended')
+  const fetchImpl = async () =>
+    new Response(JSON.stringify(ended), { status: 403, headers: { 'Content-Type': 'application/json' } })
+  assert.deepEqual(await checkOwnership(VBO, fetchImpl), { outcome: 'consent-ended', traceId: undefined })
+
+  const unavailable = async () =>
+    new Response(JSON.stringify({ allowed: false, error: 'consent_portal_unavailable' }), { status: 502 })
+  assert.equal((await checkOwnership(VBO, unavailable)).outcome, 'unconfirmed')
+})
+
+test('the approval screen shows the message with the button that asks consent again', async () => {
+  const screen = await readFile(new URL('../src/screens/eigenaar.tsx', import.meta.url), 'utf8')
+  const card = screen.slice(screen.indexOf("check === 'consent-ended'"))
+  assert.match(card, /^check === 'consent-ended'\) \{[\s\S]*?\{CONSENT_ENDED_MESSAGE\}[\s\S]*?onClick=\{portal\.start\}[\s\S]*?Opnieuw via MijnOverheid/)
+  assert.match(screen, /await restartConsent\(ownershipConsentRequest\(\)\)/)
 })
