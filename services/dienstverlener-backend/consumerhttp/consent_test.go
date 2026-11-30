@@ -24,6 +24,13 @@ type fakePortal struct {
 	token    string
 	pushed   []consentrequest.PushedRequest
 	verifier string
+	// refreshToken and expiresIn come with the exchanged token, when set.
+	refreshToken string
+	expiresIn    time.Duration
+	// A refresh answers with refreshedToken, or with refreshErr.
+	refreshedToken string
+	refreshErr     error
+	refreshes      []consentrequest.RefreshRequest
 }
 
 func (p *fakePortal) Push(_ context.Context, req consentrequest.PushedRequest) (string, error) {
@@ -31,12 +38,23 @@ func (p *fakePortal) Push(_ context.Context, req consentrequest.PushedRequest) (
 	return "urn:ietf:params:oauth:request_uri:ref-1", p.pushErr
 }
 
-func (p *fakePortal) Exchange(_ context.Context, req consentrequest.CodeExchange) (consentrequest.Consent, error) {
+func (p *fakePortal) Exchange(_ context.Context, req consentrequest.CodeExchange) (consentrequest.Grant, error) {
 	p.verifier = req.CodeVerifier
 	if p.exchErr != nil {
-		return consentrequest.Consent{}, p.exchErr
+		return consentrequest.Grant{}, p.exchErr
 	}
-	return consentrequest.Consent{Token: p.token, ConsentID: "c-1", Scopes: []string{"bd:ib:2025"}}, nil
+	return consentrequest.Grant{
+		Token: p.token, ConsentID: "c-1", Scopes: []string{"bd:ib:2025"},
+		RefreshToken: p.refreshToken, ExpiresIn: p.expiresIn,
+	}, nil
+}
+
+func (p *fakePortal) Refresh(_ context.Context, req consentrequest.RefreshRequest) (consentrequest.Grant, error) {
+	p.refreshes = append(p.refreshes, req)
+	if p.refreshErr != nil {
+		return consentrequest.Grant{}, p.refreshErr
+	}
+	return consentrequest.Grant{Token: p.refreshedToken, ConsentID: "c-1", Scopes: []string{"bd:ib:2025"}, ExpiresIn: p.expiresIn}, nil
 }
 
 func consentFlow(portal *fakePortal, secure bool) *ConsentFlow {
