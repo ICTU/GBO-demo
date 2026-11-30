@@ -37,6 +37,15 @@ and this project adheres to
   is not the whole consent `invalid_scope`, both without a call to BSNk; BSNk or
   the register not answering gives `server_error`.
 
+- **Providers refresh the consent token before it expires** (#647). The provider
+  backend (Hypotheek-BV, Installatie Register) keeps the refresh token and the
+  token's expiry in its session and, before a query, refreshes a token that
+  expires within one minute. When the refresh is refused with `invalid_grant`
+  (the consent was revoked or has ended), the consent leaves the session and the
+  query answers `403 consent_ended`; both frontends then show "De toestemming is
+  beëindigd. Vraag opnieuw toestemming." with a button that asks consent again.
+  An unreachable portal leaves the current token in use until it expires.
+
 - **Batch size per source and per attestation type** (#745): the own credential
   issuer publishes `batch_credential_issuance` per provider and, per credential
   configuration, a `credential_reuse_policy` (`arf_annex_ii`, `once_only` only;
