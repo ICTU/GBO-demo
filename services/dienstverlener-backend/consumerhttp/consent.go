@@ -190,10 +190,51 @@ func (f *ConsentFlow) hasSession(r *http.Request) bool {
 	return err == nil
 }
 
-// consentToken is the consent token of the request's session, if any.
-func (f *ConsentFlow) consentToken(r *http.Request) string {
-	token, _ := f.Requester.ConsentToken(r.Context(), f.sessionID(r))
-	return token
+// queryRefusal is the answer to a question the session's consent cannot be
+// used for. Like every answer to a question it says allowed first.
+type queryRefusal struct {
+	Allowed     bool   `json:"allowed"`
+	Error       string `json:"error"`
+	Description string `json:"error_description,omitempty"`
+}
+
+// consentToken is the consent token of the request's session, refreshed
+// first when it nears its expiry; empty when the session holds no consent.
+// When the token cannot be used it answers the request itself and returns
+// false: 403 consent_ended when the portal refused the refresh (the consent
+// was revoked or has ended, and has left the session), 502
+// consent_portal_unavailable when the token expired and the portal gave no
+// new one. The logs name the consent, never a token.
+func (f *ConsentFlow) consentToken(w http.ResponseWriter, r *http.Request) (string, bool) {
+	log := loggerFromCtx(r.Context())
+	token, err := f.Requester.ConsentToken(r.Context(), f.sessionID(r))
+	switch {
+	case errors.Is(err, consentrequest.ErrConsentEnded):
+		log.Info("consent ended: refresh refused", "consent_id", token.ConsentID, "err", err.Error())
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusForbidden, queryRefusal{
+			Error:       "consent_ended",
+			Description: "the consent was revoked or has ended; ask for consent again",
+		})
+		return "", false
+	case errors.Is(err, consentrequest.ErrRefreshFailed):
+		log.Error("consent token expired and not refreshed", "consent_id", token.ConsentID, "err", err.Error())
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusBadGateway, queryRefusal{Error: "consent_portal_unavailable"})
+		return "", false
+	case err != nil:
+		log.Error("consent session failed", "err", err.Error())
+		writeJSON(w, http.StatusInternalServerError, queryRefusal{Error: "server_error"})
+		return "", false
+	}
+	switch {
+	case token.Refreshed:
+		log.Info("consent token refreshed", "consent_id", token.ConsentID, "expires_at", token.ExpiresAt.UTC().Format(time.RFC3339))
+	case token.RefreshErr != nil:
+		log.Warn("consent token refresh failed; using the current token until it expires",
+			"consent_id", token.ConsentID, "expires_at", token.ExpiresAt.UTC().Format(time.RFC3339), "err", token.RefreshErr.Error())
+	}
+	return token.Token, true
 }
 
 func (f *ConsentFlow) sessionID(r *http.Request) string {

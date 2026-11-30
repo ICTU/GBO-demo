@@ -8,12 +8,12 @@ proxy at `/api`; the backend reaches everything else through its own FSC Outway.
 
 ## Endpoints
 
-| Route                        | What it does                                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `POST /api/consent/start`    | Pushes a consent request to the consent portal and answers with the URL the browser goes to             |
-| `POST /api/consent/complete` | Takes what the browser brought back from the portal and, for a code, exchanges it for the consent token |
-| `POST /api/dvtp/query`       | Asks the source under a consent: the token in the body, or else the one in the session                  |
-| `GET /health`                | Health check                                                                                            |
+| Route                        | What it does                                                                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/consent/start`    | Pushes a consent request to the consent portal and answers with the URL the browser goes to                                      |
+| `POST /api/consent/complete` | Takes what the browser brought back from the portal and, for a code, exchanges it for the consent token                          |
+| `POST /api/dvtp/query`       | Asks the source under a consent: the token in the body, or else the one in the session, refreshed first when it nears its expiry |
+| `GET /health`                | Health check                                                                                                                     |
 
 ### Asking for consent
 
@@ -38,7 +38,8 @@ unreachable portal is `502`.
 `{"error": "…", "state": "…"}` ends the request pending in the session. The
 state must match; otherwise `400 state_mismatch` and the request stays pending.
 A code is exchanged at `POST /token` with the PKCE verifier; the consent token
-goes into the session. The answer is
+goes into the session, with the refresh token and the moment the consent token
+expires (from `expires_in`), when the portal sends them. The answer is
 `{"outcome": "granted", "consent_id": "…", "scopes": [...]}`,
 `{"outcome": "denied"}` (`access_denied`) or `{"outcome": "failed"}`
 (`server_error` or any other error), each with `200`. A failed exchange is
@@ -61,10 +62,44 @@ browser sends `Sec-Fetch-Site`, it must be `same-origin` (otherwise `403`). A
 query with its own `consent_token` in the body is not affected. Start and
 complete bodies are limited to 64 KiB.
 
+### Refreshing the consent token
+
+The consent token (the proof) is short-lived; the consent itself holds much
+longer. Before a query uses the session's token, the backend checks when it
+expires. Within one minute of that moment (`DefaultRefreshMargin` in
+`consentrequest`: well above the 30 seconds of clock skew the source's PDP
+allows, so a token on its way is not refused as expired), it first asks the
+portal for a new one: `POST /token` with `grant_type=refresh_token`, the
+session's `refresh_token` and `client_id`, through the Outway, so the portal
+knows the provider by its FSC peer (RFC 6749 §6). The session keeps the new
+token and its expiry; the refresh token stays the same, because the portal does
+not rotate it. The refresh happens on use, not in the background: a session
+nobody asks with costs no refreshes. Two queries at the same time may both
+refresh; each gets a valid token and the session keeps the one that holds
+longest. The log line `consent token refreshed` names the consent and the new
+expiry, never a token.
+
+- **`invalid_grant`**: the consent was revoked or has ended. The consent leaves
+  the session, nothing is asked, and the query (and every later one in that
+  session) answers `403` with
+  `{"allowed": false, "error": "consent_ended", "error_description": "…"}`. The
+  frontends then show "De toestemming is beëindigd. Vraag opnieuw toestemming."
+  with a button that starts a new consent request.
+- **Portal unreachable** (or any other refusal): the current token is used until
+  it expires (log line
+  `consent token refresh failed; using the current token until it expires`);
+  after that the query answers `502` `consent_portal_unavailable`, and the next
+  query tries again.
+
+A consent without a refresh token or without `expires_in` (a portal that does
+not send them) is used as it is, until the source refuses it.
+
 Demo shortcuts:
 
-- Sessions, with their consent tokens, live in memory for 12 hours from their
-  creation; a restart drops them and the backend runs as one replica. A start
+- Sessions, with their consent and refresh tokens, live in memory for 12 hours
+  from their creation, so the backend keeps a refresh token no longer than that,
+  even when the consent holds for 90 days; a real provider keeps it per consent,
+  server-side; a restart drops them and the backend runs as one replica. A start
   does not extend a session, although it sets the cookie for 12 hours again, so
   a request started late in a session's life can find the session gone at its
   return (`no_pending_request`). Anyone can create sessions and nothing caps
