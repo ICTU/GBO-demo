@@ -635,6 +635,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
     example values file. CI now templates every file in `examples/`.
 
 ### Changed
+- **The policies read the FSC peer IDs of the parties from
+  `fsc-infra/peers.txt`**: `scripts/gen-fsc-peers.sh` (`make fsc-peers`)
+  generates `policies/gbo/fsc_peers.rego` from it, and `authz`, ASI0001 and
+  the EUDI issuer list use that instead of their own copies.
+  `scripts/check-fsc-peers.sh` (`make fsc-peers-check`, part of
+  `make policy-check` and the rego job in CI) fails when that file is stale
+  or when the DVTP onboarding register's `demo.json` names a peer that
+  `peers.txt` does not hold. Decisions are unchanged.
 - **The safety audit runs in CI** (`safety` job, `make check-safety`) and
   scans every tracked file. It now flags OINs with a real register prefix;
   test data uses demo OINs (`99999999…`) instead.
@@ -1225,6 +1233,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   the ICTU GitHub policy.
 
 ### Removed
+- **`certs/generate.sh` and the `make certs` target.** The script made a
+  self-signed CA with a server and a client certificate in `certs/`, and
+  `up`, `demo-minimal`, `demo-manager`, `demo-dvtp`, `onboard-demo-sources`
+  and `pdp-up` ran it first, but no container, chart or script ever read
+  those files. The FSC certificates come from `fsc-infra/pki/` (`make
+  fsc-certs`) and the PDP's TLS pair from `make fsc-pdp-cert`. A local
+  `certs/` directory left by an older checkout can be deleted.
 - **Unused code paths are gone.** The `eudi-adapter` no longer writes
   `source-release.json` next to a materialized configuration; nothing read
   it. Materializing still prints the release id, and the adapter still logs
