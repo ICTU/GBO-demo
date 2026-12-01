@@ -282,10 +282,22 @@ Het token bevat de bindings waarop de PDP later beslist:
 ### Looptijd van het token en vernieuwen
 
 `valid_until` is het einde van de toestemming. `exp` is het einde van dit ene
-token: het vroegste van nu plus `CONSENT_PROOF_LIFETIME` (een duration zoals
-`5m`) en `valid_until`. Zonder `CONSENT_PROOF_LIFETIME`, zoals nu in de demo, is
-`exp` gelijk aan `valid_until`. Het register geeft `exp` ook als `expires_at`
-terug, zodat de aanroeper het token niet hoeft te parsen.
+token: het vroegste van nu plus `CONSENT_PROOF_LIFETIME` (een duration,
+standaard `5m`) en `valid_until`. Met `CONSENT_PROOF_LIFETIME=0` is `exp` gelijk
+aan `valid_until`, zoals vóór de refresh. Het register geeft `exp` ook als
+`expires_at` terug, zodat de aanroeper het token niet hoeft te parsen.
+
+Een korte looptijd begrenst hoe lang een uitgelekt token bruikbaar is, en hoe
+lang een token geldt dat met een vervangen signing key van het register is
+ondertekend: na een herstart van het register met een nieuwe sleutel is er na
+hooguit vijf minuten geen geldig token met de oude `kid` meer. Die grens gaat
+over de sleutel van het register. De versleutelde waarden in een token zijn
+gemaakt voor één sleutelversie van elke bron
+([BSNK-08](https://ictu.github.io/GBO-TO/main/requirements/pseudonymization/#bsnk-08)),
+en een bron moet een oude sleutelversie bewaren zolang tokens met die versie in
+gebruik zijn. Omdat het portaal de waarden bij elke refresh opnieuw laat maken,
+draagt een vernieuwd token de sleutelversie van dat moment; dat verkort die
+periode.
 
 Noemt `POST /consents` een `client_peer` (de FSC-peer van de client die het
 pushed request deed), dan geeft het register ook een refresh token: 32
@@ -314,7 +326,10 @@ token, een andere peer, een ingetrokken en een verlopen toestemming met
 dan geeft het register geen token (`server_error`). De controle in stap 1 legt
 niets vast: de refresh wordt één keer vastgelegd, bij het ondertekenen. De
 directe developer-API geeft geen `client_peer` mee en krijgt dus geen refresh
-token.
+token: het token is vijf minuten geldig, en daarna geeft een nieuwe
+`POST /portal/consents` een nieuw consent met een nieuw token. Het developer
+portal vult een verlopen token niet meer in, maar toont "Bewijs verlopen: geef
+opnieuw toestemming".
 
 De provider gebruikt het refresh token op het token endpoint van het portaal
 over FSC (RFC 6749 §6): `POST /token` met `grant_type=refresh_token`,
@@ -710,5 +725,6 @@ oplossing kan de span-id aan de registratie toevoegen.
 
 Het demo-token is een bearer-token. De actorbinding voorkomt dat een andere
 FSC-consument het token gebruikt, maar maakt replay door dezelfde consument niet
-onmogelijk. Een productie-implementatie moet daarom een kortere tokenlevensduur
-en proof-of-possession aan de FSC- of mTLS-identiteit toevoegen.
+onmogelijk. De looptijd van vijf minuten begrenst hoe lang dat kan; een
+productie-implementatie moet daarnaast proof-of-possession aan de FSC- of
+mTLS-identiteit toevoegen.
