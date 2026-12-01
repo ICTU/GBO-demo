@@ -385,3 +385,20 @@ func TestRetention(t *testing.T) {
 		t.Errorf("%d events after the retention", n)
 	}
 }
+
+// D5/D6: a wallet's refusal keeps a known error code and a description the
+// service writes itself, never the wallet's free text; an unknown code
+// becomes "other".
+func TestDeclinedKeepsNoFreeText(t *testing.T) {
+	f := newFixture(t)
+	for _, tc := range []struct{ code, want string }{{"access_denied", "access_denied"}, {"made_up_code", "other"}} {
+		c := f.create(t, "a", []string{"year"})
+		r, _ := fetch(t, c)
+		post(t, r.ResponseURI, url.Values{"error": {tc.code}, "error_description": {"Frouke Jansen, BSN 999991772, said no"}, "state": {r.State}})
+		e := last(t, f)
+		if e.Kind != rp.EventDeclined || e.Error != tc.want || e.ErrorDescription == "" ||
+			strings.Contains(e.ErrorDescription, "Frouke") || strings.Contains(e.ErrorDescription, "999991772") {
+			t.Errorf("%s: declined = %+v, want code %s and a description of the service's own", tc.code, e, tc.want)
+		}
+	}
+}

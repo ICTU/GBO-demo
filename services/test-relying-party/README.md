@@ -15,7 +15,7 @@ It is not a relying party of the GBO chain and not part of the issuer.
 | Event | When | Holds |
 |---|---|---|
 | `presented` | the presentation verified | relying party, attestation type, the claim names asked, key fingerprint, status (`valid`, `revoked`, `expired`) |
-| `declined` | the wallet answered with an error, for example `access_denied` | relying party, attestation type, claim names, the error |
+| `declined` | the wallet answered with an error, for example `access_denied` | relying party, attestation type, claim names, the error code (one of OpenID4VP 1.0 section 8.5 or RFC 6749, otherwise `other`) with a description of the service's own; the wallet's free-text description is not kept |
 | `rejected` | the presentation did not verify (signature, key binding, nonce, claims other than asked) | relying party, attestation type, claim names, the reason |
 
 A revoked or expired copy is recorded as presented, with its status: the
