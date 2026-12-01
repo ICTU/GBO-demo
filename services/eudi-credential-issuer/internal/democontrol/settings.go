@@ -79,6 +79,9 @@ func (o *Overrides) SetBatchSize(provider string, n int) error {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := o.policiesWithinLocked(provider, n); err != nil {
+		return err
+	}
 	o.batch[provider] = n
 	return nil
 }
@@ -90,6 +93,9 @@ func (o *Overrides) ResetBatchSize(provider string) error {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := o.policiesWithinLocked(provider, o.base.BatchSize(provider)); err != nil {
+		return err
+	}
 	delete(o.batch, provider)
 	return nil
 }
@@ -97,7 +103,8 @@ func (o *Overrides) ResetBatchSize(provider string) error {
 // SetReusePolicy sets the reuse policy of a credential configuration; the
 // issuer decides what is valid.
 func (o *Overrides) SetReusePolicy(configurationID string, p issuance.ReusePolicy) error {
-	if _, ok := o.config(configurationID); !ok {
+	c, ok := o.config(configurationID)
+	if !ok {
 		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
 	}
 	if err := p.Validate(); err != nil {
@@ -105,7 +112,38 @@ func (o *Overrides) SetReusePolicy(configurationID string, p issuance.ReusePolic
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := issuance.ValidatePolicyWithin(o.providerBatchLocked(c.Provider), p); err != nil {
+		return err
+	}
 	o.policies[configurationID] = p
+	return nil
+}
+
+// providerBatchLocked is the provider's batch size in force; o.mu is held.
+func (o *Overrides) providerBatchLocked(provider string) int {
+	if n, ok := o.batch[provider]; ok {
+		return n
+	}
+	return o.base.BatchSize(provider)
+}
+
+// policiesWithinLocked checks that every reuse policy of the provider's
+// configurations fits a provider batch size of n; o.mu is held.
+func (o *Overrides) policiesWithinLocked(provider string, n int) error {
+	for _, c := range o.configs {
+		if c.Provider != provider {
+			continue
+		}
+		p, ok := o.policies[c.ID]
+		if !ok {
+			p, ok = o.base.ReusePolicy(c.ID)
+		}
+		if ok {
+			if err := issuance.ValidatePolicyWithin(n, p); err != nil {
+				return fmt.Errorf("%s: %w", c.ID, err)
+			}
+		}
+	}
 	return nil
 }
 
