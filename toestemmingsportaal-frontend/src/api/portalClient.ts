@@ -47,11 +47,11 @@ export async function revokeConsent(token: string, consentId: string): Promise<v
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}`, ...demoSessionHeader() },
   })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`revokeConsent failed (${res.status}): ${text}`)
-  }
+  if (!res.ok) throw await portalApiError('revokeConsent', res)
 }
+
+/** The reason the portal gives for a consent that is already revoked or expired. */
+export const CONSENT_NOT_REVOCABLE = 'CONSENT_NOT_REVOCABLE'
 
 // One moment a consent was used: a source delivered data under it to the
 // service provider it was given to.
@@ -128,7 +128,14 @@ export async function resolveRequest(
   return res.json()
 }
 
-export type DecisionBody = { decision: 'grant'; scopes: string[] } | { decision: 'deny' }
+/**
+ * A grant carries information_confirmed: the citizen confirmed having seen
+ * who asks, the purpose, the data and the validity. The backend refuses a
+ * grant without it (CONFIRMATION_MISSING). A refusal needs no confirmation.
+ */
+export type DecisionBody =
+  | { decision: 'grant'; scopes: string[]; information_confirmed: true }
+  | { decision: 'deny' }
 
 /**
  * Records the citizen's decision on a pushed request:

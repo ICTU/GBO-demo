@@ -40,6 +40,23 @@ argument(f, name) := entry.value if {
 # returns everything.
 argument_values(f, name) := {v | some v in argument(f, name)}
 
+# The variables the source's sidecar fills in with the citizen (its
+# PSEUDONYM_VARS; bsn for every demo source). It replaces no other variable,
+# so a placeholder anywhere else reaches the source as it is. Keep in step
+# with the sidecars' configuration.
+subject_variables := {"bsn"}
+
+# The argument's value is a subject variable the request supplied (origin
+# variable:<name>). Not another variable, not a value written in the query
+# text, not a default the operation declares for its variable, not one built
+# from parts.
+default from_subject_variable(_, _) := false
+
+from_subject_variable(f, name) if {
+	some variable in subject_variables
+	f.args[name].origin == concat(":", ["variable", variable])
+}
+
 # ── Placeholders ─────────────────────────────────────────────────────────────
 # The names a consent-based query gives its subject. The consumer holds no
 # identifier of the citizen; after an allow the source puts in their place

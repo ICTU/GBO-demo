@@ -69,6 +69,9 @@ type GiveConsentRequest struct {
 	ScopeEntries     []consent.ScopeEntry `json:"scope_entries"`
 	ValiditySeconds  int                  `json:"validity_seconds,omitempty"`
 	UseCase          string               `json:"use_case,omitempty"`
+	// InformationConfirmed is true when the citizen confirmed seeing who
+	// asks, the purpose, the data and the validity. Required.
+	InformationConfirmed bool `json:"information_confirmed"`
 }
 
 type GiveConsentResponse struct {
@@ -101,6 +104,8 @@ func statusFor(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, consent.ErrNotOwned):
 		return http.StatusForbidden
+	case errors.Is(err, consent.ErrNotRevocable):
+		return http.StatusConflict
 	case errors.Is(err, consent.ErrInvalidBSN):
 		return http.StatusBadRequest
 	default:
@@ -168,8 +173,11 @@ func citizen(method, op string, fn citizenFunc) http.HandlerFunc {
 				return
 			}
 			body := map[string]any{"error": err.Error()}
-			if errors.Is(err, consent.ErrNotOwned) {
+			switch {
+			case errors.Is(err, consent.ErrNotOwned):
 				body["reason"] = "consent_not_owned_by_caller"
+			case errors.Is(err, consent.ErrNotRevocable):
+				body["reason"] = "CONSENT_NOT_REVOCABLE"
 			}
 			logctx.From(ctx).Error("portal."+op+" failed", "err", err.Error())
 			writeJSON(w, statusFor(err), body)
@@ -226,15 +234,20 @@ func handleGiveConsent(p *consent.Portal) http.HandlerFunc {
 				}
 			}
 			in := consent.GiveInput{
-				DienstverlenerOIN: req.DienstverlenrOIN,
-				Scopes:            req.Scopes,
-				ScopeEntries:      req.ScopeEntries,
-				ValiditySeconds:   req.ValiditySeconds,
-				UseCase:           req.UseCase,
-				Trigger:           r.Header.Get("X-Demo-Source"),
+				DienstverlenerOIN:    req.DienstverlenrOIN,
+				Scopes:               req.Scopes,
+				ScopeEntries:         req.ScopeEntries,
+				ValiditySeconds:      req.ValiditySeconds,
+				UseCase:              req.UseCase,
+				Trigger:              r.Header.Get("X-Demo-Source"),
+				InformationConfirmed: req.InformationConfirmed,
 			}
 
 			granted, err := p.GiveConsent(ctx, citizen, in)
+			var refusal *consent.Refusal
+			if errors.As(err, &refusal) {
+				return nil, referenceError(ctx, err)
+			}
 			if err != nil {
 				logctx.From(ctx).Error("give consent failed", "err", err.Error())
 				return nil, &httpError{
