@@ -61,6 +61,18 @@ and this project adheres to
   not use it. Profile `credential-issuer`, public at `TEST_RP_PUBLIC_URL`
   through the tunnel.
 
+- **Presentations in the credential lifecycle block** (#737): with
+  `TEST_RP_INTERNAL_URL` set, the block has a form to ask a wallet for a
+  presentation: relying party, attestation type and claims, as a QR code and a
+  link for the same device. A presented copy appears in the timeline under the
+  issuance it came from ("exemplaar 2 van 3"), with the same fingerprint, and a
+  list shows every presentation, refusal and rejection. A copy whose key is in
+  more than one issuance of the type before the presentation is shown as
+  ambiguous. Once a request is answered or expired, the form takes its link
+  away. The form and the list need only `TEST_RP_INTERNAL_URL`; the link to
+  issuances also needs `CREDENTIAL_ISSUER_INTERNAL_URL`. The portal backend
+  passes the calls on under `/test-rp/`.
+
 - **Consent flow with a pushed authorization request** (#427, #648): a service
   provider pushes its consent request to the consent portal over FSC (RFC 9126),
   the citizen decides in the toestemmingsportaal, and the provider exchanges the
