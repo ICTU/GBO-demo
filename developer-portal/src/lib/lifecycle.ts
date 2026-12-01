@@ -101,11 +101,22 @@ export function wholeNumber(value: string, min: number): number | null {
   return value.trim() !== '' && Number.isInteger(n) && n >= min ? n : null
 }
 
-/** Orders two RFC 3339 times as instants: as text, 10:00:00.1Z sorts
-    before 10:00:00Z. Array.prototype.sort is stable, so equal times keep
-    the order the source gave. */
+/** Orders two RFC 3339 times as instants, to the nanosecond: as text,
+    10:00:00.1Z sorts before 10:00:00Z, and Date.parse keeps only
+    milliseconds. Array.prototype.sort is stable, so equal times keep the
+    order the source gave. */
 export function byTime(a: string, b: string): number {
-  return Date.parse(a) - Date.parse(b)
+  const [sa, fa] = instant(a)
+  const [sb, fb] = instant(b)
+  if (sa !== sb) return sa - sb
+  return fa < fb ? -1 : fa > fb ? 1 : 0
+}
+
+/** A time as whole seconds (in milliseconds) and nine digits of fraction. */
+function instant(t: string): [number, string] {
+  const m = /^(.*T\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/i.exec(t)
+  if (!m) return [Date.parse(t), '000000000']
+  return [Date.parse(m[1] + m[3]), (m[2] ?? '').padEnd(9, '0').slice(0, 9)]
 }
 
 /** Groups events by wallet session; a refresh joins the chain of the
