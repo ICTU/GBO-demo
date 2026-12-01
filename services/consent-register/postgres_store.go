@@ -49,6 +49,15 @@ ALTER TABLE consents DROP COLUMN IF EXISTS pi;
 CREATE INDEX IF NOT EXISTS consents_subject_ref_status_idx
     ON consents (subject_ref, status);
 
+-- What a consent keeps for a refresh (package refresh): the SHA-256 of its
+-- refresh token and the FSC peer of the client the token was issued to. Only
+-- for a consent given with a client peer. No encrypted value: those are signed
+-- into a proof and kept nowhere.
+ALTER TABLE consents ADD COLUMN IF NOT EXISTS refresh_token_hash bytea;
+ALTER TABLE consents ADD COLUMN IF NOT EXISTS client_peer text NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS consents_refresh_token_hash_idx
+    ON consents (refresh_token_hash) WHERE refresh_token_hash IS NOT NULL;
+
 -- The polymorphic values the portal got when it activated a citizen, under
 -- the portal's reference to that citizen. Apart from the consents: no consent
 -- query reads them.
@@ -156,9 +165,11 @@ func (s *PostgreSQLStore) Create(ctx context.Context, consent *Consent, record [
 			scope_entries,
 			use_case,
 			created_at,
-			valid_until
+			valid_until,
+			refresh_token_hash,
+			client_peer
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`,
 		consent.ConsentID,
 		consent.Status,
@@ -169,6 +180,8 @@ func (s *PostgreSQLStore) Create(ctx context.Context, consent *Consent, record [
 		consent.UseCase,
 		consent.CreatedAt,
 		consent.ValidUntil,
+		consent.RefreshTokenHash,
+		consent.ClientPeer,
 	)
 	if err != nil {
 		return fmt.Errorf("insert consent: %w", err)
@@ -356,13 +369,45 @@ func (s *PostgreSQLStore) Revoke(ctx context.Context, consentID string, now time
 	return consent, true, nil
 }
 
-func scanConsent(row rowScanner) (*Consent, error) {
+// ByRefreshToken returns the consent whose refresh token has this SHA-256,
+// with the client peer the token was issued to.
+func (s *PostgreSQLStore) ByRefreshToken(ctx context.Context, tokenHash []byte) (*Consent, bool, error) {
+	var clientPeer string
+	consent, err := scanConsent(s.pool.QueryRow(ctx, `
+		SELECT
+			consent_id,
+			status,
+			subject_ref,
+			dienstverlener_oin,
+			scopes,
+			scope_entries,
+			use_case,
+			created_at,
+			valid_until,
+			client_peer
+		FROM consents
+		WHERE refresh_token_hash = $1
+	`, tokenHash), &clientPeer)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	consent.RefreshTokenHash = tokenHash
+	consent.ClientPeer = clientPeer
+	return consent, true, nil
+}
+
+// scanConsent reads the nine columns every consent query selects, then any
+// extra ones the query adds after them.
+func scanConsent(row rowScanner, extra ...any) (*Consent, error) {
 	consent := &Consent{}
 	var subjectRef pgtype.Text
 	var scopes []byte
 	var scopeEntries []byte
 
-	err := row.Scan(
+	err := row.Scan(append([]any{
 		&consent.ConsentID,
 		&consent.Status,
 		&subjectRef,
@@ -372,7 +417,7 @@ func scanConsent(row rowScanner) (*Consent, error) {
 		&consent.UseCase,
 		&consent.CreatedAt,
 		&consent.ValidUntil,
-	)
+	}, extra...)...)
 	if err != nil {
 		return nil, fmt.Errorf("scan consent: %w", err)
 	}
