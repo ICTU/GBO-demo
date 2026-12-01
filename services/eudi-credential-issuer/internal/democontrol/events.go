@@ -21,6 +21,11 @@ const Retention = 50 * time.Minute
 // maxEvents bounds what the timeline returns at once.
 const maxEvents = 1000
 
+// WriteTimeout bounds the timeline writes of one event: they run on the
+// request path of an issuance, which a slow timeline store must not hold
+// up for long.
+const WriteTimeout = 500 * time.Millisecond
+
 // EventStore keeps events for the timeline.
 type EventStore interface {
 	Add(ctx context.Context, e issuance.Event) error
@@ -34,20 +39,23 @@ type EventStore interface {
 // EventLog is the issuance.Events port of the demo: it keeps the events of
 // the last Retention for the developer portal's timeline.
 type EventLog struct {
-	store EventStore
-	now   func() time.Time
-	log   *slog.Logger
+	store   EventStore
+	now     func() time.Time
+	log     *slog.Logger
+	timeout time.Duration
 }
 
 // NewEventLog returns an event log over store.
 func NewEventLog(store EventStore, now func() time.Time, log *slog.Logger) *EventLog {
-	return &EventLog{store: store, now: now, log: log}
+	return &EventLog{store: store, now: now, log: log, timeout: WriteTimeout}
 }
 
-// Record implements issuance.Events. A failure is logged: the timeline
-// misses the event, the issuance goes on.
+// Record implements issuance.Events. The writes do not end with the
+// request, but have a deadline of their own. A failure is logged: the
+// timeline misses the event, the issuance goes on.
 func (l *EventLog) Record(ctx context.Context, e issuance.Event) {
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), l.timeout)
+	defer cancel()
 	if err := l.store.Add(ctx, e); err != nil {
 		l.log.Warn("timeline event not recorded", "kind", e.Kind, "error", err)
 	}
