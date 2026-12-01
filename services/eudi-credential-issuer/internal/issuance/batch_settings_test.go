@@ -366,3 +366,22 @@ func refresh(t *testing.T, e env, target issuance.Target, refreshToken string, d
 	}
 	return resp
 }
+
+// A reuse policy with a batch never stands next to metadata that says the
+// issuer issues no batches: on a profile that publishes the policy,
+// batch_credential_issuance carries at least its batch size.
+func TestBatchMetadataCoversThePolicies(t *testing.T) {
+	e, settings := settingsEnv(t)
+	settings.setBatch("tax", 1)
+	settings.setPolicy("income", onceOnly(3, 1))
+	if got := batchSizeOf(metadataOf(t, e, tax("eudi"))); got != 3 {
+		t.Errorf("eudi: batch_size = %d, want 3 from the policy", got)
+	}
+	if md := metadataOf(t, e, tax("nl")); md["batch_credential_issuance"] != nil {
+		t.Errorf("nl publishes no policy, so no batch: %v", md["batch_credential_issuance"])
+	}
+	settings.setBatch("tax", 6)
+	if got := batchSizeOf(metadataOf(t, e, tax("eudi"))); got != 6 {
+		t.Errorf("eudi: batch_size = %d, want the provider's 6", got)
+	}
+}

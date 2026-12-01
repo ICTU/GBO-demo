@@ -64,7 +64,7 @@ func (s *Service) issuerMetadata(t Target, prov *provider, p Profile) map[string
 	// Wallets show the issuer by this name (section 12.2.4). An
 	// organization name needs no translation, so it has no locale.
 	md["display"] = []map[string]string{{"name": issuerName(prov.AccessChain[0])}}
-	if n := s.cfg.Settings.BatchSize(prov.Name); n >= 2 {
+	if n := s.advertisedBatchSize(prov, p); n >= 2 {
 		md["batch_credential_issuance"] = map[string]any{"batch_size": n}
 	}
 	if p.Kind == KindEUDI {
