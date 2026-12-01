@@ -136,9 +136,10 @@ services:
       # input.resource.attributes.graphql, from the schema of the FSC service
       # the request is for. Without it the policy denies every request.
       - PDP_REQUEST_MAPPINGS=ftvgraphql
-      # Native OpenFTV PIP pull: refresh the DvTP admission entities over a
-      # dedicated network shared only with the register.
-      - PDP_PIP_PULL_CONFIGS=/pip-pull/dvtp-onboarding.yaml
+      # The DvTP onboarding register, read by the policy on every decision
+      # that needs it (policies/gbo/register.rego), over a dedicated network
+      # shared only with the register.
+      - GBO_REGISTER_URL=http://dvtp-onboarding-register:4015/internal/openftv/participants
       # Read by the policy through opa.runtime().env (policies/gbo/
       # consent.rego): it fetches the register's verification keys and the
       # referenced consent's current status per evaluation. Any verification
@@ -166,7 +167,6 @@ services:
       # change needs a restart, and a new pin (scripts/gen-graphql-pins.sh).
       - ./schemas/pdp-mirror:/etc/gbo/ftv-graphql:ro
       - ./services/openftv-pdp/certs:/certs:ro
-      - ./services/openftv-pdp/pip-pull:/pip-pull:ro
     networks:
       - backend
       - dvtp-onboarding
@@ -180,6 +180,9 @@ services:
         condition: service_healthy
       dvtp-onboarding-register:
         condition: service_healthy
+    # The policies are loaded before the PDP serves, and it reads the
+    # onboarding register live, so it decides correctly from its first
+    # request: process health is all there is to wait for.
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
       <<: *healthcheck-timing
@@ -278,9 +281,10 @@ services:
       - MANAGER_BUNDLE_CONFIGS=/bundles
       - MANAGER_INTERNAL_PORT=9443
       - MANAGER_LOG_LEVEL=info
-      # Validate the management interface's tokens. The issuer must be the
-      # URL the BROWSER used, since that is what Keycloak puts in the token;
-      # the JWKS is fetched server-side over the compose network.
+      # Validate the management interface's tokens. The issuer is the
+      # browser-facing authority, which Keycloak puts in every token as its
+      # fixed frontend URL (see the keycloak service); the JWKS is fetched
+      # server-side over the compose network.
       - MANAGER_OIDC_ISSUER=${GBO_FTV_OIDC_AUTHORITY:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_KEYCLOAK:-9284}/realms/gbo}
       - MANAGER_OIDC_JWKS_URL=http://keycloak:8080/realms/gbo/protocol/openid-connect/certs
       - MANAGER_OIDC_AUDIENCE=openftv-manager-api
@@ -356,20 +360,24 @@ services:
   keycloak:
     profiles: [manager]
     image: quay.io/keycloak/keycloak:26.0.7
+    # Keycloak's frontend URL (KC_HOSTNAME) is the base URL without the
+    # realm path, so it is cut from the authority at start.
+    entrypoint: ["/bin/bash", "-c", "export KC_HOSTNAME=\"$${OIDC_AUTHORITY%/realms/gbo}\"; exec /opt/keycloak/bin/kc.sh \"$$@\"", "kc.sh"]
     command: ["start-dev", "--import-realm", "--http-port=8080"]
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin
       - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-}
       - FTV_MANAGER_AUDITOR_PASSWORD=${FTV_MANAGER_AUDITOR_PASSWORD:-}
       - FTV_MANAGER_DEPLOY_PASSWORD=${FTV_MANAGER_DEPLOY_PASSWORD:-}
-      # The issuer in the token must match what the browser used to reach
-      # Keycloak, or the SPA rejects it. start-dev derives it per request.
-      - KC_HOSTNAME_STRICT=false
+      # A fixed frontend URL: the browser-facing authority the UI logs in at
+      # and the Manager accepts as issuer (MANAGER_OIDC_ISSUER above). Every
+      # token carries this issuer, whichever URL the client used, so the
+      # seed script can fetch its token on localhost and the Manager can
+      # fetch the JWKS over the compose network. Behind a TLS-terminating
+      # proxy the login form posts to this https URL too, so Keycloak needs
+      # no X-Forwarded-* headers.
+      - OIDC_AUTHORITY=${GBO_FTV_OIDC_AUTHORITY:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_KEYCLOAK:-9284}/realms/gbo}
       - KC_HTTP_ENABLED=true
-      # Behind a TLS-terminating proxy the login form would otherwise post
-      # to http:// from an https:// page, which the browser blocks as
-      # "Form is not secure". Honour the forwarded scheme instead.
-      - KC_PROXY_HEADERS=xforwarded
     volumes:
       - ./services/openftv-manager-ui/keycloak/realm-gbo.json:/opt/keycloak/data/import/realm-gbo.json:ro
     ports:
@@ -928,8 +936,9 @@ services:
 
   # Same sidecar image in front of the BRP bron. The sidecar is bron-agnostic
   # (UPSTREAM_URL + PSEUDONYM_VARS), so a second bron needs a second instance,
-  # not a second implementation. The BRP service is EUDI-only for now, so no
-  # request carries a consent token and in practice this is pass-through; it
+  # not a second implementation. The BRP service has no DvTP consumer yet (only
+  # the EUDI issuance and the ASI route read it), so no request carries a
+  # consent token and in practice this is pass-through; it
   # stays in place so a DvTP consumer can be added later without moving the
   # FSC service endpoint.
   brp-sidecar:
@@ -1752,7 +1761,8 @@ services:
       - __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=${GBO_PUBLIC_HOST:-localhost},${GBO_EXTRA_ALLOWED_HOSTS:-}
       - CHOKIDAR_USEPOLLING=true
       - IR_API_TARGET=http://ir-backend:4010
-      # Not one port up from this app, unlike the dienstverlener-mock.
+      # Only for the link to "Mijn toestemmingen"; the consent request gets the
+      # portal's address from ir-backend.
       - VITE_CONSENT_PORTAL_URL=${TOESTEMMINGSPORTAAL_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_TOESTEMMINGSPORTAAL:-9002}}
     volumes:
       - ./keyper-mock/src:/app/src

@@ -1,8 +1,8 @@
-.PHONY: up down logs clean certs require-ftv-postgres demo-manager manager-seed fsc-local-env fsc-ca fsc-up fsc-all-up fsc-brp-certs fsc-consent-register-certs fsc-gbo-pdp-certs fsc-ir-certs fsc-int-certs fsc-asip-certs fsc-databases fsc-down fsc-test fsc-clean \
+.PHONY: up down logs clean require-ftv-postgres demo-manager manager-seed fsc-local-env fsc-ca fsc-up fsc-networks fsc-all-up fsc-certs fsc-down fsc-test fsc-clean \
         fsc-seed-bri fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-ldv-lezen fsc-seed-lvg fsc-seed-int fsc-seed-asip fsc-seed-brp fsc-seed-rvig-source fsc-seed-metadata fsc-pdp-cert pdp-up \
         eudi-images asi-wallet-verifier-image source-metadata-up \
         require-development-cas create-development-registrar-root provision-wallet-registration provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-wallet-verifier provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
-        demo-full demo-integrator demo-asi demo-down eudi-config policy-check policy-test check-safety
+        demo-full demo-integrator demo-asi demo-down eudi-config policy-check policy-test check-safety fsc-peers fsc-peers-check check-intent-layer md-fmt md-check
 
 -include .env
 -include fsc-infra/.env
@@ -74,6 +74,20 @@ FSC_INFRA_NETWORK ?= $(FSC_PROJECT_NAME)_default
 FSC_SOURCE_GATEWAY_NETWORK ?= $(FSC_PROJECT_NAME)_source-gateways
 FSC_COMPOSE = docker compose -p $(FSC_PROJECT_NAME) -f fsc-infra/docker-compose.yml
 
+# The base stack joins both networks above as external networks, so Compose
+# refuses to start it while they are missing, as after `make demo-down`.
+# Targets that start the base stack without the FSC stack create them here,
+# labelled as the fsc-infra project's own, so that a later fsc-infra `up`
+# uses them and `make demo-down` removes them.
+fsc-networks:
+	@for pair in default=$(FSC_INFRA_NETWORK) source-gateways=$(FSC_SOURCE_GATEWAY_NETWORK); do \
+	  key="$${pair%%=*}"; name="$${pair#*=}"; \
+	  docker network inspect "$$name" >/dev/null 2>&1 || \
+	    docker network create \
+	      --label com.docker.compose.project=$(FSC_PROJECT_NAME) \
+	      --label com.docker.compose.network="$$key" "$$name" >/dev/null || exit 1; \
+	done
+
 # Published host ports, with the same defaults compose applies. The demo
 # banners must read these too: a checkout that shifts its ports in .env
 # to run beside another worktree was handed URLs that do not resolve.
@@ -120,7 +134,7 @@ OPA = docker run --rm -v "$(CURDIR)/policies:/src/policies:ro" -w /src $(OPA_IMA
 
 # The PAP loads every file under policies/ as Rego, and one that does not
 # parse drops every policy after it in walk order (see the rego job in ci.yml).
-policy-check:
+policy-check: fsc-peers-check
 	@stray=$$(find policies -type f ! -name '*.rego' -print); \
 	if [ -n "$$stray" ]; then \
 	  echo "non-Rego files under policies/ (move them elsewhere):" >&2; \
@@ -150,15 +164,37 @@ policy-test: policy-check
 check-safety:
 	./scripts/check-safety.sh
 
-up: policy-check certs require-ftv-postgres
+# The policies read the FSC peer IDs of the parties from
+# policies/gbo/fsc_peers.rego, generated from fsc-infra/peers.txt. Run
+# fsc-peers after changing peers.txt; fsc-peers-check (part of policy-check,
+# and in CI) fails when that file is stale, or when the DVTP onboarding
+# register's demo.json names a peer that peers.txt does not hold.
+fsc-peers:
+	./scripts/gen-fsc-peers.sh
+
+fsc-peers-check:
+	@./scripts/check-fsc-peers.sh
+
+# Structural check of the AGENTS.md files; see docs/intent-layer.md.
+# CI runs the same script.
+check-intent-layer:
+	./scripts/intent-layer.sh check
+
+# Markdown formatting (oxfmt, 80 columns); CI runs the same script.
+md-fmt:
+	./scripts/md-format.sh fmt
+
+md-check:
+	./scripts/md-format.sh check
+
+up: policy-check require-ftv-postgres fsc-networks
 	docker compose up --build -d
 
 down:
 	docker compose down
 
 # ── Demo bootstrap targets ───────────────────────────────────────────────
-# Each target brings up one of the compose-profile combinations. Certs
-# are auto-generated on first run (idempotent); subsequent runs skip.
+# Each target brings up one of the compose-profile combinations.
 #
 #   make demo          → default DvTP flow (over real FSC via Hypotheekverlener-mock)
 #   make demo-minimal  → base only: openftv-pdp/sources/consent-register/logbooks/dev-portal + observability
@@ -170,7 +206,7 @@ down:
 
 demo: demo-dvtp
 
-demo-minimal: policy-check certs require-ftv-postgres
+demo-minimal: policy-check require-ftv-postgres fsc-networks
 	@echo "-> Base stack (no profile)"
 	docker compose up --build -d
 	@echo ""
@@ -182,23 +218,18 @@ demo-minimal: policy-check certs require-ftv-postgres
 # PDP as a bundle, instead of the PDP loading ./policies from disk. Opt-in,
 # because it trades the edit-and-save hot-reload loop for a deliberate
 # deploy step — which is the point, but not what you want while writing Rego.
-demo-manager: policy-check certs require-ftv-postgres
+# The PDP pulls its bundle once, at boot, so the Manager is seeded first.
+MANAGER_COMPOSE = GBO_BUNDLE_MANAGER=http://openftv-manager:9443/v1/bundle/gbo-pdp docker compose --profile manager
+
+demo-manager: policy-check require-ftv-postgres fsc-networks
 	@test -n "$(KEYCLOAK_ADMIN_PASSWORD)" || (echo "KEYCLOAK_ADMIN_PASSWORD is required" >&2; exit 1)
 	@test -n "$(FTV_MANAGER_AUDITOR_PASSWORD)" || (echo "FTV_MANAGER_AUDITOR_PASSWORD is required" >&2; exit 1)
 	@test -n "$(FTV_MANAGER_DEPLOY_PASSWORD)" || (echo "FTV_MANAGER_DEPLOY_PASSWORD is required" >&2; exit 1)
-	@echo "-> Base stack + OpenFTV Manager (PAP/PIP, bundle distribution)"
-	GBO_BUNDLE_MANAGER=http://openftv-manager:9443/v1/bundle/gbo-pdp \
-	  docker compose --profile manager up --build -d
-	@echo "-> Waiting for the Manager to accept policies..."
-	@for i in $$(seq 1 30); do \
-	  curl -fsS -m 2 http://localhost:$${GBO_PORT_FTV_MANAGER_HEALTH:-9282}/healthz >/dev/null 2>&1 && exit 0; \
-	  sleep 2; \
-	done; \
-	echo "The Manager did not become healthy within 60s; not seeding. Check: docker compose logs openftv-manager" >&2; \
-	exit 1
+	@echo "-> OpenFTV Manager (PAP/PIP, bundle distribution), seeded before the PDP starts"
+	$(MANAGER_COMPOSE) up --build -d --wait openftv-manager
 	./scripts/seed-openftv-manager.py --url http://localhost:$${GBO_PORT_FTV_MANAGER:-9280}
-	@echo "-> Restarting the PDP so it pulls the freshly seeded bundle"
-	docker compose --profile manager restart openftv-pdp
+	@echo "-> Base stack; the PDP pulls the seeded bundle at boot"
+	$(MANAGER_COMPOSE) up --build -d
 	@echo ""
 	@echo "  Manager API:   http://localhost:$${GBO_PORT_FTV_MANAGER:-9280}/v1/policies"
 	@echo "  Bundle (PDP):  http://localhost:$${GBO_PORT_FTV_MANAGER_INTERNAL:-9281}/v1/bundle/gbo-pdp"
@@ -212,7 +243,7 @@ manager-seed: policy-check
 	./scripts/seed-openftv-manager.py --url http://localhost:$${GBO_PORT_FTV_MANAGER:-9280}
 	docker compose --profile manager restart openftv-pdp
 
-demo-dvtp: policy-check certs require-ftv-postgres fsc-all-up fsc-seed-bri fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-lvg fsc-seed-ldv-lezen
+demo-dvtp: policy-check require-ftv-postgres fsc-all-up fsc-seed-bri fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-lvg fsc-seed-ldv-lezen
 	@echo "-> DvTP stack: base + dienstverlener + toestemmingsportaal (via real FSC)"
 	docker compose --profile dvtp up --build -d
 	@echo ""
@@ -379,24 +410,6 @@ provision-asi-eudi-wallet-verifier: require-development-cas
 		--authorization-server-url "$(or $(ASI_AUTHORIZATION_SERVER_PUBLIC_URL),$(PUBLIC_SCHEME)://$(PUBLIC_HOST):$(PORT_ASI_AUTHORIZATION_SERVER))"
 	@touch "$(ASI_EUDI_WALLET_VERIFIER_DIR)/.provisioned"
 
-# The test relying parties of the developer portal (#737): two fictional
-# Service_Providers under the development reader CA, registered for every
-# attestation type and claim of the own credential issuer, which this reads
-# from the running issuer's metadata (make credential-issuer-up first). Run
-# again after a new attestation type; then make test-relying-party-up.
-TEST_RP_PUBLIC_URL ?= http://localhost:$(or $(GBO_PORT_TEST_RP),9433)
-provision-test-relying-parties: require-development-cas
-	@test -n "$(EUDI_TRUST_PUBLIC_URL)" || { echo "ERROR: set EUDI_TRUST_PUBLIC_URL (public host of the trust host)"; exit 1; }
-	@mkdir -p "$(EUDI_TRUST_PUBLISH_DIR)"
-	@cd services/eudi-adapter && go run . provision-test-relying-parties \
-		--secrets-dir "$(ONBOARDING_SECRETS_DIR)" --publish-dir "$(EUDI_TRUST_PUBLISH_DIR)" \
-		--trust-public-url "$(EUDI_TRUST_PUBLIC_URL)" --public-url "$(TEST_RP_PUBLIC_URL)" \
-		--issuer-ca "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)/development-ca/issuer-ca-cert.pem" \
-		--test-pid-ca "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)/development-ca/test-pid-ca-cert.pem"
-
-test-relying-party-up:
-	docker compose --profile eudi --profile credential-issuer up -d --build --force-recreate test-relying-party-runtime test-relying-party
-
 # Test QTSP certificate for the ASIP authorization server
 # (services/asi-authorization-server), issued by the development reader CA.
 # Its organizationIdentifier matches the test QTSP in the stub register.
@@ -505,7 +518,7 @@ reconcile-sources:
 # Complete, idempotent local onboarding for both demo sources. The sequence is
 # explicit so a clean checkout cannot reach eudi-config before metadata has
 # been published, transported through FSC, verified and activated.
-onboard-demo-sources: require-development-cas certs
+onboard-demo-sources: require-development-cas
 	$(MAKE) fsc-all-up
 	$(MAKE) source-metadata-up
 	$(MAKE) fsc-seed-bri
@@ -533,8 +546,7 @@ demo-full: policy-check require-ftv-postgres onboard-demo-sources provision-qtsp
 # it adds the integrator's FSC peer (...1100), seeds the delegated contract
 # and starts integrator-backend. The admission register already lists the
 # integrator; see docs/integrator.md.
-demo-integrator: fsc-int-certs
-	$(MAKE) fsc-databases
+demo-integrator: fsc-certs
 	$(FSC_COMPOSE) --profile integrator up -d int-controller int-manager int-outway int-txlog-api
 	$(MAKE) fsc-seed-int
 	docker compose --profile integrator up --build -d integrator-backend
@@ -549,8 +561,7 @@ demo-integrator: fsc-int-certs
 # certificate when missing), the NL Wallet verifier and, with the tunnel
 # overlay, the Cloudflare tunnel. The admission register lists the ASIP as a
 # system participant.
-demo-asi: fsc-asip-certs
-	$(MAKE) fsc-databases
+demo-asi: fsc-certs
 	$(FSC_COMPOSE) --profile asi up -d asip-controller asip-manager asip-outway asip-txlog-api
 	$(MAKE) fsc-seed-asip
 	@test -f "$(ASIP_SEAL_DIR)/seal-cert.pem" || $(MAKE) provision-asip-seal-certificate
@@ -603,9 +614,6 @@ logs:
 clean:
 	docker compose down -v --rmi local
 
-certs:
-	@if [ ! -f certs/ca.pem ]; then cd certs && bash generate.sh; fi
-
 # --- FSC-infra (productionisation) --------------------------------------
 # Runs our own root-CA + certportal. Separate from the main demo stack.
 
@@ -622,63 +630,18 @@ fsc-ca:
 fsc-up: fsc-local-env fsc-ca
 	$(FSC_COMPOSE) up --build -d cfssl certportal
 
-fsc-directory-certs: fsc-up
-	@if [ ! -f fsc-infra/directory-peer/pki/org/directory-peer.pem ]; then \
-		bash fsc-infra/pki/bootstrap-directory-peer.sh; \
-	fi
+# Generates the certificates of every party in fsc-infra/peers.txt; parties
+# whose certificates exist are skipped.
+fsc-certs: fsc-up
+	bash fsc-infra/pki/bootstrap-peer.sh $$(bash fsc-infra/pki/bootstrap-peer.sh --list | cut -f1)
 
-fsc-directory-up: fsc-directory-certs
+fsc-directory-up: fsc-certs
 	$(FSC_COMPOSE) up --build -d cfssl certportal postgres directory-migrations-controller directory-migrations-manager directory-migrations-txlog-api directory-controller directory-manager directory-inway directory-txlog-api directory-ui
 
-fsc-edi-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/edi-issuer/pki/org/edi-issuer.pem ]; then \
-		bash fsc-infra/pki/bootstrap-edi-issuer.sh; \
-	fi
-
-fsc-edi-up: fsc-directory-up fsc-edi-certs
+fsc-edi-up: fsc-directory-up
 	$(FSC_COMPOSE) up --build -d cfssl certportal postgres directory-migrations-controller directory-migrations-manager directory-migrations-txlog-api directory-controller directory-manager directory-inway directory-txlog-api directory-ui edi-migrations-controller edi-migrations-manager edi-migrations-txlog-api edi-controller edi-manager edi-outway edi-txlog-api
 
-fsc-bd-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/belastingdienst-mock/pki/org/bd-mock.pem ]; then \
-		bash fsc-infra/pki/bootstrap-bd-mock.sh; \
-	fi
-
-fsc-brp-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/brp-mock/pki/org/brp-mock.pem ]; then \
-		bash fsc-infra/pki/bootstrap-brp-mock.sh; \
-	fi
-
-fsc-hv-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/hypotheekverlener-mock/pki/org/hypotheekverlener.pem ]; then \
-		bash fsc-infra/pki/bootstrap-hypotheekverlener.sh; \
-	fi
-
-fsc-consent-register-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/consent-register/pki/org/consent-register.pem ]; then \
-		bash fsc-infra/pki/bootstrap-consent-register.sh; \
-	fi
-
-fsc-gbo-pdp-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/gbo-pdp/pki/org/gbo-pdp.pem ]; then \
-		bash fsc-infra/pki/bootstrap-gbo-pdp.sh; \
-	fi
-
-fsc-ir-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/installatieregister/pki/org/installatieregister.pem ]; then \
-		bash fsc-infra/pki/bootstrap-installatieregister.sh; \
-	fi
-
-fsc-int-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/integrator/pki/org/integrator.pem ]; then \
-		bash fsc-infra/pki/bootstrap-integrator.sh; \
-	fi
-
-fsc-asip-certs: fsc-up
-	@if [ ! -f fsc-infra/orgs/asip/pki/org/asip.pem ]; then \
-		bash fsc-infra/pki/bootstrap-asip.sh; \
-	fi
-
-fsc-bd-up: fsc-directory-up fsc-bd-certs fsc-pdp-cert
+fsc-bd-up: fsc-directory-up fsc-pdp-cert
 	$(MAKE) pdp-up
 	$(FSC_COMPOSE) up --build -d cfssl certportal postgres directory-migrations-controller directory-migrations-manager directory-migrations-txlog-api directory-controller directory-manager directory-inway directory-txlog-api directory-ui bd-migrations-controller bd-migrations-manager bd-migrations-txlog-api bd-controller bd-manager bd-inway bd-txlog-api
 
@@ -692,52 +655,15 @@ fsc-pdp-cert:
 # first contract is submitted — otherwise every fsc-seed-* leaves its
 # connection contract pending and the seed times out after 30s with no
 # useful error. The PDP lives in the main compose project, which normally
-# starts *after* fsc-infra; this pulls it forward. --wait only covers the
-# process healthcheck, so the explicit AuthZen probe also waits for the native
-# PIP pull to make the seeded Hypotheek-BV admission effective.
-pdp-up: policy-check certs require-ftv-postgres fsc-pdp-cert
+# starts *after* fsc-infra; this pulls it forward. The PDP loads its policies
+# before it serves and reads the onboarding register live, so once --wait
+# sees it healthy it decides on contracts.
+pdp-up: policy-check require-ftv-postgres fsc-pdp-cert
 	docker compose up --build -d --wait --force-recreate openftv-pdp
-	./scripts/wait-openftv-admission.sh
 
-fsc-all-up: fsc-directory-certs fsc-edi-certs fsc-bd-certs fsc-brp-certs fsc-hv-certs fsc-consent-register-certs fsc-gbo-pdp-certs fsc-ir-certs fsc-pdp-cert
-	$(MAKE) fsc-databases
+fsc-all-up: fsc-certs fsc-pdp-cert
 	$(MAKE) pdp-up
 	$(FSC_COMPOSE) up --build -d
-
-# Also creates databases added after an existing local Postgres volume was
-# initialised; the docker-entrypoint init script only runs for a new volume.
-fsc-databases: fsc-local-env
-	$(FSC_COMPOSE) up -d --wait postgres
-	@container_id="$$($(FSC_COMPOSE) ps -q postgres)"; \
-	ready=false; \
-	for attempt in $$(seq 1 60); do \
-		if docker logs "$$container_id" 2>&1 | grep -Eq \
-			'PostgreSQL init process complete; ready for start up.|Skipping initialization'; then \
-			if $(FSC_COMPOSE) exec -T postgres \
-				psql -U postgres -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then \
-				ready=true; \
-				break; \
-			fi; \
-		fi; \
-		sleep 1; \
-	done; \
-	if [ "$$ready" != "true" ]; then \
-		echo "ERROR: FSC Postgres did not finish initialization" >&2; \
-		exit 1; \
-	fi
-	@for database in fsc_brp_controller fsc_brp_manager fsc_brp_txlog \
-		fsc_cr_controller fsc_cr_manager fsc_cr_txlog \
-		fsc_pdp_controller fsc_pdp_manager fsc_pdp_txlog \
-		fsc_ir_controller fsc_ir_manager fsc_ir_txlog \
-		fsc_int_controller fsc_int_manager fsc_int_txlog \
-		fsc_asip_controller fsc_asip_manager fsc_asip_txlog; do \
-		exists=$$($(FSC_COMPOSE) exec -T postgres \
-			psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$database'"); \
-		if [ "$$exists" != "1" ]; then \
-			echo "-> Creating missing FSC database $$database"; \
-			$(FSC_COMPOSE) exec -T postgres createdb -U postgres "$$database"; \
-		fi; \
-	done
 
 fsc-down:
 	$(FSC_COMPOSE) --profile integrator --profile asi down
@@ -749,30 +675,14 @@ fsc-test: fsc-up
 # rootful Docker, and under rootless Docker (where uid 1001 maps to a subuid),
 # the host user cannot delete them without sudo, so fsc-clean always
 # deletes them from a container of the pki-tools image that wrote them.
+# The certificate directories of every party in the party table:
+# fsc-infra/<dir>/pki/org and pki/internal.
+FSC_PEER_DIRS := $(shell bash fsc-infra/pki/bootstrap-peer.sh --list | cut -f2)
+
 FSC_CLEAN_FILES = \
 	fsc-infra/pki/ca/*.pem \
 	fsc-infra/pki/ca/*.csr \
-	fsc-infra/directory-peer/pki/org/*.pem \
-	fsc-infra/directory-peer/pki/internal/*.pem \
-	fsc-infra/directory-ui/pki/org/*.pem \
-	fsc-infra/orgs/edi-issuer/pki/org/*.pem \
-	fsc-infra/orgs/edi-issuer/pki/internal/*.pem \
-	fsc-infra/orgs/belastingdienst-mock/pki/org/*.pem \
-	fsc-infra/orgs/belastingdienst-mock/pki/internal/*.pem \
-	fsc-infra/orgs/brp-mock/pki/org/*.pem \
-	fsc-infra/orgs/brp-mock/pki/internal/*.pem \
-	fsc-infra/orgs/hypotheekverlener-mock/pki/org/*.pem \
-	fsc-infra/orgs/hypotheekverlener-mock/pki/internal/*.pem \
-	fsc-infra/orgs/consent-register/pki/org/*.pem \
-	fsc-infra/orgs/consent-register/pki/internal/*.pem \
-	fsc-infra/orgs/gbo-pdp/pki/org/*.pem \
-	fsc-infra/orgs/gbo-pdp/pki/internal/*.pem \
-	fsc-infra/orgs/installatieregister/pki/org/*.pem \
-	fsc-infra/orgs/installatieregister/pki/internal/*.pem \
-	fsc-infra/orgs/integrator/pki/org/*.pem \
-	fsc-infra/orgs/integrator/pki/internal/*.pem \
-	fsc-infra/orgs/asip/pki/org/*.pem \
-	fsc-infra/orgs/asip/pki/internal/*.pem \
+	$(patsubst %,fsc-infra/%/pki/*/*.pem,$(FSC_PEER_DIRS)) \
 	services/openftv-pdp/certs/*.pem
 
 # The files go first: `down --rmi local` removes the compose-built pki-tools
@@ -1018,9 +928,10 @@ fsc-seed-rvig-source: fsc-local-env
 
 # One FSC participant publishes two logical metadata services. The manually
 # configured service reference selects which source document is fetched.
-# Metadata transport is not subject-bound: no consent token means the
-# bron-sidecar passes through, and the metadata policy path gates on subject,
-# method and endpoint (#334).
+# Metadata transport is not subject-bound: both services point at the GraphQL
+# servers directly, not through bron-sidecar (which forwards POST /graphql
+# only), and the metadata policy path gates on subject, method and endpoint
+# (#334).
 fsc-seed-metadata: fsc-local-env
 	docker run --rm \
 		--network $(FSC_INFRA_NETWORK) \

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  describe, lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, sessionChains, wholeNumber,
+  byTime, describe, lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, sessionChains, wholeNumber,
   type LifecycleEvent,
 } from '../src/lib/lifecycle.ts'
 
@@ -99,4 +99,12 @@ test('review: times are compared as instants, not text; equal times keep their o
   assert.equal(chains.length, 1)
   assert.deepEqual(chains[0].sessions, ['a', 'a2'])
   assert.deepEqual(chains[0].events.map((e) => e.kind), ['session_started', 'credential_issued', 'token_issued'])
+})
+
+test('review: times are compared beyond the millisecond', () => {
+  assert.ok(byTime('2026-11-25T10:00:00.0001Z', '2026-11-25T10:00:00.0002Z') < 0)
+  assert.ok(byTime('2026-11-25T10:00:00.000200Z', '2026-11-25T10:00:00.0001Z') > 0)
+  assert.equal(byTime('2026-11-25T10:00:00.5Z', '2026-11-25T10:00:00.500000000Z'), 0)
+  assert.ok(byTime('2026-11-25T11:00:00.0001+01:00', '2026-11-25T10:00:00.0002Z') < 0)
+  assert.ok(byTime('2026-11-25T10:00:00Z', '2026-11-25T10:00:00.000000001Z') < 0)
 })
