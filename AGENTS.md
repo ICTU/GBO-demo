@@ -44,3 +44,13 @@ Before you create or change an `AGENTS.md` file or a doc in `docs/`, read
 Before you change files in a directory, read every `AGENTS.md` from that
 directory up to the root. When your change alters behaviour or a contract a node
 describes, update that node in the same change.
+
+# Pull requests and issues
+
+Write PR descriptions with the sections of `.github/pull_request_template.md`,
+also when you pass the body on the command line (`gh pr create --body`): replace
+each hidden comment with the content it asks for. Show before and after in
+Solution: screenshots for UI changes; otherwise the diagram that shows the
+change most clearly (e.g. sequence, state, flowchart, class, ER,
+C4/architecture, or a table; Mermaid renders on GitHub and GitLab), or "No
+visual comparison: <reason>". Issues follow `.github/ISSUE_TEMPLATE/`.
