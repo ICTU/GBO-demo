@@ -222,3 +222,22 @@ test('review: times are compared beyond the millisecond', () => {
   assert.ok(byTime('2026-11-25T11:00:00.0001+01:00', '2026-11-25T10:00:00.0002Z') < 0)
   assert.ok(byTime('2026-11-25T10:00:00Z', '2026-11-25T10:00:00.000000001Z') < 0)
 })
+
+test('review: the answer of an older poll does not overwrite that of a newer one', async () => {
+  const { pollOrder } = await import('../src/lib/lifecycle.ts')
+  const polls = pollOrder()
+  const first = polls.start()
+  const second = polls.start()
+  assert.equal(polls.apply(second), true)
+  assert.equal(polls.apply(first), false)
+  assert.equal(polls.apply(polls.start()), true)
+})
+
+test('review: an issuance a fraction of a millisecond after the presentation is not its origin', async () => {
+  const { copyOrigin, sessionChains } = await import('../src/lib/lifecycle.ts')
+  const chains = sessionChains([
+    { at: '2026-11-25T10:00:00.0002Z', kind: 'credential_issued', provider: 'p', profile: 'eudi', session: 's', configuration: 'pid', key_fingerprints: ['k1'] },
+  ])
+  assert.equal(copyOrigin(chains, { at: '2026-11-25T10:00:00.0001Z', configuration: 'pid', vct: 'urn:pid', key_fingerprint: 'k1' }), null)
+  assert.ok(copyOrigin(chains, { at: '2026-11-25T10:00:00.0003Z', configuration: 'pid', vct: 'urn:pid', key_fingerprint: 'k1' }))
+})

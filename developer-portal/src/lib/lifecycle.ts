@@ -342,6 +342,24 @@ export function nextRPEvents(known: RPEvent[], answer: RPEvent[] | { error: stri
   return Array.isArray(answer) ? { events: answer, error: '' } : { events: known, error: answer.error }
 }
 
+/**
+ * Orders the answers of polls that overlap: start numbers a poll, apply
+ * tells whether its answer may be shown, which it may not once the answer of
+ * a later poll was shown.
+ */
+export function pollOrder(): { start: () => number; apply: (poll: number) => boolean } {
+  let started = 0
+  let applied = 0
+  return {
+    start: () => ++started,
+    apply: (poll) => {
+      if (poll <= applied) return false
+      applied = poll
+      return true
+    },
+  }
+}
+
 /** The claim paths as the form shows them. */
 export function claimLabel(path: string[]): string {
   return path.join('.')

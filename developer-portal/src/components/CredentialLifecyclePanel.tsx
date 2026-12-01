@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents } from '../api/devClient'
 import {
-  byTime, copyOrigin, describe, describeRP, kindLabel, nextRPEvents, originChain, sessionChains, wholeNumber,
+  byTime, copyOrigin, describe, describeRP, kindLabel, nextRPEvents, originChain, pollOrder, sessionChains, wholeNumber,
   type ConfigurationSettings, type LifecycleEvent, type LifecycleSettings, type ProviderSettings, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
 import TestRelyingPartyForm from './TestRelyingPartyForm'
@@ -66,6 +66,8 @@ export default function CredentialLifecyclePanel() {
   const [rpError, setRPError] = useState('')
   // The presentations known so far, for a poll that fails.
   const rpEventsRef = useRef<RPEvent[]>([])
+  // Polls can overlap: only the answer of the latest is shown.
+  const polls = useRef(pollOrder())
 
   const reloadSettings = useCallback(async () => {
     const loaded = await loadLifecycleSettings()
@@ -78,8 +80,11 @@ export default function CredentialLifecyclePanel() {
   }, [])
 
   const reloadEvents = useCallback(async () => {
-    setEvents(await loadLifecycleEvents())
-    const next = nextRPEvents(rpEventsRef.current, await loadRPEvents())
+    const poll = polls.current.start()
+    const [issuerAnswer, rpAnswer] = await Promise.all([loadLifecycleEvents(), loadRPEvents()])
+    if (!polls.current.apply(poll)) return
+    setEvents(issuerAnswer)
+    const next = nextRPEvents(rpEventsRef.current, rpAnswer)
     rpEventsRef.current = next.events
     setRPEvents(next.events)
     setRPError(next.error)
