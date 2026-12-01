@@ -248,7 +248,9 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	// From here the refresh token names its session, so a refusal goes to
 	// that session's timeline.
 	refused := func(description string) (oid4vci.TokenResponse, error) {
-		s.record(ctx, Event{Kind: EventTokenRefused, Provider: req.Target.Provider, Profile: p.Name, Session: sessionLabel(g.SessionID),
+		// The session's provider and profile, from the grant: the request
+		// may have come in at another issuer identifier.
+		s.record(ctx, Event{Kind: EventTokenRefused, Provider: g.Provider, Profile: g.Profile, Session: sessionLabel(g.SessionID),
 			GrantType: req.GrantType, WalletProvider: att.Anchor, Error: oid4vci.ErrInvalidGrant, ErrorDescription: description})
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, description)
 	}
