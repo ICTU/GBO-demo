@@ -1281,6 +1281,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   `SubjectTypePI`.
 
 ### Fixed
+- **An expired or revoked consent can no longer be revoked** (#600). The
+  detail page only offered "Toestemming intrekken" for an active consent, but
+  a revoke request sent directly set an expired consent to `REVOKED` and the
+  register logged another withdrawal each time. The consent portal backend
+  now refuses a revoke unless the consent is active, after the ownership
+  check, with `409` and reason `CONSENT_NOT_REVOCABLE`. The consent register
+  applies the same rule in `DELETE /consents/{id}` (in the same transaction
+  as the update for Postgres): it answers `409` with that reason, leaves the
+  status as it is and writes no `toestemming-intrekken` record. The detail
+  page shows "Deze toestemming is al ingetrokken of verlopen en kan niet meer
+  worden ingetrokken." instead of "Intrekken mislukt" and reloads the consent.
 - **`make demo-minimal`, `make demo-manager` and `make up` start without a
   running FSC stack.** The base stack joins two networks of the
   fsc-infra project as external networks, its default network and (since the
