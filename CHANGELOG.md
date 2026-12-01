@@ -47,6 +47,20 @@ and this project adheres to
   portal shows it as "token geweigerd". An unknown refresh token belongs to no
   session and stays out.
 
+- **Test relying party** (#737): `services/test-relying-party` asks a wallet for
+  an attestation of the own credential issuer over OpenID4VP on behalf of two
+  fictional relying parties, for an attestation type and claims the caller
+  chooses, and records which copy was presented to whom (the fingerprint of the
+  holder key in `cnf`), with its status, or that the wallet declined or the
+  presentation did not verify. It keeps no attribute values.
+  `make provision-test-relying-parties` registers the two parties under the
+  development reader CA for every attestation type and claim of the running
+  issuer; the wallets trust them through the CA anchors of the trust lists. The
+  verifier of `oid4vc-kit` gets `ReportStatus`, which accepts a revoked or
+  expired credential and reports it; the issuer and `eudi-wallet-verifier` do
+  not use it. Profile `credential-issuer`, public at `TEST_RP_PUBLIC_URL`
+  through the tunnel.
+
 - **Consent flow with a pushed authorization request** (#427, #648): a service
   provider pushes its consent request to the consent portal over FSC (RFC 9126),
   the citizen decides in the toestemmingsportaal, and the provider exchanges the
