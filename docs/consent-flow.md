@@ -116,9 +116,9 @@ sequenceDiagram
         Portal->>Portal: subject_ref = HMAC van het BSN
         Portal->>BSNk: Activeer (eerste keer) en transformeer per bron
         BSNk-->>Portal: Versleutelde waarden per bron
-        Portal->>Register: Maak consent met waarde per bron, subject_ref, OIN en scopes
-        Register-->>Portal: Consent-id en consent-token
-        Portal->>Portal: Leg het token onder een eenmalige code (60 s)
+        Portal->>Register: Maak consent met waarde per bron, subject_ref, OIN, scopes en client_peer
+        Register-->>Portal: Consent-id, consent-token, expires_at en refresh token
+        Portal->>Portal: Leg ze onder een eenmalige code (60 s)
     end
     Portal-->>Citizen: Bevestiging, daarna redirect_uri met code en state (of error en state)
 
@@ -127,9 +127,38 @@ sequenceDiagram
     UI->>BE: POST /api/consent/complete (code, state)
     BE->>BE: Controleer state
     BE->>Portal: POST /token via FSC (code, code_verifier)
-    Portal-->>BE: access_token (het consent-token)
+    Portal-->>BE: access_token (het consent-token), expires_in, refresh_token
     BE->>BE: Bewaar het token in de sessie (HttpOnly-cookie)
     BE-->>UI: Uitkomst, zonder token
+```
+
+Later vernieuwt de provider het consent-token met zijn refresh token, zonder de
+burger:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant BE as "Dienstverlener backend"
+    participant Portal as "Toestemmingsportaal"
+    participant BSNk as "BSNk-mock"
+    participant Register as "Consent-register S01"
+
+    BE->>Portal: POST /token via FSC (grant_type=refresh_token, refresh_token)
+    Portal->>Portal: Client = FSC peer ID uit Fsc-Authorization
+    Portal->>Register: POST /proofs/refresh/check (refresh_token, client_peer)
+    alt Token geweigerd
+        Register-->>Portal: invalid_grant of invalid_scope
+        Portal-->>BE: Dezelfde fout, zonder aanroep van BSNk
+    else Token geldig
+        Register-->>Portal: consent_id, subject_ref en scopes, zonder waarden
+        Portal->>Register: GET /subjects/{subject_ref}/polymorphic
+        Register-->>Portal: PI en PP
+        Portal->>BSNk: Transformeer per bron
+        BSNk-->>Portal: Versleutelde waarden per bron
+        Portal->>Register: POST /proofs/refresh (refresh_token, client_peer, waarden per bron)
+        Register-->>Portal: Nieuw consent-token en expires_at
+        Portal-->>BE: access_token en expires_in, zonder nieuw refresh_token
+    end
 ```
 
 De pseudonimisering is ongewijzigd: bij de eerste toestemming van een burger
@@ -137,7 +166,9 @@ activeert het portaal het BSN bij BSNk en bewaart het register de polymorfe
 waarden onder `subject_ref`; bij elke toestemming leest het portaal de
 Autorisatielijst BSN (hooguit eens per `BSN_AUTHORISATION_LIST_MAX_AGE`) en laat
 het de waarden per bron transformeren. Het register bewaart het consent zonder
-die waarden en ondertekent het token met ES256.
+die waarden en ondertekent het token met ES256. Bij elke refresh laat het
+portaal de waarden opnieuw transformeren (zie
+[Looptijd van het token en vernieuwen](#looptijd-van-het-token-en-vernieuwen)).
 
 Dit wijkt af van figuur 4 van het Globaal Ontwerp, waar de dienstverlener scope
 en doelbinding in de redirect meegeeft en de toestemmingsvoorziening het
@@ -151,36 +182,38 @@ Het portaal controleert het verzoek bij PAR tegen de registratie van de provider
 in het toelatingsregister, in deze volgorde. Een geweigerd verzoek bereikt de
 burger niet.
 
-| Moment              | HTTP | `error`                   | `reason`                         | Wanneer                                                                                                                                                                                                                                          |
-| ------------------- | ---- | ------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PAR                 | 401  | `invalid_client`          |                                  | Geen `Fsc-Authorization`                                                                                                                                                                                                                         |
-| PAR                 | 413  | `invalid_request`         | `INITIATION_INCOMPLETE`          | De body is groter dan 64 KiB                                                                                                                                                                                                                     |
-| PAR                 | 400  | `invalid_request`         | `INITIATION_INCOMPLETE`          | De body is niet `application/x-www-form-urlencoded`, een parameter komt meer dan eens voor, of de body bevat een `request_uri`                                                                                                                   |
-| PAR                 | 400  | `invalid_request`         | `INITIATION_INCOMPLETE`          | Verplicht veld ontbreekt (`response_type=code`, `client_id`, `service`, `scope`, `redirect_uri`, `state`, `code_challenge` met `S256`), of `valid_until` is ongeldig                                                                             |
-| PAR                 | 503  | `temporarily_unavailable` | `ADMISSION_REGISTER_UNAVAILABLE` | Het toelatingsregister is niet bereikbaar (fail closed)                                                                                                                                                                                          |
-| PAR                 | 400  | `unauthorized_client`     | `PARTY_NOT_ACTIVE`               | De peer is niet toegelaten of niet actief                                                                                                                                                                                                        |
-| PAR                 | 400  | `invalid_request`         | `INITIATION_MISMATCH`            | `client_id` is niet de FSC peer die pusht, de service is niet bij de provider geregistreerd, of `client_name` of `purpose` wijkt af van de registratie                                                                                           |
-| PAR                 | 400  | `invalid_scope`           | `UNKNOWN_SCOPE`                  | Een onbekende data set                                                                                                                                                                                                                           |
-| PAR                 | 400  | `invalid_request`         | `RETURN_URL_NOT_REGISTERED`      | `redirect_uri` is geen geregistreerde return location (exacte vergelijking)                                                                                                                                                                      |
-| PAR                 | 500  | `server_error`            |                                  | Interne fout: het verzoek kan niet worden bewaard                                                                                                                                                                                                |
-| Resolve, beslissing | 401  |                           |                                  | Geen of ongeldig portaaltoken van de burger                                                                                                                                                                                                      |
-| Beslissing          | 400  |                           |                                  | De body is geen `{"decision": "grant" of "deny", "scopes": [...], "information_confirmed": true}`                                                                                                                                                |
-| Beslissing          | 400  |                           | `CONFIRMATION_MISSING`           | Een `grant` zonder `"information_confirmed": true`: de burger heeft niet bevestigd de informatie over dienstverlener, doel, gegevens en looptijd te hebben gezien. Er komt geen consent en geen aanroep van BSNk; de referentie blijft bruikbaar |
-| Beslissing          | 400  |                           |                                  | Een `grant` zonder data sets, met een lege data set of met een data set die dubbel genoemd wordt; de referentie blijft bruikbaar                                                                                                                 |
-| Resolve, beslissing | 404  |                           | `REQUEST_URI_UNKNOWN`            | Onbekende referentie                                                                                                                                                                                                                             |
-| Resolve, beslissing | 410  |                           | `REQUEST_URI_EXPIRED`            | Verlopen referentie (`PAR_REQUEST_LIFETIME`, standaard 10 minuten)                                                                                                                                                                               |
-| Resolve, beslissing | 410  |                           | `REQUEST_URI_SPENT`              | Referentie al gebruikt voor een beslissing                                                                                                                                                                                                       |
-| Resolve             | 400  |                           | `CLIENT_ID_MISMATCH`             | `client_id` in de URL is niet de provider die de referentie pushte                                                                                                                                                                               |
-| Resolve, beslissing | 403  |                           | `REQUEST_URI_OTHER_CITIZEN`      | Referentie is al aan een andere burger gebonden                                                                                                                                                                                                  |
-| Beslissing          | 403  |                           | `REQUEST_URI_NOT_RESOLVED`       | Beslissing zonder voorafgaande resolve                                                                                                                                                                                                           |
-| Beslissing          | 400  |                           |                                  | Een `grant` met een data set die niet gevraagd is; de referentie blijft bruikbaar                                                                                                                                                                |
-| Resolve, beslissing | 502  |                           |                                  | Interne fout, zoals een ontbrekende opslag van verzoeken of een subject reference die niet af te leiden is                                                                                                                                       |
-| `/token`            | 401  | `invalid_client`          |                                  | Geen `Fsc-Authorization`                                                                                                                                                                                                                         |
-| `/token`            | 413  | `invalid_request`         |                                  | De body is groter dan 64 KiB                                                                                                                                                                                                                     |
-| `/token`            | 400  | `invalid_request`         |                                  | De body is niet `application/x-www-form-urlencoded`, een parameter komt meer dan eens voor, `grant_type`, `code` of `redirect_uri` ontbreekt, of `client_id` is niet de FSC peer die aanroept                                                    |
-| `/token`            | 400  | `unsupported_grant_type`  |                                  | Een andere `grant_type` dan `authorization_code`                                                                                                                                                                                                 |
-| `/token`            | 400  | `invalid_grant`           |                                  | Code onbekend, al ingewisseld, ouder dan 60 seconden, van een andere provider, met een andere `redirect_uri` dan in het verzoek, of met een verkeerde `code_verifier`                                                                            |
-| `/token`            | 500  | `server_error`            |                                  | Interne fout, zoals een ontbrekende opslag van codes                                                                                                                                                                                             |
+| Moment              | HTTP | `error`                   | `reason`                         | Wanneer                                                                                                                                                                                                                                             |
+| ------------------- | ---- | ------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PAR                 | 401  | `invalid_client`          |                                  | Geen `Fsc-Authorization`                                                                                                                                                                                                                            |
+| PAR                 | 413  | `invalid_request`         | `INITIATION_INCOMPLETE`          | De body is groter dan 64 KiB                                                                                                                                                                                                                        |
+| PAR                 | 400  | `invalid_request`         | `INITIATION_INCOMPLETE`          | De body is niet `application/x-www-form-urlencoded`, een parameter komt meer dan eens voor, of de body bevat een `request_uri`                                                                                                                      |
+| PAR                 | 400  | `invalid_request`         | `INITIATION_INCOMPLETE`          | Verplicht veld ontbreekt (`response_type=code`, `client_id`, `service`, `scope`, `redirect_uri`, `state`, `code_challenge` met `S256`), of `valid_until` is ongeldig                                                                                |
+| PAR                 | 503  | `temporarily_unavailable` | `ADMISSION_REGISTER_UNAVAILABLE` | Het toelatingsregister is niet bereikbaar (fail closed)                                                                                                                                                                                             |
+| PAR                 | 400  | `unauthorized_client`     | `PARTY_NOT_ACTIVE`               | De peer is niet toegelaten of niet actief                                                                                                                                                                                                           |
+| PAR                 | 400  | `invalid_request`         | `INITIATION_MISMATCH`            | `client_id` is niet de FSC peer die pusht, de service is niet bij de provider geregistreerd, of `client_name` of `purpose` wijkt af van de registratie                                                                                              |
+| PAR                 | 400  | `invalid_scope`           | `UNKNOWN_SCOPE`                  | Een onbekende data set                                                                                                                                                                                                                              |
+| PAR                 | 400  | `invalid_request`         | `RETURN_URL_NOT_REGISTERED`      | `redirect_uri` is geen geregistreerde return location (exacte vergelijking)                                                                                                                                                                         |
+| PAR                 | 500  | `server_error`            |                                  | Interne fout: het verzoek kan niet worden bewaard                                                                                                                                                                                                   |
+| Resolve, beslissing | 401  |                           |                                  | Geen of ongeldig portaaltoken van de burger                                                                                                                                                                                                         |
+| Beslissing          | 400  |                           |                                  | De body is geen `{"decision": "grant" of "deny", "scopes": [...], "information_confirmed": true}`                                                                                                                                                   |
+| Beslissing          | 400  |                           | `CONFIRMATION_MISSING`           | Een `grant` zonder `"information_confirmed": true`: de burger heeft niet bevestigd de informatie over dienstverlener, doel, gegevens en looptijd te hebben gezien. Er komt geen consent en geen aanroep van BSNk; de referentie blijft bruikbaar    |
+| Beslissing          | 400  |                           |                                  | Een `grant` zonder data sets, met een lege data set of met een data set die dubbel genoemd wordt; de referentie blijft bruikbaar                                                                                                                    |
+| Resolve, beslissing | 404  |                           | `REQUEST_URI_UNKNOWN`            | Onbekende referentie                                                                                                                                                                                                                                |
+| Resolve, beslissing | 410  |                           | `REQUEST_URI_EXPIRED`            | Verlopen referentie (`PAR_REQUEST_LIFETIME`, standaard 10 minuten)                                                                                                                                                                                  |
+| Resolve, beslissing | 410  |                           | `REQUEST_URI_SPENT`              | Referentie al gebruikt voor een beslissing                                                                                                                                                                                                          |
+| Resolve             | 400  |                           | `CLIENT_ID_MISMATCH`             | `client_id` in de URL is niet de provider die de referentie pushte                                                                                                                                                                                  |
+| Resolve, beslissing | 403  |                           | `REQUEST_URI_OTHER_CITIZEN`      | Referentie is al aan een andere burger gebonden                                                                                                                                                                                                     |
+| Beslissing          | 403  |                           | `REQUEST_URI_NOT_RESOLVED`       | Beslissing zonder voorafgaande resolve                                                                                                                                                                                                              |
+| Beslissing          | 400  |                           |                                  | Een `grant` met een data set die niet gevraagd is; de referentie blijft bruikbaar                                                                                                                                                                   |
+| Resolve, beslissing | 502  |                           |                                  | Interne fout, zoals een ontbrekende opslag van verzoeken of een subject reference die niet af te leiden is                                                                                                                                          |
+| `/token`            | 401  | `invalid_client`          |                                  | Geen `Fsc-Authorization`                                                                                                                                                                                                                            |
+| `/token`            | 413  | `invalid_request`         |                                  | De body is groter dan 64 KiB                                                                                                                                                                                                                        |
+| `/token`            | 400  | `invalid_request`         |                                  | De body is niet `application/x-www-form-urlencoded`, een parameter komt meer dan eens voor, `grant_type` ontbreekt, `code` of `redirect_uri` ontbreekt (code), `refresh_token` ontbreekt (refresh), of `client_id` is niet de FSC peer die aanroept |
+| `/token`            | 400  | `unsupported_grant_type`  |                                  | Een andere `grant_type` dan `authorization_code` of `refresh_token`                                                                                                                                                                                 |
+| `/token`            | 400  | `invalid_grant`           |                                  | Code onbekend, al ingewisseld, ouder dan 60 seconden, van een andere provider, met een andere `redirect_uri` dan in het verzoek, of met een verkeerde `code_verifier`                                                                               |
+| `/token` (refresh)  | 400  | `invalid_grant`           |                                  | Refresh token onbekend of van een andere client (FSC peer), of de toestemming is ingetrokken of voorbij `valid_until`; BSNk wordt niet aangeroepen                                                                                                  |
+| `/token` (refresh)  | 400  | `invalid_scope`           |                                  | Een `scope` die niet de hele toestemming is                                                                                                                                                                                                         |
+| `/token`            | 500  | `server_error`            |                                  | Interne fout, zoals een ontbrekende opslag van codes, of bij een refresh: BSNk of het register geeft geen antwoord, of het logboek bevestigt de transformatie niet. De provider houdt dan zijn huidige token tot `exp`                              |
 
 Bij een geweigerde referentie toont het portaal één foutpagina, zonder link en
 zonder redirect. Na een beslissing gaat de burger naar de geregistreerde return
@@ -281,16 +314,54 @@ token, een andere peer, een ingetrokken en een verlopen toestemming met
 2 ook ontbrekende of onvolledige waarden. Elk nieuw token is een verwerking
 `gbo-toestemmingsbewijs-vernieuwen` voor de client; lukt het vastleggen niet,
 dan geeft het register geen token (`server_error`). De controle in stap 1 legt
-niets vast: de refresh wordt één keer vastgelegd, bij het ondertekenen. Het
-token endpoint van het portaal biedt de refresh grant nog niet aan; de directe
-developer-API geeft geen `client_peer` mee en krijgt dus geen refresh token.
+niets vast: de refresh wordt één keer vastgelegd, bij het ondertekenen. De
+directe developer-API geeft geen `client_peer` mee en krijgt dus geen refresh
+token.
+
+De provider gebruikt het refresh token op het token endpoint van het portaal
+over FSC (RFC 6749 §6): `POST /token` met `grant_type=refresh_token`,
+`refresh_token` en optioneel `scope` en `client_id`. De client is de FSC peer
+uit `Fsc-Authorization`, dezelfde die het pushed request deed en de code
+inwisselde. Het portaal doet dan drie dingen:
+
+1. Het laat het register het token controleren (stap 1 hierboven), met die peer
+   als `client_peer`. Bij een weigering geeft het dezelfde fout door en roept
+   het BSNk niet aan.
+2. Het leest de polymorfe waarden onder de `subject_ref` van de toestemming en
+   laat BSNk ze per bron transformeren, net als bij het geven van de
+   toestemming: met de Autorisatielijst BSN en de sleutelversie van elke bron
+   van nu. Een bron die niet meer op de lijst staat, krijgt alleen een
+   pseudoniem. Die transformatie legt het portaal vast als dezelfde verwerking
+   als bij de toestemming (`gbo-bsn-pseudonimisering`, aanleiding
+   `toestemmingsbewijs-vernieuwen`), voordat de waarden het portaal verlaten.
+3. Het laat het register een nieuw token over die waarden ondertekenen (stap 2
+   hierboven).
+
+Het antwoord heeft `access_token`, `token_type`, `expires_in` (seconden tot
+`exp`, uit `expires_at`), `scope` en `consent_id`, maar geen nieuw
+`refresh_token`: de provider houdt het token dat hij bij de code exchange kreeg.
+Ook de code exchange geeft nu `expires_in` en `refresh_token`. Geeft BSNk of het
+register geen antwoord, dan antwoordt het portaal `server_error` en houdt de
+provider zijn huidige token tot `exp`. Het portaal zelf bewaart geen refresh
+tokens.
+
+Of BSNk een transformatie toestaat terwijl de burger niet is ingelogd, is nog
+open: de specificatie vraagt dat de aanvrager de gebruiker authenticeert vóór
+een transformatie
+([BSNK-04](https://ictu.github.io/GBO-TO/main/requirements/pseudonymization/#bsnk-04),
+open vraag [Q-91](https://github.com/ICTU/GBO-TO/issues/158)). De demo gaat
+ervan uit dat het mag; de BSNk-mock transformeert altijd.
 
 Intrekken werkt al bij de eerstvolgende vraag, omdat de PDP de status bij elke
 vraag ophaalt; die controle blijft ook met korte tokens nodig.
 
-Demo shortcut: beide endpoints zijn, net als `POST /consents`, zonder
-authenticatie bereikbaar op het `backend`-netwerk; een echte uitrol beperkt ze
-tot de portal-backend.
+Demo shortcuts: beide endpoints van het register zijn, net als `POST /consents`,
+zonder authenticatie bereikbaar op het `backend`-netwerk; een echte uitrol
+beperkt ze tot de portal-backend. De binding van het refresh token aan de client
+steunt op `Fsc-Authorization`: de FSC-listener van het portaal vertrouwt die
+header zonder hem te verifiëren en is ook zonder de Inway bereikbaar (zie de
+shortcuts hierboven); een echte uitrol bindt de listener aan de Inway of
+verifieert het token.
 
 De bestaande API-veldnaam `dienstverlener_oin` bevat in deze flow de FSC Peer ID
 waarmee de PDP de token aan `subject.id` bindt, of, als een integrator namens de
