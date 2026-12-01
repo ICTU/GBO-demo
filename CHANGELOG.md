@@ -10,6 +10,20 @@ and this project adheres to
 
 ### Added
 
+- **Short-lived consent proofs and a refresh token in the consent register**
+  (#647). `CONSENT_PROOF_LIFETIME` (a duration such as `5m`) bounds a proof:
+  `exp` is the earlier of now plus the lifetime and `valid_until`, which stays
+  the end of the consent. Unset (the default for now), `exp` is `valid_until` as
+  before. `POST /consents` returns `expires_at`, and, when the request names
+  `client_peer`, an opaque refresh token bound to that FSC peer; the register
+  keeps only its SHA-256 and the peer. A refresh takes two internal calls:
+  `POST /proofs/refresh/check` checks the token and answers the consent without
+  any encrypted value, and `POST /proofs/refresh` signs a new proof over the
+  encrypted values the portal had BSNk make again, which the register does not
+  keep. The refresh token is not rotated and stays usable until `valid_until`.
+  Each signed refresh is logged as `gbo-toestemmingsbewijs-vernieuwen`. The
+  portal's token endpoint does not offer the refresh grant yet.
+
 - **Batch size per source and per attestation type** (#745): the own credential
   issuer publishes `batch_credential_issuance` per provider and, per credential
   configuration, a `credential_reuse_policy` (`arf_annex_ii`, `once_only` only;
