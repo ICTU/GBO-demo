@@ -242,7 +242,10 @@ func (s *Service) Respond(ctx context.Context, id string, r Response) error {
 		e.Claims = append(e.Claims, strings.Join(p, "."))
 	}
 	if r.Error != "" {
-		e.Kind, e.Error, e.ErrorDescription = EventDeclined, r.Error, r.ErrorDescription
+		// The wallet's own description is free text and is not kept: only
+		// a known code, with a description of the service's own.
+		e.Kind, e.Error = EventDeclined, walletErrorCode(r.Error)
+		e.ErrorDescription = walletErrors[e.Error]
 		s.record(e)
 		return nil
 	}
@@ -302,6 +305,33 @@ func (s *Service) open(id string, take bool) (*session, bool) {
 		delete(s.sessions, id)
 	}
 	return ses, true
+}
+
+// walletErrors are the error codes a wallet may answer a request with
+// (OpenID4VP 1.0 section 8.5, and those of RFC 6749 section 4.1.2.1), with
+// the description the timeline shows.
+var walletErrors = map[string]string{
+	"access_denied":              "the wallet or the user declined the request",
+	"invalid_request":            "the wallet found the request invalid",
+	"invalid_client":             "the wallet did not accept the relying party",
+	"invalid_scope":              "the wallet did not accept the scope of the request",
+	"invalid_request_uri_method": "the wallet did not accept the request_uri method",
+	"invalid_transaction_data":   "the wallet did not accept the transaction data",
+	"vp_formats_not_supported":   "the wallet supports none of the requested formats",
+	"wallet_unavailable":         "the wallet is unavailable",
+	"unauthorized_client":        "the wallet did not accept the relying party",
+	"unsupported_response_type":  "the wallet does not support the response type",
+	"server_error":               "the wallet failed",
+	"temporarily_unavailable":    "the wallet is temporarily unavailable",
+	"other":                      "the wallet answered with an error code of its own",
+}
+
+// walletErrorCode is code if it is known, "other" otherwise.
+func walletErrorCode(code string) string {
+	if _, ok := walletErrors[code]; ok && code != "other" {
+		return code
+	}
+	return "other"
 }
 
 // holderFingerprint is the shortened JWK thumbprint of cnf.jwk.

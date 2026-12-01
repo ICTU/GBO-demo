@@ -101,12 +101,19 @@ export function wholeNumber(value: string, min: number): number | null {
   return value.trim() !== '' && Number.isInteger(n) && n >= min ? n : null
 }
 
+/** Orders two RFC 3339 times as instants: as text, 10:00:00.1Z sorts
+    before 10:00:00Z. Array.prototype.sort is stable, so equal times keep
+    the order the source gave. */
+export function byTime(a: string, b: string): number {
+  return Date.parse(a) - Date.parse(b)
+}
+
 /** Groups events by wallet session; a refresh joins the chain of the
     session it continues. Chains with the latest event first. */
 export function sessionChains(events: LifecycleEvent[]): SessionChain[] {
   const chainOf = new Map<string, SessionChain>()
   const chains: SessionChain[] = []
-  for (const e of [...events].sort((a, b) => a.at.localeCompare(b.at))) {
+  for (const e of [...events].sort((a, b) => byTime(a.at, b.at))) {
     let chain = chainOf.get(e.session)
     if (!chain && e.previous_session) chain = chainOf.get(e.previous_session)
     if (!chain) {
@@ -120,7 +127,7 @@ export function sessionChains(events: LifecycleEvent[]): SessionChain[] {
     chain.events.push(e)
     chain.last = e.at
   }
-  return chains.sort((a, b) => b.last.localeCompare(a.last))
+  return chains.sort((a, b) => byTime(b.last, a.last))
 }
 
 const KIND_LABELS: Record<string, string> = {

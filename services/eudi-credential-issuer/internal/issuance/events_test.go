@@ -411,3 +411,19 @@ func TestDeferredIssuanceEvents(t *testing.T) {
 		t.Errorf("credential_refused = %+v", r)
 	}
 }
+
+// A refused refresh is recorded under the provider and profile of the
+// session it would continue, not those of the request.
+func TestRefusedRefreshUnderItsOwnSession(t *testing.T) {
+	e, _, events := eventsEnv(t)
+	_, c := code(t, e, "eudi", "", "income")
+	tok, dpopKey, err := token(t, e, "eudi", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusedWith(t, refreshing(t, e, civil("eudi"), tok.RefreshToken, dpopKey), oid4vci.ErrInvalidGrant)
+	refused := events.ofKind(issuance.EventTokenRefused)
+	if len(refused) != 1 || refused[0].Provider != "tax" || refused[0].Profile != "eudi" {
+		t.Errorf("token_refused = %+v, want provider tax, profile eudi", refused)
+	}
+}

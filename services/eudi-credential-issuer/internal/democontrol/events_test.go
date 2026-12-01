@@ -3,6 +3,7 @@ package democontrol_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -93,4 +94,29 @@ func TestRetentionInPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() { store.DropSchema(context.Background()); store.Close() })
 	testRetention(t, store)
+}
+
+// slowEvents is a store that hangs until its context ends.
+type slowEvents struct{ democontrol.MemoryEvents }
+
+func (s *slowEvents) Add(ctx context.Context, _ issuance.Event) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (s *slowEvents) Purge(ctx context.Context, _ time.Time) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A slow timeline store does not hold up an issuance: the writes have a
+// deadline of their own, also when the request has none.
+func TestRecordHasItsOwnDeadline(t *testing.T) {
+	log := democontrol.NewEventLog(&slowEvents{}, time.Now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	log.SetWriteTimeout(50 * time.Millisecond)
+	start := time.Now()
+	log.Record(context.Background(), issuance.Event{At: time.Now(), Kind: issuance.EventSessionStarted, Session: "s"})
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("Record took %s, want it bounded by its write deadline", took)
+	}
 }
