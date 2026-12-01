@@ -465,95 +465,7 @@ func handleConsents(store ConsentStore, issuer *ConsentIssuer, logbook *register
 
 		switch r.Method {
 		case http.MethodPost:
-			var req struct {
-				EncryptedSubject map[string]EncryptedSubject `json:"encrypted_subject"`
-				SubjectRef       string                      `json:"subject_ref"`
-				DienstverlenrOIN string                      `json:"dienstverlener_oin"`
-				Scopes           []string                    `json:"scopes"`
-				ScopeEntries     []ScopeEntry                `json:"scope_entries"`
-				UseCase          string                      `json:"use_case"`
-				ValiditySeconds  int                         `json:"validity_seconds"` // optional; consent lifetime
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
-				return
-			}
-			if err := validateEncryptedSubject(req.EncryptedSubject); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-				return
-			}
-			if req.SubjectRef == "" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "subject_ref is required"})
-				return
-			}
-			if req.DienstverlenrOIN == "" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "dienstverlener_oin is required"})
-				return
-			}
-			validity := req.ValiditySeconds
-			if validity <= 0 {
-				validity = defaultValiditySeconds
-			}
-			// When scope_entries provided, derive flat scopes list for backward compat
-			scopes := req.Scopes
-			if len(req.ScopeEntries) > 0 {
-				seen := make(map[string]bool)
-				scopes = nil
-				for _, se := range req.ScopeEntries {
-					if !seen[se.ScopeID] {
-						seen[se.ScopeID] = true
-						scopes = append(scopes, se.ScopeID)
-					}
-				}
-			}
-			now := time.Now().UTC()
-			c := &Consent{
-				ConsentID:        "c-" + uuid.New().String(),
-				Status:           "ACTIVE",
-				SubjectRef:       req.SubjectRef,
-				DienstverlenrOIN: req.DienstverlenrOIN,
-				Scopes:           scopes,
-				ScopeEntries:     req.ScopeEntries,
-				UseCase:          req.UseCase,
-				CreatedAt:        now,
-				ValidUntil:       now.Add(time.Duration(validity) * time.Second),
-			}
-			consentToken, err := issuer.Sign(*c, req.EncryptedSubject)
-			if err != nil {
-				slog.Error("sign consent token", "consent_id", c.ConsentID, "err", err.Error())
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not issue consent token"})
-				return
-			}
-			// Recording a consent is itself a Dataverwerking of the GBO
-			// voorziening. The record is built here and stored in the same
-			// transaction as the consent, so neither can exist without the
-			// other — a consent nothing logged, or a record for a consent
-			// that was never created.
-			//
-			// It names the Betrokkene by the portal-scoped reference the
-			// register stores, never by an encrypted value, which exists here
-			// only inside the signed token.
-			record, err := logbook.buildRecord(r,
-				consentGrantActivity, "dataverwerking.toestemming-verlenen",
-				c.SubjectRef, start, http.StatusCreated,
-				map[string]any{
-					"dpl.gbo.consentId": c.ConsentID,
-				})
-			if err != nil {
-				slog.Error("build consent record", "err", err.Error())
-				refuseUnlogged(w)
-				return
-			}
-			if err := store.Create(r.Context(), c, record); err != nil {
-				slog.Error("create consent", "err", err.Error())
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not store consent"})
-				return
-			}
-
-			writeJSON(w, http.StatusCreated, struct {
-				*Consent
-				ConsentToken string `json:"consent_token"`
-			}{Consent: c, ConsentToken: consentToken})
+			createConsent(w, r, store, issuer, logbook, start)
 
 		case http.MethodGet:
 			// GET /consents?subject_ref=<portal-pseudonym>&scope=<scope>&status=<status>
@@ -603,6 +515,99 @@ func handleConsents(store ConsentStore, issuer *ConsentIssuer, logbook *register
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		}
 	}
+}
+
+// createConsent records a consent and issues its proof: POST /consents.
+func createConsent(w http.ResponseWriter, r *http.Request, store ConsentStore, issuer *ConsentIssuer, logbook *registerLogbook, start time.Time) {
+	var req struct {
+		EncryptedSubject map[string]EncryptedSubject `json:"encrypted_subject"`
+		SubjectRef       string                      `json:"subject_ref"`
+		DienstverlenrOIN string                      `json:"dienstverlener_oin"`
+		Scopes           []string                    `json:"scopes"`
+		ScopeEntries     []ScopeEntry                `json:"scope_entries"`
+		UseCase          string                      `json:"use_case"`
+		ValiditySeconds  int                         `json:"validity_seconds"` // optional; consent lifetime
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if err := validateEncryptedSubject(req.EncryptedSubject); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if req.SubjectRef == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "subject_ref is required"})
+		return
+	}
+	if req.DienstverlenrOIN == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "dienstverlener_oin is required"})
+		return
+	}
+	validity := req.ValiditySeconds
+	if validity <= 0 {
+		validity = defaultValiditySeconds
+	}
+	// When scope_entries provided, derive flat scopes list for backward compat
+	scopes := req.Scopes
+	if len(req.ScopeEntries) > 0 {
+		seen := make(map[string]bool)
+		scopes = nil
+		for _, se := range req.ScopeEntries {
+			if !seen[se.ScopeID] {
+				seen[se.ScopeID] = true
+				scopes = append(scopes, se.ScopeID)
+			}
+		}
+	}
+	now := time.Now().UTC()
+	c := &Consent{
+		ConsentID:        "c-" + uuid.New().String(),
+		Status:           "ACTIVE",
+		SubjectRef:       req.SubjectRef,
+		DienstverlenrOIN: req.DienstverlenrOIN,
+		Scopes:           scopes,
+		ScopeEntries:     req.ScopeEntries,
+		UseCase:          req.UseCase,
+		CreatedAt:        now,
+		ValidUntil:       now.Add(time.Duration(validity) * time.Second),
+	}
+	consentToken, err := issuer.Sign(*c, req.EncryptedSubject)
+	if err != nil {
+		slog.Error("sign consent token", "consent_id", c.ConsentID, "err", err.Error())
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not issue consent token"})
+		return
+	}
+	// Recording a consent is itself a Dataverwerking of the GBO
+	// voorziening. The record is built here and stored in the same
+	// transaction as the consent, so neither can exist without the
+	// other — a consent nothing logged, or a record for a consent
+	// that was never created.
+	//
+	// It names the Betrokkene by the portal-scoped reference the
+	// register stores, never by an encrypted value, which exists here
+	// only inside the signed token.
+	record, err := logbook.buildRecord(r,
+		consentGrantActivity, "dataverwerking.toestemming-verlenen",
+		c.SubjectRef, start, http.StatusCreated,
+		map[string]any{
+			"dpl.gbo.consentId": c.ConsentID,
+		})
+	if err != nil {
+		slog.Error("build consent record", "err", err.Error())
+		refuseUnlogged(w)
+		return
+	}
+	if err := store.Create(r.Context(), c, record); err != nil {
+		slog.Error("create consent", "err", err.Error())
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not store consent"})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, struct {
+		*Consent
+		ConsentToken string `json:"consent_token"`
+	}{Consent: c, ConsentToken: consentToken})
 }
 
 // handleConsentByID serves a single consent: its detail and its revocation.
