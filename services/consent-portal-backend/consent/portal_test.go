@@ -119,6 +119,7 @@ type memStore struct {
 	polymorphic map[SubjectRef]Polymorphic
 	uses        map[string]Usage
 	usesErr     error
+	revokeErr   error // what Revoke answers instead of revoking
 }
 
 func newMemStore() *memStore {
@@ -201,6 +202,9 @@ func (m *memStore) Get(_ context.Context, consentID string) (Record, error) {
 func (m *memStore) Revoke(_ context.Context, consentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.revokeErr != nil {
+		return m.revokeErr
+	}
 	r, ok := m.recs[consentID]
 	if !ok {
 		return ErrNotFound
@@ -236,7 +240,14 @@ func testPortal(t *testing.T, watch Observer) (*Portal, *fakeBSNk, *memStore) {
 		Consents:    store,
 		Watch:       watch,
 		Sources:     []Party{testSource},
+		KnownScopes: []string{"bd:ib:2025", "bd:ib:2024", "lvg:vbo:eigendom"},
 	}, bsnk, store
+}
+
+// consentTo is a complete consent to provider oin: one known data set, a
+// purpose and the citizen's confirmation.
+func consentTo(oin string) GiveInput {
+	return GiveInput{DienstverlenerOIN: oin, Scopes: []string{"bd:ib:2025"}, UseCase: "Hypotheek aanvragen", InformationConfirmed: true}
 }
 
 // ── Ownership ─────────────────────────────────────────────────────────────
@@ -247,7 +258,7 @@ func TestRevokeDeniedForOtherCitizen(t *testing.T) {
 	p, _, store := testPortal(t, nil)
 	ctx := context.Background()
 
-	granted, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"})
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
 	if err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
@@ -265,7 +276,7 @@ func TestRevokeSucceedsForOwner(t *testing.T) {
 	p, _, store := testPortal(t, nil)
 	ctx := context.Background()
 
-	granted, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"})
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
 	if err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
@@ -282,6 +293,94 @@ func TestRevokeUnknownConsentIsNotFound(t *testing.T) {
 	err := p.RevokeConsent(context.Background(), BSN("111111111"), "c-nope")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoke unknown = %v, want ErrNotFound", err)
+	}
+}
+
+// Only an active consent can be revoked (#600). Revoking an expired one would
+// show it as revoked, and the register would log a withdrawal that never
+// happened.
+func TestRevokeRefusesAnExpiredConsent(t *testing.T) {
+	p, _, store := testPortal(t, nil)
+	ctx := context.Background()
+
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV", Scopes: []string{"bd:ib:2025"}, UseCase: "Hypotheek aanvragen", ValiditySeconds: 60, InformationConfirmed: true})
+	if err != nil {
+		t.Fatalf("give consent: %v", err)
+	}
+	p.Now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+
+	err = p.RevokeConsent(ctx, BSN("111111111"), granted.ConsentID)
+	if !errors.Is(err, ErrNotRevocable) {
+		t.Fatalf("revoke expired = %v, want ErrNotRevocable", err)
+	}
+	if len(store.revoked) != 0 {
+		t.Fatalf("the register was asked to revoke an expired consent: %v", store.revoked)
+	}
+	recs, err := p.ListConsents(ctx, BSN("111111111"))
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(recs) != 1 || recs[0].Effective != StatusExpired {
+		t.Fatalf("after the refusal = %+v, want one expired consent", recs)
+	}
+}
+
+func TestRevokeRefusesARevokedConsent(t *testing.T) {
+	p, _, store := testPortal(t, nil)
+	ctx := context.Background()
+
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
+	if err != nil {
+		t.Fatalf("give consent: %v", err)
+	}
+	if err := p.RevokeConsent(ctx, BSN("111111111"), granted.ConsentID); err != nil {
+		t.Fatalf("first revoke: %v", err)
+	}
+
+	err = p.RevokeConsent(ctx, BSN("111111111"), granted.ConsentID)
+	if !errors.Is(err, ErrNotRevocable) {
+		t.Fatalf("second revoke = %v, want ErrNotRevocable", err)
+	}
+	if len(store.revoked) != 1 {
+		t.Fatalf("revoked = %v, want the first revocation only", store.revoked)
+	}
+}
+
+// Ownership is checked first: another citizen learns nothing about the status
+// of a consent that is not theirs.
+func TestRevokeOfAnotherCitizensInactiveConsentIsNotOwned(t *testing.T) {
+	p, _, _ := testPortal(t, nil)
+	ctx := context.Background()
+
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
+	if err != nil {
+		t.Fatalf("give consent: %v", err)
+	}
+	if err := p.RevokeConsent(ctx, BSN("111111111"), granted.ConsentID); err != nil {
+		t.Fatalf("revoke by owner: %v", err)
+	}
+
+	err = p.RevokeConsent(ctx, BSN("222222222"), granted.ConsentID)
+	if !errors.Is(err, ErrNotOwned) {
+		t.Fatalf("revoke by other citizen = %v, want ErrNotOwned", err)
+	}
+}
+
+// The status can change between the portal's read and the revocation; the
+// register then refuses, and the portal passes that on.
+func TestRevokeRefusedByTheRegisterIsNotRevocable(t *testing.T) {
+	p, _, store := testPortal(t, nil)
+	ctx := context.Background()
+
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
+	if err != nil {
+		t.Fatalf("give consent: %v", err)
+	}
+	store.revokeErr = ErrNotRevocable
+
+	err = p.RevokeConsent(ctx, BSN("111111111"), granted.ConsentID)
+	if !errors.Is(err, ErrNotRevocable) {
+		t.Fatalf("revoke = %v, want ErrNotRevocable", err)
 	}
 }
 
@@ -315,8 +414,11 @@ func TestListAnnotatesExpiredAgainstInjectedClock(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{
-		DienstverlenerOIN: "DV",
-		ValiditySeconds:   60,
+		DienstverlenerOIN:    "DV",
+		ValiditySeconds:      60,
+		InformationConfirmed: true,
+		Scopes:               []string{"bd:ib:2025"},
+		UseCase:              "Hypotheek aanvragen",
 	}); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
@@ -342,7 +444,7 @@ func TestListIsolatesByCitizen(t *testing.T) {
 	p, _, _ := testPortal(t, nil)
 	ctx := context.Background()
 
-	if _, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"}); err != nil {
+	if _, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV")); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
 	recs, err := p.ListConsents(ctx, BSN("222222222"))
@@ -364,8 +466,10 @@ func TestBSNNeverReachesTheRegister(t *testing.T) {
 	const bsn = "987654321"
 
 	if _, err := p.GiveConsent(context.Background(), BSN(bsn), GiveInput{
-		DienstverlenerOIN: "DV",
-		Scopes:            []string{"bd:ib:2025"},
+		DienstverlenerOIN:    "DV",
+		Scopes:               []string{"bd:ib:2025"},
+		InformationConfirmed: true,
+		UseCase:              "Hypotheek aanvragen",
 	}); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
@@ -405,7 +509,7 @@ func TestACitizenIsActivatedOnce(t *testing.T) {
 	ctx := context.Background()
 
 	for range 2 {
-		if _, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"}); err != nil {
+		if _, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV")); err != nil {
 			t.Fatalf("give consent: %v", err)
 		}
 	}
@@ -424,7 +528,7 @@ func TestACitizenIsActivatedOnce(t *testing.T) {
 	}
 
 	// Another citizen is a first consent again.
-	if _, err := p.GiveConsent(ctx, BSN("222222222"), GiveInput{DienstverlenerOIN: "DV"}); err != nil {
+	if _, err := p.GiveConsent(ctx, BSN("222222222"), consentTo("DV")); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
 	if activated, _ := bsnk.calls(); activated != 2 {
@@ -438,7 +542,7 @@ func TestListingAndRevokingDoNotCallBSNk(t *testing.T) {
 	p, bsnk, _ := testPortal(t, nil)
 	ctx := context.Background()
 
-	granted, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"})
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
 	if err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
@@ -460,7 +564,7 @@ func TestListingAndRevokingDoNotCallBSNk(t *testing.T) {
 func TestValuesAreMadeForTheSourcesOnly(t *testing.T) {
 	p, bsnk, _ := testPortal(t, nil)
 
-	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV-OIN"}); err != nil {
+	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV-OIN")); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
 	for i, parties := range bsnk.gotParties {
@@ -478,7 +582,7 @@ func TestEverySourceGetsAPseudonymAndListedOnesAnIdentity(t *testing.T) {
 	unlisted := Party{OIN: "00000000000000000210", KeySetVersion: 20260301}
 	p.Sources = []Party{testSource, unlisted}
 
-	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"}); err != nil {
+	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV")); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
 	if len(bsnk.gotForms) != 2 || bsnk.gotForms[0] != FormPseudonym || bsnk.gotForms[1] != FormIdentity {
@@ -510,7 +614,7 @@ func TestNoSourceOnTheListGetsPseudonymsAlone(t *testing.T) {
 	p, bsnk, store := testPortal(t, nil)
 	bsnk.listed = nil
 
-	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"}); err != nil {
+	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV")); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
 	if len(bsnk.gotForms) != 1 || bsnk.gotForms[0] != FormPseudonym {
@@ -529,7 +633,7 @@ func TestTheAuthorisationListIsNotUsedOutOfDate(t *testing.T) {
 	p.Now = func() time.Time { return now }
 	p.AuthorisationListMaxAge = time.Hour
 	give := func() error {
-		_, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"})
+		_, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV"))
 		return err
 	}
 
@@ -567,7 +671,7 @@ func TestGiveConsentNeedsASource(t *testing.T) {
 	p, bsnk, store := testPortal(t, nil)
 	p.Sources = nil
 
-	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"}); err == nil {
+	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV")); err == nil {
 		t.Fatal("want an error when no source is configured")
 	}
 	if activated, _ := bsnk.calls(); activated != 0 || len(store.created) != 0 {
@@ -583,7 +687,7 @@ func TestPanickingObserverDoesNotFailGiveConsent(t *testing.T) {
 	boom := ObserverFunc(func(context.Context, Event) { panic("observer exploded") })
 	p, _, _ := testPortal(t, FanOut{boom})
 
-	granted, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"})
+	granted, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV"))
 	if err != nil {
 		t.Fatalf("give consent failed because of an observer: %v", err)
 	}
@@ -597,7 +701,7 @@ func TestGiveConsentEmitsPanelSteps(t *testing.T) {
 	rec := &recorder{}
 	p, _, _ := testPortal(t, rec)
 
-	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"}); err != nil {
+	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV")); err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
 	want := []string{"portal_received", "pseudonymizing", "pseudonym_generated", "consent_granting", "consent_granted"}
@@ -611,7 +715,7 @@ func TestRevokeEmitsPanelSteps(t *testing.T) {
 	p, _, _ := testPortal(t, rec)
 	ctx := context.Background()
 
-	granted, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"})
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
 	if err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
@@ -632,7 +736,7 @@ func TestDeniedRevokeDoesNotEmitRevoked(t *testing.T) {
 	p, _, _ := testPortal(t, rec)
 	ctx := context.Background()
 
-	granted, err := p.GiveConsent(ctx, BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"})
+	granted, err := p.GiveConsent(ctx, BSN("111111111"), consentTo("DV"))
 	if err != nil {
 		t.Fatalf("give consent: %v", err)
 	}
@@ -654,7 +758,7 @@ func TestGiveConsentFailsWhenBSNkFails(t *testing.T) {
 	p, bsnk, store := testPortal(t, nil)
 	bsnk.err = errors.New("bsnk down")
 
-	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), GiveInput{DienstverlenerOIN: "DV"}); err == nil {
+	if _, err := p.GiveConsent(context.Background(), BSN("111111111"), consentTo("DV")); err == nil {
 		t.Fatal("want an error when BSNk fails")
 	}
 	// Nothing may be registered when BSNk made no value for the sources, and
@@ -665,21 +769,55 @@ func TestGiveConsentFailsWhenBSNkFails(t *testing.T) {
 }
 
 func TestUseCaseFollowsTheStatedPurpose(t *testing.T) {
-	for _, tc := range []struct{ given, want string }{
-		{"Goedkeuring installatiegegevens", "Goedkeuring installatiegegevens"},
-		{"", DefaultUseCase},
-		{"   ", DefaultUseCase},
+	p, _, store := testPortal(t, nil)
+	if _, err := p.GiveConsent(context.Background(), BSN("987654321"), GiveInput{
+		DienstverlenerOIN:    "DV",
+		Scopes:               []string{"lvg:vbo:eigendom"},
+		UseCase:              "  Goedkeuring installatiegegevens ",
+		InformationConfirmed: true,
+	}); err != nil {
+		t.Fatalf("give consent: %v", err)
+	}
+	if got := store.created[0].UseCase; got != "Goedkeuring installatiegegevens" {
+		t.Errorf("use case = %q, want the stated purpose", got)
+	}
+}
+
+// A consent without a data set, with an unknown one, or without a purpose is
+// refused before BSNk is called or anything is recorded: no default purpose
+// fills the gap (#601).
+func TestGiveConsentRefusesAnIncompleteScope(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   GiveInput
+	}{
+		{"no data set", GiveInput{DienstverlenerOIN: "DV", InformationConfirmed: true, UseCase: "Hypotheek aanvragen"}},
+		{"empty data set list", GiveInput{DienstverlenerOIN: "DV", InformationConfirmed: true, Scopes: []string{}, UseCase: "Hypotheek aanvragen"}},
+		{"empty data set", GiveInput{DienstverlenerOIN: "DV", InformationConfirmed: true, Scopes: []string{""}, UseCase: "Hypotheek aanvragen"}},
+		{"unknown data set", GiveInput{DienstverlenerOIN: "DV", InformationConfirmed: true, Scopes: []string{"x:onbekend"}, UseCase: "Hypotheek aanvragen"}},
+		{"known and unknown data set", GiveInput{DienstverlenerOIN: "DV", InformationConfirmed: true, Scopes: []string{"bd:ib:2025", "x:onbekend"}, UseCase: "Hypotheek aanvragen"}},
+		{"no purpose", GiveInput{DienstverlenerOIN: "DV", InformationConfirmed: true, Scopes: []string{"bd:ib:2025"}}},
+		{"blank purpose", GiveInput{DienstverlenerOIN: "DV", InformationConfirmed: true, Scopes: []string{"bd:ib:2025"}, UseCase: "   "}},
 	} {
-		p, _, store := testPortal(t, nil)
-		if _, err := p.GiveConsent(context.Background(), BSN("987654321"), GiveInput{
-			DienstverlenerOIN: "DV",
-			Scopes:            []string{"lvg:vbo:eigendom"},
-			UseCase:           tc.given,
-		}); err != nil {
-			t.Fatalf("give consent: %v", err)
-		}
-		if got := store.created[0].UseCase; got != tc.want {
-			t.Errorf("use case for %q = %q, want %q", tc.given, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			p, bsnk, store := testPortal(t, nil)
+			logbook := &fakeLogbook{}
+			p.Logbook = logbook
+			_, err := p.GiveConsent(context.Background(), BSN("111111111"), tc.in)
+			var refusal *Refusal
+			if !errors.As(err, &refusal) || refusal.Code != ReasonScopeMissing {
+				t.Fatalf("err = %v, want a %s refusal", err, ReasonScopeMissing)
+			}
+			if len(store.created) != 0 {
+				t.Errorf("recorded %d consents", len(store.created))
+			}
+			activated, transformed := bsnk.calls()
+			if activated != 0 || transformed != 0 || bsnk.listReads != 0 {
+				t.Errorf("BSNk was called: %d activations, %d transformations, %d list reads", activated, transformed, bsnk.listReads)
+			}
+			if written := logbook.written(); len(written) != 0 {
+				t.Errorf("logged %d processings", len(written))
+			}
+		})
 	}
 }

@@ -554,6 +554,105 @@ test_regime_check_catches_a_rule_without_one if {
 	violations == {"N: names no regime", "O: names no regime"}
 }
 
+# ── Every GBO rule checks the caller itself ──────────────────────────────
+# The FSC grant admits a peer to the service, not to a rule's fields, and
+# the engine checks only an integrator's mandate. Each rule names whom it
+# grants: a PID rule its own peers (ACTOR_NOT_ALLOWED), a consent rule the
+# provider the citizen consented to (CONSENT_ACTOR_MISMATCH). Asked in its
+# own regime by a peer it does not know, under a consent given to another
+# provider, every rule refuses for that reason.
+
+_stranger := "99999999900000009999"
+
+_stranger_call := fx.request(_stranger, "bri", [fx.person("999991772")], {})
+
+_refuses_a_stranger(rid, "pid") if {
+	rules := gbo._rule_meta with input as _stranger_call
+	"ACTOR_NOT_ALLOWED" in rules[rid].deny
+}
+
+_refuses_a_stranger(rid, "consent") if {
+	rules := gbo._rule_meta with input as _stranger_call with data.gbo.consent.resolved as _consent
+	"CONSENT_ACTOR_MISMATCH" in rules[rid].deny
+}
+
+_actor_violations contains sprintf("%s: does not refuse a caller it does not know", [rid]) if {
+	some rid, m in gbo._rule_meta
+	not _refuses_a_stranger(rid, m.regime)
+}
+
+test_every_rule_checks_the_actor if {
+	violations := _actor_violations
+	print("rules without an actor check:", violations)
+	count(violations) == 0
+}
+
+# Another reason to refuse is no actor check, nor is the other regime's.
+test_actor_check_catches_a_rule_without_one if {
+	broken := {"test": {
+		"pid": {"rule_id": "P", "regime": "pid", "services": {"brp"}, "covers_fields": set(), "deny": {"ACTOR_NOT_ALLOWED"}},
+		"open": {"rule_id": "O", "regime": "pid", "services": {"brp"}, "covers_fields": set(), "deny": {"PID_NOT_PRESENT"}},
+		"consent": {"rule_id": "C", "regime": "consent", "services": {"bri"}, "covers_fields": set(), "deny": {"CONSENT_ACTOR_MISMATCH"}},
+		"peers": {"rule_id": "Q", "regime": "consent", "services": {"bri"}, "covers_fields": set(), "deny": {"ACTOR_NOT_ALLOWED"}},
+	}}
+	violations := _actor_violations with data.gbo.rules as broken
+	violations == {"O: does not refuse a caller it does not know", "Q: does not refuse a caller it does not know"}
+}
+
+# ── No consent rule covers a field that returns the BSN ──────────────────
+# Under consent the consumer holds no identifier of the citizen: its query
+# names the subject with a placeholder, and the source puts in the BSN. A
+# consent rule covering a BSN field would hand it the BSN after all. The
+# BSN fields are generated from the bundled schemas (graphql_schemas.rego).
+# Keys are not scoped per service, so the BSN fields of every schema count.
+# A rule covering a type with a BSN field covers that field too, and a rule
+# naming no regime binds under consent as well.
+
+_bsn_fields := {key | some keys in data.gbo.graphql_schemas.bsn_fields; some key in keys}
+
+_bsn_types := {split(key, ".")[0] | some key in _bsn_fields}
+
+_bsn_violations contains sprintf("%s: covers %s", [rid, key]) if {
+	some rid, m in gbo._rule_meta
+	m.regime != "pid"
+	some key in m.covers_fields
+	key in _bsn_fields
+}
+
+_bsn_violations contains sprintf("%s: covers type %s, which has a BSN field", [rid, t]) if {
+	some rid, m in gbo._rule_meta
+	m.regime != "pid"
+	some t in m.covers_types
+	t in _bsn_types
+}
+
+test_no_consent_rule_covers_a_bsn_field if {
+	violations := _bsn_violations
+	print("consent rules covering a BSN field:", violations)
+	count(violations) == 0
+}
+
+# Without BSN fields the check above would pass on anything.
+test_the_schemas_have_bsn_fields if {
+	{"IngeschrevenPersoon.bsn", "Ingezetene.bsn", "NietIngezetene.bsn"} == _bsn_fields
+}
+
+# The PID regime may cover the BSN: there the caller named the citizen.
+test_bsn_check_catches_a_consent_rule_covering_one if {
+	broken := {"test": {
+		"field": {"rule_id": "F", "regime": "consent", "services": {"bri"}, "covers_fields": {"Query.ingeschrevenPersoon", "IngeschrevenPersoon.bsn"}},
+		"type": {"rule_id": "T", "regime": "consent", "services": {"brp"}, "covers_types": {"Ingezetene"}, "covers_fields": set()},
+		"none": {"rule_id": "N", "services": {"brp"}, "covers_fields": {"NietIngezetene.bsn"}},
+		"pid": {"rule_id": "P", "regime": "pid", "services": {"brp"}, "covers_types": {"Ingezetene"}, "covers_fields": {"IngeschrevenPersoon.bsn"}},
+	}}
+	violations := _bsn_violations with data.gbo.rules as broken
+	violations == {
+		"F: covers IngeschrevenPersoon.bsn",
+		"T: covers type Ingezetene, which has a BSN field",
+		"N: covers NietIngezetene.bsn",
+	}
+}
+
 # ── Failed evidence gives the regime's own reason ────────────────────────
 
 test_pid_regime_without_a_subject_surfaces_pid_not_present if {
@@ -583,7 +682,7 @@ test_consent_regime_fields_keep_their_own_reasons if {
 		{"subject": {"attributes": {"outway_delegator_peer_id": "99999999900000000300"}}},
 	)
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as {}
+		with data.gbo.register.participants as {}
 	result.decision == false
 	"NO_APPLICABLE_RULE" in {d.code | some d in fx.denied(result)}
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
@@ -612,7 +711,7 @@ test_unverifiable_consent_surfaces_its_invalid_code if {
 }
 
 # ── Delegated calls through the engine ───────────────────────────────────
-# The mandate comes from the admission register (data.entities), never from
+# The mandate comes from the admission register (register.rego), never from
 # input. The rule tests use a ready-made pip.integrator; these test the wiring.
 
 _integrator := "99999999900000001100"
@@ -635,7 +734,7 @@ _delegated_input(integrator) := object.union(
 test_delegated_call_by_registered_integrator_allowed if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as _registered
+		with data.gbo.register.participants as _registered
 	result.decision == true
 	result.context.granted[0].rule == "DVT0001"
 }
@@ -643,7 +742,7 @@ test_delegated_call_by_registered_integrator_allowed if {
 test_delegated_call_by_unregistered_integrator_denied if {
 	result := gbo.response with input as _delegated_input("99999999900000001199")
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as _registered
+		with data.gbo.register.participants as _registered
 	result.decision == false
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
@@ -653,6 +752,7 @@ test_delegated_call_by_unregistered_integrator_denied if {
 test_delegated_call_without_admission_register_is_pip_unavailable if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
+		with data.gbo.register.participants as null
 	result.decision == false
 	fx.client(result) == {"code": "ACCESS_DENIED"}
 	fx.request_code(result) == {"code": "PIP_UNAVAILABLE"}
@@ -666,7 +766,7 @@ test_delegated_call_without_admission_register_is_pip_unavailable if {
 test_delegated_call_with_empty_admission_register_denied if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as {}
+		with data.gbo.register.participants as {}
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
 
@@ -677,13 +777,14 @@ test_direct_call_without_admission_register_allowed if {
 	result.decision == true
 }
 
-# A mandate in input is not one the policy pulled: dropped, like pip.consent.
+# A mandate in input is not one the policy read from the register: dropped,
+# like pip.consent.
 test_input_pip_integrator_is_not_trusted if {
 	forged := {"integrator": _registered[_integrator]}
 	req := object.union(_delegated_input(_integrator), {"context": {"pip": forged}})
 	result := gbo.response with input as req
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as {}
+		with data.gbo.register.participants as {}
 	result.decision == false
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
@@ -694,7 +795,7 @@ test_input_pip_register_state_is_not_trusted if {
 	req := object.union(_delegated_input(_integrator), {"context": {"pip": forged}})
 	result := gbo.response with input as req
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as _registered
+		with data.gbo.register.participants as _registered
 	result.decision == true
 }
 
@@ -703,7 +804,7 @@ test_input_pip_register_state_is_not_trusted if {
 test_delegated_call_without_consent_token_denied if {
 	req := object.union(fx.income(_integrator, "999991772", [2024], {}), {"subject": {"attributes": {"outway_delegator_peer_id": "99999999900000000300"}}})
 	result := gbo.response with input as req
-		with data.entities.dvtp_participant as _registered
+		with data.gbo.register.participants as _registered
 	result.decision == false
 }
 
@@ -714,21 +815,21 @@ _with_mandate(acts_for, active) := {_integrator: object.union(_registered[_integ
 test_delegated_call_for_an_unregistered_provider_denied if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as _with_mandate([{"peer_id": "99999999900000000999", "rules": ["DVT0001"]}], true)
+		with data.gbo.register.participants as _with_mandate([{"peer_id": "99999999900000000999", "rules": ["DVT0001"]}], true)
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
 
 test_delegated_call_for_an_unregistered_rule_denied if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as _with_mandate([{"peer_id": "99999999900000000300", "rules": ["LVG0001"]}], true)
+		with data.gbo.register.participants as _with_mandate([{"peer_id": "99999999900000000300", "rules": ["LVG0001"]}], true)
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
 
 test_delegated_call_from_a_suspended_integrator_denied if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
-		with data.entities.dvtp_participant as _with_mandate(_registered[_integrator].acts_for, false)
+		with data.gbo.register.participants as _with_mandate(_registered[_integrator].acts_for, false)
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
 
@@ -748,7 +849,7 @@ test_delegator_equal_to_caller_is_a_direct_call if {
 test_mandate_comes_after_the_rules_own_reasons if {
 	req := object.union(fx.income(_integrator, "999991772", [2024], {}), {"subject": {"attributes": {"outway_delegator_peer_id": fx.hv}}})
 	result := gbo.response with input as req
-		with data.entities.dvtp_participant as _registered
+		with data.gbo.register.participants as _registered
 	fx.field_codes(result) == {"ACTOR_NOT_ALLOWED"}
 	some d in fx.denied(result)
 	d.trace == [{"rule": "EUD0001", "code": "ACTOR_NOT_ALLOWED", "reasons": ["ACTOR_NOT_ALLOWED", "INTEGRATOR_NOT_REGISTERED"]}]
