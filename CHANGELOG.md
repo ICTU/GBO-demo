@@ -40,6 +40,13 @@ and this project adheres to
   valid and the block shows its reason. Off by default, with the revocation
   block: `CREDENTIAL_ISSUER_INTERNAL_URL`.
 
+- **Refused refresh tokens in the issuer's timeline** (#745): once a refresh
+  token is known, so is the session it would continue, so a refusal (another
+  wallet or DPoP key, a revoked offer, an expired deferral, a session that is
+  gone) becomes a `token_refused` event in that session, with its reason; the
+  portal shows it as "token geweigerd". An unknown refresh token belongs to no
+  session and stays out.
+
 - **Consent flow with a pushed authorization request** (#427, #648): a service
   provider pushes its consent request to the consent portal over FSC (RFC 9126),
   the citizen decides in the toestemmingsportaal, and the provider exchanges the

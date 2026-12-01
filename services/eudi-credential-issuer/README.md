@@ -102,9 +102,9 @@ at the provider and profile that handed it out.
   configured settings. The core only knows the `issuance.Settings` port; a real
   deployment uses the configured settings and leaves `democontrol` out.
 - A timeline of the wallet sessions, for the developer portal: the core hands
-  events to its `issuance.Events` port (session started, token issued,
-  credential issued, deferred or refused, notification), and `democontrol` keeps
-  those of the last 50 minutes in a schema of its own
+  events to its `issuance.Events` port (session started, token issued, a refused
+  refresh token, credential issued, deferred or refused, notification), and
+  `democontrol` keeps those of the last 50 minutes in a schema of its own
   (`ISSUER_DEMO_DATABASE_SCHEMA`, default `eudi_credential_issuer_demo`), in
   memory with `ISSUER_STORE=memory`. An event holds no attribute values, codes,
   tokens or holder keys: a session is named by a label derived from its id, a

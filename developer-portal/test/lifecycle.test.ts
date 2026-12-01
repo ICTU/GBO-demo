@@ -81,6 +81,13 @@ test('C1: an issuance says how many copies, keys and which batch size, and where
   )
 })
 
+test('a refused refresh says why, in the session it would continue', () => {
+  assert.equal(
+    describe(event(0, 'token_refused', 'a', { grant_type: 'refresh_token', error: 'invalid_grant', error_description: 'the deferral has expired' })),
+    'refresh token · invalid_grant: the deferral has expired',
+  )
+})
+
 test('review: times are compared as instants, not text; equal times keep their order', () => {
   // As text, 10:00:00.100Z sorts before 10:00:00Z.
   const events = [
