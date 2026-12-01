@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"consent-register/logbookreader"
+	"consent-register/refresh"
 	"consent-register/usageindex"
 	"consent-register/uses"
 
@@ -30,15 +32,17 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
-type ScopeEntry struct {
-	Bronhouder      string   `json:"bronhouder"`
-	ScopeID         string   `json:"scope_id"`
-	ConsentedFields []string `json:"consented_fields"`
-}
+// ScopeEntry is one source's part of a consent. It lives in the refresh core,
+// which signs it again.
+type ScopeEntry = refresh.ScopeEntry
 
 // Consent stores only the consent-portal-specific subject reference. The
 // encrypted values per party are accepted transiently while issuing the signed
 // consent token, but are never assigned to this persisted model.
+//
+// A consent given through the pushed authorization flow also keeps the
+// SHA-256 of its refresh token and the FSC peer of the client the token was
+// issued to (package refresh). Neither is part of any answer.
 type Consent struct {
 	ConsentID        string       `json:"consent_id"`
 	Status           string       `json:"status"`
@@ -49,6 +53,9 @@ type Consent struct {
 	UseCase          string       `json:"use_case"`
 	CreatedAt        time.Time    `json:"created_at"`
 	ValidUntil       time.Time    `json:"valid_until"`
+
+	RefreshTokenHash []byte `json:"-"`
+	ClientPeer       string `json:"-"`
 }
 
 // errNotRevocable is what ConsentStore.Revoke returns for a consent that is
@@ -93,6 +100,10 @@ type config struct {
 	SigningKeyID  string
 	TokenIssuer   string
 	TokenAudience string
+	// ProofLifetime bounds how long one consent proof is valid
+	// (CONSENT_PROOF_LIFETIME, a duration such as 5m). Zero, the default,
+	// means a proof is valid until its consent ends.
+	ProofLifetime time.Duration
 	// UsageIndexURL is the register Outway's grant link for the lookup
 	// service of the data usage index. Without it the register answers
 	// every uses request with the index-unavailable notice.
@@ -149,6 +160,15 @@ func loadConfig() (config, error) {
 	if cfg.Store == storePostgres && cfg.SigningKeyPath == "" {
 		return config{}, errors.New("CONSENT_SIGNING_KEY_PATH is required with a persistent consent store")
 	}
+	if value := os.Getenv("CONSENT_PROOF_LIFETIME"); value != "" {
+		lifetime, err := time.ParseDuration(value)
+		// A proof's exp is in whole seconds, so a shorter lifetime
+		// would give a proof that has expired when it is issued.
+		if err != nil || lifetime < 0 || (lifetime > 0 && lifetime < time.Second) {
+			return config{}, fmt.Errorf("CONSENT_PROOF_LIFETIME must be 0 or a duration of at least 1s such as 5m, not %q", value)
+		}
+		cfg.ProofLifetime = lifetime
+	}
 	return cfg, nil
 }
 
@@ -163,6 +183,8 @@ type Store struct {
 	mu          sync.RWMutex
 	consents    map[string]*Consent
 	polymorphic map[string]Polymorphic
+	// byRefreshToken maps the hex SHA-256 of a refresh token to its consent.
+	byRefreshToken map[string]string
 	// outbox holds LDV records awaiting delivery, alongside the consents so
 	// the two are written under one lock — this store's equivalent of the
 	// transaction the Postgres one uses.
@@ -194,6 +216,10 @@ type ConsentStore interface {
 	// consent, hence the function. A consent that is revoked already or has
 	// expired is left as it is, with no record: errNotRevocable.
 	Revoke(ctx context.Context, consentID string, now time.Time, record func(*Consent) ([]byte, error)) (*Consent, bool, error)
+
+	// ByRefreshToken returns the consent whose refresh token has this
+	// SHA-256, and whether there is one.
+	ByRefreshToken(ctx context.Context, tokenHash []byte) (*Consent, bool, error)
 
 	// AppendRecord stores a record with nothing to be atomic with — the
 	// operations that read rather than mutate.
@@ -232,7 +258,11 @@ type OutboxEntry struct {
 }
 
 func NewStore() *Store {
-	return &Store{consents: make(map[string]*Consent), polymorphic: make(map[string]Polymorphic)}
+	return &Store{
+		consents:       make(map[string]*Consent),
+		polymorphic:    make(map[string]Polymorphic),
+		byRefreshToken: make(map[string]string),
+	}
 }
 
 func (s *Store) PolymorphicFor(_ context.Context, subjectRef string) (Polymorphic, bool, error) {
@@ -258,6 +288,9 @@ func (s *Store) Create(_ context.Context, consent *Consent, record []byte) error
 	// One lock covers both, which is this store's equivalent of the
 	// transaction the Postgres one uses.
 	s.consents[consent.ConsentID] = consent
+	if len(consent.RefreshTokenHash) > 0 {
+		s.byRefreshToken[hex.EncodeToString(consent.RefreshTokenHash)] = consent.ConsentID
+	}
 	s.appendLocked(record)
 
 	return nil
@@ -370,6 +403,18 @@ func (s *Store) Revoke(_ context.Context, consentID string, now time.Time, recor
 	return consent, true, nil
 }
 
+// ByRefreshToken returns a copy of the consent a refresh token belongs to.
+func (s *Store) ByRefreshToken(_ context.Context, tokenHash []byte) (*Consent, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	consent, ok := s.consents[s.byRefreshToken[hex.EncodeToString(tokenHash)]]
+	if !ok {
+		return nil, false, nil
+	}
+	copied := *consent
+	return &copied, true, nil
+}
+
 func corsHeaders(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
@@ -447,6 +492,9 @@ func newMux(store ConsentStore, issuer *ConsentIssuer, logbook *registerLogbook,
 
 	mux.HandleFunc("/subjects/", handlePolymorphic(store))
 
+	mux.HandleFunc("/proofs/refresh/check", handleRefreshCheck(store))
+	mux.HandleFunc("/proofs/refresh", handleRefreshSign(store, issuer, logbook))
+
 	return mux
 }
 
@@ -517,7 +565,12 @@ func handleConsents(store ConsentStore, issuer *ConsentIssuer, logbook *register
 	}
 }
 
-// createConsent records a consent and issues its proof: POST /consents.
+// createConsent records a consent and issues its first proof: POST /consents.
+//
+// When the request names the FSC peer of the client (client_peer, the pushed
+// authorization flow), the answer also carries a refresh token for that peer,
+// and the consent keeps the token's SHA-256 and the peer. The encrypted values
+// are signed into the proof and kept nowhere, with or without a client peer.
 func createConsent(w http.ResponseWriter, r *http.Request, store ConsentStore, issuer *ConsentIssuer, logbook *registerLogbook, start time.Time) {
 	var req struct {
 		EncryptedSubject map[string]EncryptedSubject `json:"encrypted_subject"`
@@ -527,6 +580,9 @@ func createConsent(w http.ResponseWriter, r *http.Request, store ConsentStore, i
 		ScopeEntries     []ScopeEntry                `json:"scope_entries"`
 		UseCase          string                      `json:"use_case"`
 		ValiditySeconds  int                         `json:"validity_seconds"` // optional; consent lifetime
+		// ClientPeer is the FSC peer the refresh token is bound to: the
+		// client that pushed the request and redeems the code. Optional.
+		ClientPeer string `json:"client_peer"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -542,6 +598,10 @@ func createConsent(w http.ResponseWriter, r *http.Request, store ConsentStore, i
 	}
 	if req.DienstverlenrOIN == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "dienstverlener_oin is required"})
+		return
+	}
+	if req.ClientPeer != "" && !fscPeerIDPattern.MatchString(req.ClientPeer) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "client_peer is not an FSC peer ID of 20 characters"})
 		return
 	}
 	validity := req.ValiditySeconds
@@ -572,7 +632,19 @@ func createConsent(w http.ResponseWriter, r *http.Request, store ConsentStore, i
 		CreatedAt:        now,
 		ValidUntil:       now.Add(time.Duration(validity) * time.Second),
 	}
-	consentToken, err := issuer.Sign(*c, req.EncryptedSubject)
+	var refreshToken string
+	if req.ClientPeer != "" {
+		token, hash, err := refresh.NewToken()
+		if err != nil {
+			slog.Error("issue refresh token", "consent_id", c.ConsentID, "err", err.Error())
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not issue refresh token"})
+			return
+		}
+		refreshToken = token
+		c.RefreshTokenHash = hash
+		c.ClientPeer = req.ClientPeer
+	}
+	consentToken, expiresAt, err := issuer.Sign(*c, req.EncryptedSubject)
 	if err != nil {
 		slog.Error("sign consent token", "consent_id", c.ConsentID, "err", err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not issue consent token"})
@@ -607,7 +679,10 @@ func createConsent(w http.ResponseWriter, r *http.Request, store ConsentStore, i
 	writeJSON(w, http.StatusCreated, struct {
 		*Consent
 		ConsentToken string `json:"consent_token"`
-	}{Consent: c, ConsentToken: consentToken})
+		// ExpiresAt is the exp of the proof, so a caller need not parse it.
+		ExpiresAt    time.Time `json:"expires_at"`
+		RefreshToken string    `json:"refresh_token,omitempty"`
+	}{Consent: c, ConsentToken: consentToken, ExpiresAt: expiresAt, RefreshToken: refreshToken})
 }
 
 // handleConsentByID serves a single consent: its detail and its revocation.

@@ -248,6 +248,50 @@ Het token bevat de bindings waarop de PDP later beslist:
   kortlevend proof), maar niet erna. De PDP weigert een proof met `exp` na
   `valid_until` met `CONSENT_CONTEXT_INVALID`.
 
+### Looptijd van het token en vernieuwen
+
+`valid_until` is het einde van de toestemming. `exp` is het einde van dit ene
+token: het vroegste van nu plus `CONSENT_PROOF_LIFETIME` (een duration zoals
+`5m`) en `valid_until`. Zonder `CONSENT_PROOF_LIFETIME`, zoals nu in de demo, is
+`exp` gelijk aan `valid_until`. Het register geeft `exp` ook als `expires_at`
+terug, zodat de aanroeper het token niet hoeft te parsen.
+
+Noemt `POST /consents` een `client_peer` (de FSC-peer van de client die het
+pushed request deed), dan geeft het register ook een refresh token: 32
+willekeurige bytes, base64url. Het register bewaart daarvan alleen de SHA-256,
+met de peer. Versleutelde waarden bewaart het ook dan niet. Een refresh gaat
+daarom in twee stappen, elk via een intern endpoint van het register:
+
+1. `POST /proofs/refresh/check` (`refresh_token`, `client_peer` en optioneel
+   `scope`): het register controleert of het token bekend is, of het bij die
+   peer hoort, of de toestemming `ACTIVE` is en of `valid_until` nog niet
+   voorbij is. Het antwoord is de toestemming zonder waarden: `consent_id`,
+   `subject_ref`, `dienstverlener_oin`, `scopes` en `scope_entries`.
+2. `POST /proofs/refresh`, met dezelfde velden plus `encrypted_subject` in de
+   vorm van `POST /consents`: de waarden die BSNk voor deze refresh opnieuw
+   maakte. Het register controleert token en toestemming opnieuw, ondertekent
+   een nieuw token voor dezelfde toestemming over die waarden, met een nieuwe
+   `jti`, en vergeet de waarden weer, net als bij `POST /consents`.
+
+Het refresh token wordt niet geroteerd: één token per toestemming, gebonden aan
+de peer, herbruikbaar tot `valid_until`. Beide stappen weigeren een onbekend
+token, een andere peer, een ingetrokken en een verlopen toestemming met
+`invalid_grant`, een `scope` die niet de hele toestemming is met
+`invalid_scope`, en een verzoek zonder token of peer met `invalid_request`; stap
+2 ook ontbrekende of onvolledige waarden. Elk nieuw token is een verwerking
+`gbo-toestemmingsbewijs-vernieuwen` voor de client; lukt het vastleggen niet,
+dan geeft het register geen token (`server_error`). De controle in stap 1 legt
+niets vast: de refresh wordt één keer vastgelegd, bij het ondertekenen. Het
+token endpoint van het portaal biedt de refresh grant nog niet aan; de directe
+developer-API geeft geen `client_peer` mee en krijgt dus geen refresh token.
+
+Intrekken werkt al bij de eerstvolgende vraag, omdat de PDP de status bij elke
+vraag ophaalt; die controle blijft ook met korte tokens nodig.
+
+Demo shortcut: beide endpoints zijn, net als `POST /consents`, zonder
+authenticatie bereikbaar op het `backend`-netwerk; een echte uitrol beperkt ze
+tot de portal-backend.
+
 De bestaande API-veldnaam `dienstverlener_oin` bevat in deze flow de FSC Peer ID
 waarmee de PDP de token aan `subject.id` bindt, of, als een integrator namens de
 dienstverlener verbindt, aan de delegator uit de FSC-verbinding (zie
