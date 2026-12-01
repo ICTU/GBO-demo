@@ -69,5 +69,6 @@ by the uploaded image. -->
 - [ ] `npx tsc --noEmit` passes for touched frontends
 - [ ] `make check-safety` passes
 - [ ] `make demo` still runs end-to-end
-- [ ] `conformance/` matrices updated if the implemented part of a standard changed
+- [ ] `conformance/` matrices updated if the implemented part of a standard
+      changed
 - [ ] README / docs updated if behaviour visible to users changed
