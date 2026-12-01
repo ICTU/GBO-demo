@@ -20,8 +20,8 @@ type Portal struct {
 	Watch       Observer // process-lifetime watchers; nil is fine
 	Logbook     Logbook  // Logboek Dataverwerkingen; nil means not in an LDV chain
 	// Sources are the parties a consent's token carries encrypted values for.
-	// BSNk makes those values only while the citizen is present, so every
-	// source that will answer must be known here, when consent is given.
+	// BSNk makes those values when consent is given, and again at each
+	// refresh of the consent's proof.
 	Sources []Party
 	// AuthorisationListMaxAge is how long the portal uses its copy of BSNk's
 	// BSN authorisation list before reading it again. Zero reads it for every
@@ -110,17 +110,25 @@ type GiveInput struct {
 	// who asks, the purpose, the data and the validity. Without it the
 	// consent is refused with ReasonConfirmationMissing.
 	InformationConfirmed bool
+	// ClientPeer is the FSC peer a refresh token is bound to: the client of
+	// a pushed request. Empty gives no refresh token.
+	ClientPeer PeerID
 }
 
-// Granted is the result of a successful grant.
+// Granted is the result of a successful grant: the consent, its first
+// proof and that proof's exp, and the refresh token when the grant named a
+// client peer.
 type Granted struct {
-	ConsentID    string
-	ConsentToken string
+	ConsentID      string
+	ConsentToken   string
+	TokenExpiresAt time.Time
+	RefreshToken   string
 }
 
 // GiveConsent derives the portal's own reference to the citizen, has BSNk
 // make encrypted values for each source, then asks the consent register to
-// persist the reference and sign the values into the consent token. Every
+// persist the reference and sign the values into the consent token. With a
+// client peer the register also gives a refresh token for that peer. Every
 // source gets a pseudonym; a source on BSNk's BSN authorisation list also gets
 // an identity.
 //
@@ -214,13 +222,19 @@ func (p *Portal) GiveConsent(ctx context.Context, citizen BSN, in GiveInput) (Gr
 		ScopeEntries:      in.ScopeEntries,
 		UseCase:           strings.TrimSpace(in.UseCase),
 		ValiditySeconds:   in.ValiditySeconds,
+		ClientPeer:        in.ClientPeer,
 	})
 	if err != nil {
 		return Granted{}, fmt.Errorf("create consent: %w", err)
 	}
 	emit("consent_granted", "consent-register", map[string]any{"consent_id": rec.ID})
 
-	return Granted{ConsentID: rec.ID, ConsentToken: rec.Token}, nil
+	return Granted{
+		ConsentID:      rec.ID,
+		ConsentToken:   rec.Token,
+		TokenExpiresAt: rec.TokenExpiresAt,
+		RefreshToken:   rec.RefreshToken,
+	}, nil
 }
 
 // encrypt has BSNk make what the token carries for each source: a pseudonym

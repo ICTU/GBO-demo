@@ -201,6 +201,9 @@ func (p *Portal) Decide(ctx context.Context, citizen BSN, requestURI string, dec
 		ValiditySeconds:      max(1, int(validity.Seconds())),
 		UseCase:              verified.Purpose,
 		InformationConfirmed: true, // checked above
+		// The refresh token is bound to the peer that pushed the request,
+		// which is also the only one that can exchange the code.
+		ClientPeer: verified.Provider,
 	})
 	if err == nil {
 		// Once the consent is given, issuing its code cannot fail: the store
