@@ -63,6 +63,17 @@ func ValidateBatchSize(n int) error {
 	return nil
 }
 
+// ValidatePolicyWithin checks that a reuse policy's batch size stays within
+// its provider's: the provider's batch size is what batch_credential_issuance
+// tells the wallets that read no policy, so a larger policy would have the
+// metadata advertise less than the issuer accepts for that type.
+func ValidatePolicyWithin(providerBatchSize int, p ReusePolicy) error {
+	if p.BatchSize > providerBatchSize {
+		return fmt.Errorf("the batch size of the reuse policy (%d) exceeds the provider's (%d); raise the provider's first", p.BatchSize, providerBatchSize)
+	}
+	return nil
+}
+
 // Settings supplies the batch settings in force. The issuer asks on every
 // metadata and credential request, so a change applies from the next
 // request on; credentials already issued are not affected.
@@ -98,6 +109,23 @@ func (s *Service) reusePolicy(p Profile, c CredentialConfiguration, toNLWallet b
 		return ReusePolicy{}, false
 	}
 	return s.cfg.Settings.ReusePolicy(c.ID)
+}
+
+// advertisedBatchSize is what batch_credential_issuance says for prov on
+// p: the provider's batch size, or a larger one of a reuse policy p
+// publishes, so the metadata never says the issuer issues no batch while a
+// policy prescribes one (OpenID4VCI 1.0 section 12.2.4).
+func (s *Service) advertisedBatchSize(prov *provider, p Profile) int {
+	n := s.cfg.Settings.BatchSize(prov.Name)
+	for _, c := range s.cfg.Configurations {
+		if c.Provider != prov.Name {
+			continue
+		}
+		if policy, ok := s.reusePolicy(p, c, false); ok && policy.BatchSize > n {
+			n = policy.BatchSize
+		}
+	}
+	return n
 }
 
 // batchSize is the batch size in force for c on p: that of its reuse
