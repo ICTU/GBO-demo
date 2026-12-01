@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents } from '../api/devClient'
 import {
-  copyOrigin, describe, describeRP, kindLabel, originChain, sessionChains, wholeNumber,
+  byTime, copyOrigin, describe, describeRP, kindLabel, nextRPEvents, originChain, sessionChains, wholeNumber,
   type ConfigurationSettings, type LifecycleEvent, type LifecycleSettings, type ProviderSettings, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
 import TestRelyingPartyForm from './TestRelyingPartyForm'
@@ -63,6 +63,9 @@ export default function CredentialLifecyclePanel() {
   const [live, setLive] = useState(true)
   const [rpCatalog, setRPCatalog] = useState<RPCatalog>({ enabled: false })
   const [rpEvents, setRPEvents] = useState<RPEvent[]>([])
+  const [rpError, setRPError] = useState('')
+  // The presentations known so far, for a poll that fails.
+  const rpEventsRef = useRef<RPEvent[]>([])
 
   const reloadSettings = useCallback(async () => {
     const loaded = await loadLifecycleSettings()
@@ -76,8 +79,10 @@ export default function CredentialLifecyclePanel() {
 
   const reloadEvents = useCallback(async () => {
     setEvents(await loadLifecycleEvents())
-    const presented = await loadRPEvents()
-    setRPEvents(Array.isArray(presented) ? presented : [])
+    const next = nextRPEvents(rpEventsRef.current, await loadRPEvents())
+    rpEventsRef.current = next.events
+    setRPEvents(next.events)
+    setRPError(next.error)
   }, [])
 
   useEffect(() => {
@@ -291,6 +296,11 @@ export default function CredentialLifecyclePanel() {
         {rpCatalog.enabled && (
           <>
             <strong style={{ fontSize: 13 }}>Presentaties aan de testpartijen</strong>
+            {rpError && (
+              <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>
+                Presentaties niet bijgewerkt: {rpError} Wat hieronder staat, is de laatst bekende stand.
+              </div>
+            )}
             {rpEvents.length === 0 ? (
               <div className="empty" style={{ padding: 12 }}>Nog geen presentaties. Vraag er een met het formulier hierboven.</div>
             ) : (
@@ -321,6 +331,6 @@ export default function CredentialLifecyclePanel() {
     for (const e of rpEvents) {
       if (e.kind === 'presented' && originChain(copyOrigin(chains, e, vctOf)) === chain) rows.push({ at: e.at, rp: e })
     }
-    return rows.sort((a, b) => a.at.localeCompare(b.at))
+    return rows.sort((a, b) => byTime(a.at, b.at))
   }
 }

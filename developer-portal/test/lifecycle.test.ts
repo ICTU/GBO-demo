@@ -197,3 +197,20 @@ test('review: times are compared as instants, not text; equal times keep their o
   assert.deepEqual(chains[0].sessions, ['a', 'a2'])
   assert.deepEqual(chains[0].events.map((e) => e.kind), ['session_started', 'credential_issued', 'token_issued'])
 })
+
+test('review: a presentation finds its issuance by instant, also when the texts sort the other way', async () => {
+  const { copyOrigin, sessionChains } = await import('../src/lib/lifecycle.ts')
+  const chains = sessionChains([
+    { at: '2026-11-25T10:00:00Z', kind: 'credential_issued', provider: 'p', profile: 'eudi', session: 's', configuration: 'pid', key_fingerprints: ['k1'] },
+  ])
+  const presented = { at: '2026-11-25T10:00:00.100Z', configuration: 'pid', vct: 'urn:pid', key_fingerprint: 'k1' }
+  const origin = copyOrigin(chains, presented)
+  assert.ok(origin && 'chain' in origin && origin.copy === 1)
+})
+
+test('review: a failed poll keeps the presentations known so far and says so', async () => {
+  const { nextRPEvents } = await import('../src/lib/lifecycle.ts')
+  const known = [{ at: at(1), kind: 'presented', session: 'r1', relying_party: 'a', relying_party_name: 'A', configuration: 'pid', vct: 'v', claims: ['bsn'] }]
+  assert.deepEqual(nextRPEvents(known, { error: 'De portal-backend is niet bereikbaar.' }), { events: known, error: 'De portal-backend is niet bereikbaar.' })
+  assert.deepEqual(nextRPEvents(known, []), { events: [], error: '' })
+})

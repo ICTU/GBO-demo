@@ -280,7 +280,7 @@ export function copyOrigin(
   for (const chain of chains) {
     for (const e of chain.events) {
       const i = (e.key_fingerprints ?? []).indexOf(fp)
-      if (e.kind === 'credential_issued' && i >= 0 && sameType(e.configuration) && e.at <= presented.at) {
+      if (e.kind === 'credential_issued' && i >= 0 && sameType(e.configuration) && byTime(e.at, presented.at) <= 0) {
         found.push({ chain, copy: i + 1, of: e.key_fingerprints!.length })
       }
     }
@@ -322,6 +322,13 @@ export function requestState(req: { session: string; expires_at: string }, event
   if (event) return { state: 'answered', event }
   if (now.getTime() >= new Date(req.expires_at).getTime()) return { state: 'expired' }
   return { state: 'open' }
+}
+
+/** The presentations after a poll: a failed poll keeps those known so
+    far, so an answered request does not show its QR code again, and says
+    why it failed. */
+export function nextRPEvents(known: RPEvent[], answer: RPEvent[] | { error: string }): { events: RPEvent[]; error: string } {
+  return Array.isArray(answer) ? { events: answer, error: '' } : { events: known, error: answer.error }
 }
 
 /** The claim paths as the form shows them. */
