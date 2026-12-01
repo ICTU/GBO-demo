@@ -166,3 +166,32 @@ func TestInvalidSettingsAreRefused(t *testing.T) {
 func handler(o *democontrol.Overrides) http.Handler {
 	return democontrol.Handler(o, democontrol.NewEventLog(&democontrol.MemoryEvents{}, time.Now, slog.Default()))
 }
+
+// A policy's batch size stays within its provider's, so the issuer never
+// advertises a smaller batch than a policy prescribes: a larger policy is
+// refused, and so is a provider batch below an existing policy.
+func TestPolicyWithinProviderBatch(t *testing.T) {
+	o := newOverrides()
+	h := handler(o)
+	policy := func(batch string) string {
+		return `{"reuse_policy":{"method":"once_only","batch_size":` + batch + `,"reissue_trigger_unused":1}}`
+	}
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024", policy("5")); status != http.StatusBadRequest || body["error"] != "invalid_setting" {
+		t.Errorf("a policy of 5 over a provider of 4: %d %v, want invalid_setting", status, body)
+	}
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024", policy("3")); status != http.StatusOK {
+		t.Fatalf("a policy of 3: %d %v", status, body)
+	}
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/providers/tax", `{"batch_size":2}`); status != http.StatusBadRequest || body["error"] != "invalid_setting" {
+		t.Errorf("provider 2 under a policy of 3: %d %v, want invalid_setting", status, body)
+	}
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/providers/tax", `{"batch_size":6}`); status != http.StatusOK {
+		t.Fatalf("provider 6: %d %v", status, body)
+	}
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024", policy("5")); status != http.StatusOK {
+		t.Errorf("a policy of 5 under a provider of 6: %d %v", status, body)
+	}
+	if o.BatchSize("tax") != 6 {
+		t.Errorf("provider batch %d, want 6", o.BatchSize("tax"))
+	}
+}

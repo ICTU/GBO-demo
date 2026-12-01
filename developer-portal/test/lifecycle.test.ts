@@ -87,3 +87,16 @@ test('a refused refresh says why, in the session it would continue', () => {
     'refresh token · invalid_grant: the deferral has expired',
   )
 })
+
+test('review: times are compared as instants, not text; equal times keep their order', () => {
+  // As text, 10:00:00.100Z sorts before 10:00:00Z.
+  const events = [
+    { at: '2026-11-25T10:00:00Z', kind: 'session_started', provider: 'p', profile: 'eudi', session: 'a' },
+    { at: '2026-11-25T10:00:00.100Z', kind: 'token_issued', provider: 'p', profile: 'eudi', session: 'a2', previous_session: 'a', grant_type: 'refresh_token' },
+    { at: '2026-11-25T10:00:00Z', kind: 'credential_issued', provider: 'p', profile: 'eudi', session: 'a' },
+  ]
+  const chains = sessionChains(events)
+  assert.equal(chains.length, 1)
+  assert.deepEqual(chains[0].sessions, ['a', 'a2'])
+  assert.deepEqual(chains[0].events.map((e) => e.kind), ['session_started', 'credential_issued', 'token_issued'])
+})
