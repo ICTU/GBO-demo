@@ -16,10 +16,11 @@ test_fields_are_every_mapper_record if {
 
 # ── Where an argument's value comes from ────────────────────────────────
 
-test_from_variable_only_for_a_supplied_variable if {
-	lib.from_variable({"args": {"bsn": fx.variable("bsn", "consent:identity")}}, "bsn")
-	not lib.from_variable({"args": {"bsn": fx.literal("consent:identity")}}, "bsn")
-	not lib.from_variable({"args": {"bsn": {"value": "consent:identity", "origin": "default:bsn"}}}, "bsn")
-	not lib.from_variable({"args": {"bsn": fx.schema_default("consent:identity")}}, "bsn")
-	not lib.from_variable({"args": {}}, "bsn")
+test_from_subject_variable_only_for_a_supplied_subject_variable if {
+	lib.from_subject_variable({"args": {"bsn": fx.variable("bsn", "consent:identity")}}, "bsn")
+	not lib.from_subject_variable({"args": {"bsn": fx.variable("x", "consent:identity")}}, "bsn")
+	not lib.from_subject_variable({"args": {"bsn": fx.literal("consent:identity")}}, "bsn")
+	not lib.from_subject_variable({"args": {"bsn": {"value": "consent:identity", "origin": "default:bsn"}}}, "bsn")
+	not lib.from_subject_variable({"args": {"bsn": fx.schema_default("consent:identity")}}, "bsn")
+	not lib.from_subject_variable({"args": {}}, "bsn")
 }

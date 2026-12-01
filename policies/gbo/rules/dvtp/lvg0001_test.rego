@@ -62,6 +62,13 @@ test_deny_placeholder_in_the_query_text if {
 	_reasons(req, _consent) == {"CONSTRAINT_MISMATCH"}
 }
 
+# Nor in a variable the sidecar does not fill in, vbo(bsn: $x, ...).
+test_deny_placeholder_in_another_variable if {
+	vbo := object.union(fx.vbo("consent:identity"), {"args": {"bsn": fx.variable("x", "consent:identity")}})
+	req := fx.request(_ir, "lvg", [vbo, fx.ownership_fields("consent:identity")[1]], fx.headers)
+	_reasons(req, _consent) == {"CONSTRAINT_MISMATCH"}
+}
+
 test_deny_withdrawn_consent if {
 	_reasons(_ownership, object.union(_consent, {"withdrawn": true})) == {"CONSENT_WITHDRAWN"}
 }

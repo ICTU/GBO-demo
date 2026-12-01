@@ -154,6 +154,12 @@ test_deny_placeholder_in_the_query_text if {
 	_reasons_on(_person(fx.literal("consent:identity")), _consent, 0) == {"CONSTRAINT_MISMATCH"}
 }
 
+# Nor in a variable the sidecar does not fill in, ingeschrevenPersoon(bsn: $x):
+# it replaces only the subject variables (bsn).
+test_deny_placeholder_in_another_variable if {
+	_reasons_on(_person(fx.variable("x", "consent:identity")), _consent, 0) == {"CONSTRAINT_MISMATCH"}
+}
+
 # Nor as the default of the operation's variable, query($bsn: BSN! =
 # "consent:identity"): a variable the request did not supply is not in its
 # variables either.
