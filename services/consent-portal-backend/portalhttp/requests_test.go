@@ -96,6 +96,14 @@ func (f *fakeRegister) KeepPolymorphic(context.Context, consent.SubjectRef, cons
 	return nil
 }
 
+func (f *fakeRegister) CheckRefresh(context.Context, string, consent.PeerID, []string) (consent.RefreshGrant, error) {
+	return consent.RefreshGrant{}, consent.ErrInvalidGrant
+}
+
+func (f *fakeRegister) SignRefresh(context.Context, string, consent.PeerID, []string, []consent.EncryptedSubject) (consent.Proof, error) {
+	return consent.Proof{}, consent.ErrInvalidGrant
+}
+
 func (f *fakeRegister) consents() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
