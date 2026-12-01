@@ -89,10 +89,11 @@
       "id": "gbo-bsn-pseudonimisering",
       "version": "v1",
       "name": "Pseudonimiseren van het BSN bij toestemmingsintake",
-      "doel": "Het omzetten van het BSN van de ingelogde burger naar een versleuteld pseudoniem per bron, een versleutelde identiteit per bron op de Autorisatielijst BSN en een losse portaalgebonden subjectverwijzing, zodat het BSN de voorziening niet verlaat en het toestemmingsregister geen BSN vastlegt.",
+      "doel": "Het omzetten van het BSN van de ingelogde burger naar een versleuteld pseudoniem per bron, een versleutelde identiteit per bron op de Autorisatielijst BSN en een losse portaalgebonden subjectverwijzing, zodat het BSN de voorziening niet verlaat en het toestemmingsregister geen BSN vastlegt. Bij het vernieuwen van het bewijs van een lopende toestemming maakt het portaal de versleutelde waarden per bron opnieuw uit de bewaarde polymorfe waarden, zonder BSN.",
       "grondslag": "Noodzakelijk voor de uitvoering van de voorziening; privacy by design.",
       "categorieen_betrokkenen": [
-        "Burgers die inloggen op het toestemmingsportaal"
+        "Burgers die inloggen op het toestemmingsportaal",
+        "Burgers met een lopende toestemming waarvan het bewijs wordt vernieuwd"
       ],
       "categorieen_persoonsgegevens": [
         "Burgerservicenummer",

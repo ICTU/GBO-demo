@@ -221,14 +221,14 @@ Hypotheek-BV's, for `logboek-afnemer`
 GBO's own, for `logboek-toestemming`
 ([`verwerkingsactiviteiten-toestemming.json`](config/verwerkingsactiviteiten-toestemming.json)):
 
-| reference                              | Dataverwerking                                                                                                                                                             | logged by                |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `gbo-bsn-pseudonimisering/v1`          | BSN → the portal's own reference (an HMAC), and at consent intake an encrypted pseudonym per source, plus an encrypted identity for a source on the BSN authorisation list | `consent-portal-backend` |
-| `gbo-toestemming-verlenen/v1`          | recording a consent                                                                                                                                                        | `consent-register`       |
-| `gbo-toestemming-intrekken/v1`         | revoking a consent                                                                                                                                                         | `consent-register`       |
-| `gbo-toestemming-status/v1`            | confirming a consent's status to the PDP                                                                                                                                   | `consent-register`       |
-| `gbo-toestemming-inzage/v1`            | showing a citizen their own consents                                                                                                                                       | `consent-register`       |
-| `gbo-toestemmingsbewijs-vernieuwen/v1` | signing a new proof of a running consent on a refresh, over values the portal had made again, for the client that refreshed                                                | `consent-register`       |
+| reference                              | Dataverwerking                                                                                                                                                                                                    | logged by                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `gbo-bsn-pseudonimisering/v1`          | BSN → the portal's own reference (an HMAC), and at consent intake and at each refresh of a consent proof an encrypted pseudonym per source, plus an encrypted identity for a source on the BSN authorisation list | `consent-portal-backend` |
+| `gbo-toestemming-verlenen/v1`          | recording a consent                                                                                                                                                                                               | `consent-register`       |
+| `gbo-toestemming-intrekken/v1`         | revoking a consent                                                                                                                                                                                                | `consent-register`       |
+| `gbo-toestemming-status/v1`            | confirming a consent's status to the PDP                                                                                                                                                                          | `consent-register`       |
+| `gbo-toestemming-inzage/v1`            | showing a citizen their own consents                                                                                                                                                                              | `consent-register`       |
+| `gbo-toestemmingsbewijs-vernieuwen/v1` | signing a new proof of a running consent on a refresh, over values the portal had made again, for the client that refreshed                                                                                       | `consent-register`       |
 
 And for `logboek-eudi-adapter`
 ([`verwerkingsactiviteiten-eudi-adapter.json`](config/verwerkingsactiviteiten-eudi-adapter.json)):

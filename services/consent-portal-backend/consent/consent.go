@@ -114,6 +114,10 @@ type Draft struct {
 	ScopeEntries      []ScopeEntry
 	UseCase           string
 	ValiditySeconds   int
+	// ClientPeer is the FSC peer of the client that pushed the request and
+	// will exchange the code. When set, the register binds a refresh token
+	// to it. Empty for the direct developer API, which gets none.
+	ClientPeer PeerID
 }
 
 // Record is a register record as the core understands it: the few fields the
@@ -149,10 +153,15 @@ type Record struct {
 	ID         string
 	SubjectRef SubjectRef
 	Token      string
-	Status     string    // as reported by the register, e.g. "ACTIVE"/"REVOKED"
-	ValidUntil time.Time // zero value means no expiry
-	Raw        map[string]any
-	Effective  Status
+	// TokenExpiresAt is the exp of Token, and RefreshToken the token a
+	// client refreshes it with. Only Create fills them, and RefreshToken
+	// only for a draft with a ClientPeer.
+	TokenExpiresAt time.Time
+	RefreshToken   string
+	Status         string    // as reported by the register, e.g. "ACTIVE"/"REVOKED"
+	ValidUntil     time.Time // zero value means no expiry
+	Raw            map[string]any
+	Effective      Status
 }
 
 // EffectiveStatus is the rule the citizen-facing UI depends on: a consent is

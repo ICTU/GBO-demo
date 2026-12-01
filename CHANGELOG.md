@@ -21,8 +21,21 @@ and this project adheres to
   any encrypted value, and `POST /proofs/refresh` signs a new proof over the
   encrypted values the portal had BSNk make again, which the register does not
   keep. The refresh token is not rotated and stays usable until `valid_until`.
-  Each signed refresh is logged as `gbo-toestemmingsbewijs-vernieuwen`. The
-  portal's token endpoint does not offer the refresh grant yet.
+  Each signed refresh is logged as `gbo-toestemmingsbewijs-vernieuwen`.
+
+- **Refresh grant on the consent portal's token endpoint** (#647). A decision in
+  the pushed authorization flow names the client's FSC peer, so the register
+  gives a refresh token bound to it. `POST /token` now answers the code exchange
+  with `expires_in` and `refresh_token`, and accepts `grant_type=refresh_token`
+  from the same FSC peer. The portal has the register check the token, has BSNk
+  make the encrypted values for the sources again from the kept polymorphic
+  values (with the current BSN authorisation list and key versions), logs that
+  as `gbo-bsn-pseudonimisering` with reason `toestemmingsbewijs-vernieuwen`, and
+  has the register sign a new consent token over them. The answer has
+  `expires_in` and no new refresh token (it is not rotated). A revoked or ended
+  consent, an unknown token or another peer gives `invalid_grant`, a scope that
+  is not the whole consent `invalid_scope`, both without a call to BSNk; BSNk or
+  the register not answering gives `server_error`.
 
 - **Batch size per source and per attestation type** (#745): the own credential
   issuer publishes `batch_credential_issuance` per provider and, per credential
