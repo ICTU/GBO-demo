@@ -2,8 +2,10 @@
 // provider pushes its request to the consent portal over FSC (RFC 9126),
 // sends the browser to the portal with only its client_id and the
 // request_uri, and exchanges the code the browser brings back, with its PKCE
-// verifier (RFC 7636), for the consent token. The token stays in the
-// provider's session; it is never part of an answer to the browser.
+// verifier (RFC 7636), for the consent token and its refresh token. The tokens
+// stay in the provider's session; they are never part of an answer to the
+// browser. Shortly before the consent token expires, the next use of it first
+// gets a new one with the refresh token (RFC 6749 §6).
 //
 // Like package consumer, this package imports no transport library.
 package consentrequest
@@ -18,7 +20,15 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
+
+// DefaultRefreshMargin is how long before its expiry a consent token is
+// refreshed when RefreshMargin is not set: well above the 30 seconds of
+// clock skew the source's PDP allows, so that a token on its way to the
+// source is not refused as expired, and well below a proof lifetime of
+// minutes, so that a session refreshes about once per lifetime.
+const DefaultRefreshMargin = time.Minute
 
 // Requester asks consent on behalf of one provider. ClientID is the
 // provider's own FSC Peer ID and RedirectURI its registered return location;
@@ -29,6 +39,11 @@ type Requester struct {
 	PortalURL   string
 	Portal      Portal
 	Sessions    Sessions
+	// RefreshMargin is how long before its expiry a consent token is
+	// refreshed; DefaultRefreshMargin when zero.
+	RefreshMargin time.Duration
+	// Now is time.Now when nil; injected by tests.
+	Now func() time.Time
 }
 
 // Request is what the provider asks consent for. ValidUntil is optional.
@@ -84,6 +99,13 @@ var (
 	ErrNoPendingRequest = errors.New("no consent request is pending in this session")
 	// ErrStateMismatch: the return belongs to another request.
 	ErrStateMismatch = errors.New("the state does not match the pending request")
+	// ErrConsentEnded: the portal refused to refresh the session's consent
+	// token (invalid_grant: the consent was revoked or has ended). The
+	// consent is gone from the session; the citizen has to consent again.
+	ErrConsentEnded = errors.New("the consent has ended")
+	// ErrRefreshFailed: the consent token has expired and the portal gave no
+	// new one. The consent stays in the session for the next try.
+	ErrRefreshFailed = errors.New("the consent token expired and could not be refreshed")
 )
 
 // Start pushes the request and records it in the session, a new one when
@@ -168,7 +190,7 @@ func (r *Requester) Complete(ctx context.Context, sessionID string, ret Return) 
 		return Completed{Outcome: Failed, Error: ret.Error}, nil
 	}
 
-	consent, err := r.Portal.Exchange(ctx, CodeExchange{
+	grant, err := r.Portal.Exchange(ctx, CodeExchange{
 		ClientID:     r.ClientID,
 		Code:         ret.Code,
 		RedirectURI:  r.RedirectURI,
@@ -176,6 +198,13 @@ func (r *Requester) Complete(ctx context.Context, sessionID string, ret Return) 
 	})
 	if err != nil {
 		return Completed{}, err
+	}
+	consent := Consent{
+		Token:        grant.Token,
+		ConsentID:    grant.ConsentID,
+		Scopes:       grant.Scopes,
+		RefreshToken: grant.RefreshToken,
+		ExpiresAt:    r.expiresAt(grant.ExpiresIn),
 	}
 	// The old session holds nothing more than the new one: its pending
 	// request is gone and its consent, if any, is replaced. A new session
@@ -190,16 +219,137 @@ func (r *Requester) Complete(ctx context.Context, sessionID string, ret Return) 
 	return Completed{Outcome: Granted, ConsentID: consent.ConsentID, Scopes: consent.Scopes, SessionID: newID}, nil
 }
 
-// ConsentToken is the consent token the session holds, if any.
-func (r *Requester) ConsentToken(ctx context.Context, sessionID string) (string, bool) {
+// SessionToken is the consent token of a session, ready to use.
+type SessionToken struct {
+	// Token is empty when the session holds no consent.
+	Token     string
+	ConsentID string
+	// Refreshed: the token is new, from a refresh just now.
+	Refreshed bool
+	// ExpiresAt is when Token expires; zero when unknown.
+	ExpiresAt time.Time
+	// RefreshErr is why a due refresh did not give a new token; Token is
+	// then the current one, which has not expired yet.
+	RefreshErr error
+}
+
+// ConsentToken is the consent token the session holds, if any. A token that
+// expires within the refresh margin is first refreshed with the session's
+// refresh token, and the new token replaces it in the session. The refresh
+// token stays the same: the portal does not rotate it.
+//
+// When the portal refuses the refresh with invalid_grant, the consent is
+// taken out of the session and the error is ErrConsentEnded, also for every
+// later call on that session. When the portal cannot be reached (or refuses
+// for another reason), the current token is used until it expires, with the
+// reason in RefreshErr; after that the error is ErrRefreshFailed.
+//
+// Two calls on one session may refresh at the same time. Each gets a valid
+// token and the session keeps the one that holds longest, so the calls need
+// no lock between them.
+func (r *Requester) ConsentToken(ctx context.Context, sessionID string) (SessionToken, error) {
 	if sessionID == "" {
-		return "", false
+		return SessionToken{}, nil
 	}
 	s, err := r.Sessions.Get(ctx, sessionID)
-	if err != nil || s.Consent == nil {
-		return "", false
+	if errors.Is(err, ErrUnknownSession) {
+		return SessionToken{}, nil
 	}
-	return s.Consent.Token, true
+	if err != nil {
+		return SessionToken{}, err
+	}
+	if s.Consent == nil {
+		if s.EndedConsent != "" {
+			return SessionToken{ConsentID: s.EndedConsent}, ErrConsentEnded
+		}
+		return SessionToken{}, nil
+	}
+	current := *s.Consent
+	token := SessionToken{Token: current.Token, ConsentID: current.ConsentID, ExpiresAt: current.ExpiresAt}
+	now := r.now()
+	if current.RefreshToken == "" || current.ExpiresAt.IsZero() || now.Add(r.refreshMargin()).Before(current.ExpiresAt) {
+		return token, nil
+	}
+
+	grant, err := r.Portal.Refresh(ctx, RefreshRequest{ClientID: r.ClientID, RefreshToken: current.RefreshToken})
+	var refusal *Refusal
+	switch {
+	case errors.As(err, &refusal) && refusal.Code == "invalid_grant":
+		if err := r.endConsent(ctx, sessionID, current); err != nil {
+			return SessionToken{}, err
+		}
+		return SessionToken{ConsentID: current.ConsentID}, fmt.Errorf("%w: %w", ErrConsentEnded, err)
+	case err == nil && grant.Token == "":
+		err = errors.New("the portal answered the refresh without a consent token")
+	}
+	if err != nil {
+		if now.Before(current.ExpiresAt) {
+			token.RefreshErr = err
+			return token, nil
+		}
+		return SessionToken{ConsentID: current.ConsentID}, fmt.Errorf("%w: %w", ErrRefreshFailed, err)
+	}
+
+	refreshed := current
+	refreshed.Token = grant.Token
+	refreshed.ExpiresAt = r.expiresAt(grant.ExpiresIn)
+	err = r.Sessions.Update(ctx, sessionID, func(s *Session) error {
+		// Keep a token from a refresh that ended later, and never put this
+		// one into a session whose consent changed meanwhile.
+		if s.Consent == nil || s.Consent.RefreshToken != current.RefreshToken {
+			return nil
+		}
+		if !s.Consent.ExpiresAt.IsZero() && !refreshed.ExpiresAt.IsZero() && !refreshed.ExpiresAt.After(s.Consent.ExpiresAt) {
+			return nil
+		}
+		next := refreshed
+		s.Consent = &next
+		return nil
+	})
+	if err != nil && !errors.Is(err, ErrUnknownSession) {
+		return SessionToken{}, err
+	}
+	return SessionToken{Token: refreshed.Token, ConsentID: refreshed.ConsentID, Refreshed: true, ExpiresAt: refreshed.ExpiresAt}, nil
+}
+
+// endConsent takes the consent out of the session, if it is still the one
+// that was refused.
+func (r *Requester) endConsent(ctx context.Context, sessionID string, ended Consent) error {
+	err := r.Sessions.Update(ctx, sessionID, func(s *Session) error {
+		if s.Consent == nil || s.Consent.RefreshToken != ended.RefreshToken {
+			return nil
+		}
+		s.Consent = nil
+		s.EndedConsent = ended.ConsentID
+		return nil
+	})
+	if errors.Is(err, ErrUnknownSession) {
+		return nil
+	}
+	return err
+}
+
+// expiresAt is when a token that holds for expiresIn from now expires; zero
+// when expiresIn is unknown.
+func (r *Requester) expiresAt(expiresIn time.Duration) time.Time {
+	if expiresIn <= 0 {
+		return time.Time{}
+	}
+	return r.now().Add(expiresIn)
+}
+
+func (r *Requester) refreshMargin() time.Duration {
+	if r.RefreshMargin > 0 {
+		return r.RefreshMargin
+	}
+	return DefaultRefreshMargin
+}
+
+func (r *Requester) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 // startURL is the portal's start route with only the client_id and the

@@ -14,7 +14,7 @@ type fakePortal struct {
 	pushed    []PushedRequest
 	exchanged []CodeExchange
 	pushErr   error
-	consent   Consent
+	grant     Grant
 	exchErr   error
 	// onExchange runs during the exchange, if set.
 	onExchange func()
@@ -28,12 +28,27 @@ func (p *fakePortal) Push(_ context.Context, req PushedRequest) (string, error) 
 	return "urn:ietf:params:oauth:request_uri:ref-1", nil
 }
 
-func (p *fakePortal) Exchange(_ context.Context, req CodeExchange) (Consent, error) {
+func (p *fakePortal) Exchange(_ context.Context, req CodeExchange) (Grant, error) {
 	p.exchanged = append(p.exchanged, req)
 	if p.onExchange != nil {
 		p.onExchange()
 	}
-	return p.consent, p.exchErr
+	return p.grant, p.exchErr
+}
+
+// Refresh is not part of these tests; see refresh_test.go.
+func (p *fakePortal) Refresh(context.Context, RefreshRequest) (Grant, error) {
+	return Grant{}, errors.New("unexpected refresh")
+}
+
+// sessionToken is the session's token, without a refresh.
+func sessionToken(t *testing.T, r *Requester, sessionID string) (string, bool) {
+	t.Helper()
+	token, err := r.ConsentToken(context.Background(), sessionID)
+	if err != nil {
+		t.Fatalf("consent token: %v", err)
+	}
+	return token.Token, token.Token != ""
 }
 
 type fakeSessions struct {
@@ -182,7 +197,7 @@ func TestADataSetWithWhiteSpaceIsNotPushed(t *testing.T) {
 // A code is exchanged with the session's verifier; a new session keeps the
 // token, the result only names the consent and the new session.
 func TestAGrantedReturnPutsTheTokenInTheSession(t *testing.T) {
-	portal := &fakePortal{consent: Consent{Token: "a.b.c", ConsentID: "c-1", Scopes: []string{"bd:ib:2025"}}}
+	portal := &fakePortal{grant: Grant{Token: "a.b.c", ConsentID: "c-1", Scopes: []string{"bd:ib:2025"}}}
 	r, sessions := newRequester(portal)
 	started := start(t, r, "")
 	pending, _ := sessions.Get(context.Background(), started.SessionID)
@@ -201,7 +216,7 @@ func TestAGrantedReturnPutsTheTokenInTheSession(t *testing.T) {
 	if done.SessionID == "" || done.SessionID == started.SessionID {
 		t.Fatalf("the consent stayed in session %q", done.SessionID)
 	}
-	if token, ok := r.ConsentToken(context.Background(), done.SessionID); !ok || token != "a.b.c" {
+	if token, ok := sessionToken(t, r, done.SessionID); !ok || token != "a.b.c" {
 		t.Errorf("session token = %q, %v", token, ok)
 	}
 	for _, id := range []string{started.SessionID, done.SessionID} {
@@ -215,7 +230,7 @@ func TestAGrantedReturnPutsTheTokenInTheSession(t *testing.T) {
 // started it themselves and planted the cookie in the citizen's browser)
 // cannot use it to get the citizen's consent.
 func TestAPlantedSessionIDDoesNotGetTheConsent(t *testing.T) {
-	portal := &fakePortal{consent: Consent{Token: "citizen.token.x", ConsentID: "c-1"}}
+	portal := &fakePortal{grant: Grant{Token: "citizen.token.x", ConsentID: "c-1"}}
 	r, sessions := newRequester(portal)
 	planted := start(t, r, "").SessionID
 
@@ -227,7 +242,7 @@ func TestAPlantedSessionIDDoesNotGetTheConsent(t *testing.T) {
 	if done.SessionID == planted {
 		t.Fatal("the consent went into the planted session")
 	}
-	if token, ok := r.ConsentToken(context.Background(), planted); ok {
+	if token, ok := sessionToken(t, r, planted); ok {
 		t.Errorf("the planted session id gives the token %q", token)
 	}
 	if _, err := sessions.Get(context.Background(), planted); !errors.Is(err, ErrUnknownSession) {
@@ -237,7 +252,7 @@ func TestAPlantedSessionIDDoesNotGetTheConsent(t *testing.T) {
 
 // The token is kept when the session expires while the code is exchanged.
 func TestAnExpiryDuringTheExchangeKeepsTheToken(t *testing.T) {
-	portal := &fakePortal{consent: Consent{Token: "a.b.c", ConsentID: "c-1"}}
+	portal := &fakePortal{grant: Grant{Token: "a.b.c", ConsentID: "c-1"}}
 	r, sessions := newRequester(portal)
 	started := start(t, r, "")
 	portal.onExchange = func() { _ = sessions.Delete(context.Background(), started.SessionID) }
@@ -246,7 +261,7 @@ func TestAnExpiryDuringTheExchangeKeepsTheToken(t *testing.T) {
 	if err != nil || done.Outcome != Granted {
 		t.Fatalf("complete: %+v, %v", done, err)
 	}
-	if token, ok := r.ConsentToken(context.Background(), done.SessionID); !ok || token != "a.b.c" {
+	if token, ok := sessionToken(t, r, done.SessionID); !ok || token != "a.b.c" {
 		t.Errorf("session token = %q, %v", token, ok)
 	}
 }
@@ -254,7 +269,7 @@ func TestAnExpiryDuringTheExchangeKeepsTheToken(t *testing.T) {
 // A return with another state is refused and leaves the pending request, so
 // the real return still works.
 func TestAReturnWithAnotherStateIsRefused(t *testing.T) {
-	portal := &fakePortal{consent: Consent{Token: "a.b.c", ConsentID: "c-1"}}
+	portal := &fakePortal{grant: Grant{Token: "a.b.c", ConsentID: "c-1"}}
 	r, _ := newRequester(portal)
 	started := start(t, r, "")
 
@@ -284,7 +299,7 @@ func TestDeniedAndFailedReturnsAreOutcomes(t *testing.T) {
 			if len(portal.exchanged) != 0 {
 				t.Error("exchanged a code without one")
 			}
-			if _, ok := r.ConsentToken(context.Background(), started.SessionID); ok {
+			if _, ok := sessionToken(t, r, started.SessionID); ok {
 				t.Error("the session holds a token")
 			}
 		})
@@ -300,7 +315,7 @@ func TestAFailedExchangeStoresNoToken(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Code != "invalid_grant" {
 		t.Fatalf("err = %v, want the refusal", err)
 	}
-	if _, ok := r.ConsentToken(context.Background(), started.SessionID); ok {
+	if _, ok := sessionToken(t, r, started.SessionID); ok {
 		t.Error("the session holds a token")
 	}
 }
@@ -325,7 +340,7 @@ func TestAReturnWithoutAPendingRequestIsRefused(t *testing.T) {
 // and keeps the consent until a new one is granted; a denied request does not
 // clear it.
 func TestANewStartKeepsTheConsent(t *testing.T) {
-	portal := &fakePortal{consent: Consent{Token: "a.b.c", ConsentID: "c-1"}}
+	portal := &fakePortal{grant: Grant{Token: "a.b.c", ConsentID: "c-1"}}
 	r, _ := newRequester(portal)
 	first := start(t, r, "")
 	done, err := r.Complete(context.Background(), first.SessionID, Return{Code: "code-1", State: portal.pushed[0].State})
@@ -340,7 +355,7 @@ func TestANewStartKeepsTheConsent(t *testing.T) {
 	if err != nil || denied.Outcome != Denied || denied.SessionID != "" {
 		t.Fatalf("denied: %+v, %v", denied, err)
 	}
-	if token, ok := r.ConsentToken(context.Background(), second.SessionID); !ok || token != "a.b.c" {
+	if token, ok := sessionToken(t, r, second.SessionID); !ok || token != "a.b.c" {
 		t.Errorf("token %q, %v", token, ok)
 	}
 	if third := start(t, r, "expired"); third.SessionID == "expired" {

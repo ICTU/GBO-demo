@@ -11,6 +11,7 @@
 //	                 what a citizen may be told. Imports no transport library.
 //	consentrequest/  domain core — asking the citizen for consent: pushed
 //	                 request, code exchange, the consent token in the session
+//	                 and its refresh before it expires
 //	outway/          driven adapter — the source and the consent portal,
 //	                 through the FSC Outway
 //	sessionstore/    driven adapter — sessions, in memory
@@ -66,8 +67,8 @@ const upstreamRequestTimeout = 30 * time.Second
 // reach the logbook, not whether they do.
 const ldvDeliveryInterval = 2 * time.Second
 
-// sessionLifetime is how long a browser session, and the consent token it
-// holds, is kept.
+// sessionLifetime is how long a browser session, and the consent and refresh
+// tokens it holds, is kept.
 const sessionLifetime = 12 * time.Hour
 
 type config struct {
