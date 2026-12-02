@@ -26,16 +26,17 @@ When the index cannot be reached the answer carries the notice
 ## Why a consent was used
 
 Each use carries the verwerkingsactiviteiten it took part in, grouped per
-organisation. Today that is one: the delivery the source's delivery record names
-(`role: bron`, for example `bd-levering-onder-toestemming`), read from the
-record's `dpl.core.processingActivityId`.
+organisation: the delivery the source's delivery record names (`role: bron`, for
+example `bd-levering-onder-toestemming`), read from the record's
+`dpl.core.processingActivityId`, and the rest of the chain (below).
 
-Package `activities` describes each URI from the activity lists the logbooks
-already serve (`GET /verwerkingsactiviteiten`, then
-`GET /verwerkingsactiviteiten/{id}/{version}`; public, no token). There is no
-register component of its own. Lookups key on the full URI: the GBO logbooks
-share a base URI. The index is refreshed every five minutes; an unknown URI
-triggers a refetch at most once a minute.
+Package `activities` describes each URI at the
+[verwerkingsactiviteitenregister](../verwerkingsactiviteitenregister/README.md):
+`GET /verwerkingsactiviteiten?uri=<full URI>` (public, no token). Each activity
+carries its grondslag as a toelichting (`grondslag`) and an AVG article 6(1)
+ground (`grondslag_soort`). A description is cached for five minutes, an unknown
+URI for one. When the register cannot be reached, a URI described before keeps
+its last description; one never described gets `activity_unavailable`.
 
 ### The rest of the chain
 
@@ -74,10 +75,10 @@ A use is never dropped for its reason. It carries per-use notices instead:
 
 ### Demo shortcut
 
-The activity lists are read over plain HTTP, straight from the logbook
-containers, not over FSC. They are public descriptions, so no token is needed. A
-real deployment reads each Verantwoordelijke's published Register van
-Verwerkingsactiviteiten, not a stand-in in its logbook.
+The register is read over plain HTTP, not over FSC. Its content is public, so no
+token is needed. It is one central service for every organisation; a real
+deployment reads each Verantwoordelijke's own published Register van
+Verwerkingsactiviteiten.
 
 ## Configuration of the uses
 
@@ -89,7 +90,7 @@ Verwerkingsactiviteiten, not a stand-in in its logbook.
 | `CONSENT_USAGE_SERVICE_PROVIDERS` | `OIN=name;…`: the service provider behind each OIN                                                                                   |
 | `CONSENT_CHAIN_SERVICE_PROVIDERS` | `OIN=URL;…`: the Outway grant link of each service provider's logbook read service; unset, no chain is read                          |
 | `CONSENT_CHAIN_READ_SERVICES`     | `logbookID=URL;…`: the grant link of each logbook a `dpl.read.nextLogbookId` may name; a pointer to another gives `chain_incomplete` |
-| `CONSENT_ACTIVITY_REGISTERS`      | comma-separated read addresses of the logbooks whose activity lists describe a URI; unset, every use is `activity_unavailable`       |
+| `CONSENT_ACTIVITY_REGISTER_URL`   | the verwerkingsactiviteitenregister; unset, every use is `activity_unavailable`                                                      |
 
 ## Verify
 

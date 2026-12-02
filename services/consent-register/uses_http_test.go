@@ -127,7 +127,7 @@ func TestTheUsesOfAConsentAreReadBackFromTheSource(t *testing.T) {
 		Logbooks:         logbookreader.Client{Services: map[string]string{"99999999900000000200/ldv-lezen-bd": source.URL}},
 		Activities: describedActivities{usesTestDelivery: {
 			ID: "bd-levering-onder-toestemming", Version: "v1", Name: "Levering onder toestemming",
-			Verantwoordelijke: "Belastingdienst", Doel: "doel", Grondslag: "Toestemming",
+			Verantwoordelijke: "Belastingdienst", Doel: "doel", Grondslag: "Toestemming", GrondslagSoort: "toestemming",
 			Ontvangers: []string{"Hypotheek-BV"},
 		}},
 	})
@@ -154,7 +154,7 @@ func TestTheUsesOfAConsentAreReadBackFromTheSource(t *testing.T) {
 	for key, want := range map[string]any{
 		"role": "bron", "organisation": "Belastingdienst", "uri": usesTestDelivery, "id": "bd-levering-onder-toestemming",
 		"version": "v1", "name": "Levering onder toestemming", "verantwoordelijke": "Belastingdienst", "doel": "doel",
-		"grondslag": "Toestemming",
+		"grondslag": "Toestemming", "grondslag_soort": "toestemming",
 	} {
 		if activity[key] != want {
 			t.Errorf("%s = %v, want %v", key, activity[key], want)

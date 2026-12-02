@@ -7,16 +7,18 @@ import (
 
 // Activity describes one verwerkingsactiviteit as the register of its
 // Verantwoordelijke serves it. URI is the full reference a record carries
-// (dpl.core.processing_activity_id): two registers may share a base URI, so
-// only the full URI identifies an activity.
+// (dpl.core.processing_activity_id), and what the register resolves.
 type Activity struct {
-	URI                         string
-	ID                          string
-	Version                     string
-	Name                        string
-	Verantwoordelijke           string
-	Doel                        string
+	URI               string
+	ID                string
+	Version           string
+	Name              string
+	Verantwoordelijke string
+	Doel              string
+	// Grondslag is the toelichting of the lawful basis, GrondslagSoort the
+	// AVG article 6(1) ground (toestemming, wettelijke_verplichting, …).
 	Grondslag                   string
+	GrondslagSoort              string
 	CategorieenBetrokkenen      []string
 	CategorieenPersoonsgegevens []string
 	Ontvangers                  []string

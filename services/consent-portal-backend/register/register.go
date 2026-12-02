@@ -128,6 +128,7 @@ func (c Client) Uses(ctx context.Context, consentID string) (consent.Usage, erro
 				Verantwoordelijke           string   `json:"verantwoordelijke"`
 				Doel                        string   `json:"doel"`
 				Grondslag                   string   `json:"grondslag"`
+				GrondslagSoort              string   `json:"grondslag_soort"`
 				CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
 				CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
 				Ontvangers                  []string `json:"ontvangers"`
