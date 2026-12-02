@@ -80,8 +80,9 @@ func (s Service) readChains(ctx context.Context, serviceProviderOIN string, trac
 
 // activitiesOf gives the verwerkingsactiviteiten of one use, grouped per
 // organisation: the service provider's first, then the source's main
-// logbook, then the delivery the source's record names. Each URI once.
-func (s Service) activitiesOf(ctx context.Context, source string, record Record, chain chainResult, report *Report) ([]UseActivity, []string) {
+// logbook, then the delivery the source's record names. Each URI once, with
+// its URI only: describeAll describes them for all uses at once.
+func activitiesOf(source string, record Record, chain chainResult) []UseActivity {
 	var ordered []UseActivity
 	seen := map[string]bool{}
 	add := func(activity UseActivity) {
@@ -116,18 +117,30 @@ func (s Service) activitiesOf(ctx context.Context, source string, record Record,
 		}
 	}
 
+	return activities
+}
+
+// noticesOf fills in the descriptions of one use's activities and gives its
+// notices. Each URI not described is added to the report once.
+func noticesOf(activities []UseActivity, described map[string]Activity, record Record, chain chainResult, report *Report) []string {
 	notices := []string{}
-	undescribed := s.describe(ctx, activities)
-	if len(undescribed) > 0 || record.ActivityURI == "" {
-		notices = append(notices, NoticeActivityUnavailable)
-	}
-	for _, uri := range undescribed {
-		if !slices.Contains(report.UndescribedActivities, uri) {
-			report.UndescribedActivities = append(report.UndescribedActivities, uri)
+	undescribed := false
+	for i := range activities {
+		description, ok := described[activities[i].URI]
+		if !ok {
+			undescribed = true
+			if !slices.Contains(report.UndescribedActivities, activities[i].URI) {
+				report.UndescribedActivities = append(report.UndescribedActivities, activities[i].URI)
+			}
+			continue
 		}
+		activities[i].Activity = description
+	}
+	if undescribed || record.ActivityURI == "" {
+		notices = append(notices, NoticeActivityUnavailable)
 	}
 	if chain.err != nil {
 		notices = append(notices, NoticeChainIncomplete)
 	}
-	return activities, notices
+	return notices
 }

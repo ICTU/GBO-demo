@@ -3,6 +3,7 @@ package uses
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // Activity describes one verwerkingsactiviteit as the register of its
@@ -55,22 +56,64 @@ type UseActivity struct {
 // still shown (D2).
 const NoticeActivityUnavailable = "activity_unavailable"
 
-// describe fills in each activity from the registers, in place, and returns
-// the URIs it could not describe.
-func (s Service) describe(ctx context.Context, activities []UseActivity) []string {
-	var undescribed []string
-	for i := range activities {
-		if s.Activities == nil {
-			undescribed = append(undescribed, activities[i].URI)
-			continue
-		}
-		description, err := s.Activities.Lookup(ctx, activities[i].URI)
-		if err != nil {
-			undescribed = append(undescribed, activities[i].URI)
-			continue
-		}
-		description.URI = activities[i].URI
-		activities[i].Activity = description
+// DefaultDescribeTimeout bounds all descriptions of one answer together. It
+// keeps the answer well inside the portal's upstream timeout, after the
+// logbook reads have had theirs.
+const DefaultDescribeTimeout = 2 * time.Second
+
+// DefaultDescribesAtOnce caps the descriptions asked at once.
+const DefaultDescribesAtOnce = 8
+
+func (s Service) describeTimeout() time.Duration {
+	if s.DescribeTimeout > 0 {
+		return s.DescribeTimeout
 	}
-	return undescribed
+	return DefaultDescribeTimeout
+}
+
+// describeAll describes each URI once, a few at a time and all within one
+// deadline (DescribeTimeout). A URI missing from the result could not be
+// described in time, or at all; its use then carries the notice. The
+// answer does not wait for a lookup past the deadline.
+func (s Service) describeAll(ctx context.Context, uris []string) map[string]Activity {
+	described := map[string]Activity{}
+	if s.Activities == nil || len(uris) == 0 {
+		return described
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.describeTimeout())
+	defer cancel()
+	type result struct {
+		uri      string
+		activity Activity
+		ok       bool
+	}
+	// Buffered for every URI, so a lookup that ends after the deadline
+	// never blocks.
+	results := make(chan result, len(uris))
+	slots := make(chan struct{}, DefaultDescribesAtOnce)
+	for _, uri := range uris {
+		go func() {
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				results <- result{uri: uri}
+				return
+			}
+			defer func() { <-slots }()
+			activity, err := s.Activities.Lookup(ctx, uri)
+			results <- result{uri: uri, activity: activity, ok: err == nil}
+		}()
+	}
+	for range uris {
+		select {
+		case r := <-results:
+			if r.ok {
+				r.activity.URI = r.uri
+				described[r.uri] = r.activity
+			}
+		case <-ctx.Done():
+			return described
+		}
+	}
+	return described
 }
