@@ -58,8 +58,18 @@ func (c Client) Read(ctx context.Context, logbookID, traceID string) ([]uses.Rec
 	}
 	var answer struct {
 		Operations []struct {
-			TraceID   string `json:"traceId"`
-			StartTime string `json:"startTime"`
+			TraceID    string `json:"traceId"`
+			StartTime  string `json:"startTime"`
+			Attributes struct {
+				// The read side nests the attribute and spells it in
+				// camelCase: dpl.core.processing_activity_id on the write
+				// side is attributes.dpl.core.processingActivityId here.
+				DPL struct {
+					Core struct {
+						ProcessingActivityID string `json:"processingActivityId"`
+					} `json:"core"`
+				} `json:"dpl"`
+			} `json:"attributes"`
 		} `json:"dataProcessingOperations"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&answer); err != nil {
@@ -76,7 +86,10 @@ func (c Client) Read(ctx context.Context, logbookID, traceID string) ([]uses.Rec
 		if err != nil {
 			return nil, false, fmt.Errorf("the logbook sent startTime %q: %w", operation.StartTime, err)
 		}
-		records = append(records, uses.Record{StartTime: start})
+		records = append(records, uses.Record{
+			StartTime:   start,
+			ActivityURI: operation.Attributes.DPL.Core.ProcessingActivityID,
+		})
 	}
 	// The logbook marks an answer its cap cut off (ldv-logboek's
 	// Gbo-Ldv-Truncated, a local extension: the read API has no paging).

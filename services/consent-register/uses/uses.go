@@ -41,6 +41,10 @@ type Index interface {
 // the register needs it.
 type Record struct {
 	StartTime time.Time
+	// ActivityURI is the verwerkingsactiviteit the record names
+	// (dpl.core.processing_activity_id): for a delivery logbook, the
+	// source's delivery under consent. Empty when the logbook sent none.
+	ActivityURI string
 }
 
 // Logbooks reads the delivery logbook of a source by trace-id, over
