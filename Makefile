@@ -72,6 +72,9 @@ FSC_INFRA_NETWORK ?= $(FSC_PROJECT_NAME)_default
 # The network between the Inways of the sources and the sidecars behind them,
 # owned by the same fsc-infra instance.
 FSC_SOURCE_GATEWAY_NETWORK ?= $(FSC_PROJECT_NAME)_source-gateways
+# The networks between a service provider's own Inway and its logbook.
+FSC_HV_GATEWAY_NETWORK ?= $(FSC_PROJECT_NAME)_hv-gateway
+FSC_IR_GATEWAY_NETWORK ?= $(FSC_PROJECT_NAME)_ir-gateway
 FSC_COMPOSE = docker compose -p $(FSC_PROJECT_NAME) -f fsc-infra/docker-compose.yml
 
 # The base stack joins both networks above as external networks, so Compose
@@ -80,7 +83,8 @@ FSC_COMPOSE = docker compose -p $(FSC_PROJECT_NAME) -f fsc-infra/docker-compose.
 # labelled as the fsc-infra project's own, so that a later fsc-infra `up`
 # uses them and `make demo-down` removes them.
 fsc-networks:
-	@for pair in default=$(FSC_INFRA_NETWORK) source-gateways=$(FSC_SOURCE_GATEWAY_NETWORK); do \
+	@for pair in default=$(FSC_INFRA_NETWORK) source-gateways=$(FSC_SOURCE_GATEWAY_NETWORK) \
+	    hv-gateway=$(FSC_HV_GATEWAY_NETWORK) ir-gateway=$(FSC_IR_GATEWAY_NETWORK); do \
 	  key="$${pair%%=*}"; name="$${pair#*=}"; \
 	  docker network inspect "$$name" >/dev/null 2>&1 || \
 	    docker network create \
@@ -821,9 +825,11 @@ fsc-seed-consent-authorization: fsc-local-env
 		gbo-demo/pki-tools:local \
 		bash scripts/seed-bri-contract.sh
 
-# The read API of each source's delivery logbook (#686): the source peers
-# publish ldv-lezen-bd, ldv-lezen-lvg (...0200) and ldv-lezen-brp (...0400),
-# and the register's peer connects through cr-outway.
+# The read API of logbooks for the consent register, through cr-outway: each
+# source's delivery logbook (#686: ldv-lezen-bd, -lvg, -brp), and for the
+# reason of a use the sources' main logbooks (ldv-lezen-*-verwerkingen) and
+# the service providers' logbooks (ldv-lezen-hbv on hv-inway, ldv-lezen-ir on
+# ir-inway). The list is in scripts/seed-ldv-lezen.sh.
 fsc-seed-ldv-lezen: fsc-local-env
 	docker run --rm \
 		--network $(FSC_INFRA_NETWORK) \

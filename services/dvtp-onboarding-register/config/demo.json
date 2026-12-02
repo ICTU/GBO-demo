@@ -2,7 +2,9 @@
   "source_holders": [
     {"peer_id": "99999999900000000200", "name": "Belastingdienst"},
     {"peer_id": "99999999900000000400", "name": "BRP (RvIG)"},
-    {"peer_id": "99999999900000000700", "name": "Toestemmingsregister (GBO)"}
+    {"peer_id": "99999999900000000700", "name": "Toestemmingsregister (GBO)"},
+    {"peer_id": "99999999900000000300", "name": "Hypotheekverlener BV (logboek)"},
+    {"peer_id": "99999999900000001000", "name": "Installatie Register (logboek)"}
   ],
   "system_participants": [
     {
@@ -31,9 +33,9 @@
     },
     {
       "peer_id": "99999999900000000700",
-      "name": "Toestemmingsregister (GBO), reading the delivery logbooks of the sources",
+      "name": "Toestemmingsregister (GBO), reading the logbooks of the sources and the service providers",
       "active": true,
-      "allowed_source_peer_ids": ["99999999900000000200", "99999999900000000400"]
+      "allowed_source_peer_ids": ["99999999900000000200", "99999999900000000400", "99999999900000000300", "99999999900000001000"]
     },
     {
       "peer_id": "99999999900000001200",

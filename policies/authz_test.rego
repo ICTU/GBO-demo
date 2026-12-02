@@ -155,7 +155,11 @@ ldv_read_input(peer, service, method, path, body) := {
 ldv_read(body) := ldv_read_input("99999999900000000700", "ldv-lezen-bd", "POST", "/data-processing-operations", body)
 
 test_ldv_read_by_one_trace_id_allowed if {
-	every service in ["ldv-lezen-bd", "ldv-lezen-brp", "ldv-lezen-lvg"] {
+	every service in [
+		"ldv-lezen-bd", "ldv-lezen-brp", "ldv-lezen-lvg",
+		"ldv-lezen-bd-verwerkingen", "ldv-lezen-brp-verwerkingen", "ldv-lezen-lvg-verwerkingen",
+		"ldv-lezen-hbv", "ldv-lezen-ir",
+	] {
 		authz.allow with input as ldv_read_input("99999999900000000700", service, "POST", "/data-processing-operations", json.marshal({"traceId": _trace_id}))
 	}
 }
@@ -185,6 +189,14 @@ test_ldv_read_with_a_uuid_or_malformed_trace_id_denied if {
 
 test_ldv_read_by_another_peer_denied if {
 	not authz.allow with input as ldv_read_input("99999999900000000300", "ldv-lezen-bd", "POST", "/data-processing-operations", json.marshal({"traceId": _trace_id}))
+}
+
+# A service provider's logbook is for the register, not for another
+# provider or a source.
+test_ldv_read_of_a_service_providers_logbook_by_another_peer_denied if {
+	every peer in ["99999999900000001000", "99999999900000000200"] {
+		not authz.allow with input as ldv_read_input(peer, "ldv-lezen-hbv", "POST", "/data-processing-operations", json.marshal({"traceId": _trace_id}))
+	}
 }
 
 test_ldv_read_on_another_path_or_method_denied if {

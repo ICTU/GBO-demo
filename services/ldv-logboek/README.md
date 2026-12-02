@@ -299,15 +299,25 @@ specification rather than being unified into something neither defines.
 ### The read API for the consent register, over FSC (#686)
 
 A logbook started with `LDV_FSC_READ_PORT` serves the read extension a second
-time, on a listener of its own that sits behind the source's Inway as an FSC
-service (`ldv-lezen-bd`, `ldv-lezen-brp`, `ldv-lezen-lvg`, each with a grant for
-the consent register's peer `…0700`). It replaces the shared bearer token for
-that reader. In the demo the three delivery logbooks (`logboek-levering-bd`,
-`-brp`, `-lvg`), where each source's sidecar records its deliveries under a
-consent, run this listener:
+time, on a listener of its own that sits behind the organisation's Inway as an
+FSC service, each with a grant for the consent register's peer `…0700`. It
+replaces the shared bearer token for that reader. In the demo these logbooks run
+this listener:
 
-- **No token.** The Inway is the PEP: it checks the contract and asks the
-  source's PDP about each request, body included. The rule `LDV_READ_FSC` in
+- the three delivery logbooks (`logboek-levering-bd`, `-brp`, `-lvg`), where
+  each source's sidecar records its deliveries under a consent: `ldv-lezen-bd`,
+  `ldv-lezen-brp`, `ldv-lezen-lvg`, for the uses of a consent;
+- the sources' main logbooks (`logboek-bd`, `-brp`, `-lvg`):
+  `ldv-lezen-*-verwerkingen` behind the source's Inway, and the logbooks of the
+  service providers: `ldv-lezen-hbv` (`logboek-afnemer`, behind `hv-inway`) and
+  `ldv-lezen-ir` (`logboek-ir`, behind `ir-inway`). The register follows a use
+  through them, from the service provider's record over
+  `dpl.read.nextLogbookId`, to show why the consent was used.
+
+For all of them:
+
+- **No token.** The Inway is the PEP: it checks the contract and asks the PDP
+  about each request, body included. The rule `LDV_READ_FSC` in
   `policies/authz.rego` allows only the register's peer, only
   `POST /data-processing-operations`, and only a body with exactly one 32-hex
   `traceId` and nothing else. A read by data subject, activity or time window is

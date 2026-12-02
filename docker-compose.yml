@@ -448,11 +448,20 @@ services:
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       # Reading a logbook is a different capability from writing one.
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
+      # The reduced read API (4018) is the FSC service
+      # ldv-lezen-bd-verwerkingen behind bd-inway, for the consent register
+      # only (LDV_READ_FSC), so it can follow a use from the service
+      # provider's logbook to here. source-gateways is how the Inway reaches
+      # it. Demo shortcut: the listener has no token, and this logbook is also
+      # on backend and sources, where others reach it too; a real deployment
+      # lets only the Inway reach it.
+      - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-bd-data:/data
     networks:
       - backend
       - sources
+      - source-gateways
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -478,11 +487,20 @@ services:
       - LDV_LOGBOOK_ID=https://logboek.rvig.nl/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
+      # The reduced read API (4018) is the FSC service
+      # ldv-lezen-brp-verwerkingen behind brp-inway, for the consent register
+      # only (LDV_READ_FSC), so it can follow a use from the service
+      # provider's logbook to here. source-gateways is how the Inway reaches
+      # it. Demo shortcut: the listener has no token, and this logbook is also
+      # on backend and sources, where others reach it too; a real deployment
+      # lets only the Inway reach it.
+      - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-brp-data:/data
     networks:
       - backend
       - sources
+      - source-gateways
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -563,10 +581,17 @@ services:
       - LDV_LOGBOOK_ID=https://logboek.hypotheek-bv.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
+      # The reduced read API (4018) is the FSC service ldv-lezen-hbv behind
+      # Hypotheek-BV's own Inway (hv-inway, on hv-gateway), for the consent
+      # register only. Demo shortcut: the listener has no token, and this
+      # logbook is also on backend; a real deployment lets only the Inway
+      # reach it.
+      - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-afnemer-data:/data
     networks:
       - backend
+      - hv-gateway
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -589,11 +614,20 @@ services:
       - LDV_LOGBOOK_ID=https://logboek.lvg.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
+      # The reduced read API (4018) is the FSC service
+      # ldv-lezen-lvg-verwerkingen behind bd-inway, for the consent register
+      # only (LDV_READ_FSC), so it can follow a use from the service
+      # provider's logbook to here. source-gateways is how the Inway reaches
+      # it. Demo shortcut: the listener has no token, and this logbook is also
+      # on backend and sources, where others reach it too; a real deployment
+      # lets only the Inway reach it.
+      - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-lvg-data:/data
     networks:
       - backend
       - sources
+      - source-gateways
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -613,10 +647,15 @@ services:
       - LDV_LOGBOOK_ID=https://logboek.installatieregister.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
+      # The reduced read API (4018) is the FSC service ldv-lezen-ir behind the
+      # Installatie Register's own Inway (ir-inway, on ir-gateway), for the
+      # consent register only. Demo shortcut: as for logboek-afnemer.
+      - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-ir-data:/data
     networks:
       - backend
+      - ir-gateway
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -2510,6 +2549,15 @@ networks:
   # FSC_SOURCE_GATEWAY_NETWORK=<that project>_source-gateways in .env.
   source-gateways:
     name: ${FSC_SOURCE_GATEWAY_NETWORK:-fsc-infra_source-gateways}
+    external: true
+  # Between a service provider's own Inway and its logbook, one network per
+  # organisation; the fsc-infra project owns them. A worktree running its own
+  # fsc-infra sets FSC_HV_GATEWAY_NETWORK and FSC_IR_GATEWAY_NETWORK.
+  hv-gateway:
+    name: ${FSC_HV_GATEWAY_NETWORK:-fsc-infra_hv-gateway}
+    external: true
+  ir-gateway:
+    name: ${FSC_IR_GATEWAY_NETWORK:-fsc-infra_ir-gateway}
     external: true
   fsc-infra:
     # Which fsc-infra compose project to join. Defaults to the shared
