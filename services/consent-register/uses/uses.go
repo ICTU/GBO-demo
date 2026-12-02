@@ -170,6 +170,9 @@ type Service struct {
 	// Activities describes the verwerkingsactiviteiten of a use. Nil means
 	// none can be described: every use gets NoticeActivityUnavailable.
 	Activities Activities
+	// DescribeTimeout bounds all descriptions of one answer together;
+	// DefaultDescribeTimeout when zero.
+	DescribeTimeout time.Duration
 }
 
 // For returns the uses of the consent, newest first.
@@ -246,9 +249,19 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 		}
 	}
 	chains := s.readChains(ctx, serviceProviderOIN, traceIDs)
+	var uris []string
+	for i, p := range pending {
+		report.Uses[i].Activities = activitiesOf(p.source, p.record, chains[p.traceID])
+		for _, activity := range report.Uses[i].Activities {
+			if !slices.Contains(uris, activity.URI) {
+				uris = append(uris, activity.URI)
+			}
+		}
+	}
+	described := s.describeAll(ctx, uris)
 	for i, p := range pending {
 		chain := chains[p.traceID]
-		report.Uses[i].Activities, report.Uses[i].Notices = s.activitiesOf(ctx, p.source, p.record, chain, &report)
+		report.Uses[i].Notices = noticesOf(report.Uses[i].Activities, described, p.record, chain, &report)
 		if chain.err != nil {
 			if report.ChainErrs == nil {
 				report.ChainErrs = map[string]error{}

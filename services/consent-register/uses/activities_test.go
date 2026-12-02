@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -87,5 +88,62 @@ func TestARecordWithoutAnActivityGetsTheNotice(t *testing.T) {
 	use := service.For(context.Background(), "c-1", "x").Uses[0]
 	if len(use.Activities) != 0 || !slices.Contains(use.Notices, NoticeActivityUnavailable) {
 		t.Fatalf("use = %+v", use)
+	}
+}
+
+// slowActivities describes every URI, each after delay, unless the caller
+// gives up first.
+type slowActivities struct {
+	delay time.Duration
+	asked *atomic.Int32
+}
+
+func (s slowActivities) Lookup(ctx context.Context, uri string) (Activity, error) {
+	s.asked.Add(1)
+	select {
+	case <-time.After(s.delay):
+		return Activity{Name: "beschreven"}, nil
+	case <-ctx.Done():
+		return Activity{}, ctx.Err()
+	}
+}
+
+// A slow register cannot hold the uses back: descriptions get one deadline
+// for the whole answer, and what is not described by then gets the notice.
+func TestASlowRegisterDoesNotHoldTheUsesBack(t *testing.T) {
+	service := deliveryService(slowActivities{delay: 2 * time.Second, asked: &atomic.Int32{}})
+	service.Chain = fakeChain{records: map[string][]ChainRecord{"a": hbvChain}}
+	service.DescribeTimeout = 200 * time.Millisecond
+
+	start := time.Now()
+	report := service.For(context.Background(), "c-1", "99999999900000000300")
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("the uses took %v", elapsed)
+	}
+	if len(report.Uses) != 1 || !slices.Contains(report.Uses[0].Notices, NoticeActivityUnavailable) {
+		t.Fatalf("uses = %+v", report.Uses)
+	}
+	if len(report.Uses[0].Activities) != 4 {
+		t.Fatalf("activities = %+v", report.Uses[0].Activities)
+	}
+}
+
+// Descriptions are asked at once, not one after another.
+func TestActivitiesAreDescribedInParallel(t *testing.T) {
+	asked := &atomic.Int32{}
+	service := deliveryService(slowActivities{delay: 300 * time.Millisecond, asked: asked})
+	service.Chain = fakeChain{records: map[string][]ChainRecord{"a": hbvChain}}
+	service.DescribeTimeout = 2 * time.Second
+
+	start := time.Now()
+	use := service.For(context.Background(), "c-1", "99999999900000000300").Uses[0]
+	if elapsed := time.Since(start); elapsed > 900*time.Millisecond {
+		t.Fatalf("four descriptions took %v", elapsed)
+	}
+	if len(use.Notices) != 0 || use.Activities[0].Name != "beschreven" {
+		t.Fatalf("use = %+v", use)
+	}
+	if asked.Load() != 4 {
+		t.Errorf("asked %d times for four URIs", asked.Load())
 	}
 }

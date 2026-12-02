@@ -36,7 +36,15 @@ Package `activities` describes each URI at the
 carries its grondslag as a toelichting (`grondslag`) and an AVG article 6(1)
 ground (`grondslag_soort`). A description is cached for five minutes, an unknown
 URI for one. When the register cannot be reached, a URI described before keeps
-its last description; one never described gets `activity_unavailable`.
+its last description; one never described gets `activity_unavailable`. A failed
+request is not repeated for that URI within 30 seconds, and concurrent lookups
+of one URI share one request.
+
+The descriptions of one answer are asked at once (eight at a time) within one
+deadline of two seconds for all of them together, so a slow register cannot hold
+the uses back past the portal's upstream timeout. What is not described by then
+gets `activity_unavailable`; the request goes on and fills the cache for the
+next answer.
 
 ### The rest of the chain
 
