@@ -1,0 +1,90 @@
+# consent-register
+
+The consent register records consents, issues the consent token the PDP checks,
+answers the status lookup (`consent-status`, behind `cr-inway`) and shows a
+citizen when a consent was used, and why. The consent portal backend is its only
+caller for the citizen-facing reads; it checks that a consent is the caller's
+before it asks.
+
+This README covers the uses of a consent. The consent flow itself is in
+[../../docs/consent-flow.md](../../docs/consent-flow.md).
+
+## When a consent was used
+
+`GET /consents/{id}/uses` (#687) looks up the consent's registrations in the
+[data usage index](../data-usage-index/README.md) and reads each one back from
+the delivery logbook of its source (`ldv-lezen-*`, #686), both over FSC through
+`cr-outway`. A use is a record read back there, at its start time. A
+registration without a record gives no use; one whose logbook ID has no read
+service here gives none either, and the register logs a warning.
+
+When the index cannot be reached the answer carries the notice
+`index_unavailable` instead of an empty list; a source that cannot be read gets
+`source_unavailable`, and one whose answer was cut off `source_incomplete`
+(decision D2: "none" and "not available" stay apart).
+
+## Why a consent was used
+
+Each use carries the verwerkingsactiviteiten it took part in, grouped per
+organisation. Today that is one: the delivery the source's delivery record names
+(`role: bron`, for example `bd-levering-onder-toestemming`), read from the
+record's `dpl.core.processingActivityId`.
+
+Package `activities` describes each URI from the activity lists the logbooks
+already serve (`GET /verwerkingsactiviteiten`, then
+`GET /verwerkingsactiviteiten/{id}/{version}`; public, no token). There is no
+register component of its own. Lookups key on the full URI: the GBO logbooks
+share a base URI. The index is refreshed every five minutes; an unknown URI
+triggers a refetch at most once a minute.
+
+### The rest of the chain: on hold
+
+The rest of the reason sits under the same trace ID in other logbooks: the
+service provider's own (`role: dienstverlener`, for example Hypotheek-BV's
+`hbv-inkomensgegevens-opvragen`) and the source's main logbook (for example the
+Belastingdienst's `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte` and
+`bd-ib-2025`). Package `chain` follows that chain the way the LDV read extension
+says a reader does, and the way the developer portal's `/ldv/` does: read the
+service provider's logbook by trace ID, then follow each record's
+`dpl.read.nextLogbookId`. The service groups the result per organisation,
+service provider first, then the source's main logbook, then the delivery, each
+URI once.
+
+It is not switched on. How the register may read another organisation's logbook
+is not decided: over FSC like the delivery logbooks, with the logbooks' existing
+read token as the developer portal does, or not at all. So the reading itself is
+a port (`chain.Logbooks`) without an adapter, and `main` wires no chain. An
+adapter and its configuration switch it on; until then a use shows only its
+delivery, without a notice. Of each record an adapter passes on only the
+activity URI, the pointer and the organisation, never a subject identifier.
+
+### Notices per use
+
+A use is never dropped for its reason. It carries per-use notices instead:
+
+| notice                 | meaning                                                                                                                                       |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `activity_unavailable` | an activity could not be described (no register read, or none holds the URI); it is listed with its URI only                                  |
+| `chain_incomplete`     | only with a chain: a logbook in it could not be read, holds no record of the trace, or the service provider's records point to no further one |
+
+### Demo shortcut
+
+The activity lists are read over plain HTTP, straight from the logbook
+containers, not over FSC. They are public descriptions, so no token is needed. A
+real deployment reads each Verantwoordelijke's published Register van
+Verwerkingsactiviteiten, not a stand-in in its logbook.
+
+## Configuration of the uses
+
+| Variable                          | Meaning                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `DATA_USAGE_INDEX_URL`            | the index lookup (`data-usage-lookup`) through `cr-outway`; unset, every answer is `index_unavailable`                         |
+| `CONSENT_USAGE_READ_SERVICES`     | `logbookID=URL;…`: the Outway grant link of each source's delivery logbook read service                                        |
+| `CONSENT_USAGE_SOURCES`           | `logbookID=name;…`: the source behind each logbook ID                                                                          |
+| `CONSENT_USAGE_SERVICE_PROVIDERS` | `OIN=name;…`: the service provider behind each OIN                                                                             |
+| `CONSENT_ACTIVITY_REGISTERS`      | comma-separated read addresses of the logbooks whose activity lists describe a URI; unset, every use is `activity_unavailable` |
+
+## Verify
+
+`go test ./...` here. End to end: `make demo-dvtp`, give a consent, fetch the
+income data, then `curl -s http://localhost:9402/consents/<id>/uses | jq`.

@@ -56,6 +56,9 @@ func handleConsentUses(store ConsentStore, logbook *registerLogbook, service use
 		for _, logbookID := range report.Unreadable {
 			slog.Warn("a registration names a logbook without a read service; it gives no use", "logbook_id", logbookID, "consent_id", c.ConsentID)
 		}
+		for _, err := range report.ChainErrs {
+			slog.Warn("the chain of a use could not be read whole; the use is shown with a notice", "err", err.Error())
+		}
 		for _, uri := range report.UndescribedActivities {
 			slog.Warn("no register describes an activity of a use; the use is shown with a notice", "activity", uri)
 		}

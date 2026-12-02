@@ -770,6 +770,10 @@ func main() {
 		}
 	}
 
+	// usage.Chain stays nil: reading the service provider's and the
+	// source's main logbook (package chain) is on hold until it is decided
+	// how the register may read them. A use then carries only the activity
+	// of its delivery record.
 	if len(cfg.ActivityRegisters) > 0 {
 		usage.Activities = activities.New(cfg.ActivityRegisters,
 			&http.Client{Timeout: activities.DefaultLoadTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)})

@@ -11,8 +11,17 @@
 // either: the register cannot confirm it, and says so in its own log, not
 // to the citizen.
 //
-// The package imports no transport. The index is a port; the adapter that
-// reaches it over HTTP is usageindex.
+// Each use also says why: the verwerkingsactiviteiten it took part in,
+// grouped per organisation. The delivery record names one; the service
+// provider's own logbook and the logbooks its records point to hold the
+// rest under the same trace (the Chain port, not wired yet), and every
+// activity URI is described from the registers (the Activities port). When
+// either falls short, the use stays and carries a notice of its own
+// (activity_unavailable, chain_incomplete; D2).
+//
+// The package imports no transport. The index, the logbooks, the chain and
+// the registers are ports; their adapters are usageindex, logbookreader,
+// chain and activities.
 package uses
 
 import (
@@ -126,6 +135,10 @@ type Report struct {
 	Unreadable []string
 	// SourceErrs is why a source's logbook could not be read, by source.
 	SourceErrs map[string]error
+	// ChainErrs is why chains could not be read whole, each reason once,
+	// for the register's own log. Keyed by the message, so a reason that
+	// many uses share is logged once; never by trace ID.
+	ChainErrs map[string]error
 	// UndescribedActivities lists the activity URIs no register could
 	// describe, for the register's own log.
 	UndescribedActivities []string
@@ -150,6 +163,11 @@ type Service struct {
 	// ReadsPerSource caps the reads of one source that run at once;
 	// DefaultReadsPerSource when zero.
 	ReadsPerSource int
+	// Chain reads the service provider's logbook and the logbooks it points
+	// to, per trace. Nil means the chain is not read, as long as it is not
+	// decided how the register may read those logbooks: a use carries only
+	// its delivery activity, without a notice.
+	Chain Chain
 	// Activities describes the verwerkingsactiviteiten of a use. Nil means
 	// none can be described: every use gets NoticeActivityUnavailable.
 	Activities Activities
@@ -183,6 +201,12 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 	failed := map[string]bool{}
 	read := map[string]bool{}
 	incomplete := map[string]bool{}
+	// The uses wait for their chains, read once per trace below.
+	type pendingUse struct {
+		source, traceID string
+		record          Record
+	}
+	var pending []pendingUse
 	for i, registration := range registrations {
 		result := results[i]
 		source := s.sourceName(registration.LogbookID)
@@ -207,14 +231,30 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 				report.SourcesRead = append(report.SourcesRead, source)
 			}
 			for _, record := range result.records {
-				u := use(registration, record.StartTime)
-				u.Activities, u.Notices = s.activitiesOf(ctx, source, record, &report)
-				report.Uses = append(report.Uses, u)
+				report.Uses = append(report.Uses, use(registration, record.StartTime))
+				pending = append(pending, pendingUse{source: source, traceID: registration.TraceID, record: record})
 			}
 			if result.truncated && !incomplete[source] {
 				incomplete[source] = true
 				report.Notices = append(report.Notices, Notice{Kind: NoticeSourceIncomplete, Source: source})
 			}
+		}
+	}
+	var traceIDs []string
+	for _, p := range pending {
+		if !slices.Contains(traceIDs, p.traceID) {
+			traceIDs = append(traceIDs, p.traceID)
+		}
+	}
+	chains := s.readChains(ctx, serviceProviderOIN, traceIDs)
+	for i, p := range pending {
+		chain := chains[p.traceID]
+		report.Uses[i].Activities, report.Uses[i].Notices = s.activitiesOf(ctx, p.source, p.record, chain, &report)
+		if chain.err != nil {
+			if report.ChainErrs == nil {
+				report.ChainErrs = map[string]error{}
+			}
+			report.ChainErrs[chain.err.Error()] = chain.err
 		}
 	}
 	sort.SliceStable(report.Uses, func(a, b int) bool { return report.Uses[a].UsedAt.After(report.Uses[b].UsedAt) })
@@ -284,34 +324,6 @@ func (s Service) readBack(ctx context.Context, registrations []Registration) []r
 	}
 	wait.Wait()
 	return results
-}
-
-// activitiesOf gives the verwerkingsactiviteiten of one use: the delivery
-// the source's record names, described from the registers.
-func (s Service) activitiesOf(ctx context.Context, source string, record Record, report *Report) ([]UseActivity, []string) {
-	activities := []UseActivity{}
-	notices := []string{}
-	if record.ActivityURI != "" {
-		organisation := record.Organisation
-		if organisation == "" {
-			organisation = source
-		}
-		activities = append(activities, UseActivity{
-			Role:         RoleSource,
-			Organisation: organisation,
-			Activity:     Activity{URI: record.ActivityURI},
-		})
-	}
-	undescribed := s.describe(ctx, activities)
-	if len(undescribed) > 0 || len(activities) == 0 {
-		notices = append(notices, NoticeActivityUnavailable)
-	}
-	for _, uri := range undescribed {
-		if !slices.Contains(report.UndescribedActivities, uri) {
-			report.UndescribedActivities = append(report.UndescribedActivities, uri)
-		}
-	}
-	return activities, notices
 }
 
 func (s Service) sourceName(logbookID string) string {

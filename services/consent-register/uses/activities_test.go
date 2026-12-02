@@ -42,7 +42,7 @@ func deliveryService(activities Activities) Service {
 func TestTheDeliveryActivityOfAUseIsDescribed(t *testing.T) {
 	service := deliveryService(fakeActivities{deliveryURI: {ID: "bd-levering-onder-toestemming", Version: "v1", Name: "Levering", Verantwoordelijke: "Belastingdienst"}})
 	use := service.For(context.Background(), "c-1", "x").Uses[0]
-	if len(use.Notices) != 0 {
+	if slices.Contains(use.Notices, NoticeActivityUnavailable) {
 		t.Fatalf("notices = %v", use.Notices)
 	}
 	if len(use.Activities) != 1 {
