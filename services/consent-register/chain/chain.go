@@ -7,12 +7,11 @@
 // the same trace ID. dev-portal-backend's /ldv/ does the same for the
 // developer portal.
 //
-// On hold: how the register may read another organisation's logbook is not
-// decided (over FSC like the delivery logbooks, with the logbooks' read
-// token, or not at all). The reading is therefore a port, Logbooks, with no
-// adapter yet, and the register wires no Follower: a use then carries only
-// the activity of its delivery record. An adapter plus its configuration
-// switches this on without touching the core.
+// The reading is a port, Logbooks. Its adapter, logbookreader.Chain, reads
+// each logbook over FSC through the register's Outway, the way the
+// register reads the delivery logbooks: the TransparantieApp model, where
+// the reader follows the pointers itself, without a central register of
+// processings.
 //
 // Of every record the port gives only the activity URI and the pointer,
 // plus the organisation the logbook names itself after: an adapter must not

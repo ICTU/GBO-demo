@@ -815,6 +815,13 @@ services:
       # full activity URI, refreshed every five minutes. Demo shortcut: read
       # over plain HTTP from the logbook containers, not over FSC. Unset, every
       # use carries the notice activity_unavailable.
+      # The rest of the reason: the service provider's logbook, by the
+      # consent's OIN, and every logbook its records point to
+      # (dpl.read.nextLogbookId), each over FSC through cr-outway with the
+      # reduced answer. A pointer to a logbook not listed here makes the use
+      # chain_incomplete.
+      - CONSENT_CHAIN_SERVICE_PROVIDERS=99999999900000000300=http://cr-outway:8080/ldv-lezen-hbv;99999999900000001000=http://cr-outway:8080/ldv-lezen-ir
+      - CONSENT_CHAIN_READ_SERVICES=https://logboek.belastingdienst.nl/data-processing-operations=http://cr-outway:8080/ldv-lezen-bd-verwerkingen;https://logboek.rvig.nl/data-processing-operations=http://cr-outway:8080/ldv-lezen-brp-verwerkingen;https://logboek.lvg.test/data-processing-operations=http://cr-outway:8080/ldv-lezen-lvg-verwerkingen
       - CONSENT_ACTIVITY_REGISTERS=http://logboek-afnemer:4016,http://logboek-ir:4016,http://logboek-bd:4016,http://logboek-brp:4016,http://logboek-lvg:4016,http://logboek-toestemming:4016,http://logboek-eudi-adapter:4016
     networks:
       - backend

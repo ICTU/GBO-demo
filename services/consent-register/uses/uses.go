@@ -14,7 +14,7 @@
 // Each use also says why: the verwerkingsactiviteiten it took part in,
 // grouped per organisation. The delivery record names one; the service
 // provider's own logbook and the logbooks its records point to hold the
-// rest under the same trace (the Chain port, not wired yet), and every
+// rest under the same trace (the Chain port), and every
 // activity URI is described from the registers (the Activities port). When
 // either falls short, the use stays and carries a notice of its own
 // (activity_unavailable, chain_incomplete; D2).
@@ -164,9 +164,8 @@ type Service struct {
 	// DefaultReadsPerSource when zero.
 	ReadsPerSource int
 	// Chain reads the service provider's logbook and the logbooks it points
-	// to, per trace. Nil means the chain is not read, as long as it is not
-	// decided how the register may read those logbooks: a use carries only
-	// its delivery activity, without a notice.
+	// to, per trace. Nil means the chain is not read (none configured): a
+	// use carries only its delivery activity, without a notice.
 	Chain Chain
 	// Activities describes the verwerkingsactiviteiten of a use. Nil means
 	// none can be described: every use gets NoticeActivityUnavailable.
