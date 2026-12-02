@@ -17,7 +17,7 @@ const MESSAGES: Record<string, string> = {
   unknown_person: 'Deze persoon staat niet in de lijst met testpersonen.',
   no_data: 'test-pid-source kent dit BSN niet; de issuer maakte geen offer.',
   test_pid_not_configured:
-    'De credential issuer biedt geen test-PID aan: de provider test-pid ontbreekt op het eudi-profiel (make provision-test-pid).',
+    'De credential issuer biedt geen test-PID aan: de provider test-pid ontbreekt op het eudi-profiel (aspire/scripts/provision.sh test-pid).',
   source_unavailable: 'test-pid-source is niet bereikbaar voor de credential issuer.',
   bad_source_data: 'test-pid-source gaf gegevens die de credential issuer niet kon gebruiken.',
   issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?',

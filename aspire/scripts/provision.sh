@@ -13,6 +13,7 @@
 #   wallet-registration                WRPAC + WRPRC of one source               (SOURCE_ID, KVK_NUMBER the first time)
 #   test-pid                           test PID provider of the own issuer        (ISSUER_PUBLIC_URL)
 #   qtsp-wallet-registration           the reference QTSP as provider of the own issuer
+#   test-relying-parties               the two parties of the test relying party  (EUDI_TRUST_PUBLIC_URL, TEST_RP_PUBLIC_URL)
 #   asi-wallet-verifier                NL Wallet verifier configuration for the ASI route
 #   asi-eudi-wallet-verifier           EUDI wallet verifier configuration         (EUDI_TRUST_PUBLIC_URL)
 #
@@ -25,7 +26,7 @@ cd "$(dirname "$0")/../.."
 repo="$PWD"
 
 step="${1:-}"
-[ -n "$step" ] || { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ -n "$step" ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 for assignment in "$@"; do
   case "$assignment" in
@@ -121,6 +122,20 @@ case "$step" in
     mkdir -p "$TRUST_PUBLISH_DIR"
     eudi_adapter provision-qtsp-wallet-registration \
       --secrets-dir "$SECRETS_DIR" --publish-dir "$TRUST_PUBLISH_DIR"
+    ;;
+  test-relying-parties)
+    # The two fictional relying parties of services/test-relying-party
+    # (#737), for every attestation type of the running own issuer. Run it
+    # with the credential-issuer profile up, then start the AppHost again:
+    # test-relying-party starts once its configuration exists.
+    require_development_cas
+    require EUDI_TRUST_PUBLIC_URL TEST_RP_PUBLIC_URL
+    mkdir -p "$TRUST_PUBLISH_DIR"
+    eudi_adapter provision-test-relying-parties \
+      --secrets-dir "$SECRETS_DIR" --publish-dir "$TRUST_PUBLISH_DIR" \
+      --trust-public-url "$EUDI_TRUST_PUBLIC_URL" --public-url "$TEST_RP_PUBLIC_URL" \
+      --issuer-ca "$PUBLIC_CERTIFICATES_DIR/development-ca/issuer-ca-cert.pem" \
+      --test-pid-ca "$PUBLIC_CERTIFICATES_DIR/development-ca/test-pid-ca-cert.pem"
     ;;
   asi-wallet-verifier)
     # Reader certificates of the asi-login and qtsp-login usecases, PID roots

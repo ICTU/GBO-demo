@@ -121,7 +121,22 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the offer has been revoked")
 	}
 
-	return s.grant(ctx, req.Target, p, session, att, proof.JKT, now, nil, "")
+	resp, err := s.grant(ctx, req.Target, p, session, att, proof.JKT, now, nil, "")
+	if err == nil {
+		s.recordToken(ctx, req, p, session.ID, "", att)
+	}
+	return resp, err
+}
+
+// recordToken records a token issued in session; previous is the session a
+// refresh continues, if it is another.
+func (s *Service) recordToken(ctx context.Context, req TokenRequest, p Profile, session, previous string, att clientattest.Verified) {
+	e := Event{Kind: EventTokenIssued, Provider: req.Target.Provider, Profile: p.Name, Session: sessionLabel(session),
+		GrantType: req.GrantType, WalletProvider: att.Anchor}
+	if previous != "" {
+		e.PreviousSession = sessionLabel(previous)
+	}
+	s.record(ctx, e)
 }
 
 // grantCode checks the parameters of the request's grant on profile p and
@@ -230,17 +245,26 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	if err := json.Unmarshal(rec.Payload, &g); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
+	// From here the refresh token names its session, so a refusal goes to
+	// that session's timeline.
+	refused := func(description string) (oid4vci.TokenResponse, error) {
+		// The session's provider and profile, from the grant: the request
+		// may have come in at another issuer identifier.
+		s.record(ctx, Event{Kind: EventTokenRefused, Provider: g.Provider, Profile: g.Profile, Session: sessionLabel(g.SessionID),
+			GrantType: req.GrantType, WalletProvider: att.Anchor, Error: oid4vci.ErrInvalidGrant, ErrorDescription: description})
+		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, description)
+	}
 	switch {
 	case g.Provider != req.Target.Provider || g.Profile != p.Name:
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the refresh token is unknown or expired")
+		return refused("the refresh token is unknown or expired")
 	case g.ClientID != att.ClientID:
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the refresh token was issued to another wallet")
+		return refused("the refresh token was issued to another wallet")
 	case g.JKT != jkt:
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the refresh token is bound to another DPoP key")
+		return refused("the refresh token is bound to another DPoP key")
 	}
 	old, err := s.sessions.Session(ctx, g.SessionID)
 	if errors.Is(err, ErrNotFound) {
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the refresh token is unknown or expired")
+		return refused("the refresh token is unknown or expired")
 	}
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
@@ -248,7 +272,7 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	if revoked, err := s.referenceRevoked(ctx, old); err != nil {
 		return oid4vci.TokenResponse{}, err
 	} else if revoked {
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the offer has been revoked")
+		return refused("the offer has been revoked")
 	}
 	// A session whose source has not answered yet has no claims to re-issue.
 	// Its refresh gives a new access token for the same session, so the
@@ -256,9 +280,13 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	// expired; after the deferral the BSN is gone and there is nothing left.
 	if old.Pending != nil {
 		if !old.Pending.Until.IsZero() && !now.Before(old.Pending.Until) {
-			return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the deferral has expired")
+			return refused("the deferral has expired")
 		}
-		return s.grant(ctx, req.Target, p, old, att, jkt, now, &rec, req.RefreshToken)
+		resp, err := s.grant(ctx, req.Target, p, old, att, jkt, now, &rec, req.RefreshToken)
+		if err == nil {
+			s.recordToken(ctx, req, p, old.ID, "", att)
+		}
+		return resp, err
 	}
 	// A session of its own: the credentials of the first issuance stay
 	// issued, these are new. Its code is random and handed to nobody.
@@ -280,7 +308,11 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	if err := s.sessions.CreateSession(ctx, next); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	return s.grant(ctx, req.Target, p, next, att, jkt, now, &rec, req.RefreshToken)
+	resp, err := s.grant(ctx, req.Target, p, next, att, jkt, now, &rec, req.RefreshToken)
+	if err == nil {
+		s.recordToken(ctx, req, p, next.ID, old.ID, att)
+	}
+	return resp, err
 }
 
 // authenticateWallet checks the Wallet Instance Attestation and its PoP,

@@ -38,6 +38,8 @@ if [ -n "$dupes" ]; then
   echo "$dupes" >&2
   exit 1
 fi
+# The FSC peer IDs the policies read must match fsc-infra/peers.txt.
+./scripts/check-fsc-peers.sh
 
 opa check policies
 echo "-> policies/ compiles"

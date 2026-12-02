@@ -14,22 +14,22 @@ that fails holds up everything after it. Find the first resource that is not
 `Running`/`Healthy` or exited non-zero in the dashboard and read its console
 log. Run-once steps leave the list once they succeed; a running or failed one
 stays, and "Show hidden resources" in the dashboard (or
-`aspire describe --include-hidden`) shows the finished ones. Restart a
-run-once step from its row in the dashboard once the cause is fixed; the FSC
-certificate steps and the seeds are idempotent.
+`aspire describe --include-hidden`) shows the finished ones. Restart a run-once
+step from its row in the dashboard once the cause is fixed; the FSC certificate
+steps and the seeds are idempotent.
 
 ## Port conflicts
 
 The AppHost publishes fixed ports where a URL or certificate depends on them:
 
 - the frontends: 9000–9004;
-- the FSC Controllers and certportal: 8091–8102, and the EDI Outway on 8087
-  (the EDI peer only with an EUDI profile);
+- the FSC Controllers and certportal: 8091–8102, and the EDI Outway on 8087 (the
+  EDI peer only with an EUDI profile);
 - the EUDI and ASI services: 9409, 9424–9432 and 18001;
 - the dashboard: 15126, 19025 and 20111.
 
-Every other port is assigned per run and listed in the dashboard. If a
-resource fails with "address already in use", find the other listener:
+Every other port is assigned per run and listed in the dashboard. If a resource
+fails with "address already in use", find the other listener:
 
 ```bash
 lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(9[0-9]{3}|8[01][0-9]{2}|15126|18001)\b'
@@ -49,59 +49,63 @@ The same setting fixes links that point at `localhost`.
 ## `npm ci` fails in a frontend installer
 
 The `*-installer` resources run `npm ci`, which needs npm 11 (Node.js 24 or
-newer, as in CI). npm 10 reads the lockfiles as out of sync (`Missing:
-@types/react@… from lock file`). The installers run the first `npm` on the
-PATH that `aspire run` was started with, so the AppHost checks that one and
-stops with a message when it is too old, naming a newer Node.js it found
+newer, as in CI). npm 10 reads the lockfiles as out of sync
+(`Missing: @types/react@… from lock file`). The installers run the first `npm`
+on the PATH that `aspire run` was started with, so the AppHost checks that one
+and stops with a message when it is too old, naming a newer Node.js it found
 (Homebrew, nvm, Volta, fnm). Put that directory first on PATH, or install one
 (`brew install node`).
 
 ## Docker resource limits
 
 The `dvtp` profile runs about 60 long-running containers, most of them FSC
-infrastructure, plus run-once steps; `full` runs more. The containers need
-about 1 GB of RAM for `dvtp`; give Docker at least 8 GB for `full`, and at
-least 4 cores.
+infrastructure, plus run-once steps; `full` runs more. The containers need about
+1 GB of RAM for `dvtp`; give Docker at least 8 GB for `full`, and at least 4
+cores.
 
 Symptoms of insufficient RAM: containers crash at random, and the dashboard
 shows them exiting with code 137 (OOM kills).
 
 ## Missing certificates
 
-The AppHost creates the local FSC certificates before it starts the FSC
-peers: `fsc-root-ca`, then one `<peer>-certs` step per peer, which runs
+The AppHost creates the local FSC certificates before it starts the FSC peers:
+`fsc-root-ca`, then one `<peer>-certs` step per peer, which runs
 `fsc-infra/pki/bootstrap-peer.sh` for that party's row in `fsc-infra/peers.txt`
-through `aspire/scripts/fsc-pki.sh`. Certificate mount failures mean one of those
-steps failed; its console log in the dashboard names the cause. The steps
-skip an organisation whose certificates exist, so after a fix restart the
-failed step.
+through `aspire/scripts/fsc-pki.sh`. Certificate mount failures mean one of
+those steps failed; its console log in the dashboard names the cause. The steps
+skip an organisation whose certificates exist, so after a fix restart the failed
+step.
 
 ## A migration fails
 
-Each FSC migration step waits for its database (`<peer>-db-<part>`, nested
-under `fsc-postgres`), which Aspire's PostgreSQL integration creates once the
-server is healthy. A migration that still fails shows its error in its console
-log; restart it from the dashboard.
+Each FSC migration step waits for its database (`<peer>-db-<part>`, nested under
+`fsc-postgres`), which Aspire's PostgreSQL integration creates once the server
+is healthy. A migration that still fails shows its error in its console log;
+restart it from the dashboard.
 
 ## Contract seed fails
 
-Check the console log of the failing `fsc-seed-*` step. Each seed retries a
-few times, since the FSC Managers have no health check. Common causes:
+Check the console log of the failing `fsc-seed-*` step. Each seed retries a few
+times, since the FSC Managers have no health check. Common causes:
 
 - **HTTP 500 `password authentication failed for user "postgres"`**: the FSC
   database volume (`gbo-fsc-postgres-data`) was initialized with a different
   password than `fsc-postgres-password` in the AppHost secrets. This happens
   when the secrets are reset but the volume is kept. When the FSC state is
   disposable, run `aspire/scripts/fsc-clean.sh` and start again.
-- **HTTP 500 `unknown protocol`**: manager v2.4.0 versus script mismatch. Verify that `services/dev-portal-backend/fsctxlog.go` and this script use the same FSC version.
-- **HTTP 401**: inspect the responding Manager's logs and the client
-  certificate used by the seed. Auto-sign configuration is separate:
-  `directory-manager` uses `--auto-sign-grants=servicePublication`; source
-  Managers use `--authzen-auto-sign-pdp-address` for connection contracts.
-  These two options cannot be combined on one Manager.
+- **HTTP 500 `unknown protocol`**: the Manager does not know the service
+  `protocol` the script sends (`PROTOCOL_TCP_HTTP_1.1` in
+  `fsc-infra/scripts/seed-bri-contract.sh`). Check that the script matches the
+  FSC version of the peer images (`fscVersion` in `aspire/apphost.go`).
+- **HTTP 401**: inspect the responding Manager's logs and the client certificate
+  used by the seed. Auto-sign configuration is separate: `directory-manager`
+  uses `--auto-sign-grants=servicePublication`; source Managers use
+  `--authzen-auto-sign-pdp-address` for connection contracts. These two options
+  cannot be combined on one Manager.
 - **Publication contract stays pending**: `directory-manager` signs these by
-  grant type. Wait 5-10s and check the publication state at `bd-manager`,
-  from a container on the AppHost's network:
+  grant type. Wait 5-10s and check the publication state at `bd-manager`, from a
+  container on the AppHost's network:
+
   ```bash
   net=$(docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}{{end}}' \
     "$(docker ps -q --filter label=com.docker.compose.service=bd-manager | head -1)")
@@ -113,57 +117,57 @@ few times, since the FSC Managers have no health check. Common causes:
                     "https://bd-manager:9443/v1/contracts?grant_type=GRANT_TYPE_SERVICE_PUBLICATION" | jq'
   ```
 
-- **Connection contract stays pending**: the source Manager asks the
-  auto-sign PDP to decide whether to counter-sign. Inspect the decision in
-  the `openftv-pdp` console log (dashboard, or `aspire logs openftv-pdp` in
+- **Connection contract stays pending**: the source Manager asks the auto-sign
+  PDP to decide whether to counter-sign. Inspect the decision in the
+  `openftv-pdp` console log (dashboard, or `aspire logs openftv-pdp` in
   `aspire/`):
 
   ```bash
   aspire logs openftv-pdp | grep auto_sign_contract | tail -1 | sed 's/^[^{]*//' | jq .result.response
   ```
 
-  `ADMISSION_REGISTER_UNAVAILABLE` means the PDP could not read the
-  onboarding register: check that `dvtp-onboarding-register` is running.
-  `PARTY_NOT_IN_REGISTRY` means the register answered but does not contain
-  the peer: admit that peer in the register. The source Manager does not
+  `ADMISSION_REGISTER_UNAVAILABLE` means the PDP could not read the onboarding
+  register: check that `dvtp-onboarding-register` is running.
+  `PARTY_NOT_IN_REGISTRY` means the register answered but does not contain the
+  peer: admit that peer in the register. The source Manager does not
   counter-sign in either case, and does not ask again: re-run the seed.
 
 ## `fsc-seed-consent-authorization` stops: not admitted to the consent register
 
-The consent register's Manager (peer `99999999900000000700`) signs a
-connection to `consent-authorization` only for a participant the DvTP
-onboarding register admits to that peer. The demo configuration admits
-Hypotheek-BV (`99999999900000000300`) and the Installatie Register
-(`99999999900000001000`), but the register writes its seed participants into
-a new volume only. A volume from before that admission keeps the old sources,
-and the `consent-authorization-admission` step stops with an error that names
-the missing participants. Fix it in one of two ways, then restart that step
-and the two `fsc-seed-consent-authorization-*` steps from the dashboard:
+The consent register's Manager (peer `99999999900000000700`) signs a connection
+to `consent-authorization` only for a participant the DvTP onboarding register
+admits to that peer. The demo configuration admits Hypotheek-BV
+(`99999999900000000300`) and the Installatie Register (`99999999900000001000`),
+but the register writes its seed participants into a new volume only. A volume
+from before that admission keeps the old sources, and the
+`consent-authorization-admission` step stops with an error that names the
+missing participants. Fix it in one of two ways, then restart that step and the
+two `fsc-seed-consent-authorization-*` steps from the dashboard:
 
 - In the register's admin UI (the `dvtp-onboarding-register` endpoint in the
   dashboard), add `99999999900000000700` to the sources of each named
   participant. The PDP pulls the register every 5 seconds.
-- Reset the register: stop the AppHost, remove the
-  `gbo-dvtp-onboarding-data` volume and start it again.
+- Reset the register: stop the AppHost, remove the `gbo-dvtp-onboarding-data`
+  volume and start it again.
 
 ## Every request denies with `NO_APPLICABLE_RULE`
 
-`NO_APPLICABLE_RULE` is the engine's closed-world default: no rule declares
-the requested field. Check the field against `covers_fields` in
-`policies/gbo/rules/` first — that, not the grant, is the catalog. A rule
-that names `services` binds only on those FSC services: `ASI0001` covers
+`NO_APPLICABLE_RULE` is the engine's closed-world default: no rule declares the
+requested field. Check the field against `covers_fields` in
+`policies/gbo/rules/` first — that, not the grant, is the catalog. A rule that
+names `services` binds only on those FSC services: `ASI0001` covers
 `Query.ingeschrevenPersoon` on `brp`, not on `bri`.
 
-The authorization regime itself no longer travels in the token. It follows
-from the evidence on the request: a consent token selects the consent
-regime, and its absence the PID regime — the two exclude each other by
-construction. So a deny that names a consent or PID axis is about the
-request, not about a missing grant property.
+The authorization regime itself no longer travels in the token. It follows from
+the evidence on the request: a consent token selects the consent regime, and its
+absence the PID regime — the two exclude each other by construction. So a deny
+that names a consent or PID axis is about the request, not about a missing grant
+property.
 
 The bron-sidecar follows the same evidence: with a consent token it puts the
 citizen of that consent in the place of the placeholder, and without one it
-passes the request through. It reads no grant property, and the seeds set
-none. Decode the token to see what the provider Manager actually issued:
+passes the request through. It reads no grant property, and the seeds set none.
+Decode the token to see what the provider Manager actually issued:
 
 ```bash
 aspire logs openftv-pdp | grep -o 'Bearer [A-Za-z0-9._-]*' | tail -1 \
@@ -172,14 +176,13 @@ aspire logs openftv-pdp | grep -o 'Bearer [A-Za-z0-9._-]*' | tail -1 \
 ```
 
 An empty or missing `prp` means the connection contract carries no grant
-properties, which is what the seeds create. A `prp` with `subject_id_type`
-comes from a contract seeded before that property was dropped. It does no
-harm, since nothing reads it. Re-run the seed to clear it: it detects the
-property mismatch, creates a new contract (contracts are immutable) and
-repoints the grant-link.
+properties, which is what the seeds create. A `prp` with `subject_id_type` comes
+from a contract seeded before that property was dropped. It does no harm, since
+nothing reads it. Re-run the seed to clear it: it detects the property mismatch,
+creates a new contract (contracts are immutable) and repoints the grant-link.
 
-Each seed step repairs only its own grants. Restart them from the dashboard
-in this order, since `fsc-seed-bri-hv` needs the `bri` publication the first
+Each seed step repairs only its own grants. Restart them from the dashboard in
+this order, since `fsc-seed-bri-hv` needs the `bri` publication the first
 creates: `fsc-seed-bri`, `fsc-seed-rvig-source`, `fsc-seed-metadata-bd`,
 `fsc-seed-metadata-rvig`, `fsc-seed-bri-hv`, `fsc-seed-consent-status`,
 `fsc-seed-consent-authorization-hv`, `fsc-seed-consent-authorization-ir`.
@@ -187,30 +190,30 @@ creates: `fsc-seed-bri`, `fsc-seed-rvig-source`, `fsc-seed-metadata-bd`,
 The `svc` claim in the decoded token names the failing service. To repair just
 that one:
 
-| `svc` | Consumer → provider | Seed step |
-| --- | --- | --- |
-| `bri` | EDI-issuer → Belastingdienst | `fsc-seed-bri` |
-| `bri` | Hypotheekverlener → Belastingdienst | `fsc-seed-bri-hv` |
-| `brp` | EDI-issuer → Belastingdienst (RvIG source) | `fsc-seed-rvig-source` |
-| `gbo-metadata-bd`, `gbo-metadata-rvig` | EDI-issuer → Belastingdienst | `fsc-seed-metadata-bd`, `fsc-seed-metadata-rvig` |
-| `consent-status` | PDP → Toestemmingsregister | `fsc-seed-consent-status` |
-| `consent-authorization` | Hypotheekverlener, Installatie Register → Toestemmingsregister | `fsc-seed-consent-authorization-hv`, `fsc-seed-consent-authorization-ir` |
+| `svc`                                  | Consumer → provider                                            | Seed step                                                                |
+| -------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `bri`                                  | EDI-issuer → Belastingdienst                                   | `fsc-seed-bri`                                                           |
+| `bri`                                  | Hypotheekverlener → Belastingdienst                            | `fsc-seed-bri-hv`                                                        |
+| `brp`                                  | EDI-issuer → Belastingdienst (RvIG source)                     | `fsc-seed-rvig-source`                                                   |
+| `gbo-metadata-bd`, `gbo-metadata-rvig` | EDI-issuer → Belastingdienst                                   | `fsc-seed-metadata-bd`, `fsc-seed-metadata-rvig`                         |
+| `consent-status`                       | PDP → Toestemmingsregister                                     | `fsc-seed-consent-status`                                                |
+| `consent-authorization`                | Hypotheekverlener, Installatie Register → Toestemmingsregister | `fsc-seed-consent-authorization-hv`, `fsc-seed-consent-authorization-ir` |
 
 The `sub` claim tells the two `bri` rows apart: `99999999900000000100` is the
-EDI-issuer, `99999999900000000300` the Hypotheekverlener. The EDI-issuer's
-peer and its contracts exist only with an EUDI profile (`eudi`, `full`,
-`onboarding`, `asi`, `credential-issuer`); in the default dvtp run
-`fsc-seed-bri` registers and publishes `bri` without the EDI connection.
+EDI-issuer, `99999999900000000300` the Hypotheekverlener. The EDI-issuer's peer
+and its contracts exist only with an EUDI profile (`eudi`, `full`, `onboarding`,
+`asi`, `credential-issuer`); in the default dvtp run `fsc-seed-bri` registers
+and publishes `bri` without the EDI connection.
 
-If the new contract stays pending, the counterparty refused it; see *Contract
-seed fails* above. Grant properties need OpenFSC >= v2.0.0 on every peer on
-the contract.
+If the new contract stays pending, the counterparty refused it; see _Contract
+seed fails_ above. Grant properties need OpenFSC >= v2.0.0 on every peer on the
+contract.
 
 ## EUDI flow doesn't work under the `eudi` or `full` profile
 
-If the dashboard shows `eudi-not-configured` (exit code 1), the EUDI parts
-were left out: its log names the missing development CAs or wallet
-registration. Add them and start the AppHost again.
+If the dashboard shows `eudi-not-configured` (exit code 1), the EUDI parts were
+left out: its log names the missing development CAs or wallet registration. Add
+them and start the AppHost again.
 
 Start with the activated state and the offers:
 
@@ -221,33 +224,33 @@ curl -s http://localhost:9409/eudi-offers.json | jq -r '.[].key'
 and check in the dashboard that `source-reconciler` and
 `eudi-issuance-materialize` exited 0. A working onboarding has three active
 source records and four offers: `inkomensverklaring_2024`,
-`inkomensverklaring_2025`, `akte_van_overlijden`, and `demo_inkomen_2025`.
-The last offer is the explicitly unsecured HTTP demonstration.
+`inkomensverklaring_2025`, `akte_van_overlijden`, and `demo_inkomen_2025`. The
+last offer is the explicitly unsecured HTTP demonstration.
 
-**The QR opens but no applicable PID can be shared**: the demo does not
-onboard the wallet or issue a PID. Use a v0.5.0-compatible test wallet with a
-trusted `urn:eudi:pid:nl:1` credential. Mock BSN `999991772` is the persona that
-has data for all three offers. Also verify that the wallet trusts the issuer
-and reader CA certificates installed under `.local/secrets/development-ca`.
+**The QR opens but no applicable PID can be shared**: the demo does not onboard
+the wallet or issue a PID. Use a v0.5.0-compatible test wallet with a trusted
+`urn:eudi:pid:nl:1` credential. Mock BSN `999991772` is the persona that has
+data for all three offers. Also verify that the wallet trusts the issuer and
+reader CA certificates installed under `.local/secrets/development-ca`.
 
-**`aspire/scripts/provision.sh publish-trust-lists` fails with `requires its own GBO root`**: the
-issuer or reader CA files are not the GBO CAs (CN `ca.gbo-issuer` and
-`ca.gbo-reader`). Put the four CA files under `.local/secrets/development-ca/`
-(or the directory `Gbo:SecretsDir` points at), then run the provisioning again. Published
-wallet builds trust only the managed CAs; a CA of your own works only with a
-wallet you build yourself.
+**`aspire/scripts/provision.sh publish-trust-lists` fails with
+`requires its own GBO root`**: the issuer or reader CA files are not the GBO CAs
+(CN `ca.gbo-issuer` and `ca.gbo-reader`). Put the four CA files under
+`.local/secrets/development-ca/` (or the directory `Gbo:SecretsDir` points at),
+then run the provisioning again. Published wallet builds trust only the managed
+CAs; a CA of your own works only with a wallet you build yourself.
 
 **`source metadata unavailable`**: reconciliation did not produce a usable
 activation. Read the `source-reconciler` console log, then restart in the
 dashboard, in this order: `source-reconciler`, `eudi-issuance-materialize`,
 `eudi-issuance-server`, `eudi-adapter`.
 
-**The wallet fails after PID sharing and the issuance-server logs `requested
-credential previews not found in session`**: compare the public and local
-issuer metadata. With Cloudflare, `CF-Cache-Status: HIT` or an `Age` header on
-the issuance hostname means a broad cache rule is overriding the origin's
-`Cache-Control: no-store`. Add a final hostname-wide **Bypass cache** rule,
-purge the hostname, reload the QR page, and scan a newly generated QR.
+**The wallet fails after PID sharing and the issuance-server logs
+`requested credential previews not found in session`**: compare the public and
+local issuer metadata. With Cloudflare, `CF-Cache-Status: HIT` or an `Age`
+header on the issuance hostname means a broad cache rule is overriding the
+origin's `Cache-Control: no-store`. Add a final hostname-wide **Bypass cache**
+rule, purge the hostname, reload the QR page, and scan a newly generated QR.
 
 ```bash
 EUDI_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:eudi-public-url --non-interactive | tail -1)
@@ -264,7 +267,10 @@ the active source record.
 [Contract seed fails](#contract-seed-fails). Do not wipe a non-disposable
 environment.
 
-**Check**: `curl -X POST 'http://localhost:9409/attestations/99999999900000000200/inkomensverklaring?jaar=2024' …`. A `UNKNOWN_GRANT_HASH_IN_HEADER` response means the data-service grant-link is missing.
+**Check**:
+`curl -X POST 'http://localhost:9409/attestations/99999999900000000200/inkomensverklaring?jaar=2024' …`.
+A `UNKNOWN_GRANT_HASH_IN_HEADER` response means the data-service grant-link is
+missing.
 
 ## Developer portal shows empty tabs
 
@@ -276,10 +282,10 @@ with the default (dvtp) or `Gbo__Profiles=full`.
 
 Locally the portal reads traces and the PDP's decision log from the Aspire
 dashboard. Check that the `otel-collector` resource is healthy and that the
-dashboard's Traces page shows the request. The portal only sees the current
-run: after an AppHost restart, earlier traces are in the dashboard's
-Recordings drawer, not in the portal. Spans older than the dashboard's limits
-(100,000 traces) are evicted.
+dashboard's Traces page shows the request. The portal only sees the current run:
+after an AppHost restart, earlier traces are in the dashboard's Recordings
+drawer, not in the portal. Spans older than the dashboard's limits (100,000
+traces) are evicted.
 
 ## Reset to a clean state
 

@@ -159,14 +159,15 @@ jobs:
           go-version: '1.26'
           cache-dependency-path: services/eudi-credential-issuer/go.*
       # The store contract runs against memstore in the go job; here against
-      # PostgreSQL, the store the issuer runs on.
+      # PostgreSQL, the store the issuer runs on. The demo's timeline events
+      # too.
       - name: store contract and purge against PostgreSQL
         working-directory: services/eudi-credential-issuer
         env:
           ISSUER_TEST_PASSWORD: issuertest
         run: >-
           ISSUER_TEST_DATABASE_URL="postgres://postgres:${ISSUER_TEST_PASSWORD}@127.0.0.1:5432/issuertest?sslmode=disable"
-          go test -count=1 -timeout 120s ./internal/postgres
+          go test -count=1 -timeout 120s ./internal/postgres ./internal/democontrol
 
   credential-issuer-interop:
     name: Credential issuer — interop with OID4VCgo
@@ -237,6 +238,8 @@ jobs:
         run: |
           ./scripts/gen-graphql-pins.sh
           git diff --exit-code -- policies/gbo/graphql_schemas.rego
+      - name: FSC peer IDs match fsc-infra/peers.txt
+        run: ./scripts/check-fsc-peers.sh
 
   # Guarantee H3 of the FTV GraphQL profile: the schema the PDP validates
   # against matches what each source runs. Policy and sources live in this
@@ -387,6 +390,27 @@ jobs:
       - name: Test Manager seed authentication
         run: python3 -m unittest scripts/test_seed_openftv_manager.py
 
+  # Runs on every change: a new directory or a moved file can break a node.
+  # All logic lives in the script, so another CI system needs only these
+  # two steps.
+  intent-layer:
+    name: Intent Layer — structure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: scripts/intent-layer.sh check
+        run: ./scripts/intent-layer.sh check
+
+  # Runs on every change. All logic lives in the script (oxfmt at a pinned
+  # version, run through npx), so another CI system needs only these steps.
+  markdown:
+    name: Markdown — format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: scripts/md-format.sh check
+        run: ./scripts/md-format.sh check
+
   docker:
     name: Docker — build (${{ matrix.service }})
     needs: changes
@@ -448,7 +472,7 @@ jobs:
   result:
     name: CI result
     runs-on: ubuntu-latest
-    needs: [changes, go, conformance, source-registry, credential-issuer-db, credential-issuer-interop, rego, schema-drift, safety, image-manifest, chart, frontend, scripts, docker]
+    needs: [changes, go, conformance, source-registry, credential-issuer-db, credential-issuer-interop, rego, schema-drift, safety, image-manifest, chart, frontend, scripts, intent-layer, markdown, docker]
     if: always()
     steps:
       - name: Evaluate job results

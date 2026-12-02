@@ -931,6 +931,13 @@ func (m *model) build() {
 		WithEnvironment("TEST_PID_OFFERS_URL", "http://eudi-credential-issuer:8081/offers").
 		WithEnvironment("TEST_PID_PERSONS_FILE", "/test-pid-persons/personen.json").
 		WithEnvironment("CREDENTIAL_ISSUER_STATUS_URL", "http://eudi-credential-issuer:8080").
+		// The revocation and credential lifecycle blocks, and the lifecycle
+		// block's test relying party. Off unless set: anyone who reaches
+		// this backend could then revoke any credential of the issuer and
+		// change its batch settings (http://eudi-credential-issuer:8081 and
+		// http://test-relying-party:8081 on your own machine only).
+		WithEnvironment("CREDENTIAL_ISSUER_INTERNAL_URL", m.config("Gbo:CredentialIssuerInternalUrl")).
+		WithEnvironment("TEST_RP_INTERNAL_URL", m.config("Gbo:TestRpInternalUrl")).
 		WithEnvironment("EUDI_OFFERS_URL", "http://eudi-adapter:4009/eudi-offers.json").
 		WithEnvironment("FSC_GROUP_ID", "fsc-demo").
 		WithEnvironment("POLICIES_DIR", "/policies").
@@ -1304,6 +1311,32 @@ func (m *model) build() {
 				WithBindMount(m.repo("trust-host/nginx.conf"), "/etc/nginx/conf.d/default.conf", aspire.BindMountIsReadOnly(true)).
 				WithBindMount(m.repo("trust-host/pages"), "/usr/share/trust-pages", aspire.BindMountIsReadOnly(true)).
 				WithBindMount(trustPublishDir, "/usr/share/trust", aspire.BindMountIsReadOnly(true))
+
+			// Test relying party of the developer portal (#737): two
+			// fictional relying parties that ask a wallet for an attestation
+			// of the own issuer. It starts once
+			// `aspire/scripts/provision.sh test-relying-parties` wrote its
+			// configuration. The wallet reaches the public port (9433) at
+			// TEST_RP_PUBLIC_URL through the tunnel; the internal port has no
+			// authentication and is not published.
+			testRPDir := filepath.Join(secretsDir, "test-relying-party")
+			if fileExists(filepath.Join(testRPDir, "config.json")) {
+				// Copies the provisioned files for the service's user (1000).
+				testRPRuntime := m.dockerfile("test-relying-party-runtime", "..", "services/eudi-adapter/Dockerfile").
+					WithArgs([]string{"./eudi-adapter", "project-runtime", "--from=/provisioned", "--to=/runtime", "--owner=1000"}).
+					WithContainerRuntimeArgs([]string{"--network", "none"}).
+					WithBindMount(testRPDir, "/provisioned", aspire.BindMountIsReadOnly(true)).
+					WithVolume("/runtime", aspire.VolumeName("gbo-test-relying-party-runtime"))
+				m.dockerfile("test-relying-party", "..", "services/test-relying-party/Dockerfile").
+					WithHttpEndpoint(aspire.HttpEndpointPort(9433), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
+					WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
+					WithEnvironment("RP_CONFIG_FILE", "/config/config.json").
+					// Status lists under the issuer's public URL are read
+					// from the issuer next to it, not through the tunnel.
+					WithEnvironment("RP_STATUS_URL_MAP", aspire.RefExpr("%v=http://eudi-credential-issuer:8080", issuerPublicURL)).
+					WithVolume("/config", aspire.VolumeName("gbo-test-relying-party-runtime"), aspire.VolumeIsReadOnly(true)).
+					WaitForCompletion(testRPRuntime)
+			}
 		}
 	}
 
@@ -1451,9 +1484,13 @@ func (m *model) build() {
 			WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", keycloakAdminPassword).
 			WithEnvironment("FTV_MANAGER_AUDITOR_PASSWORD", auditorPassword).
 			WithEnvironment("FTV_MANAGER_DEPLOY_PASSWORD", deployPassword).
-			WithEnvironment("KC_HOSTNAME_STRICT", "false").
+			// A fixed frontend URL: the browser-facing authority without the
+			// realm path. Every token carries the issuer under it, whichever
+			// URL the client used, and the Manager accepts only that issuer
+			// (MANAGER_OIDC_ISSUER). Behind a TLS-terminating proxy the login
+			// form posts to this https URL too, so no X-Forwarded-* headers.
+			WithEnvironment("KC_HOSTNAME", strings.TrimSuffix(oidcAuthority, "/realms/gbo")).
 			WithEnvironment("KC_HTTP_ENABLED", "true").
-			WithEnvironment("KC_PROXY_HEADERS", "xforwarded").
 			WithBindMount(m.repo("services/openftv-manager-ui/keycloak/realm-gbo.json"), "/opt/keycloak/data/import/realm-gbo.json", aspire.BindMountIsReadOnly(true))
 
 		// The OpenFTV version must match the PDP's OPENFTV_REF; CI checks it.
@@ -1510,7 +1547,7 @@ func (m *model) build() {
 		tunnelToken := b.AddParameter("cloudflare-tunnel-token", aspire.AddParameterSecret(true))
 		tunnel := m.containerArgs(m.container("eudi-tunnel", "cloudflare/cloudflared", "latest"),
 			"tunnel", "--no-autoupdate", "run", "--token", tunnelToken)
-		for _, name := range []string{"eudi-issuance-server", "eudi-adapter", "asi-wallet-verifier", "eudi-wallet-verifier", "asi-authorization-server", "eudi-credential-issuer", "trust-host"} {
+		for _, name := range []string{"eudi-issuance-server", "eudi-adapter", "asi-wallet-verifier", "eudi-wallet-verifier", "asi-authorization-server", "eudi-credential-issuer", "trust-host", "test-relying-party"} {
 			if r, ok := m.resources[name]; ok {
 				tunnel.WaitFor(r.handle)
 			}
@@ -1661,6 +1698,7 @@ func (m *model) build() {
 		{"eudi-issuance-materialize", "eudi-issuance-server"}, {"provision-qtsp-issuance-certificates", "eudi-issuance-server"},
 		{"credential-issuer-migrations", "eudi-credential-issuer"}, {"credential-issuer-materialize", "eudi-credential-issuer"},
 		{"eudi-wallet-verifier-runtime", "eudi-wallet-verifier"}, {"asi-wallet-verifier-image", "asi-wallet-verifier"},
+		{"test-relying-party-runtime", "test-relying-party"},
 		{"provision-asip-seal-certificate", "asi-provider"}, {"provision-asip-qtsp-certificate", "qtsp-reference"},
 		{"manager-seed", "openftv-manager"}, {"openftv-manager-ui", "openftv-manager"},
 	} {
@@ -1689,13 +1727,13 @@ func (m *model) build() {
 			m.classify(name, setup)
 		}
 	}
-	for _, name := range []string{"postgres-ftv-init", "source-reconciler", "eudi-wallet-verifier-runtime"} {
+	for _, name := range []string{"postgres-ftv-init", "source-reconciler", "eudi-wallet-verifier-runtime", "test-relying-party-runtime"} {
 		m.classify(name, setup)
 	}
 	// Setup steps hide once they succeed (labelAll), except the ones people
 	// rerun by hand: the policy seed after editing policies, and the two
 	// materialize steps after a certificate or configuration change (see
-	// AGENTS.md, "Restarting a resource versus restarting the AppHost").
+	// docs/debugging-eudi-wallet.md, "Restarting a resource versus restarting the AppHost").
 	for _, name := range []string{"manager-seed", "eudi-issuance-materialize", "credential-issuer-materialize"} {
 		m.keepVisible[name] = true
 	}
@@ -1738,6 +1776,7 @@ func (m *model) build() {
 		{org: "QTSP", names: []string{"qtsp-reference", "provision-asip-qtsp-certificate", "provision-qtsp-issuance-certificates"}},
 		{org: "Integrator", names: []string{"integrator-backend"}, prefixes: []string{"int-"}},
 		{org: "GBO trust lists", names: []string{"trust-host"}},
+		{org: "Test relying parties", names: []string{"test-relying-party", "test-relying-party-runtime"}},
 	})
 	if len(conflicts) > 0 {
 		log.Fatalf("resources in more than one network: %s", strings.Join(conflicts, "; "))
