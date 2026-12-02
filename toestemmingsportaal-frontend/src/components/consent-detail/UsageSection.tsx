@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ConsentUsage, getConsentUses } from '../../api/portalClient'
+import { ConsentUsage, ConsentUse, UseActivity, getConsentUses } from '../../api/portalClient'
 import { formatHistorieDate } from '../../data/onderwerpMap'
+import { groupByOrganisation, reasonNotice, serviceProviderActivityName } from '../../data/usageReason'
 
 type Props = { token: string; consentId: string }
 
@@ -78,16 +79,122 @@ export default function UsageSection({ token, consentId }: Props) {
       {usage.uses.length > 0 && (
         <ol className="usage-list">
           {usage.uses.map((u, i) => (
-            <li key={`${u.used_at}-${i}`} className="usage-item">
-              <div className="usage-date">{formatHistorieDate(u.used_at)}</div>
-              <div className="usage-body">
-                <span className="usage-afnemer">{u.service_provider}</span> heeft
-                gegevens ontvangen van <span className="usage-source">{u.source}</span>
-              </div>
-            </li>
+            <UsageItem key={`${u.used_at}-${i}`} use={u} />
           ))}
         </ol>
       )}
     </>
   )
 }
+
+// One use: when, who, what the service provider did, and on request why,
+// per organisation. A use whose reason cannot be fetched stays in the list
+// with a notice (D2).
+function UsageItem({ use }: { use: ConsentUse }) {
+  const [open, setOpen] = useState(false)
+  const activityName = serviceProviderActivityName(use)
+  const notice = reasonNotice(use)
+  const groups = groupByOrganisation(use.activities ?? [])
+  return (
+    <li className="usage-item">
+      <div className="usage-date">{formatHistorieDate(use.used_at)}</div>
+      <div className="usage-body">
+        <div>
+          <span className="usage-afnemer">{use.service_provider}</span> heeft gegevens ontvangen van{' '}
+          <span className="usage-source">{use.source}</span>
+        </div>
+        {activityName && <div className="usage-purpose">Voor: {activityName}</div>}
+        {notice && <div className="usage-reason-notice">{notice}</div>}
+        {groups.length > 0 && (
+          <button
+            type="button"
+            className="btn-link-inline usage-why-toggle"
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+          >
+            <Chevron open={open} />
+            Waarom?
+          </button>
+        )}
+        {open && (
+          <div className="usage-why">
+            {groups.map((group) => (
+              <section key={group.organisation} className="usage-org">
+                <h4 className="usage-org-name">
+                  {group.organisation}
+                  <span className="usage-org-role">{group.role === 'dienstverlener' ? 'dienstverlener' : 'bron'}</span>
+                </h4>
+                <ul className="usage-activities">
+                  {group.activities.map((activity) => (
+                    <ActivityDetails key={activity.uri} activity={activity} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+// Every field the register gives, with version and URI small at the bottom.
+function ActivityDetails({ activity }: { activity: UseActivity }) {
+  const described = Boolean(activity.name)
+  return (
+    <li className="usage-activity">
+      <div className="usage-activity-name">
+        {described ? activity.name : 'Beschrijving van deze verwerking niet beschikbaar'}
+      </div>
+      {described && (
+        <dl className="usage-activity-fields">
+          <Field label="Doel" value={activity.doel} />
+          <Field label="Grondslag" value={activity.grondslag} />
+          <Field label="Verantwoordelijke" value={activity.verantwoordelijke} />
+          <ListField label="Over wie" values={activity.categorieen_betrokkenen} />
+          <ListField label="Welke gegevens" values={activity.categorieen_persoonsgegevens} />
+          <ListField label="Ontvangers" values={activity.ontvangers} />
+        </dl>
+      )}
+      <div className="usage-activity-ref">
+        {activity.version && <>Versie {activity.version} · </>}
+        <span className="usage-activity-uri">{activity.uri}</span>
+      </div>
+    </li>
+  )
+}
+
+function Field({ label, value }: { label: string; value: string }) {
+  if (!value) return null
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </>
+  )
+}
+
+function ListField({ label, values }: { label: string; values: string[] }) {
+  if (!values || values.length === 0) return null
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{values.length === 1 ? values[0] : <ul>{values.map((v) => <li key={v}>{v}</li>)}</ul>}</dd>
+    </>
+  )
+}
+
+const Chevron = ({ open }: { open: boolean }) => (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.5"
+    className={`faq-chevron${open ? ' open' : ''}`}
+    aria-hidden
+  >
+    <path d="M9 6l6 6-6 6" />
+  </svg>
+)
