@@ -181,6 +181,10 @@ GET /verwerkingsactiviteiten              → the index
 GET /verwerkingsactiviteiten/bd-ib-2025/v1 → one entry
 ```
 
+These lists are also read by the consent register, to tell a citizen why a
+consent was used, and by the developer portal, to name the activity in its LDV
+chain view; both key on the full URI.
+
 **This is not an RvVA.** It has no legal status. Whether the real thing extends
 the dienstencatalogus or becomes a separate facility is an open question; the
 stand-in exists to make that gap tangible without blocking, and every served

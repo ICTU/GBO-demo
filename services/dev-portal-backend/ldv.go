@@ -20,12 +20,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"gbo-demo/dev-portal-backend/internal/activities"
 )
 
 // ldvLogbook is one Verantwoordelijke's logbook the portal may query.
@@ -85,6 +88,49 @@ type ldvLogbookResult struct {
 type ldvChainResponse struct {
 	TraceID  string             `json:"trace_id"`
 	Logbooks []ldvLogbookResult `json:"logbooks"`
+	// Activities describes each verwerkingsactiviteit the records name, by
+	// its full URI, from the activity lists of the configured logbooks. A
+	// URI no list holds is absent; the view shows the URI alone.
+	Activities map[string]activities.Activity `json:"activities"`
+}
+
+// activityDescriber describes a verwerkingsactiviteit by its full URI;
+// internal/activities reads the logbooks' lists.
+type activityDescriber interface {
+	Lookup(ctx context.Context, uri string) (activities.Activity, error)
+}
+
+// processingActivityIDs collects the activity URIs of the records, each
+// once. The read extension nests it: dpl.core.processingActivityId.
+func processingActivityIDs(results []ldvLogbookResult) []string {
+	seen := map[string]bool{}
+	var uris []string
+	for _, result := range results {
+		for _, record := range result.Records {
+			dpl, _ := record.Attributes["dpl"].(map[string]any)
+			core, _ := dpl["core"].(map[string]any)
+			uri, _ := core["processingActivityId"].(string)
+			if uri = strings.TrimSpace(uri); uri != "" && !seen[uri] {
+				seen[uri] = true
+				uris = append(uris, uri)
+			}
+		}
+	}
+	return uris
+}
+
+// ldvActivityIndex reads the activity lists of the logbooks the chain view
+// queries, each address once.
+func ldvActivityIndex(logbooks []ldvLogbook) *activities.Registers {
+	seen := map[string]bool{}
+	var bases []string
+	for _, logbook := range logbooks {
+		if !seen[logbook.URL] {
+			seen[logbook.URL] = true
+			bases = append(bases, logbook.URL)
+		}
+	}
+	return activities.New(bases, &http.Client{Timeout: activities.DefaultLoadTimeout})
 }
 
 // parseLdvLogbooks reads the "id=name=url[=start],…" configuration. The id is
@@ -136,6 +182,10 @@ func nextLogbookIDs(records []ldvRecord) []string {
 // Returns an empty list when no logbooks are configured, the way the txlog
 // endpoint does when fsc-infra is not running.
 func handleLdvChain(cfg config) http.HandlerFunc {
+	return handleLdvChainWith(cfg, ldvActivityIndex(cfg.LdvLogbooks))
+}
+
+func handleLdvChainWith(cfg config, describer activityDescriber) http.HandlerFunc {
 	client := &http.Client{Timeout: 5 * time.Second}
 
 	fetch := func(logbook ldvLogbook, traceID string) ldvLogbookResult {
@@ -259,7 +309,14 @@ func handleLdvChain(cfg config) http.HandlerFunc {
 			results = append(results, result)
 		}
 
+		described := map[string]activities.Activity{}
+		for _, uri := range processingActivityIDs(results) {
+			if activity, err := describer.Lookup(r.Context(), uri); err == nil {
+				described[uri] = activity
+			}
+		}
+
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(ldvChainResponse{TraceID: normalized, Logbooks: results})
+		_ = json.NewEncoder(w).Encode(ldvChainResponse{TraceID: normalized, Logbooks: results, Activities: described})
 	}
 }

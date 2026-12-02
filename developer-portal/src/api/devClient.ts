@@ -342,9 +342,27 @@ export type LdvLogbookResult = {
   from?: string
 }
 
+// One verwerkingsactiviteit as the register of its Verantwoordelijke
+// describes it, read from the activity lists the logbooks serve.
+export type LdvActivity = {
+  uri: string
+  id: string
+  version: string
+  name: string
+  verantwoordelijke: string
+  doel: string
+  grondslag: string
+  categorieen_betrokkenen: string[]
+  categorieen_persoonsgegevens: string[]
+  ontvangers: string[]
+}
+
 export type LdvChainResponse = {
   trace_id: string
   logbooks: LdvLogbookResult[]
+  // Each activity the records name, by full URI. A URI no list holds is
+  // absent; the panel then shows the URI alone.
+  activities?: Record<string, LdvActivity>
 }
 
 export async function fetchLdvChain(traceID: string): Promise<LdvChainResponse | null> {
