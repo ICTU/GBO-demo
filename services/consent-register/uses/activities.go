@@ -66,6 +66,13 @@ const DefaultDescribeTimeout = 2 * time.Second
 // DefaultDescribesAtOnce caps the descriptions asked at once.
 const DefaultDescribesAtOnce = 8
 
+func (s Service) describeTimeout() time.Duration {
+	if s.DescribeTimeout > 0 {
+		return s.DescribeTimeout
+	}
+	return DefaultDescribeTimeout
+}
+
 // describeAll describes each URI once, a few at a time and all within one
 // deadline (DescribeTimeout). A URI missing from the result could not be
 // described in time, or at all; its use then carries the notice. The
@@ -75,11 +82,7 @@ func (s Service) describeAll(ctx context.Context, uris []string) map[string]Acti
 	if s.Activities == nil || len(uris) == 0 {
 		return described
 	}
-	timeout := s.DescribeTimeout
-	if timeout <= 0 {
-		timeout = DefaultDescribeTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, s.describeTimeout())
 	defer cancel()
 	type result struct {
 		uri      string

@@ -40,11 +40,10 @@ its last description; one never described gets `activity_unavailable`. A failed
 request is not repeated for that URI within 30 seconds, and concurrent lookups
 of one URI share one request.
 
-The descriptions of one answer are asked at once (eight at a time) within one
-deadline of two seconds for all of them together, so a slow register cannot hold
-the uses back past the portal's upstream timeout. What is not described by then
-gets `activity_unavailable`; the request goes on and fills the cache for the
-next answer.
+The descriptions of one answer get their own two seconds of its deadline (see
+the time budget below). What is not described by then gets
+`activity_unavailable`; the request goes on and fills the cache for the next
+answer.
 
 ### The rest of the chain
 
@@ -84,6 +83,15 @@ A use is never dropped for its reason. It carries per-use notices instead:
 | `activity_unavailable` | an activity could not be described (no register read, or none holds the URI); it is listed with its URI only                                                      |
 | `chain_incomplete`     | only with a chain: a logbook in it could not be read, cut its answer off, holds no record of the trace, or the service provider's records point to no further one |
 
+### Time budget
+
+One answer has one deadline, `CONSENT_USES_TIMEOUT` (default 8 s), inside the
+consent portal's 10 s upstream timeout. The index lookup, the read-back of the
+delivery logbooks and the chains share it less two seconds, which are kept for
+the descriptions; those are asked at once, eight at a time. A phase cut off by
+the deadline gives its usual notice (`source_unavailable`, `chain_incomplete`,
+`activity_unavailable`), and every use already read is returned.
+
 ### Demo shortcut
 
 The register is read over plain HTTP, not over FSC. Its content is public, so no
@@ -102,6 +110,7 @@ Verwerkingsactiviteiten.
 | `CONSENT_CHAIN_SERVICE_PROVIDERS` | `OIN=URL;…`: the Outway grant link of each service provider's logbook read service; unset, no chain is read                          |
 | `CONSENT_CHAIN_READ_SERVICES`     | `logbookID=URL;…`: the grant link of each logbook a `dpl.read.nextLogbookId` may name; a pointer to another gives `chain_incomplete` |
 | `CONSENT_ACTIVITY_REGISTER_URL`   | the verwerkingsactiviteitenregister; unset, every use is `activity_unavailable`                                                      |
+| `CONSENT_USES_TIMEOUT`            | one deadline for a whole uses answer, as a Go duration; default `8s`                                                                 |
 
 ## Verify
 

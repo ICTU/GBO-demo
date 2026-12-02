@@ -99,6 +99,8 @@ type config struct {
 	// service of the data usage index. Without it the register answers
 	// every uses request with the index-unavailable notice.
 	UsageIndexURL string
+	// UsesTimeout bounds one GET /consents/{id}/uses answer as a whole.
+	UsesTimeout time.Duration
 	// UsageSources names the source behind each logbook ID, and
 	// UsageServiceProviders the party behind each OIN (parseSources).
 	UsageSources          map[string]string
@@ -143,6 +145,13 @@ func loadConfig() (config, error) {
 		ChainServiceProviders: parseSources(os.Getenv("CONSENT_CHAIN_SERVICE_PROVIDERS")),
 		ChainReadServices:     parseSources(os.Getenv("CONSENT_CHAIN_READ_SERVICES")),
 		ActivityRegisterURL:   os.Getenv("CONSENT_ACTIVITY_REGISTER_URL"),
+	}
+	if v := os.Getenv("CONSENT_USES_TIMEOUT"); v != "" {
+		timeout, err := time.ParseDuration(v)
+		if err != nil || timeout <= 0 {
+			return config{}, fmt.Errorf("CONSENT_USES_TIMEOUT must be a positive duration, not %q", v)
+		}
+		cfg.UsesTimeout = timeout
 	}
 	switch cfg.Store {
 	case "":
@@ -763,7 +772,7 @@ func main() {
 		slog.Warn("no LDV_LOGBOOK_URL configured; this register writes no Logboek Dataverwerkingen records")
 	}
 
-	usage := uses.Service{Sources: cfg.UsageSources, ServiceProviders: cfg.UsageServiceProviders}
+	usage := uses.Service{Sources: cfg.UsageSources, ServiceProviders: cfg.UsageServiceProviders, AnswerTimeout: cfg.UsesTimeout}
 	if cfg.UsageIndexURL != "" {
 		usage.Index = usageindex.Client{
 			URL:  cfg.UsageIndexURL,

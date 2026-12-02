@@ -126,3 +126,32 @@ func TestAChainIsReadOncePerTrace(t *testing.T) {
 		}
 	}
 }
+
+// hangingChain answers only when the caller gives up.
+type hangingChain struct{}
+
+func (hangingChain) Read(ctx context.Context, _, _ string) ([]ChainRecord, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// One deadline holds for the whole answer: a chain that does not answer
+// cannot hold the uses past it. The use comes back with chain_incomplete.
+func TestTheAnswerDeadlineCutsOffASlowChain(t *testing.T) {
+	service := deliveryService(allDescribed)
+	service.Chain = hangingChain{}
+	service.AnswerTimeout = 300 * time.Millisecond
+	service.DescribeTimeout = 100 * time.Millisecond
+
+	start := time.Now()
+	report := service.For(context.Background(), "c-1", "99999999900000000300")
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("the answer took %v", elapsed)
+	}
+	if len(report.Uses) != 1 || !slices.Contains(report.Uses[0].Notices, NoticeChainIncomplete) {
+		t.Fatalf("uses = %+v", report.Uses)
+	}
+	if got := uris(report.Uses[0].Activities); len(got) != 1 || report.Uses[0].Activities[0].Name != "Levering" {
+		t.Fatalf("activities = %v", got)
+	}
+}

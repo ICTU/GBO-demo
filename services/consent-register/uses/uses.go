@@ -74,6 +74,12 @@ var ErrNoReadService = errors.New("no read service for this logbook")
 // DefaultReadTimeout bounds all reads of one source's logbook together.
 const DefaultReadTimeout = 5 * time.Second
 
+// DefaultAnswerTimeout bounds one answer as a whole: the index lookup, the
+// read-back, the chains and the descriptions share it. It stays inside the
+// consent portal's ten-second upstream timeout, so the uses always reach the
+// citizen; what is not done by then gets its notice.
+const DefaultAnswerTimeout = 8 * time.Second
+
 // DefaultReadsPerSource is how many reads of one source run at once.
 const DefaultReadsPerSource = 8
 
@@ -157,6 +163,9 @@ type Service struct {
 	// Logbooks reads a source's logbook back. Nil means no logbook can be
 	// read, so no registration gives a use.
 	Logbooks Logbooks
+	// AnswerTimeout bounds one answer as a whole, every phase together;
+	// DefaultAnswerTimeout when zero.
+	AnswerTimeout time.Duration
 	// ReadTimeout bounds all reads of one source together;
 	// DefaultReadTimeout when zero.
 	ReadTimeout time.Duration
@@ -175,8 +184,27 @@ type Service struct {
 	DescribeTimeout time.Duration
 }
 
-// For returns the uses of the consent, newest first.
+// For returns the uses of the consent, newest first, within AnswerTimeout.
+// The index lookup, the read-back and the chains share that deadline less
+// DescribeTimeout; the descriptions get the rest. A phase cut off by its
+// deadline gives the notice it gives for any other failure:
+// index_unavailable, source_unavailable, chain_incomplete or
+// activity_unavailable. A use already read is never dropped for it.
 func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) Report {
+	timeout := s.AnswerTimeout
+	if timeout <= 0 {
+		timeout = DefaultAnswerTimeout
+	}
+	answerCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	// The reads share the deadline less the descriptions' own window, so a
+	// slow logbook cannot leave no time to describe what was read.
+	ctx = answerCtx
+	if reads := timeout - s.describeTimeout(); reads > 0 {
+		var cancelReads context.CancelFunc
+		ctx, cancelReads = context.WithTimeout(answerCtx, reads)
+		defer cancelReads()
+	}
 	if s.Index == nil {
 		return Report{Uses: []Use{}, Notices: []Notice{{Kind: NoticeIndexUnavailable}}}
 	}
@@ -258,7 +286,7 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 			}
 		}
 	}
-	described := s.describeAll(ctx, uris)
+	described := s.describeAll(answerCtx, uris)
 	for i, p := range pending {
 		chain := chains[p.traceID]
 		report.Uses[i].Notices = noticesOf(report.Uses[i].Activities, described, p.record, chain, &report)
