@@ -89,13 +89,13 @@ type ldvChainResponse struct {
 	TraceID  string             `json:"trace_id"`
 	Logbooks []ldvLogbookResult `json:"logbooks"`
 	// Activities describes each verwerkingsactiviteit the records name, by
-	// its full URI, from the activity lists of the configured logbooks. A
-	// URI no list holds is absent; the view shows the URI alone.
+	// its full URI, from the verwerkingsactiviteitenregister. A URI it does
+	// not describe is absent; the view shows the URI alone.
 	Activities map[string]activities.Activity `json:"activities"`
 }
 
 // activityDescriber describes a verwerkingsactiviteit by its full URI;
-// internal/activities reads the logbooks' lists.
+// internal/activities asks the verwerkingsactiviteitenregister.
 type activityDescriber interface {
 	Lookup(ctx context.Context, uri string) (activities.Activity, error)
 }
@@ -117,20 +117,6 @@ func processingActivityIDs(results []ldvLogbookResult) []string {
 		}
 	}
 	return uris
-}
-
-// ldvActivityIndex reads the activity lists of the logbooks the chain view
-// queries, each address once.
-func ldvActivityIndex(logbooks []ldvLogbook) *activities.Registers {
-	seen := map[string]bool{}
-	var bases []string
-	for _, logbook := range logbooks {
-		if !seen[logbook.URL] {
-			seen[logbook.URL] = true
-			bases = append(bases, logbook.URL)
-		}
-	}
-	return activities.New(bases, &http.Client{Timeout: activities.DefaultLoadTimeout})
 }
 
 // parseLdvLogbooks reads the "id=name=url[=start],…" configuration. The id is
@@ -182,7 +168,18 @@ func nextLogbookIDs(records []ldvRecord) []string {
 // Returns an empty list when no logbooks are configured, the way the txlog
 // endpoint does when fsc-infra is not running.
 func handleLdvChain(cfg config) http.HandlerFunc {
-	return handleLdvChainWith(cfg, ldvActivityIndex(cfg.LdvLogbooks))
+	var describer activityDescriber = noActivities{}
+	if cfg.ActivityRegisterURL != "" {
+		describer = activities.New(cfg.ActivityRegisterURL, &http.Client{Timeout: activities.DefaultTimeout})
+	}
+	return handleLdvChainWith(cfg, describer)
+}
+
+// noActivities describes nothing: without a register the view shows URIs.
+type noActivities struct{}
+
+func (noActivities) Lookup(context.Context, string) (activities.Activity, error) {
+	return activities.Activity{}, activities.ErrUnknownActivity
 }
 
 func handleLdvChainWith(cfg config, describer activityDescriber) http.HandlerFunc {

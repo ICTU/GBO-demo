@@ -66,8 +66,11 @@ type config struct {
 	FscTxlogPeers      []fscTxlogPeer
 	// LdvLogbooks are the Logboek Dataverwerkingen the chain view queries —
 	// one per Verantwoordelijke, because that is where LDV puts them.
-	LdvLogbooks  []ldvLogbook
-	LdvReadToken string
+	LdvLogbooks []ldvLogbook
+	// ActivityRegisterURL is the verwerkingsactiviteitenregister, which
+	// describes the activity URIs in the chain view.
+	ActivityRegisterURL string
+	LdvReadToken        string
 	// ADLDatabaseURL reaches the Authorization Decision Log with a
 	// SELECT-only role. Empty leaves the portal without its audit view.
 	ADLDatabaseURL string
@@ -147,25 +150,26 @@ func loadConfig() config {
 		})
 	}
 	return config{
-		Port:               getEnv("PORT", "4007"),
-		VarDir:             getEnv("VAR_DIR", "/var"),
-		PredefinedDir:      getEnv("PREDEFINED_DIR", "/scenarios"),
-		DvtpConsumerPeerID: getEnv("DVTP_CONSUMER_PEER_ID", defaultDvtpConsumerPeerID),
-		IrConsumerPeerID:   getEnv("IR_CONSUMER_PEER_ID", defaultIrConsumerPeerID),
-		CitizensFile:       getEnv("CITIZENS_FILE", "/citizens/citizens.json"),
-		OrganizationsFile:  getEnv("ORGANIZATIONS_FILE", "/organizations.json"),
-		LokiURL:            getEnv("LOKI_URL", "http://loki:3100"),
-		LokiDecisionQuery:  getEnv("LOKI_DECISION_QUERY", `{compose_service="openftv-pdp"} |= "Decision Log"`),
-		PoliciesDir:        getEnv("POLICIES_DIR", "/policies"),
-		RulesFile:          getEnv("RULES_FILE", "/rules.json"),
-		FscGroupID:         getEnv("FSC_GROUP_ID", "fsc-demo"),
-		FscTxlogPeers:      peers,
-		LdvLogbooks:        parseLdvLogbooks(os.Getenv("LDV_LOGBOOKS")),
-		LdvReadToken:       os.Getenv("LDV_READ_TOKEN"),
-		ADLDatabaseURL:     os.Getenv("ADL_DATABASE_URL"),
-		QtspURL:            strings.TrimRight(os.Getenv("QTSP_URL"), "/"),
-		TestPIDOffersURL:   os.Getenv("TEST_PID_OFFERS_URL"),
-		TestPIDPersonsFile: getEnv("TEST_PID_PERSONS_FILE", "/test-pid-persons/personen.json"),
+		Port:                getEnv("PORT", "4007"),
+		VarDir:              getEnv("VAR_DIR", "/var"),
+		PredefinedDir:       getEnv("PREDEFINED_DIR", "/scenarios"),
+		DvtpConsumerPeerID:  getEnv("DVTP_CONSUMER_PEER_ID", defaultDvtpConsumerPeerID),
+		IrConsumerPeerID:    getEnv("IR_CONSUMER_PEER_ID", defaultIrConsumerPeerID),
+		CitizensFile:        getEnv("CITIZENS_FILE", "/citizens/citizens.json"),
+		OrganizationsFile:   getEnv("ORGANIZATIONS_FILE", "/organizations.json"),
+		LokiURL:             getEnv("LOKI_URL", "http://loki:3100"),
+		LokiDecisionQuery:   getEnv("LOKI_DECISION_QUERY", `{compose_service="openftv-pdp"} |= "Decision Log"`),
+		PoliciesDir:         getEnv("POLICIES_DIR", "/policies"),
+		RulesFile:           getEnv("RULES_FILE", "/rules.json"),
+		FscGroupID:          getEnv("FSC_GROUP_ID", "fsc-demo"),
+		FscTxlogPeers:       peers,
+		LdvLogbooks:         parseLdvLogbooks(os.Getenv("LDV_LOGBOOKS")),
+		ActivityRegisterURL: os.Getenv("LDV_ACTIVITY_REGISTER_URL"),
+		LdvReadToken:        os.Getenv("LDV_READ_TOKEN"),
+		ADLDatabaseURL:      os.Getenv("ADL_DATABASE_URL"),
+		QtspURL:             strings.TrimRight(os.Getenv("QTSP_URL"), "/"),
+		TestPIDOffersURL:    os.Getenv("TEST_PID_OFFERS_URL"),
+		TestPIDPersonsFile:  getEnv("TEST_PID_PERSONS_FILE", "/test-pid-persons/personen.json"),
 
 		CredentialIssuerInternalURL: strings.TrimRight(os.Getenv("CREDENTIAL_ISSUER_INTERNAL_URL"), "/"),
 		TestRPInternalURL:           strings.TrimRight(os.Getenv("TEST_RP_INTERNAL_URL"), "/"),

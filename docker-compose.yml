@@ -1966,6 +1966,9 @@ services:
       # address; "start" marks the logbooks of applications that start a
       # processing, where a reader begins.
       - LDV_LOGBOOKS=https://logboek.hypotheek-bv.test/data-processing-operations=Hypotheek-BV=http://logboek-afnemer:4016=start,https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations=GBO EUDI-adapter=http://logboek-eudi-adapter:4016=start,https://logboek.belastingdienst.nl/data-processing-operations=Belastingdienst=http://logboek-bd:4016,https://logboek.rvig.nl/data-processing-operations=RvIG=http://logboek-brp:4016,https://logboek.gbo.overheid.nl/toestemming/data-processing-operations=GBO toestemming=http://logboek-toestemming:4016,https://logboek.installatieregister.test/data-processing-operations=Installatie Register=http://logboek-ir:4016=start,https://logboek.lvg.test/data-processing-operations=LVG=http://logboek-lvg:4016,https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations=BD leveringen=http://logboek-levering-bd:4016=start,https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations=BRP leveringen=http://logboek-levering-brp:4016=start,https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations=LVG leveringen=http://logboek-levering-lvg:4016=start
+      # Describes the activity URIs in the chain view; unset, the view shows
+      # URIs alone.
+      - LDV_ACTIVITY_REGISTER_URL=http://verwerkingsactiviteitenregister:4030
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - FSC_TXLOG_EDI_URL=https://edi-txlog-api:9443
       - FSC_TXLOG_EDI_CERT=/certs/edi/internal-cert.pem

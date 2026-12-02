@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -58,21 +59,10 @@ func TestLdvChainDescribesTheActivitiesOfItsRecords(t *testing.T) {
 	}
 }
 
-// The index is built from the logbooks the view queries, each address once:
-// the delivery logbooks serve their source's whole register too.
-func TestTheActivityIndexReadsEachLogbookOnce(t *testing.T) {
-	lists := 0
-	logbook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/verwerkingsactiviteiten" {
-			lists++
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"verwerkingsactiviteiten": []string{}})
-	}))
-	defer logbook.Close()
-	index := ldvActivityIndex([]ldvLogbook{{ID: "a", URL: logbook.URL}, {ID: "b", URL: logbook.URL}})
-	_, _ = index.Lookup(context.Background(), "https://x.test/verwerkingsactiviteiten/y/v1")
-	// The first load and one miss reload, of one address.
-	if lists != 2 {
-		t.Fatalf("lists read = %d, want 2", lists)
+// Without a register the view describes nothing: it shows URIs alone.
+func TestWithoutARegisterNoActivityIsDescribed(t *testing.T) {
+	_, err := noActivities{}.Lookup(context.Background(), "https://x.test/verwerkingsactiviteiten/y/v1")
+	if !errors.Is(err, activities.ErrUnknownActivity) {
+		t.Fatalf("err = %v", err)
 	}
 }
