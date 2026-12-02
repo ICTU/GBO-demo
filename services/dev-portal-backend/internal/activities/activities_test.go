@@ -141,3 +141,62 @@ func TestAnAnswerForAnotherURIIsRefused(t *testing.T) {
 		t.Fatal("accepted a description of another URI")
 	}
 }
+
+// The register down: ten lookups of an expired description ask the register
+// once, and the description stands. It is asked again after the backoff.
+func TestAFailedRefreshIsNotRetriedAtOnce(t *testing.T) {
+	register, resolver, now := setup(t)
+	_, _ = resolver.Lookup(context.Background(), hbvURI)
+	register.mu.Lock()
+	register.down = true
+	register.mu.Unlock()
+	*now = now.Add(DefaultTTL)
+	before := register.asked.Load()
+	for range 10 {
+		if activity, err := resolver.Lookup(context.Background(), hbvURI); err != nil || activity.Name == "" {
+			t.Fatalf("activity %+v, err %v", activity, err)
+		}
+	}
+	if asked := register.asked.Load() - before; asked != 1 {
+		t.Fatalf("ten lookups asked the register %d times", asked)
+	}
+	*now = now.Add(DefaultRetryAfter)
+	_, _ = resolver.Lookup(context.Background(), hbvURI)
+	if asked := register.asked.Load() - before; asked != 2 {
+		t.Fatalf("after the backoff the register was asked %d times in all", asked)
+	}
+}
+
+// A URI never described fails without asking the register again within
+// the backoff.
+func TestAFailedFirstLookupIsNotRetriedAtOnce(t *testing.T) {
+	register, resolver, _ := setup(t)
+	register.mu.Lock()
+	register.down = true
+	register.mu.Unlock()
+	for range 10 {
+		if _, err := resolver.Lookup(context.Background(), hbvURI); err == nil || errors.Is(err, ErrUnknownActivity) {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	if asked := register.asked.Load(); asked != 1 {
+		t.Fatalf("ten lookups asked the register %d times", asked)
+	}
+}
+
+// Concurrent lookups of one URI share one request.
+func TestConcurrentLookupsShareOneRequest(t *testing.T) {
+	register, resolver, _ := setup(t)
+	var wait sync.WaitGroup
+	for range 10 {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			_, _ = resolver.Lookup(context.Background(), hbvURI)
+		}()
+	}
+	wait.Wait()
+	if asked := register.asked.Load(); asked != 1 {
+		t.Fatalf("ten concurrent lookups asked the register %d times", asked)
+	}
+}

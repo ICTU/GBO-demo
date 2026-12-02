@@ -175,6 +175,55 @@ func handleLdvChain(cfg config) http.HandlerFunc {
 	return handleLdvChainWith(cfg, describer)
 }
 
+// ldvDescribeTimeout bounds all descriptions of one chain view together: a
+// slow register leaves activities undescribed rather than hold the view.
+const ldvDescribeTimeout = 2 * time.Second
+
+// ldvDescribesAtOnce caps the descriptions asked at once.
+const ldvDescribesAtOnce = 8
+
+// describeAll describes each URI, a few at a time and all within
+// ldvDescribeTimeout. A URI missing from the result is shown as itself.
+func describeAll(ctx context.Context, describer activityDescriber, uris []string) map[string]activities.Activity {
+	described := map[string]activities.Activity{}
+	if len(uris) == 0 {
+		return described
+	}
+	ctx, cancel := context.WithTimeout(ctx, ldvDescribeTimeout)
+	defer cancel()
+	type result struct {
+		uri      string
+		activity activities.Activity
+		ok       bool
+	}
+	results := make(chan result, len(uris))
+	slots := make(chan struct{}, ldvDescribesAtOnce)
+	for _, uri := range uris {
+		go func() {
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				results <- result{uri: uri}
+				return
+			}
+			defer func() { <-slots }()
+			activity, err := describer.Lookup(ctx, uri)
+			results <- result{uri: uri, activity: activity, ok: err == nil}
+		}()
+	}
+	for range uris {
+		select {
+		case r := <-results:
+			if r.ok {
+				described[r.uri] = r.activity
+			}
+		case <-ctx.Done():
+			return described
+		}
+	}
+	return described
+}
+
 // noActivities describes nothing: without a register the view shows URIs.
 type noActivities struct{}
 
@@ -306,12 +355,7 @@ func handleLdvChainWith(cfg config, describer activityDescriber) http.HandlerFun
 			results = append(results, result)
 		}
 
-		described := map[string]activities.Activity{}
-		for _, uri := range processingActivityIDs(results) {
-			if activity, err := describer.Lookup(r.Context(), uri); err == nil {
-				described[uri] = activity
-			}
-		}
+		described := describeAll(r.Context(), describer, processingActivityIDs(results))
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(ldvChainResponse{TraceID: normalized, Logbooks: results, Activities: described})

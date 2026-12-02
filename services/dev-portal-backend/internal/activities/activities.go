@@ -5,7 +5,11 @@
 //
 // Answers are cached per URI: a description for DefaultTTL, an unknown URI
 // for DefaultMissTTL. When the register cannot be reached, a URI described
-// before keeps its last description; only one never described fails.
+// before keeps its last description; only one never described fails. A
+// failed request is not repeated for that URI within DefaultRetryAfter, and
+// concurrent lookups of one URI share one request. That request does not
+// end with the caller that started it: when a caller gives up at its
+// deadline, the answer still lands in the cache for the next one.
 package activities
 
 import (
@@ -52,22 +56,42 @@ const DefaultMissTTL = time.Minute
 // DefaultTimeout bounds one request to the register.
 const DefaultTimeout = 3 * time.Second
 
+// DefaultRetryAfter is how long a URI whose request failed is not asked
+// again: a register that is down gets one request per URI per window, not
+// one per lookup.
+const DefaultRetryAfter = 30 * time.Second
+
 // Resolver describes activities through the register's resolver. Use New.
 type Resolver struct {
-	base    string
-	http    *http.Client
-	ttl     time.Duration
-	missTTL time.Duration
-	now     func() time.Time
+	base       string
+	http       *http.Client
+	ttl        time.Duration
+	missTTL    time.Duration
+	retryAfter time.Duration
+	now        func() time.Time
 
-	mu    sync.Mutex
-	cache map[string]entry
+	mu       sync.Mutex
+	cache    map[string]entry
+	inflight map[string]*call
 }
 
+// entry is what the resolver knows of one URI. described: activity holds the
+// register's description, from fetchedAt. unknown: the register said it does
+// not know the URI, at fetchedAt. failedAt and err: the last request failed.
 type entry struct {
 	activity  Activity
+	described bool
 	unknown   bool
 	fetchedAt time.Time
+	failedAt  time.Time
+	err       error
+}
+
+// call is one request to the register that lookups of its URI wait for.
+type call struct {
+	done     chan struct{}
+	activity Activity
+	err      error
 }
 
 // Option changes a default of New.
@@ -83,7 +107,7 @@ func New(base string, client *http.Client, options ...Option) *Resolver {
 		client = &http.Client{Timeout: DefaultTimeout}
 	}
 	r := &Resolver{base: strings.TrimRight(base, "/"), http: client, ttl: DefaultTTL, missTTL: DefaultMissTTL,
-		now: time.Now, cache: map[string]entry{}}
+		retryAfter: DefaultRetryAfter, now: time.Now, cache: map[string]entry{}, inflight: map[string]*call{}}
 	for _, option := range options {
 		option(r)
 	}
@@ -95,36 +119,71 @@ func (r *Resolver) Lookup(ctx context.Context, uri string) (Activity, error) {
 	now := r.now()
 	r.mu.Lock()
 	cached, ok := r.cache[uri]
-	r.mu.Unlock()
 	if ok {
-		age := now.Sub(cached.fetchedAt)
-		if cached.unknown && age < r.missTTL {
+		switch {
+		case cached.unknown && now.Sub(cached.fetchedAt) < r.missTTL:
+			r.mu.Unlock()
 			return Activity{}, ErrUnknownActivity
-		}
-		if !cached.unknown && age < r.ttl {
+		case cached.described && now.Sub(cached.fetchedAt) < r.ttl:
+			r.mu.Unlock()
 			return cached.activity, nil
+		case !cached.failedAt.IsZero() && now.Sub(cached.failedAt) < r.retryAfter:
+			r.mu.Unlock()
+			return failed(cached)
 		}
 	}
-	activity, err := r.fetch(ctx, uri)
-	switch {
-	case err == nil:
-		r.store(uri, entry{activity: activity, fetchedAt: now})
-		return activity, nil
-	case errors.Is(err, ErrUnknownActivity):
-		r.store(uri, entry{unknown: true, fetchedAt: now})
-		return Activity{}, err
-	case ok && !cached.unknown:
-		// The register is unreachable: the last description stands.
-		return cached.activity, nil
-	default:
-		return Activity{}, err
+	c, running := r.inflight[uri]
+	if !running {
+		c = &call{done: make(chan struct{})}
+		r.inflight[uri] = c
+		go r.run(context.WithoutCancel(ctx), uri, c)
+	}
+	r.mu.Unlock()
+	select {
+	case <-c.done:
+		return c.activity, c.err
+	case <-ctx.Done():
+		// The caller's deadline: the last description, if any, stands.
+		if ok && cached.described {
+			return cached.activity, nil
+		}
+		return Activity{}, ctx.Err()
 	}
 }
 
-func (r *Resolver) store(uri string, e entry) {
+// failed answers a lookup within the backoff after a failed request: the
+// last description if there is one, else the failure.
+func failed(cached entry) (Activity, error) {
+	if cached.described {
+		return cached.activity, nil
+	}
+	return Activity{}, fmt.Errorf("the register could not be asked: %w", cached.err)
+}
+
+// run asks the register for one URI, stores the answer and releases every
+// lookup that waits for it.
+func (r *Resolver) run(ctx context.Context, uri string, c *call) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
+	defer cancel()
+	activity, err := r.fetch(ctx, uri)
+	now := r.now()
 	r.mu.Lock()
-	r.cache[uri] = e
+	cached := r.cache[uri]
+	switch {
+	case err == nil:
+		r.cache[uri] = entry{activity: activity, described: true, fetchedAt: now}
+		c.activity = activity
+	case errors.Is(err, ErrUnknownActivity):
+		r.cache[uri] = entry{unknown: true, fetchedAt: now}
+		c.err = err
+	default:
+		cached.failedAt, cached.err = now, err
+		r.cache[uri] = cached
+		c.activity, c.err = failed(cached)
+	}
+	delete(r.inflight, uri)
 	r.mu.Unlock()
+	close(c.done)
 }
 
 // resolved is the register's answer, as far as the view uses it.
