@@ -41,6 +41,9 @@ type Answer struct {
 	// (metadata.organizationName).
 	Organisation string
 	Records      []Record
+	// Truncated says the logbook cut its answer off: it holds more records
+	// of the trace than it sent. Records are still what it did send.
+	Truncated bool
 }
 
 // Logbooks reads logbooks by trace ID. ErrUnknownLogbook means there is no
@@ -65,6 +68,7 @@ var (
 	ErrNoPointer               = errors.New("no record of the service provider points to a further logbook")
 	ErrNoRecord                = errors.New("a logbook the chain points to holds no record of this trace")
 	ErrTooLong                 = errors.New("the chain visits more logbooks than allowed")
+	ErrTruncated               = errors.New("a logbook in the chain cut its answer off")
 )
 
 // Follower implements uses.Chain over Logbooks.
@@ -77,7 +81,8 @@ type Follower struct {
 // Read implements uses.Chain: the service provider's records first
 // (uses.RoleServiceProvider), then those of every logbook the pointers lead
 // to (uses.RoleSource), breadth first. An error says the chain is
-// incomplete; the records are what could be read.
+// incomplete; the records are what could be read. A truncated answer counts
+// as incomplete, but its records are kept and its pointers followed.
 func (f Follower) Read(ctx context.Context, serviceProviderOIN, traceID string) ([]uses.ChainRecord, error) {
 	maxLogbooks := f.MaxLogbooks
 	if maxLogbooks <= 0 {
@@ -87,16 +92,19 @@ func (f Follower) Read(ctx context.Context, serviceProviderOIN, traceID string) 
 	if err != nil {
 		return nil, fmt.Errorf("the service provider's logbook: %w", err)
 	}
+	var errs []error
+	if first.Truncated {
+		errs = append(errs, fmt.Errorf("the service provider's logbook: %w", ErrTruncated))
+	}
 	if len(first.Records) == 0 {
-		return nil, ErrNoServiceProviderRecord
+		return nil, errors.Join(append(errs, ErrNoServiceProviderRecord)...)
 	}
 	records := chainRecords(first, uses.RoleServiceProvider)
 	queue := pointers(first)
 	if len(queue) == 0 {
-		return records, ErrNoPointer
+		return records, errors.Join(append(errs, ErrNoPointer)...)
 	}
 
-	var errs []error
 	visited := map[string]bool{}
 	for len(queue) > 0 {
 		logbookID := queue[0]
@@ -113,6 +121,9 @@ func (f Follower) Read(ctx context.Context, serviceProviderOIN, traceID string) 
 		if err != nil {
 			errs = append(errs, fmt.Errorf("logbook %s: %w", logbookID, err))
 			continue
+		}
+		if answer.Truncated {
+			errs = append(errs, fmt.Errorf("logbook %s: %w", logbookID, ErrTruncated))
 		}
 		if len(answer.Records) == 0 {
 			errs = append(errs, fmt.Errorf("%w: %s", ErrNoRecord, logbookID))
