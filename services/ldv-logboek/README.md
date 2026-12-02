@@ -314,10 +314,12 @@ consent, run this listener:
   refused, although the read extension allows those: narrowing by authorisation
   is within the specification. The listener checks the same body shape again.
 - **A reduced answer.** `traceId`, `spanId`, `name`, `status`, `startTime`,
-  `endTime` and `dpl.core.processingActivityId`. No data subject, no resource,
-  no other attributes. `name` is not in #686's list but is required by the
-  response schema, so it stays. `fscread_contract_test.go` checks the answer
-  against the response schema of OpenAPI 1.1.0 (`internal/httpapi/testdata`).
+  `endTime`, `dpl.core.processingActivityId` and, when the record has one,
+  `dpl.read.nextLogbookId`, so the register can follow a use's chain to the next
+  organisation. No data subject, no resource, no other attributes. `name` is not
+  in #686's list but is required by the response schema, so it stays.
+  `fscread_contract_test.go` checks the answer against the response schema of
+  OpenAPI 1.1.0 (`internal/httpapi/testdata`).
 - **Up to 500 records per trace.** A longer trace is cut off at 500 and the
   answer carries `Gbo-Ldv-Truncated: true`. The read extension's OpenAPI has no
   paging, so this is a local extension in a header, which keeps the body
