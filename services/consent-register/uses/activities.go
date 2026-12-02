@@ -1,0 +1,76 @@
+package uses
+
+import (
+	"context"
+	"errors"
+)
+
+// Activity describes one verwerkingsactiviteit as the register of its
+// Verantwoordelijke serves it. URI is the full reference a record carries
+// (dpl.core.processing_activity_id): two registers may share a base URI, so
+// only the full URI identifies an activity.
+type Activity struct {
+	URI                         string
+	ID                          string
+	Version                     string
+	Name                        string
+	Verantwoordelijke           string
+	Doel                        string
+	Grondslag                   string
+	CategorieenBetrokkenen      []string
+	CategorieenPersoonsgegevens []string
+	Ontvangers                  []string
+}
+
+// Activities describes verwerkingsactiviteiten by their full URI.
+// ErrUnknownActivity means no register this service reads holds the URI;
+// any other error means the registers could not be asked.
+type Activities interface {
+	Lookup(ctx context.Context, uri string) (Activity, error)
+}
+
+// ErrUnknownActivity is returned for a URI no register describes.
+var ErrUnknownActivity = errors.New("no register describes this activity")
+
+// Roles of the organisation behind an activity of a use.
+const (
+	// RoleServiceProvider is the dienstverlener the consent was given to.
+	RoleServiceProvider = "dienstverlener"
+	// RoleSource is the source that delivered, or another organisation its
+	// records point to.
+	RoleSource = "bron"
+)
+
+// UseActivity is one verwerkingsactiviteit a use took part in, at one
+// organisation. Activity holds only its URI when no register could describe
+// it; the use then carries NoticeActivityUnavailable.
+type UseActivity struct {
+	Role         string
+	Organisation string
+	Activity
+}
+
+// NoticeActivityUnavailable says at least one activity of a use could not be
+// described: no register could be read, or none holds its URI. The use is
+// still shown (D2).
+const NoticeActivityUnavailable = "activity_unavailable"
+
+// describe fills in each activity from the registers, in place, and returns
+// the URIs it could not describe.
+func (s Service) describe(ctx context.Context, activities []UseActivity) []string {
+	var undescribed []string
+	for i := range activities {
+		if s.Activities == nil {
+			undescribed = append(undescribed, activities[i].URI)
+			continue
+		}
+		description, err := s.Activities.Lookup(ctx, activities[i].URI)
+		if err != nil {
+			undescribed = append(undescribed, activities[i].URI)
+			continue
+		}
+		description.URI = activities[i].URI
+		activities[i].Activity = description
+	}
+	return undescribed
+}

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"consent-register/activities"
 	"consent-register/logbookreader"
 	"consent-register/usageindex"
 	"consent-register/uses"
@@ -105,6 +106,10 @@ type config struct {
 	// link for that source's read service (#686): logbook ID=URL pairs. A
 	// registration whose logbook ID is not in it gives no use.
 	UsageReadServices map[string]string
+	// ActivityRegisters are the read addresses of the logbooks whose
+	// activity lists describe the verwerkingsactiviteiten of a use
+	// (CONSENT_ACTIVITY_REGISTERS, comma-separated).
+	ActivityRegisters []string
 }
 
 const (
@@ -128,6 +133,7 @@ func loadConfig() (config, error) {
 
 		UsageServiceProviders: parseSources(os.Getenv("CONSENT_USAGE_SERVICE_PROVIDERS")),
 		UsageReadServices:     parseSources(os.Getenv("CONSENT_USAGE_READ_SERVICES")),
+		ActivityRegisters:     parseList(os.Getenv("CONSENT_ACTIVITY_REGISTERS")),
 	}
 	switch cfg.Store {
 	case "":
@@ -762,6 +768,13 @@ func main() {
 			Services: cfg.UsageReadServices,
 			HTTP:     &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)},
 		}
+	}
+
+	if len(cfg.ActivityRegisters) > 0 {
+		usage.Activities = activities.New(cfg.ActivityRegisters,
+			&http.Client{Timeout: activities.DefaultLoadTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)})
+	} else {
+		slog.Warn("no CONSENT_ACTIVITY_REGISTERS configured; the verwerkingsactiviteiten of a use cannot be described")
 	}
 
 	serve(

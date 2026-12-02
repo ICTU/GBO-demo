@@ -56,6 +56,9 @@ func handleConsentUses(store ConsentStore, logbook *registerLogbook, service use
 		for _, logbookID := range report.Unreadable {
 			slog.Warn("a registration names a logbook without a read service; it gives no use", "logbook_id", logbookID, "consent_id", c.ConsentID)
 		}
+		for _, uri := range report.UndescribedActivities {
+			slog.Warn("no register describes an activity of a use; the use is shown with a notice", "activity", uri)
+		}
 		for source, err := range report.SourceErrs {
 			slog.Warn("a source logbook could not be read; its uses are shown as unavailable", "source", source, "err", err.Error())
 		}
@@ -123,4 +126,15 @@ func parseSources(value string) map[string]string {
 		}
 	}
 	return sources
+}
+
+// parseList reads a comma-separated list, dropping empty entries.
+func parseList(value string) []string {
+	var out []string
+	for _, item := range strings.Split(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }

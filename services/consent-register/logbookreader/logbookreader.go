@@ -57,6 +57,9 @@ func (c Client) Read(ctx context.Context, logbookID, traceID string) ([]uses.Rec
 		return nil, false, fmt.Errorf("the logbook answered %d: %s", response.StatusCode, strings.TrimSpace(string(detail)))
 	}
 	var answer struct {
+		Metadata struct {
+			OrganizationName string `json:"organizationName"`
+		} `json:"metadata"`
 		Operations []struct {
 			TraceID    string `json:"traceId"`
 			StartTime  string `json:"startTime"`
@@ -87,8 +90,9 @@ func (c Client) Read(ctx context.Context, logbookID, traceID string) ([]uses.Rec
 			return nil, false, fmt.Errorf("the logbook sent startTime %q: %w", operation.StartTime, err)
 		}
 		records = append(records, uses.Record{
-			StartTime:   start,
-			ActivityURI: operation.Attributes.DPL.Core.ProcessingActivityID,
+			StartTime:    start,
+			ActivityURI:  operation.Attributes.DPL.Core.ProcessingActivityID,
+			Organisation: answer.Metadata.OrganizationName,
 		})
 	}
 	// The logbook marks an answer its cap cut off (ldv-logboek's

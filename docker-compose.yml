@@ -770,6 +770,13 @@ services:
       - CONSENT_USAGE_READ_SERVICES=99999999900000000200/ldv-lezen-bd=http://cr-outway:8080/ldv-lezen-bd;99999999900000000200/ldv-lezen-lvg=http://cr-outway:8080/ldv-lezen-lvg;99999999900000000400/ldv-lezen-brp=http://cr-outway:8080/ldv-lezen-brp
       - CONSENT_USAGE_SOURCES=99999999900000000200/ldv-lezen-bd=Belastingdienst;99999999900000000200/ldv-lezen-lvg=Landelijke Voorziening Gebouwen;99999999900000000400/ldv-lezen-brp=Basisregistratie Personen
       - CONSENT_USAGE_SERVICE_PROVIDERS=99999999900000000300=Hypotheek-BV;99999999900000001000=Installatie Register
+      # Why a consent was used: each use shows the verwerkingsactiviteiten it
+      # took part in, described from the activity lists the logbooks already
+      # serve (GET /verwerkingsactiviteiten, public, no token). Keyed on the
+      # full activity URI, refreshed every five minutes. Demo shortcut: read
+      # over plain HTTP from the logbook containers, not over FSC. Unset, every
+      # use carries the notice activity_unavailable.
+      - CONSENT_ACTIVITY_REGISTERS=http://logboek-afnemer:4016,http://logboek-ir:4016,http://logboek-bd:4016,http://logboek-brp:4016,http://logboek-lvg:4016,http://logboek-toestemming:4016,http://logboek-eudi-adapter:4016
     networks:
       - backend
       # cr-inway forwards consent-status here (STATUS_PORT).

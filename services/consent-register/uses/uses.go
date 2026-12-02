@@ -45,6 +45,9 @@ type Record struct {
 	// (dpl.core.processing_activity_id): for a delivery logbook, the
 	// source's delivery under consent. Empty when the logbook sent none.
 	ActivityURI string
+	// Organisation is the Verantwoordelijke the logbook names itself after
+	// (metadata.organizationName). Empty when it sent none.
+	Organisation string
 }
 
 // Logbooks reads the delivery logbook of a source by trace-id, over
@@ -79,6 +82,12 @@ type Use struct {
 	// Source is the name of the source that delivered, from the logbook ID.
 	Source    string
 	LogbookID string
+	// Activities are the verwerkingsactiviteiten the use took part in,
+	// grouped per organisation: why the data was used.
+	Activities []UseActivity
+	// Notices say what of the activities could not be shown
+	// (NoticeActivityUnavailable). The use itself is always shown (D2).
+	Notices []string
 }
 
 // NoticeIndexUnavailable says the index could not be reached, so the list of
@@ -117,6 +126,9 @@ type Report struct {
 	Unreadable []string
 	// SourceErrs is why a source's logbook could not be read, by source.
 	SourceErrs map[string]error
+	// UndescribedActivities lists the activity URIs no register could
+	// describe, for the register's own log.
+	UndescribedActivities []string
 }
 
 // Service lists the uses of a consent.
@@ -138,6 +150,9 @@ type Service struct {
 	// ReadsPerSource caps the reads of one source that run at once;
 	// DefaultReadsPerSource when zero.
 	ReadsPerSource int
+	// Activities describes the verwerkingsactiviteiten of a use. Nil means
+	// none can be described: every use gets NoticeActivityUnavailable.
+	Activities Activities
 }
 
 // For returns the uses of the consent, newest first.
@@ -192,7 +207,9 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 				report.SourcesRead = append(report.SourcesRead, source)
 			}
 			for _, record := range result.records {
-				report.Uses = append(report.Uses, use(registration, record.StartTime))
+				u := use(registration, record.StartTime)
+				u.Activities, u.Notices = s.activitiesOf(ctx, source, record, &report)
+				report.Uses = append(report.Uses, u)
 			}
 			if result.truncated && !incomplete[source] {
 				incomplete[source] = true
@@ -267,6 +284,34 @@ func (s Service) readBack(ctx context.Context, registrations []Registration) []r
 	}
 	wait.Wait()
 	return results
+}
+
+// activitiesOf gives the verwerkingsactiviteiten of one use: the delivery
+// the source's record names, described from the registers.
+func (s Service) activitiesOf(ctx context.Context, source string, record Record, report *Report) ([]UseActivity, []string) {
+	activities := []UseActivity{}
+	notices := []string{}
+	if record.ActivityURI != "" {
+		organisation := record.Organisation
+		if organisation == "" {
+			organisation = source
+		}
+		activities = append(activities, UseActivity{
+			Role:         RoleSource,
+			Organisation: organisation,
+			Activity:     Activity{URI: record.ActivityURI},
+		})
+	}
+	undescribed := s.describe(ctx, activities)
+	if len(undescribed) > 0 || len(activities) == 0 {
+		notices = append(notices, NoticeActivityUnavailable)
+	}
+	for _, uri := range undescribed {
+		if !slices.Contains(report.UndescribedActivities, uri) {
+			report.UndescribedActivities = append(report.UndescribedActivities, uri)
+		}
+	}
+	return activities, notices
 }
 
 func (s Service) sourceName(logbookID string) string {
