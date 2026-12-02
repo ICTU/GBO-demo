@@ -1,4 +1,5 @@
 import type { LdvActivity, LdvChainResponse, LdvLogbookResult, LdvRecord } from '../api/devClient'
+import { grondslagSoortLabel } from '../lib/grondslag'
 
 // Logboek Dataverwerkingen per Verantwoordelijke (Logius LDV v1.0.0).
 //
@@ -69,7 +70,8 @@ function ActivityCell({ uri, activity }: { uri: string; activity?: LdvActivity }
   if (!activity) return <code>{uri}</code>
   const fields: [string, string | string[]][] = [
     ['doel', activity.doel],
-    ['grondslag', activity.grondslag],
+    ['grondslag', grondslagSoortLabel(activity.grondslag_soort)],
+    ['toelichting grondslag', activity.grondslag],
     ['verantwoordelijke', activity.verantwoordelijke],
     ['categorieën betrokkenen', activity.categorieen_betrokkenen],
     ['categorieën persoonsgegevens', activity.categorieen_persoonsgegevens],

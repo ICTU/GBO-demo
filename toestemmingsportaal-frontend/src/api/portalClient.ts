@@ -67,7 +67,12 @@ export type UseActivity = {
   name: string
   verantwoordelijke: string
   doel: string
+  // The toelichting of the lawful basis: the law and article it rests on.
   grondslag: string
+  // The AVG article 6(1) ground: toestemming, overeenkomst,
+  // wettelijke_verplichting, vitaal_belang, algemeen_belang_of_openbaar_gezag
+  // or gerechtvaardigd_belang. Empty when not described.
+  grondslag_soort: string
   categorieen_betrokkenen: string[]
   categorieen_persoonsgegevens: string[]
   ontvangers: string[]
