@@ -20,6 +20,57 @@ type useJSON struct {
 	ServiceProvider    string `json:"service_provider"`
 	Source             string `json:"source"`
 	LogbookID          string `json:"logbook_id"`
+	// Activities say why: the verwerkingsactiviteiten of the use, grouped
+	// per organisation, service provider first.
+	Activities []activityJSON `json:"activities"`
+	// Notices are per use: activity_unavailable, chain_incomplete.
+	Notices []string `json:"notices"`
+}
+
+// activityJSON is one verwerkingsactiviteit of a use. The fields after
+// version are empty when no register could describe it.
+type activityJSON struct {
+	Role                        string   `json:"role"`
+	Organisation                string   `json:"organisation"`
+	URI                         string   `json:"uri"`
+	ID                          string   `json:"id"`
+	Version                     string   `json:"version"`
+	Name                        string   `json:"name"`
+	Verantwoordelijke           string   `json:"verantwoordelijke"`
+	Doel                        string   `json:"doel"`
+	Grondslag                   string   `json:"grondslag"`
+	CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
+	CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
+	Ontvangers                  []string `json:"ontvangers"`
+}
+
+func activitiesJSON(activities []uses.UseActivity) []activityJSON {
+	out := make([]activityJSON, 0, len(activities))
+	for _, a := range activities {
+		out = append(out, activityJSON{
+			Role:                        a.Role,
+			Organisation:                a.Organisation,
+			URI:                         a.URI,
+			ID:                          a.ID,
+			Version:                     a.Version,
+			Name:                        a.Name,
+			Verantwoordelijke:           a.Verantwoordelijke,
+			Doel:                        a.Doel,
+			Grondslag:                   a.Grondslag,
+			CategorieenBetrokkenen:      nonNil(a.CategorieenBetrokkenen),
+			CategorieenPersoonsgegevens: nonNil(a.CategorieenPersoonsgegevens),
+			Ontvangers:                  nonNil(a.Ontvangers),
+		})
+	}
+	return out
+}
+
+// nonNil keeps an absent list an empty array on the wire.
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }
 
 type noticeJSON struct {
@@ -108,6 +159,8 @@ func handleConsentUses(store ConsentStore, logbook *registerLogbook, service use
 				ServiceProvider:    use.ServiceProvider,
 				Source:             use.Source,
 				LogbookID:          use.LogbookID,
+				Activities:         activitiesJSON(use.Activities),
+				Notices:            nonNil(use.Notices),
 			})
 		}
 		for _, notice := range report.Notices {

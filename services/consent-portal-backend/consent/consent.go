@@ -129,6 +129,30 @@ type Use struct {
 	ServiceProviderOIN string
 	ServiceProvider    string
 	Source             string
+	// Activities say why: the verwerkingsactiviteiten the use took part in,
+	// grouped per organisation, as the register gives them.
+	Activities []Activity
+	// Notices are the register's per-use notices (activity_unavailable,
+	// chain_incomplete). The use is shown whatever they say.
+	Notices []string
+}
+
+// Activity is one verwerkingsactiviteit of a use. The portal passes it on
+// unchanged; the fields after Version are empty when the register could
+// not describe it.
+type Activity struct {
+	Role                        string
+	Organisation                string
+	URI                         string
+	ID                          string
+	Version                     string
+	Name                        string
+	Verantwoordelijke           string
+	Doel                        string
+	Grondslag                   string
+	CategorieenBetrokkenen      []string
+	CategorieenPersoonsgegevens []string
+	Ontvangers                  []string
 }
 
 // Notice is what the citizen is told when the uses cannot all be shown: the
