@@ -1,0 +1,28 @@
+{
+  "organisatie": "hypotheek-bv",
+  "verantwoordelijke": "Hypotheek-BV",
+  "base_uri": "https://logboek.hypotheek-bv.test/verwerkingsactiviteiten",
+  "disclaimer": "Demo-stand-in voor een Register van Verwerkingsactiviteiten van een fictieve afnemer. Dit is GEEN RvVA en geen register van een bestaande organisatie. Een private afnemer valt niet onder LDV; de demo past het hier voorlopig toe, zodat een lezer een keten kan beginnen bij de partij die de verwerking startte. Of afnemers dit moeten doen, is een open vraag. De base_uri is een demo-hostnaam: er staat niets achter.",
+  "verwerkingsactiviteiten": [
+    {
+      "activiteitcode": "hbv-inkomensgegevens-opvragen",
+      "versie": "v1",
+      "naam": "Opvragen van inkomensgegevens voor een hypotheekaanvraag",
+      "doel": "Het opvragen van de inkomensgegevens van een aanvrager bij de bron, met diens toestemming, om de hypotheekaanvraag te kunnen beoordelen.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Aanvragers van een hypotheek"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Verwijzing naar de toestemming (geen identificator van de betrokkene)",
+        "Inkomensgegevens per belastingjaar"
+      ],
+      "ontvangers": [
+        "Hypotheek-BV"
+      ]
+    }
+  ]
+}

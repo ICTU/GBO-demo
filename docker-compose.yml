@@ -415,6 +415,35 @@ services:
       timeout: 3s
       retries: 5
 
+  # The Registers van Verwerkingsactiviteiten of every organisation in the
+  # demo, one read-only document per organisation, kept apart by path
+  # (/{organisatie}/verwerkingsactiviteiten). The logbooks fetch their
+  # organisation's edition from it; the consent register and the developer
+  # portal resolve activity URIs through it. Public content, plain HTTP, no
+  # token. Demo simplification: one central service; the reference prefers a
+  # register per organisation.
+  verwerkingsactiviteitenregister:
+    build: ./services/verwerkingsactiviteitenregister
+    restart: unless-stopped
+    ports:
+      - "${GBO_INTERNAL_BIND_ADDRESS:-127.0.0.1}:${GBO_PORT_VERWERKINGSACTIVITEITENREGISTER:-9434}:4030"
+    environment:
+      - OTEL_SERVICE_NAME=verwerkingsactiviteitenregister
+    volumes:
+      # A directory, not single files: a git checkout replaces files, which
+      # a single-file bind mount would not follow. Changes are live after a
+      # restart.
+      - ./services/verwerkingsactiviteitenregister/data:/data:ro
+    networks:
+      - backend
+      # The delivery logbooks of the sources sit on sources only.
+      - sources
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4030/health"]
+      <<: *healthcheck-timing
+      timeout: 3s
+      retries: 5
+
   # The Logboek Dataverwerkingen of the Belastingdienst (LDV v1.0.0). One
   # image, one instance per Verantwoordelijke — the same pattern as the
   # sidecars — because LDV has each Verantwoordelijke log its own processing
