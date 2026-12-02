@@ -17,12 +17,14 @@ func writeRegister(t *testing.T, body string) string {
 }
 
 const minimalRegister = `{
+  "organisatie": "belastingdienst",
   "verantwoordelijke": "Belastingdienst",
   "base_uri": "https://logboek.belastingdienst.nl/verwerkingsactiviteiten",
   "disclaimer": "demo",
-  "activities": [
-    {"id": "bd-ib-2025", "version": "v1", "name": "Verstrekken IB 2025", "doel": "demo", "scope_id": "bd:ib:2025"},
-    {"id": "bd-ib-2024", "version": "v1", "name": "Verstrekken IB 2024", "doel": "demo", "scope_id": "bd:ib:2024"}
+  "editie": "sha256:abc",
+  "verwerkingsactiviteiten": [
+    {"activiteitcode": "bd-ib-2025", "versie": "v1", "naam": "Verstrekken IB 2025", "doel": "demo", "grondslag": {"soort": "toestemming"}, "scope_id": "bd:ib:2025"},
+    {"activiteitcode": "bd-ib-2024", "versie": "v1", "naam": "Verstrekken IB 2024", "doel": "demo", "grondslag": {"soort": "toestemming", "toelichting": "t"}, "scope_id": "bd:ib:2024"}
   ]
 }`
 
@@ -48,17 +50,17 @@ func TestLoadRegisterIndexesByVersionedReference(t *testing.T) {
 
 func TestLoadRegisterRejectsUnusableDocuments(t *testing.T) {
 	cases := map[string]string{
-		"no verantwoordelijke": `{"base_uri": "https://l.test/v", "activities": [{"id": "a", "version": "v1", "name": "n", "doel": "d"}]}`,
-		"no base_uri":          `{"verantwoordelijke": "BD", "activities": [{"id": "a", "version": "v1", "name": "n", "doel": "d"}]}`,
-		"relative base_uri":    `{"verantwoordelijke": "BD", "base_uri": "/verwerkingsactiviteiten", "activities": [{"id": "a", "version": "v1", "name": "n", "doel": "d"}]}`,
-		"no activities":        `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "activities": []}`,
-		"unversioned entry":    `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "activities": [{"id": "a", "version": "1", "name": "n", "doel": "d"}]}`,
-		"uppercase id":         `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "activities": [{"id": "BD", "version": "v1", "name": "n", "doel": "d"}]}`,
-		"missing doel":         `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "activities": [{"id": "a", "version": "v1", "name": "n"}]}`,
-		"duplicate reference": `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "activities": [
-			{"id": "a", "version": "v1", "name": "n", "doel": "d"},
-			{"id": "a", "version": "v1", "name": "other", "doel": "d"}
-		]}`,
+		"no verantwoordelijke":        `{"base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
+		"no base_uri":                 `{"verantwoordelijke": "BD", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
+		"relative base_uri":           `{"verantwoordelijke": "BD", "base_uri": "/verwerkingsactiviteiten", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
+		"no activities":               `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "verwerkingsactiviteiten": []}`,
+		"unversioned entry":           `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
+		"uppercase code":              `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "BD", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
+		"missing doel":                `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "grondslag": {"soort": "toestemming"}}]}`,
+		"missing grondslag":           `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d"}]}`,
+		"grondslag not an AVG ground": `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "wettelijke taak"}}]}`,
+		"unknown field":               `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "activities": [], "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
+		"duplicate reference":         `{"verantwoordelijke": "BD", "base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}, {"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -79,7 +81,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 		references        []string
 	}{
 		"Belastingdienst": {
-			path:              "../../config/verwerkingsactiviteiten-bd.json",
+			path:              "../../../verwerkingsactiviteitenregister/data/belastingdienst.json",
 			verantwoordelijke: "Belastingdienst",
 			references: []string{
 				"https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-identiteit-ontsleuteling/v1",
@@ -91,7 +93,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 			},
 		},
 		"RvIG": {
-			path:              "../../config/verwerkingsactiviteiten-brp.json",
+			path:              "../../../verwerkingsactiviteitenregister/data/rvig.json",
 			verantwoordelijke: "RvIG",
 			references: []string{
 				"https://logboek.rvig.nl/verwerkingsactiviteiten/brp-identiteit-ontsleuteling/v1",
@@ -103,16 +105,16 @@ func TestShippedRegistersLoad(t *testing.T) {
 			},
 		},
 		"Hypotheek-BV": {
-			path:              "../../config/verwerkingsactiviteiten-afnemer.json",
+			path:              "../../../verwerkingsactiviteitenregister/data/hypotheek-bv.json",
 			verantwoordelijke: "Hypotheek-BV",
 			references: []string{
 				"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1",
 			},
 		},
-		// GBO keeps one logbook per system, so its register is split with
-		// them: each logbook accepts only the activities of its own system.
-		"GBO toestemming": {
-			path:              "../../config/verwerkingsactiviteiten-toestemming.json",
+		// GBO is one organisation with one register; its logbooks
+		// (toestemming, EUDI adapter) each take the whole edition.
+		"GBO": {
+			path:              "../../../verwerkingsactiviteitenregister/data/gbo.json",
 			verantwoordelijke: "GBO",
 			references: []string{
 				"https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-verlenen/v1",
@@ -122,12 +124,6 @@ func TestShippedRegistersLoad(t *testing.T) {
 				// The register reading the sources' logbooks back (#687).
 				"https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1",
 				"https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-bsn-pseudonimisering/v1",
-			},
-		},
-		"GBO EUDI-adapter": {
-			path:              "../../config/verwerkingsactiviteiten-eudi-adapter.json",
-			verantwoordelijke: "GBO",
-			references: []string{
 				"https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1",
 				"https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-bsn-ontvangst-aanvrager/v1",
 				"https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-bsn-uit-inloggen/v1",

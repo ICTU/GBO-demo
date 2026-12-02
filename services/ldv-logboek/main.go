@@ -24,6 +24,7 @@ import (
 
 	"ldv-logboek/internal/httpapi"
 	"ldv-logboek/internal/ldv"
+	"ldv-logboek/internal/registersync"
 	"ldv-logboek/internal/sqlite"
 )
 
@@ -35,6 +36,16 @@ const (
 type config struct {
 	Port         string
 	DatabasePath string
+	// RegisterURL and RegisterOrganisation name where this logbook's
+	// register lives: the verwerkingsactiviteitenregister and the
+	// organisation key whose edition it fetches, at start and every
+	// RegisterEvery.
+	RegisterURL          string
+	RegisterOrganisation string
+	RegisterEvery        time.Duration
+	// RegisterPath is a register document on disk: the only source when
+	// RegisterURL is unset, and otherwise a fallback used only while
+	// nothing has been fetched yet.
 	RegisterPath string
 	WriteToken   string
 	ReadToken    string
@@ -59,13 +70,17 @@ func loadConfig() config {
 	return config{
 		Port:         getEnv("PORT", "4016"),
 		DatabasePath: getEnv("DATABASE_PATH", "/data/logboek.db"),
-		RegisterPath: getEnv("REGISTER_PATH", "/config/verwerkingsactiviteiten.json"),
-		WriteToken:   os.Getenv("LDV_WRITE_TOKEN"),
-		ReadToken:    os.Getenv("LDV_READ_TOKEN"),
-		LogbookID:    os.Getenv("LDV_LOGBOOK_ID"),
-		TLSCertPath:  os.Getenv("LDV_TLS_CERT_PATH"),
-		TLSKeyPath:   os.Getenv("LDV_TLS_KEY_PATH"),
-		FSCReadPort:  os.Getenv("LDV_FSC_READ_PORT"),
+		RegisterPath: os.Getenv("REGISTER_PATH"),
+
+		RegisterURL:          os.Getenv("REGISTER_URL"),
+		RegisterOrganisation: os.Getenv("REGISTER_ORGANISATION"),
+		RegisterEvery:        getDuration("REGISTER_REFRESH", registersync.DefaultEvery),
+		WriteToken:           os.Getenv("LDV_WRITE_TOKEN"),
+		ReadToken:            os.Getenv("LDV_READ_TOKEN"),
+		LogbookID:            os.Getenv("LDV_LOGBOOK_ID"),
+		TLSCertPath:          os.Getenv("LDV_TLS_CERT_PATH"),
+		TLSKeyPath:           os.Getenv("LDV_TLS_KEY_PATH"),
+		FSCReadPort:          os.Getenv("LDV_FSC_READ_PORT"),
 	}
 }
 
@@ -88,6 +103,13 @@ func (c config) tlsEnabled() (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+func getDuration(key string, fallback time.Duration) time.Duration {
+	if value, err := time.ParseDuration(os.Getenv(key)); err == nil && value > 0 {
+		return value
+	}
+	return fallback
 }
 
 func getEnv(key, fallback string) string {
@@ -117,7 +139,7 @@ func main() {
 		slog.Warn("no LDV_READ_TOKEN configured; the read extension will refuse every request")
 	}
 
-	register, err := ldv.LoadRegister(cfg.RegisterPath)
+	register, source, err := initialRegister(cfg)
 	if err != nil {
 		slog.Error("loading verwerkingsactiviteiten register", "err", err)
 		os.Exit(1)
@@ -137,6 +159,10 @@ func main() {
 	}
 
 	logbookID := cfg.LogbookID
+	if logbookID == "" && register == nil {
+		slog.Error("LDV_LOGBOOK_ID is required while no register has been fetched")
+		os.Exit(1)
+	}
 	if logbookID == "" {
 		// Derived from the register so a demo instance needs no extra
 		// configuration; a deployment sets it explicitly.
@@ -148,6 +174,10 @@ func main() {
 	if err != nil {
 		slog.Error("reading logboek store", "err", err)
 		os.Exit(1)
+	}
+
+	if source != nil {
+		go registersync.Run(context.Background(), *source, logbook, cfg.RegisterEvery)
 	}
 
 	srv := &http.Server{
@@ -181,8 +211,9 @@ func main() {
 	go func() {
 		slog.Info("logboek listening",
 			"addr", srv.Addr,
-			"verantwoordelijke", register.Verantwoordelijke,
-			"verwerkingsactiviteiten", len(register.URIs()),
+			"verantwoordelijke", logbook.Register().Verantwoordelijke,
+			"editie", logbook.Register().Editie,
+			"verwerkingsactiviteiten", len(logbook.Register().URIs()),
 			"records_on_disk", stored,
 			"database", cfg.DatabasePath,
 			"tls", useTLS,
@@ -214,4 +245,44 @@ func main() {
 		slog.Warn("drain did not finish; closing remaining connections", "err", err)
 		_ = srv.Close()
 	}
+}
+
+// initialRegister gives the register a logbook starts with. With a
+// REGISTER_URL it fetches the organisation's edition, retrying briefly;
+// when that fails it falls back to REGISTER_PATH if set, and otherwise
+// starts without a copy: every record is then refused for naming an
+// unknown activity, and stays in its producer's outbox, until a refresh
+// succeeds. Without a REGISTER_URL the file is the only source.
+func initialRegister(cfg config) (*ldv.Register, *registersync.Source, error) {
+	if cfg.RegisterURL == "" {
+		if cfg.RegisterPath == "" {
+			return nil, nil, errors.New("set REGISTER_URL and REGISTER_ORGANISATION, or REGISTER_PATH")
+		}
+		register, err := ldv.LoadRegister(cfg.RegisterPath)
+		return register, nil, err
+	}
+	if cfg.RegisterOrganisation == "" {
+		return nil, nil, errors.New("REGISTER_ORGANISATION is required with REGISTER_URL")
+	}
+	source := &registersync.Source{BaseURL: cfg.RegisterURL, Organisatie: cfg.RegisterOrganisation,
+		HTTP: &http.Client{Timeout: 5 * time.Second}}
+	var lastErr error
+	for attempt := range 5 {
+		if attempt > 0 {
+			time.Sleep(2 * time.Second)
+		}
+		register, err := source.Fetch(context.Background())
+		if err == nil {
+			slog.Info("verwerkingsactiviteiten register fetched", "organisatie", register.Organisatie, "editie", register.Editie)
+			return register, source, nil
+		}
+		lastErr = err
+	}
+	if cfg.RegisterPath != "" {
+		slog.Warn("could not fetch the verwerkingsactiviteiten register; starting from REGISTER_PATH", "err", lastErr, "path", cfg.RegisterPath)
+		register, err := ldv.LoadRegister(cfg.RegisterPath)
+		return register, source, err
+	}
+	slog.Warn("could not fetch the verwerkingsactiviteiten register; refusing records until a refresh succeeds", "err", lastErr)
+	return nil, source, nil
 }

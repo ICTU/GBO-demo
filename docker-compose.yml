@@ -466,7 +466,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-bd
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-bd.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=belastingdienst
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -491,6 +494,9 @@ services:
       - backend
       - sources
       - source-gateways
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -509,7 +515,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-brp
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-brp.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=rvig
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -530,6 +539,9 @@ services:
       - backend
       - sources
       - source-gateways
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -553,7 +565,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-toestemming
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-toestemming.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=gbo
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -564,6 +579,9 @@ services:
       - logboek-toestemming-data:/data
     networks:
       - backend
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -579,7 +597,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-eudi-adapter
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-eudi-adapter.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=gbo
       - LDV_LOGBOOK_ID=https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -587,6 +608,9 @@ services:
       - logboek-eudi-adapter-data:/data
     networks:
       - backend
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -606,7 +630,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-afnemer
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-afnemer.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=hypotheek-bv
       - LDV_LOGBOOK_ID=https://logboek.hypotheek-bv.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -621,6 +648,9 @@ services:
     networks:
       - backend
       - hv-gateway
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -639,7 +669,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-lvg
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-lvg.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=lvg
       - LDV_LOGBOOK_ID=https://logboek.lvg.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -657,6 +690,9 @@ services:
       - backend
       - sources
       - source-gateways
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -672,7 +708,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-ir
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-ir.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=installatieregister
       - LDV_LOGBOOK_ID=https://logboek.installatieregister.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -685,6 +724,9 @@ services:
     networks:
       - backend
       - ir-gateway
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -1191,7 +1233,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-bd
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-bd.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=belastingdienst
       - LDV_LOGBOOK_ID=https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -1204,6 +1249,9 @@ services:
     networks:
       - sources
       - source-gateways
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -1223,7 +1271,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-brp
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-brp.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=rvig
       - LDV_LOGBOOK_ID=https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -1236,6 +1287,9 @@ services:
     networks:
       - sources
       - source-gateways
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -1256,7 +1310,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-lvg
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-lvg.json
+      # The logbook's copy of its organisation's register: fetched at start
+      # and every five minutes; kept when the register is unreachable.
+      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      - REGISTER_ORGANISATION=lvg
       - LDV_LOGBOOK_ID=https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -1269,6 +1326,9 @@ services:
     networks:
       - sources
       - source-gateways
+    depends_on:
+      verwerkingsactiviteitenregister:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing

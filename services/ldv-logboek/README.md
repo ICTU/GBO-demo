@@ -8,7 +8,8 @@ and `logboek-ir` ([`docs/lvg-ir.md`](../../docs/lvg-ir.md)). A Verantwoordelijke
 may keep more than one logbook; the read extension then treats each as a
 separate application with its own read API. Nothing in the code knows about a
 particular organisation — an instance is "the Belastingdienst's" because of the
-register document it serves and the components configured to write to it.
+organisation whose register it takes and the components configured to write to
+it.
 
 LDV has each Verantwoordelijke log its own processing, with only trace metadata
 crossing a boundary, so a shared logbook would be the wrong shape however
@@ -168,34 +169,43 @@ at the boundary instead of writing a BSN into a store meant to be retained.
 
 ## The verwerkingsactiviteiten register (a stand-in)
 
-Every record must name a **resolvable, versioned** verwerkingsactiviteit. That
-presumes a Register van Verwerkingsactiviteiten, which this demo does not have.
+Every record must name a **resolvable, versioned** verwerkingsactiviteit. The
+registers live in the
+[verwerkingsactiviteitenregister](../verwerkingsactiviteitenregister/README.md),
+one document per organisation, derived from the dienstencatalogus scope
+definitions (`bd:ib:2025`, `bd:ib:2024`) plus the infrastructural processings
+around them.
 
-Instead each logbook serves a small versioned document, generated from what we
-do have — the dienstencatalogus scope definitions (`bd:ib:2025`, `bd:ib:2024`)
-plus the infrastructural processings around them — and validates every write
-against it:
+Each logbook keeps a copy of its organisation's register and validates every
+write against it. It fetches the complete edition
+(`GET {REGISTER_URL}/{REGISTER_ORGANISATION}/verwerkingsactiviteiten`) at start
+and every `REGISTER_REFRESH`, validates it, and replaces its copy with it. When
+the register cannot be reached, or sends an edition that does not validate, the
+logbook keeps logging against the copy it has. With nothing fetched yet it
+starts from `REGISTER_PATH` when that is set; otherwise it refuses every record
+until a fetch succeeds, and the records wait in their producers' outboxes.
+
+The logbook still serves its copy, for whoever reads it:
 
 ```
 GET /verwerkingsactiviteiten              → the index
 GET /verwerkingsactiviteiten/bd-ib-2025/v1 → one entry
 ```
 
-These lists are also read by the consent register, to tell a citizen why a
-consent was used, and by the developer portal, to name the activity in its LDV
-chain view; both key on the full URI.
+The consent register and the developer portal no longer read these lists; they
+resolve a URI at the register.
 
 **This is not an RvVA.** It has no legal status. Whether the real thing extends
 the dienstencatalogus or becomes a separate facility is an open question; the
 stand-in exists to make that gap tangible without blocking, and every served
 entry carries a disclaimer saying so.
 
-One register per Verantwoordelijke, in [`config/`](config/). GBO's is split over
-its two logbooks, so each accepts only the activities of its own system. The
+One register per Verantwoordelijke. GBO's is one register for its two logbooks,
+so each accepts all of GBO's activities, not only those of its own system. The
 references below and in the trees under
 [Which flow lands where](#which-flow-lands-where) are short for the full URI a
-record carries, `<base_uri>/<id>/<version>`. The Belastingdienst's
-([`verwerkingsactiviteiten-bd.json`](config/verwerkingsactiviteiten-bd.json)):
+record carries, `<base_uri>/<activiteitcode>/<versie>`. The Belastingdienst's
+([`belastingdienst.json`](../verwerkingsactiviteitenregister/data/belastingdienst.json)):
 
 | reference                        | Dataverwerking                                        | logged by        |
 | -------------------------------- | ----------------------------------------------------- | ---------------- |
@@ -204,8 +214,7 @@ record carries, `<base_uri>/<id>/<version>`. The Belastingdienst's
 | `bd-ib-2025/v1`                  | verstrekking inkomensgegevens IB 2025                 | `graphql-server` |
 | `bd-ib-2024/v1`                  | verstrekking inkomensgegevens IB 2024                 | `graphql-server` |
 
-RvIG's
-([`verwerkingsactiviteiten-brp.json`](config/verwerkingsactiviteiten-brp.json)):
+RvIG's ([`rvig.json`](../verwerkingsactiviteitenregister/data/rvig.json)):
 
 | reference                              | Dataverwerking                                        | logged by            |
 | -------------------------------------- | ----------------------------------------------------- | -------------------- |
@@ -215,7 +224,7 @@ RvIG's
 | `brp-persoonsgegevens-verstrekking/v1` | verstrekking BRP-persoonsgegevens                     | `brp-graphql-server` |
 
 Hypotheek-BV's, for `logboek-afnemer`
-([`verwerkingsactiviteiten-afnemer.json`](config/verwerkingsactiviteiten-afnemer.json))
+([`hypotheek-bv.json`](../verwerkingsactiviteitenregister/data/hypotheek-bv.json))
 — a fictitious consumer's, applied provisionally (see [Scope](#scope)):
 
 | reference                          | Dataverwerking                                            | logged by                |
@@ -223,7 +232,7 @@ Hypotheek-BV's, for `logboek-afnemer`
 | `hbv-inkomensgegevens-opvragen/v1` | asking a source for income data for a mortgage assessment | `dienstverlener-backend` |
 
 GBO's own, for `logboek-toestemming`
-([`verwerkingsactiviteiten-toestemming.json`](config/verwerkingsactiviteiten-toestemming.json)):
+([`gbo.json`](../verwerkingsactiviteitenregister/data/gbo.json)):
 
 | reference                      | Dataverwerking                                                                                                                                                             | logged by                |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
@@ -233,8 +242,8 @@ GBO's own, for `logboek-toestemming`
 | `gbo-toestemming-status/v1`    | confirming a consent's status to the PDP                                                                                                                                   | `consent-register`       |
 | `gbo-toestemming-inzage/v1`    | showing a citizen their own consents                                                                                                                                       | `consent-register`       |
 
-And for `logboek-eudi-adapter`
-([`verwerkingsactiviteiten-eudi-adapter.json`](config/verwerkingsactiviteiten-eudi-adapter.json)):
+And for `logboek-eudi-adapter` (also
+[`gbo.json`](../verwerkingsactiviteitenregister/data/gbo.json)):
 
 | reference                        | Dataverwerking                                                                 | logged by      |
 | -------------------------------- | ------------------------------------------------------------------------------ | -------------- |
@@ -243,8 +252,8 @@ And for `logboek-eudi-adapter`
 | `gbo-attestatie-samenstellen/v1` | assembling an attestation from source data                                     | `eudi-adapter` |
 
 The LVG/Installatie Register pilot's registers are
-[`verwerkingsactiviteiten-lvg.json`](config/verwerkingsactiviteiten-lvg.json)
-and [`verwerkingsactiviteiten-ir.json`](config/verwerkingsactiviteiten-ir.json);
+[`lvg.json`](../verwerkingsactiviteitenregister/data/lvg.json) and
+[`installatieregister.json`](../verwerkingsactiviteitenregister/data/installatieregister.json);
 who logs which activity there is in [`docs/lvg-ir.md`](../../docs/lvg-ir.md).
 
 A component names the activity it performs; the logbook refuses a reference its
@@ -350,16 +359,19 @@ is FSC's.
 
 ## Configuration
 
-| variable                                | default                                |                                                                                                                |
-| --------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `PORT`                                  | `4016`                                 |                                                                                                                |
-| `DATABASE_PATH`                         | `/data/logboek.db`                     | SQLite, like `dvtp-onboarding-register`                                                                        |
-| `REGISTER_PATH`                         | `/config/verwerkingsactiviteiten.json` | which Verantwoordelijke this instance is                                                                       |
-| `LDV_WRITE_TOKEN`                       | —                                      | required; the service refuses to start without it                                                              |
-| `LDV_READ_TOKEN`                        | —                                      | the read extension refuses every request without it                                                            |
-| `LDV_LOGBOOK_ID`                        | derived from the register              | the URI of this logbook's read API                                                                             |
-| `LDV_TLS_CERT_PATH`, `LDV_TLS_KEY_PATH` | —                                      | terminate TLS here. Both or neither: one without the other fails startup rather than quietly serving plaintext |
-| `LDV_FSC_READ_PORT`                     | —                                      | serve the reduced read API for the consent register behind the Inway (#686)                                    |
+| variable                                | default                   |                                                                                                                |
+| --------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                  | `4016`                    |                                                                                                                |
+| `DATABASE_PATH`                         | `/data/logboek.db`        | SQLite, like `dvtp-onboarding-register`                                                                        |
+| `REGISTER_URL`                          | —                         | the verwerkingsactiviteitenregister                                                                            |
+| `REGISTER_ORGANISATION`                 | —                         | which organisation's edition this instance takes: which Verantwoordelijke it is                                |
+| `REGISTER_REFRESH`                      | `5m`                      | how often the edition is fetched again                                                                         |
+| `REGISTER_PATH`                         | —                         | a register document on disk: the only source without `REGISTER_URL`, else a fallback until the first fetch     |
+| `LDV_WRITE_TOKEN`                       | —                         | required; the service refuses to start without it                                                              |
+| `LDV_READ_TOKEN`                        | —                         | the read extension refuses every request without it                                                            |
+| `LDV_LOGBOOK_ID`                        | derived from the register | the URI of this logbook's read API; required while no register has been fetched                                |
+| `LDV_TLS_CERT_PATH`, `LDV_TLS_KEY_PATH` | —                         | terminate TLS here. Both or neither: one without the other fails startup rather than quietly serving plaintext |
+| `LDV_FSC_READ_PORT`                     | —                         | serve the reduced read API for the consent register behind the Inway (#686)                                    |
 
 ## Producers: durable first, delivered after
 
