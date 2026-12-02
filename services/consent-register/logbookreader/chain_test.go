@@ -92,14 +92,22 @@ func TestARefusedChainReadIsAnError(t *testing.T) {
 	}
 }
 
-func TestATruncatedChainAnswerIsIncomplete(t *testing.T) {
+// A truncated answer keeps the records the logbook did send, pointers
+// included, and says it is not whole.
+func TestATruncatedChainAnswerKeepsWhatWasRead(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Gbo-Ldv-Truncated", "true")
-		_, _ = w.Write([]byte(`{"dataProcessingOperations":[]}`))
+		_, _ = w.Write([]byte(`{"metadata":{"organizationName":"Hypotheek-BV"},"dataProcessingOperations":[
+			{"traceId":"` + trace + `","startTime":"2026-11-19T09:00:00Z","attributes":{"dpl":{"core":{"processingActivityId":"` + hbvURI + `"},"read":{"nextLogbookId":"` + bdLogbook + `"}}}}]}`))
 	}))
 	defer server.Close()
-	reader := Chain{Logbooks: map[string]string{bdLogbook: server.URL}, HTTP: server.Client()}
-	if _, err := reader.Read(context.Background(), bdLogbook, trace); !errors.Is(err, ErrTruncated) {
+	reader := Chain{ServiceProviders: map[string]string{hbvOIN: server.URL}, HTTP: server.Client()}
+	answer, err := reader.ServiceProvider(context.Background(), hbvOIN, trace)
+	if err != nil {
 		t.Fatalf("err = %v", err)
+	}
+	if !answer.Truncated || answer.Organisation != "Hypotheek-BV" || len(answer.Records) != 1 ||
+		answer.Records[0] != (chain.Record{ActivityURI: hbvURI, NextLogbookID: bdLogbook}) {
+		t.Fatalf("answer = %+v", answer)
 	}
 }

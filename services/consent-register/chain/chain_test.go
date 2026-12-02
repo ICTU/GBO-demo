@@ -137,3 +137,36 @@ func TestAPointerLoopEnds(t *testing.T) {
 		t.Fatalf("records %+v, err %v", records, err)
 	}
 }
+
+// A truncated service provider answer keeps its activities and its
+// pointers: the source is still read, and the chain is incomplete.
+func TestATruncatedServiceProviderAnswerIsStillFollowed(t *testing.T) {
+	truncated := hbvAnswer
+	truncated.Truncated = true
+	records, err := Follower{Logbooks: fakeLogbooks{
+		providers: map[string]Answer{hbvOIN: truncated},
+		logbooks:  map[string]Answer{bdLogbook: bdAnswer},
+	}}.Read(context.Background(), hbvOIN, trace)
+	if !errors.Is(err, ErrTruncated) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(records) != 3 || records[0].ActivityURI != hbvURI || records[1].ActivityURI != bdPIURI || records[2].ActivityURI != bdIBURI {
+		t.Fatalf("records = %+v", records)
+	}
+}
+
+// A truncated source answer keeps the records it holds.
+func TestATruncatedSourceAnswerKeepsItsRecords(t *testing.T) {
+	truncated := bdAnswer
+	truncated.Truncated = true
+	records, err := Follower{Logbooks: fakeLogbooks{
+		providers: map[string]Answer{hbvOIN: hbvAnswer},
+		logbooks:  map[string]Answer{bdLogbook: truncated},
+	}}.Read(context.Background(), hbvOIN, trace)
+	if !errors.Is(err, ErrTruncated) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(records) != 3 {
+		t.Fatalf("records = %+v", records)
+	}
+}

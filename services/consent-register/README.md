@@ -61,6 +61,9 @@ names. No token: the Inway and the PDP (`LDV_READ_FSC`) decide. Of each record
 the register decodes only the activity URI and the pointer, plus the
 organisation the logbook names itself after, never a subject identifier.
 
+A logbook that cuts its answer off (`Gbo-Ldv-Truncated`) makes the chain
+incomplete, but the records it did send are kept and their pointers followed.
+
 Without `CONSENT_CHAIN_SERVICE_PROVIDERS` no chain is read, and a use shows only
 its delivery, without a notice.
 
@@ -68,10 +71,10 @@ its delivery, without a notice.
 
 A use is never dropped for its reason. It carries per-use notices instead:
 
-| notice                 | meaning                                                                                                                                       |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `activity_unavailable` | an activity could not be described (no register read, or none holds the URI); it is listed with its URI only                                  |
-| `chain_incomplete`     | only with a chain: a logbook in it could not be read, holds no record of the trace, or the service provider's records point to no further one |
+| notice                 | meaning                                                                                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `activity_unavailable` | an activity could not be described (no register read, or none holds the URI); it is listed with its URI only                                                      |
+| `chain_incomplete`     | only with a chain: a logbook in it could not be read, cut its answer off, holds no record of the trace, or the service provider's records point to no further one |
 
 ### Demo shortcut
 

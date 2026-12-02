@@ -2,15 +2,10 @@ package logbookreader
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"consent-register/chain"
 )
-
-// ErrTruncated says a logbook cut its answer off. The chain then counts as
-// incomplete rather than risk following only part of it.
-var ErrTruncated = errors.New("the logbook cut its answer off")
 
 // Chain implements chain.Logbooks over FSC, like Client: the service
 // provider's logbook by its OIN, and every further logbook by the
@@ -51,10 +46,9 @@ func (c Chain) read(ctx context.Context, base, traceID string) (chain.Answer, er
 	if err != nil {
 		return chain.Answer{}, err
 	}
-	if truncated {
-		return chain.Answer{}, ErrTruncated
-	}
-	out := chain.Answer{Organisation: answer.Metadata.OrganizationName, Records: make([]chain.Record, 0, len(answer.Operations))}
+	// A truncated answer still carries the records the logbook sent; the
+	// follower keeps them and counts the chain as incomplete.
+	out := chain.Answer{Organisation: answer.Metadata.OrganizationName, Truncated: truncated, Records: make([]chain.Record, 0, len(answer.Operations))}
 	for _, operation := range answer.Operations {
 		out.Records = append(out.Records, chain.Record{
 			ActivityURI:   operation.Attributes.DPL.Core.ProcessingActivityID,
