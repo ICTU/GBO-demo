@@ -3,9 +3,11 @@
 ## Purpose
 
 The LDV (Logboek Dataverwerkingen) of one Verantwoordelijke. One image, many
-compose instances, told apart by `REGISTER_PATH` (which Verantwoordelijke's
-register) and `LDV_LOGBOOK_ID`. It stores and serves records; producers decide
-what to log, through [`../ldv-client`](../ldv-client/AGENTS.md).
+compose instances, told apart by `REGISTER_ORGANISATION` (which
+Verantwoordelijke's register it fetches from the
+[verwerkingsactiviteitenregister](../verwerkingsactiviteitenregister/AGENTS.md))
+and `LDV_LOGBOOK_ID`. It stores and serves records; producers decide what to
+log, through [`../ldv-client`](../ldv-client/AGENTS.md).
 
 ## Contracts
 
@@ -15,15 +17,19 @@ what to log, through [`../ldv-client`](../ldv-client/AGENTS.md).
 - The FSC read listener (`NewFSCReadHandler`) has no auth of its own: only the
   Inway may reach it, and its body check mirrors the PDP rule `LDV_READ_FSC` in
   `policies/authz.rego`. Change both together.
+- The logbook keeps its last valid edition when the register is unreachable or
+  sends an invalid one (`registersync`); with none at all it refuses every
+  record, which then waits in the producer's outbox.
 - A register belongs to a Verantwoordelijke, not to a logbook: the delivery
   logbooks (`logboek-levering-*`) load their source's whole register, so they
   accept any of its activities, not only the delivery activity.
 
 ## Patterns
 
-New instance: register file in `config/`, compose service with its own volume
-and `LDV_LOGBOOK_ID`, an `LDV_LOGBOOKS` entry. New activity: register entry,
-then its URI in the producer's environment.
+New instance: organisation file in the register's `data/`, compose service with
+`REGISTER_URL`, `REGISTER_ORGANISATION`, its own volume and `LDV_LOGBOOK_ID`, an
+`LDV_LOGBOOKS` entry. New activity: register entry, then its URI in the
+producer's environment.
 
 ## Pitfalls
 

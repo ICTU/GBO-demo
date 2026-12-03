@@ -1,28 +1,36 @@
 {
+  "organisatie": "rvig",
   "verantwoordelijke": "RvIG",
   "base_uri": "https://logboek.rvig.nl/verwerkingsactiviteiten",
   "disclaimer": "Demo-stand-in voor een Register van Verwerkingsactiviteiten. Dit is GEEN RvVA: de inhoud is afgeleid van de scope-definities in de dienstencatalogus en van de infrastructurele verwerkingen in de keten, en heeft geen enkele juridische status. Het bestaat om de LDV-eis 'elk record verwijst naar een oplosbare, geversioneerde verwerkingsactiviteit' waar te kunnen maken en om het ontbreken van een echt register zichtbaar te houden. De base_uri is een demo-hostnaam: hij maakt de verwijzing een geldige URI zoals de standaard eist (§3.2.2.9), maar er staat niets achter.",
-  "activities": [
+  "verwerkingsactiviteiten": [
     {
-      "id": "brp-identiteit-ontsleuteling",
-      "version": "v1",
-      "name": "Ontsleuteling van de versleutelde identiteit naar BSN",
+      "activiteitcode": "brp-identiteit-ontsleuteling",
+      "versie": "v1",
+      "naam": "Ontsleuteling van de versleutelde identiteit naar BSN",
       "doel": "Een binnenkomende bronbevraging van een DvTP-afnemer koppelen aan de juiste ingeschreven persoon, zonder dat het BSN buiten de bronhouder komt. De BRP-keten is vooralsnog EUDI-only, dus deze activiteit staat klaar voor het moment dat er een afnemer met toestemming bijkomt.",
-      "grondslag": "Noodzakelijk voor de uitvoering van de wettelijke taak van RvIG.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Noodzakelijk voor de uitvoering van de wettelijke taak van RvIG."
+      },
       "categorieen_betrokkenen": [
         "Ingeschreven personen in de BRP"
       ],
       "categorieen_persoonsgegevens": [
         "Versleutelde identiteit uit het toestemmingsbewijs",
         "Burgerservicenummer"
-      ]
+      ],
+      "ontvangers": []
     },
     {
-      "id": "brp-bronquery-doorgifte",
-      "version": "v1",
-      "name": "Ontvangen en doorgeven van een bronbevraging",
+      "activiteitcode": "brp-bronquery-doorgifte",
+      "versie": "v1",
+      "naam": "Ontvangen en doorgeven van een bronbevraging",
       "doel": "Een geautoriseerde bevraging van een afnemer aannemen, geschikt maken voor de bron en doorzetten naar de bronservice.",
-      "grondslag": "De attestatie-uitgifte waarvoor de betrokkene zelf de opdracht geeft (EUDI), dan wel toestemming van de betrokkene (DvTP).",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "De attestatie-uitgifte waarvoor de betrokkene zelf de opdracht geeft (EUDI), dan wel toestemming van de betrokkene (DvTP)."
+      },
       "categorieen_betrokkenen": [
         "Ingeschreven personen in de BRP"
       ],
@@ -34,11 +42,14 @@
       ]
     },
     {
-      "id": "brp-akte-overlijden",
-      "version": "v1",
-      "name": "Verstrekken akte van overlijden aan de nabestaande partner",
+      "activiteitcode": "brp-akte-overlijden",
+      "versie": "v1",
+      "naam": "Verstrekken akte van overlijden aan de nabestaande partner",
       "doel": "Het verstrekken van de overlijdensgegevens van de huwelijks- of geregistreerd partner aan de nabestaande, ten behoeve van de afwikkeling van de nalatenschap.",
-      "grondslag": "Verstrekking op verzoek van de betrokkene zelf, in het kader van de wettelijke taak van RvIG.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Verstrekking op verzoek van de betrokkene zelf, in het kader van de wettelijke taak van RvIG."
+      },
       "scope_id": "brp:akte:overlijden",
       "categorieen_betrokkenen": [
         "De nabestaande partner die de akte opvraagt",
@@ -55,11 +66,14 @@
       ]
     },
     {
-      "id": "brp-persoonsgegevens-verstrekking",
-      "version": "v1",
-      "name": "Verstrekken persoonsgegevens van een ingeschreven persoon",
+      "activiteitcode": "brp-persoonsgegevens-verstrekking",
+      "versie": "v1",
+      "naam": "Verstrekken persoonsgegevens van een ingeschreven persoon",
       "doel": "Het verstrekken van de BRP-gegevens van een ingeschreven persoon aan een geautoriseerde afnemer.",
-      "grondslag": "Verstrekking in het kader van de wettelijke taak van RvIG.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Verstrekking in het kader van de wettelijke taak van RvIG."
+      },
       "categorieen_betrokkenen": [
         "Ingeschreven personen in de BRP"
       ],
@@ -74,11 +88,14 @@
       ]
     },
     {
-      "id": "brp-levering-onder-toestemming",
-      "version": "v1",
-      "name": "Vastleggen van een levering onder toestemming",
+      "activiteitcode": "brp-levering-onder-toestemming",
+      "versie": "v1",
+      "naam": "Vastleggen van een levering onder toestemming",
       "doel": "Per levering aan een dienstverlener onder een toestemming vastleggen dat de bron gegevens verstrekte, zodat de betrokkene in MijnOverheid kan zien wanneer de toestemming is gebruikt (#689).",
-      "grondslag": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister."
+      },
       "categorieen_betrokkenen": [
         "Betrokkenen met een toestemming voor deze bron"
       ],

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ConsentUsage, ConsentUse, UseActivity, getConsentUses } from '../../api/portalClient'
 import { formatHistorieDate } from '../../data/onderwerpMap'
-import { groupByOrganisation, reasonNotice, serviceProviderActivityName } from '../../data/usageReason'
+import { groupByOrganisation, grondslagSoortLabel, reasonNotice, serviceProviderActivityName } from '../../data/usageReason'
 
 type Props = { token: string; consentId: string }
 
@@ -149,7 +149,7 @@ function ActivityDetails({ activity }: { activity: UseActivity }) {
       {described && (
         <dl className="usage-activity-fields">
           <Field label="Doel" value={activity.doel} />
-          <Field label="Grondslag" value={activity.grondslag} />
+          <GrondslagField soort={activity.grondslag_soort} toelichting={activity.grondslag} />
           <Field label="Verantwoordelijke" value={activity.verantwoordelijke} />
           <ListField label="Over wie" values={activity.categorieen_betrokkenen} />
           <ListField label="Welke gegevens" values={activity.categorieen_persoonsgegevens} />
@@ -161,6 +161,21 @@ function ActivityDetails({ activity }: { activity: UseActivity }) {
         <span className="usage-activity-uri">{activity.uri}</span>
       </div>
     </li>
+  )
+}
+
+// The lawful basis: the AVG ground first, the law it rests on below it.
+function GrondslagField({ soort, toelichting }: { soort: string; toelichting: string }) {
+  const label = grondslagSoortLabel(soort)
+  if (!label && !toelichting) return null
+  return (
+    <>
+      <dt>Grondslag</dt>
+      <dd>
+        {label && <div className="usage-grondslag-soort">{label}</div>}
+        {toelichting && <div className="usage-grondslag-toelichting">{toelichting}</div>}
+      </dd>
+    </>
   )
 }
 

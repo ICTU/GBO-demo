@@ -141,15 +141,17 @@ type Use struct {
 // unchanged; the fields after Version are empty when the register could
 // not describe it.
 type Activity struct {
-	Role                        string
-	Organisation                string
-	URI                         string
-	ID                          string
-	Version                     string
-	Name                        string
-	Verantwoordelijke           string
-	Doel                        string
-	Grondslag                   string
+	Role              string
+	Organisation      string
+	URI               string
+	ID                string
+	Version           string
+	Name              string
+	Verantwoordelijke string
+	Doel              string
+	Grondslag         string
+	// GrondslagSoort is the AVG article 6(1) ground, e.g. toestemming.
+	GrondslagSoort              string
 	CategorieenBetrokkenen      []string
 	CategorieenPersoonsgegevens []string
 	Ontvangers                  []string

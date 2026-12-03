@@ -39,6 +39,7 @@ type activityJSON struct {
 	Verantwoordelijke           string   `json:"verantwoordelijke"`
 	Doel                        string   `json:"doel"`
 	Grondslag                   string   `json:"grondslag"`
+	GrondslagSoort              string   `json:"grondslag_soort"`
 	CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
 	CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
 	Ontvangers                  []string `json:"ontvangers"`
@@ -57,6 +58,7 @@ func activitiesJSON(activities []uses.UseActivity) []activityJSON {
 			Verantwoordelijke:           a.Verantwoordelijke,
 			Doel:                        a.Doel,
 			Grondslag:                   a.Grondslag,
+			GrondslagSoort:              a.GrondslagSoort,
 			CategorieenBetrokkenen:      nonNil(a.CategorieenBetrokkenen),
 			CategorieenPersoonsgegevens: nonNil(a.CategorieenPersoonsgegevens),
 			Ontvangers:                  nonNil(a.Ontvangers),
@@ -182,15 +184,4 @@ func parseSources(value string) map[string]string {
 		}
 	}
 	return sources
-}
-
-// parseList reads a comma-separated list, dropping empty entries.
-func parseList(value string) []string {
-	var out []string
-	for _, item := range strings.Split(value, ",") {
-		if item = strings.TrimSpace(item); item != "" {
-			out = append(out, item)
-		}
-	}
-	return out
 }

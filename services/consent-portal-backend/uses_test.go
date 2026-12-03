@@ -30,7 +30,7 @@ func TestTheUsesEndpointChecksOwnership(t *testing.T) {
 		case "/consents/c-1/uses":
 			usesAsked++
 			_, _ = w.Write([]byte(`{"consent_id":"c-1","uses":[{"used_at":"2026-11-19T09:30:00.123Z","service_provider_oin":"99999999900000001800","service_provider":"Hypotheek-BV","source":"Belastingdienst","logbook_id":"99999999900000000200/bd",` +
-				`"activities":[{"role":"dienstverlener","organisation":"Hypotheek-BV","uri":"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1","id":"hbv-inkomensgegevens-opvragen","version":"v1","name":"Opvragen van inkomensgegevens","verantwoordelijke":"Hypotheek-BV","doel":"doel","grondslag":"Toestemming","categorieen_betrokkenen":["Aanvragers"],"categorieen_persoonsgegevens":[],"ontvangers":["Hypotheek-BV"]}],` +
+				`"activities":[{"role":"dienstverlener","organisation":"Hypotheek-BV","uri":"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1","id":"hbv-inkomensgegevens-opvragen","version":"v1","name":"Opvragen van inkomensgegevens","verantwoordelijke":"Hypotheek-BV","doel":"doel","grondslag":"Toestemming","grondslag_soort":"toestemming","categorieen_betrokkenen":["Aanvragers"],"categorieen_persoonsgegevens":[],"ontvangers":["Hypotheek-BV"]}],` +
 				`"notices":["chain_incomplete"]}],"notices":[]}`))
 		default:
 			http.NotFound(w, r)
@@ -75,7 +75,7 @@ func TestTheUsesEndpointChecksOwnership(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"role":"dienstverlener"`, `"organisation":"Hypotheek-BV"`, `"id":"hbv-inkomensgegevens-opvragen"`, `"version":"v1"`,
-		`"name":"Opvragen van inkomensgegevens"`, `"doel":"doel"`, `"grondslag":"Toestemming"`, `"categorieen_betrokkenen":["Aanvragers"]`,
+		`"name":"Opvragen van inkomensgegevens"`, `"doel":"doel"`, `"grondslag":"Toestemming"`, `"grondslag_soort":"toestemming"`, `"categorieen_betrokkenen":["Aanvragers"]`,
 		`"categorieen_persoonsgegevens":[]`, `"ontvangers":["Hypotheek-BV"]`, `"notices":["chain_incomplete"]`,
 		`"uri":"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1"`,
 	} {

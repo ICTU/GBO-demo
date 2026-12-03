@@ -78,6 +78,7 @@ qtsp-reference
 source-registry
 test-pid-source
 test-relying-party
+verwerkingsactiviteitenregister
 SERVICES
 
 # These services use local replace directives. A change to a sibling module
@@ -174,6 +175,7 @@ ldv-logboek
 lvg-graphql-server
 openftv-pdp
 qtsp-reference
+verwerkingsactiviteitenregister
 IMAGES
 
 if matches_any 'services/ldv-client/*'; then

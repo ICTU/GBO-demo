@@ -116,10 +116,9 @@ type config struct {
 	// reads no chain and a use shows only its delivery.
 	ChainServiceProviders map[string]string
 	ChainReadServices     map[string]string
-	// ActivityRegisters are the read addresses of the logbooks whose
-	// activity lists describe the verwerkingsactiviteiten of a use
-	// (CONSENT_ACTIVITY_REGISTERS, comma-separated).
-	ActivityRegisters []string
+	// ActivityRegisterURL is the verwerkingsactiviteitenregister, which
+	// resolves the activity URIs of a use (CONSENT_ACTIVITY_REGISTER_URL).
+	ActivityRegisterURL string
 }
 
 const (
@@ -145,7 +144,7 @@ func loadConfig() (config, error) {
 		UsageReadServices:     parseSources(os.Getenv("CONSENT_USAGE_READ_SERVICES")),
 		ChainServiceProviders: parseSources(os.Getenv("CONSENT_CHAIN_SERVICE_PROVIDERS")),
 		ChainReadServices:     parseSources(os.Getenv("CONSENT_CHAIN_READ_SERVICES")),
-		ActivityRegisters:     parseList(os.Getenv("CONSENT_ACTIVITY_REGISTERS")),
+		ActivityRegisterURL:   os.Getenv("CONSENT_ACTIVITY_REGISTER_URL"),
 	}
 	if v := os.Getenv("CONSENT_USES_TIMEOUT"); v != "" {
 		timeout, err := time.ParseDuration(v)
@@ -800,11 +799,11 @@ func main() {
 	} else {
 		slog.Warn("no CONSENT_CHAIN_SERVICE_PROVIDERS configured; a use shows only the activity of its delivery")
 	}
-	if len(cfg.ActivityRegisters) > 0 {
-		usage.Activities = activities.New(cfg.ActivityRegisters,
-			&http.Client{Timeout: activities.DefaultLoadTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)})
+	if cfg.ActivityRegisterURL != "" {
+		usage.Activities = activities.New(cfg.ActivityRegisterURL,
+			&http.Client{Timeout: activities.DefaultTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)})
 	} else {
-		slog.Warn("no CONSENT_ACTIVITY_REGISTERS configured; the verwerkingsactiviteiten of a use cannot be described")
+		slog.Warn("no CONSENT_ACTIVITY_REGISTER_URL configured; the verwerkingsactiviteiten of a use cannot be described")
 	}
 
 	serve(

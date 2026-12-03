@@ -23,7 +23,7 @@ const (
 
 func newTestHandler(t *testing.T) (*Handler, *sqlite.Repository) {
 	t.Helper()
-	register, err := ldv.LoadRegister("../../config/verwerkingsactiviteiten-bd.json")
+	register, err := ldv.LoadRegister("../../../verwerkingsactiviteitenregister/data/belastingdienst.json")
 	if err != nil {
 		t.Fatalf("load register: %v", err)
 	}
@@ -395,7 +395,7 @@ func TestReadExtensionRequiresItsOwnToken(t *testing.T) {
 // equal — so a logbook started without LDV_READ_TOKEN served every record to
 // anyone, while logging that it would refuse every request.
 func TestAnUnconfiguredTokenAuthorizesNobody(t *testing.T) {
-	register, err := ldv.LoadRegister("../../config/verwerkingsactiviteiten-bd.json")
+	register, err := ldv.LoadRegister("../../../verwerkingsactiviteitenregister/data/belastingdienst.json")
 	if err != nil {
 		t.Fatalf("load register: %v", err)
 	}

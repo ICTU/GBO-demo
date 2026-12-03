@@ -342,8 +342,8 @@ export type LdvLogbookResult = {
   from?: string
 }
 
-// One verwerkingsactiviteit as the register of its Verantwoordelijke
-// describes it, read from the activity lists the logbooks serve.
+// One verwerkingsactiviteit as the verwerkingsactiviteitenregister
+// describes it.
 export type LdvActivity = {
   uri: string
   id: string
@@ -351,7 +351,10 @@ export type LdvActivity = {
   name: string
   verantwoordelijke: string
   doel: string
+  // The toelichting of the lawful basis.
   grondslag: string
+  // The AVG article 6(1) ground, as the register names it.
+  grondslag_soort: string
   categorieen_betrokkenen: string[]
   categorieen_persoonsgegevens: string[]
   ontvangers: string[]
@@ -360,8 +363,8 @@ export type LdvActivity = {
 export type LdvChainResponse = {
   trace_id: string
   logbooks: LdvLogbookResult[]
-  // Each activity the records name, by full URI. A URI no list holds is
-  // absent; the panel then shows the URI alone.
+  // Each activity the records name, by full URI. A URI the register does
+  // not describe is absent; the panel then shows the URI alone.
   activities?: Record<string, LdvActivity>
 }
 

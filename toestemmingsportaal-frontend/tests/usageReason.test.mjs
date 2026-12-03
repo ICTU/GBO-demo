@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { groupByOrganisation, reasonNotice, serviceProviderActivityName } from '../src/data/usageReason.ts'
+import { groupByOrganisation, grondslagSoortLabel, reasonNotice, serviceProviderActivityName } from '../src/data/usageReason.ts'
 
 const activity = (organisation, role, name, id = name) => ({
   role,
@@ -12,6 +12,7 @@ const activity = (organisation, role, name, id = name) => ({
   verantwoordelijke: name ? organisation : '',
   doel: '',
   grondslag: '',
+  grondslag_soort: '',
   categorieen_betrokkenen: [],
   categorieen_persoonsgegevens: [],
   ontvangers: [],
@@ -66,4 +67,16 @@ test('an answer without activities does not break the line', () => {
   const u = { ...use([]), activities: undefined, notices: undefined }
   assert.equal(serviceProviderActivityName(u), null)
   assert.equal(reasonNotice(u), null)
+})
+
+test('names each AVG ground with its article', () => {
+  assert.equal(grondslagSoortLabel('toestemming'), 'Toestemming (AVG art. 6 lid 1 sub a)')
+  assert.equal(grondslagSoortLabel('wettelijke_verplichting'), 'Wettelijke verplichting (AVG art. 6 lid 1 sub c)')
+  assert.equal(grondslagSoortLabel('algemeen_belang_of_openbaar_gezag'), 'Algemeen belang of openbaar gezag (AVG art. 6 lid 1 sub e)')
+  assert.equal(grondslagSoortLabel('gerechtvaardigd_belang'), 'Gerechtvaardigd belang (AVG art. 6 lid 1 sub f)')
+})
+
+test('an unknown ground shows as itself, an empty one as nothing', () => {
+  assert.equal(grondslagSoortLabel('iets_anders'), 'iets_anders')
+  assert.equal(grondslagSoortLabel(''), '')
 })

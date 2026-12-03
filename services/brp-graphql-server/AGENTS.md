@@ -29,8 +29,8 @@ through `brp-sidecar`.
   startup on a person it cannot map, such as a nationality other than NL, BE or
   DE), `dev-portal-backend` (`internal/testpid`) and `eudi-credential-issuer`.
 - LDV: the activities are constants in `ldv_query.go`, matching
-  `services/ldv-logboek/config/verwerkingsactiviteiten-brp.json`. An akte writes
-  one record for the asker and one per living parent of the deceased, named by
+  `services/verwerkingsactiviteitenregister/data/rvig.json`. An akte writes one
+  record for the asker and one per living parent of the deceased, named by
   `brp-persoon-id`. Fail-closed as in `graphql-server`.
 - graphql-go has no interface-implements-interface, so `Partij` and
   `IngeschrevenPersoon` stand side by side here; the PDP's copy keeps the

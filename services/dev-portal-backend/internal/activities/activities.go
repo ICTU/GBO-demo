@@ -1,12 +1,15 @@
-// Package activities describes the verwerkingsactiviteiten a logbook's
-// records name, for the LDV chain view: from the activity lists the logbooks
-// already serve (GET /verwerkingsactiviteiten lists the URIs, GET
-// /verwerkingsactiviteiten/{id}/{version} gives one). There is no register
-// component of its own. The consent register keeps the same index for the
-// citizen's view of a consent's uses (services/consent-register/activities).
+// Package activities describes verwerkingsactiviteiten for the developer
+// portal's LDV chain view by asking the verwerkingsactiviteitenregister to resolve a full activity URI
+// (GET {base}/verwerkingsactiviteiten?uri=…), the URI a logbook record
+// carries. The register is public information over plain HTTP, no token.
 //
-// Demo shortcut: the lists are read over plain HTTP from the logbook
-// containers. They are public descriptions, so no token is needed.
+// Answers are cached per URI: a description for DefaultTTL, an unknown URI
+// for DefaultMissTTL. When the register cannot be reached, a URI described
+// before keeps its last description; only one never described fails. A
+// failed request is not repeated for that URI within DefaultRetryAfter, and
+// concurrent lookups of one URI share one request. That request does not
+// end with the caller that started it: when a caller gives up at its
+// deadline, the answer still lands in the cache for the next one.
 package activities
 
 import (
@@ -22,8 +25,9 @@ import (
 	"time"
 )
 
-// Activity is one verwerkingsactiviteit as its register describes it, keyed
-// on its full URI: two registers may share a base URI.
+// Activity is one verwerkingsactiviteit as the register describes it.
+// Grondslag is the toelichting of the lawful basis, GrondslagSoort the AVG
+// article 6(1) ground.
 type Activity struct {
 	URI                         string   `json:"uri"`
 	ID                          string   `json:"id"`
@@ -32,265 +36,208 @@ type Activity struct {
 	Verantwoordelijke           string   `json:"verantwoordelijke"`
 	Doel                        string   `json:"doel"`
 	Grondslag                   string   `json:"grondslag"`
+	GrondslagSoort              string   `json:"grondslag_soort"`
 	CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
 	CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
 	Ontvangers                  []string `json:"ontvangers"`
 }
 
-// ErrUnknownActivity is returned for a URI no list holds.
-var ErrUnknownActivity = errors.New("no register describes this activity")
+// ErrUnknownActivity is returned for a URI the register does not describe.
+var ErrUnknownActivity = errors.New("the register does not describe this activity")
 
-// DefaultRefreshEvery is how old the index may be before a lookup reloads it.
-const DefaultRefreshEvery = 5 * time.Minute
+// DefaultTTL is how long a description is used before it is asked again.
+const DefaultTTL = 5 * time.Minute
 
-// DefaultMissRefetchEvery is how often a URI the index does not hold may
-// trigger a reload: a register that gained an activity shows up within this
-// time, and a stream of unknown URIs cannot hammer the logbooks.
-const DefaultMissRefetchEvery = time.Minute
+// DefaultMissTTL is how long an unknown URI stays unknown before the
+// register is asked again: an activity added to the register shows up
+// within this time, and a stream of unknown URIs cannot hammer it.
+const DefaultMissTTL = time.Minute
 
-// DefaultLoadTimeout bounds one reload of all lists together.
-const DefaultLoadTimeout = 5 * time.Second
+// DefaultTimeout bounds one request to the register.
+const DefaultTimeout = 3 * time.Second
 
-// Registers describes activities from the lists of a set of logbooks.
-// The zero value is not usable; use New.
-type Registers struct {
-	bases            []string
-	http             *http.Client
-	refreshEvery     time.Duration
-	missRefetchEvery time.Duration
-	loadTimeout      time.Duration
-	now              func() time.Time
+// DefaultRetryAfter is how long a URI whose request failed is not asked
+// again: a register that is down gets one request per URI per window, not
+// one per lookup.
+const DefaultRetryAfter = 30 * time.Second
 
-	// loading serialises reloads; mu guards the fields below it.
-	loading sync.Mutex
-	mu      sync.RWMutex
-	// byBase holds each logbook's activities by full URI. A logbook that
-	// cannot be read keeps what it served last time.
-	byBase   map[string]map[string]Activity
-	loadedAt time.Time
-	// lastMiss is when an unknown URI last caused a reload.
-	lastMiss time.Time
-	// loadErr is why the last reload missed a logbook, if it did.
-	loadErr error
+// Resolver describes activities through the register's resolver. Use New.
+type Resolver struct {
+	base       string
+	http       *http.Client
+	ttl        time.Duration
+	missTTL    time.Duration
+	retryAfter time.Duration
+	now        func() time.Time
+
+	mu       sync.Mutex
+	cache    map[string]entry
+	inflight map[string]*call
+}
+
+// entry is what the resolver knows of one URI. described: activity holds the
+// register's description, from fetchedAt. unknown: the register said it does
+// not know the URI, at fetchedAt. failedAt and err: the last request failed.
+type entry struct {
+	activity  Activity
+	described bool
+	unknown   bool
+	fetchedAt time.Time
+	failedAt  time.Time
+	err       error
+}
+
+// call is one request to the register that lookups of its URI wait for.
+type call struct {
+	done     chan struct{}
+	activity Activity
+	err      error
 }
 
 // Option changes a default of New.
-type Option func(*Registers)
+type Option func(*Resolver)
 
 // WithClock replaces time.Now, for tests.
-func WithClock(now func() time.Time) Option { return func(r *Registers) { r.now = now } }
+func WithClock(now func() time.Time) Option { return func(r *Resolver) { r.now = now } }
 
-// New reads the lists of the logbooks at bases (their read addresses, for
-// example http://logboek-bd:4016).
-func New(bases []string, client *http.Client, options ...Option) *Registers {
+// New asks the register at base, for example
+// http://verwerkingsactiviteitenregister:4030.
+func New(base string, client *http.Client, options ...Option) *Resolver {
 	if client == nil {
-		client = &http.Client{Timeout: DefaultLoadTimeout}
+		client = &http.Client{Timeout: DefaultTimeout}
 	}
-	r := &Registers{
-		http:             client,
-		refreshEvery:     DefaultRefreshEvery,
-		missRefetchEvery: DefaultMissRefetchEvery,
-		loadTimeout:      DefaultLoadTimeout,
-		now:              time.Now,
-		byBase:           map[string]map[string]Activity{},
-	}
-	for _, base := range bases {
-		if base = strings.TrimRight(strings.TrimSpace(base), "/"); base != "" {
-			r.bases = append(r.bases, base)
-		}
-	}
+	r := &Resolver{base: strings.TrimRight(base, "/"), http: client, ttl: DefaultTTL, missTTL: DefaultMissTTL,
+		retryAfter: DefaultRetryAfter, now: time.Now, cache: map[string]entry{}, inflight: map[string]*call{}}
 	for _, option := range options {
 		option(r)
 	}
 	return r
 }
 
-// Lookup describes one activity by its full URI. It reloads the lists when they are
-// older than the refresh interval, and once per miss interval when the URI
-// is unknown. A URI no logbook holds is ErrUnknownActivity; when a
-// logbook could not be read the error says so, since the URI may be there.
-func (r *Registers) Lookup(ctx context.Context, uri string) (Activity, error) {
-	if r.stale() {
-		r.reload(ctx, false)
-	}
-	if activity, ok := r.find(uri); ok {
-		return activity, nil
-	}
-	if r.reload(ctx, true) {
-		if activity, ok := r.find(uri); ok {
-			return activity, nil
-		}
-	}
-	r.mu.RLock()
-	loadErr := r.loadErr
-	r.mu.RUnlock()
-	if loadErr != nil {
-		return Activity{}, fmt.Errorf("%w (and %w)", ErrUnknownActivity, loadErr)
-	}
-	return Activity{}, ErrUnknownActivity
-}
-
-func (r *Registers) stale() bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.loadedAt.IsZero() || r.now().Sub(r.loadedAt) >= r.refreshEvery
-}
-
-func (r *Registers) find(uri string) (Activity, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	for _, base := range r.bases {
-		if activity, ok := r.byBase[base][uri]; ok {
-			return activity, true
-		}
-	}
-	return Activity{}, false
-}
-
-// reload reads every list again. A miss reload runs at most once per miss
-// interval and says whether it ran; a stale reload re-checks staleness once
-// it holds the lock, so concurrent lookups load once.
-func (r *Registers) reload(ctx context.Context, miss bool) bool {
-	r.loading.Lock()
-	defer r.loading.Unlock()
-	r.mu.RLock()
+// Lookup describes the activity a full URI names.
+func (r *Resolver) Lookup(ctx context.Context, uri string) (Activity, error) {
 	now := r.now()
-	skip := false
-	if miss {
-		skip = !r.lastMiss.IsZero() && now.Sub(r.lastMiss) < r.missRefetchEvery
-	} else {
-		skip = !r.loadedAt.IsZero() && now.Sub(r.loadedAt) < r.refreshEvery
-	}
-	r.mu.RUnlock()
-	if skip {
-		return false
-	}
-
-	// The lookup's caller may give up; the reload still serves the next one.
-	loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.loadTimeout)
-	defer cancel()
-	type loaded struct {
-		activities map[string]Activity
-		err        error
-	}
-	results := make([]loaded, len(r.bases))
-	var wait sync.WaitGroup
-	for i, base := range r.bases {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			activities, err := r.load(loadCtx, base)
-			results[i] = loaded{activities, err}
-		}()
-	}
-	wait.Wait()
-
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	var errs []error
-	for i, base := range r.bases {
-		if results[i].err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", base, results[i].err))
-			continue
+	cached, ok := r.cache[uri]
+	if ok {
+		switch {
+		case cached.unknown && now.Sub(cached.fetchedAt) < r.missTTL:
+			r.mu.Unlock()
+			return Activity{}, ErrUnknownActivity
+		case cached.described && now.Sub(cached.fetchedAt) < r.ttl:
+			r.mu.Unlock()
+			return cached.activity, nil
+		case !cached.failedAt.IsZero() && now.Sub(cached.failedAt) < r.retryAfter:
+			r.mu.Unlock()
+			return failed(cached)
 		}
-		r.byBase[base] = results[i].activities
 	}
-	r.loadErr = errors.Join(errs...)
-	r.loadedAt = now
-	if miss {
-		r.lastMiss = now
+	c, running := r.inflight[uri]
+	if !running {
+		c = &call{done: make(chan struct{})}
+		r.inflight[uri] = c
+		go r.run(context.WithoutCancel(ctx), uri, c)
 	}
-	return true
+	r.mu.Unlock()
+	select {
+	case <-c.done:
+		return c.activity, c.err
+	case <-ctx.Done():
+		// The caller's deadline: the last description, if any, stands.
+		if ok && cached.described {
+			return cached.activity, nil
+		}
+		return Activity{}, ctx.Err()
+	}
 }
 
-// load reads one logbook's list and each entry in it.
-func (r *Registers) load(ctx context.Context, base string) (map[string]Activity, error) {
-	var list struct {
-		URIs []string `json:"verwerkingsactiviteiten"`
+// failed answers a lookup within the backoff after a failed request: the
+// last description if there is one, else the failure.
+func failed(cached entry) (Activity, error) {
+	if cached.described {
+		return cached.activity, nil
 	}
-	if err := r.get(ctx, base+"/verwerkingsactiviteiten", &list); err != nil {
-		return nil, err
-	}
-	activities := make(map[string]Activity, len(list.URIs))
-	for _, uri := range list.URIs {
-		id, version, err := idAndVersion(uri)
-		if err != nil {
-			return nil, err
-		}
-		var entry struct {
-			Verantwoordelijke string `json:"verantwoordelijke"`
-			URI               string `json:"uri"`
-			Activity          struct {
-				ID                          string   `json:"id"`
-				Version                     string   `json:"version"`
-				Name                        string   `json:"name"`
-				Doel                        string   `json:"doel"`
-				Grondslag                   string   `json:"grondslag"`
-				CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
-				CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
-				Ontvangers                  []string `json:"ontvangers"`
-			} `json:"verwerkingsactiviteit"`
-		}
-		if err := r.get(ctx, base+"/verwerkingsactiviteiten/"+url.PathEscape(id)+"/"+url.PathEscape(version), &entry); err != nil {
-			return nil, err
-		}
-		key := entry.URI
-		if key == "" {
-			key = uri
-		}
-		activities[key] = Activity{
-			URI:                         key,
-			ID:                          entry.Activity.ID,
-			Version:                     entry.Activity.Version,
-			Name:                        entry.Activity.Name,
-			Verantwoordelijke:           entry.Verantwoordelijke,
-			Doel:                        entry.Activity.Doel,
-			Grondslag:                   entry.Activity.Grondslag,
-			CategorieenBetrokkenen:      nonNil(entry.Activity.CategorieenBetrokkenen),
-			CategorieenPersoonsgegevens: nonNil(entry.Activity.CategorieenPersoonsgegevens),
-			Ontvangers:                  nonNil(entry.Activity.Ontvangers),
-		}
-	}
-	return activities, nil
+	return Activity{}, fmt.Errorf("the register could not be asked: %w", cached.err)
 }
 
-func (r *Registers) get(ctx context.Context, address string, into any) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+// run asks the register for one URI, stores the answer and releases every
+// lookup that waits for it.
+func (r *Resolver) run(ctx context.Context, uri string, c *call) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
+	defer cancel()
+	activity, err := r.fetch(ctx, uri)
+	now := r.now()
+	r.mu.Lock()
+	cached := r.cache[uri]
+	switch {
+	case err == nil:
+		r.cache[uri] = entry{activity: activity, described: true, fetchedAt: now}
+		c.activity = activity
+	case errors.Is(err, ErrUnknownActivity):
+		r.cache[uri] = entry{unknown: true, fetchedAt: now}
+		c.err = err
+	default:
+		cached.failedAt, cached.err = now, err
+		r.cache[uri] = cached
+		c.activity, c.err = failed(cached)
+	}
+	delete(r.inflight, uri)
+	r.mu.Unlock()
+	close(c.done)
+}
+
+// resolved is the register's answer, as far as the view uses it.
+type resolved struct {
+	URI               string `json:"uri"`
+	Verantwoordelijke string `json:"verantwoordelijke"`
+	Activiteitcode    string `json:"activiteitcode"`
+	Versie            string `json:"versie"`
+	Naam              string `json:"naam"`
+	Doel              string `json:"doel"`
+	Grondslag         struct {
+		Soort       string `json:"soort"`
+		Toelichting string `json:"toelichting"`
+	} `json:"grondslag"`
+	CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
+	CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
+	Ontvangers                  []string `json:"ontvangers"`
+}
+
+func (r *Resolver) fetch(ctx context.Context, uri string) (Activity, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base+"/verwerkingsactiviteiten?uri="+url.QueryEscape(uri), nil)
 	if err != nil {
-		return err
+		return Activity{}, err
 	}
 	response, err := r.http.Do(request)
 	if err != nil {
-		return err
+		return Activity{}, fmt.Errorf("ask the register: %w", err)
 	}
 	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s answered %d", address, response.StatusCode)
+	switch response.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return Activity{}, ErrUnknownActivity
+	default:
+		return Activity{}, fmt.Errorf("the register answered %d", response.StatusCode)
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(into); err != nil {
-		return fmt.Errorf("decode %s: %w", address, err)
+	var answer resolved
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&answer); err != nil {
+		return Activity{}, fmt.Errorf("decode the register's answer: %w", err)
 	}
-	return nil
-}
-
-// idAndVersion takes the last two path segments of an activity URI, which
-// the logbook serves the entry under: <base>/<id>/<version>.
-func idAndVersion(uri string) (string, string, error) {
-	parsed, err := url.Parse(uri)
-	if err != nil {
-		return "", "", fmt.Errorf("activity URI %q: %w", uri, err)
+	if answer.URI != uri {
+		return Activity{}, fmt.Errorf("the register resolved %q to %q", uri, answer.URI)
 	}
-	segments := strings.Split(strings.Trim(parsed.Path, "/"), "/")
-	if len(segments) < 2 || segments[len(segments)-2] == "" || segments[len(segments)-1] == "" {
-		return "", "", fmt.Errorf("activity URI %q does not end in /<id>/<version>", uri)
-	}
-	return segments[len(segments)-2], segments[len(segments)-1], nil
-}
-
-// nonNil keeps an absent list an empty array on the wire.
-func nonNil(values []string) []string {
-	if values == nil {
-		return []string{}
-	}
-	return values
+	return Activity{
+		URI:                         uri,
+		ID:                          answer.Activiteitcode,
+		Version:                     answer.Versie,
+		Name:                        answer.Naam,
+		Verantwoordelijke:           answer.Verantwoordelijke,
+		Doel:                        answer.Doel,
+		Grondslag:                   answer.Grondslag.Toelichting,
+		GrondslagSoort:              answer.Grondslag.Soort,
+		CategorieenBetrokkenen:      answer.CategorieenBetrokkenen,
+		CategorieenPersoonsgegevens: answer.CategorieenPersoonsgegevens,
+		Ontvangers:                  answer.Ontvangers,
+	}, nil
 }

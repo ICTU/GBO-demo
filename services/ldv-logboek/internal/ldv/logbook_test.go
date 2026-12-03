@@ -68,8 +68,8 @@ func testRegister(t *testing.T) *Register {
 		BaseURI:           "https://logboek.belastingdienst.nl/verwerkingsactiviteiten",
 		Disclaimer:        "demo",
 		Activities: []Activity{
-			{ID: "bd-ib-2025", Version: "v1", Name: "Verstrekken IB 2025", Doel: "demo"},
-			{ID: "bd-ib-2024", Version: "v1", Name: "Verstrekken IB 2024", Doel: "demo"},
+			{ID: "bd-ib-2025", Version: "v1", Name: "Verstrekken IB 2025", Doel: "demo", Grondslag: Grondslag{Soort: "toestemming"}},
+			{ID: "bd-ib-2024", Version: "v1", Name: "Verstrekken IB 2024", Doel: "demo", Grondslag: Grondslag{Soort: "toestemming"}},
 		},
 	}
 	if err := register.index(); err != nil {
@@ -162,8 +162,25 @@ func TestNewLogbookRequiresItsCollaborators(t *testing.T) {
 	if _, err := NewLogbook(nil, testRegister(t), nil); err == nil {
 		t.Error("a logbook without a repository must not start")
 	}
-	if _, err := NewLogbook(&fakeRepository{}, nil, nil); err == nil {
-		t.Error("a logbook without a register must not start")
+}
+
+// Before a register has been fetched, every record names an unknown
+// activity: it is refused and stays in its producer's outbox. Once a copy
+// arrives, the same record is accepted.
+func TestALogbookWithoutARegisterRefusesUntilItGetsOne(t *testing.T) {
+	logbook, err := NewLogbook(&fakeRepository{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if logbook.HasRegister() || logbook.Register().Verantwoordelijke != "" {
+		t.Fatal("a logbook without a register reported one")
+	}
+	if _, err := logbook.Write(context.Background(), validRecord()); err == nil {
+		t.Fatal("a record was accepted without a register")
+	}
+	logbook.SetRegister(testRegister(t))
+	if _, err := logbook.Write(context.Background(), validRecord()); err != nil {
+		t.Fatalf("a valid record was refused after the register arrived: %v", err)
 	}
 }
 
