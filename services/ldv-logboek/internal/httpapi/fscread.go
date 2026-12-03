@@ -23,8 +23,10 @@ import (
 //   - Exactly one traceId and nothing else, as the PDP rule also demands.
 //   - Up to ldv.MaxReadLimit records; a longer trace is cut off and the
 //     answer says so in Gbo-Ldv-Truncated (see HeaderTruncated).
-//   - A reduced answer: traceId, spanId, name, status, startTime, endTime
-//     and the processing activity. No data subject, no resource, no other
+//   - A reduced answer: traceId, spanId, name, status, startTime, endTime,
+//     the processing activity and the pointer to the next logbook
+//     (dpl.read.nextLogbookId), so a reader can follow the chain to the
+//     next organisation. No data subject, no resource, no other
 //     attributes. `name` is required by the response schema of OpenAPI
 //     1.1.0, so it stays although #686 does not list it.
 func NewFSCReadHandler(logbook *ldv.Logbook, logbookID string) http.Handler {
@@ -75,8 +77,9 @@ func NewFSCReadHandler(logbook *ldv.Logbook, logbookID string) http.Handler {
 	return mux
 }
 
-// reduced keeps what the consent register needs to show a use and nothing
-// that names the citizen.
+// reduced keeps what the consent register needs to show a use and why, and
+// nothing that names the citizen: the activity, and where the processing
+// continues.
 func reduced(stored ldv.Stored) dataProcessingOperation {
 	operation := dataProcessingOperation{
 		TraceID:   stored.TraceID,
@@ -86,8 +89,15 @@ func reduced(stored ldv.Stored) dataProcessingOperation {
 		StartTime: stored.StartTime.UTC().Format(time.RFC3339Nano),
 		EndTime:   stored.EndTime.UTC().Format(time.RFC3339Nano),
 	}
+	attributes := map[string]any{}
 	if activity := strings.TrimSpace(stored.ProcessingActivityID()); activity != "" {
-		operation.Attributes = toReadAttributes(map[string]any{ldv.AttrProcessingActivityID: activity})
+		attributes[ldv.AttrProcessingActivityID] = activity
+	}
+	if next := strings.TrimSpace(stored.NextLogbookID()); next != "" {
+		attributes[ldv.AttrNextLogbookID] = next
+	}
+	if len(attributes) > 0 {
+		operation.Attributes = toReadAttributes(attributes)
 	}
 	return operation
 }

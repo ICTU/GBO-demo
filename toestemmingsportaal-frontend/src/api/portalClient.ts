@@ -53,6 +53,31 @@ export async function revokeConsent(token: string, consentId: string): Promise<v
 /** The reason the portal gives for a consent that is already revoked or expired. */
 export const CONSENT_NOT_REVOCABLE = 'CONSENT_NOT_REVOCABLE'
 
+// One verwerkingsactiviteit a use took part in, as the register of its
+// Verantwoordelijke describes it. Everything after `version` is empty when
+// the register could not describe it; the use then carries the notice
+// activity_unavailable.
+export type UseActivity = {
+  // dienstverlener: the party the consent was given to; bron: the source.
+  role: 'dienstverlener' | 'bron'
+  organisation: string
+  uri: string
+  id: string
+  version: string
+  name: string
+  verantwoordelijke: string
+  doel: string
+  grondslag: string
+  categorieen_betrokkenen: string[]
+  categorieen_persoonsgegevens: string[]
+  ontvangers: string[]
+}
+
+// What could not be shown of why a consent was used. activity_unavailable:
+// an activity could not be described; chain_incomplete: not every logbook
+// of the use could be read. The use itself is always shown.
+export type UseNotice = 'activity_unavailable' | 'chain_incomplete'
+
 // One moment a consent was used: a source delivered data under it to the
 // service provider it was given to.
 export type ConsentUse = {
@@ -61,6 +86,9 @@ export type ConsentUse = {
   // Ready to show: the register names the service provider and the source.
   service_provider: string
   source: string
+  // Why: grouped per organisation, the service provider first.
+  activities: UseActivity[]
+  notices: UseNotice[]
 }
 
 // What the citizen is told when the uses cannot all be shown. index_unavailable:

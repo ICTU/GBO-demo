@@ -29,16 +29,23 @@ _source_metadata_request if {
 	input.resource.id == "/.well-known/gbo"
 }
 
-# LDV_READ_FSC (#686): the consent register reads the logbook of a source's
-# delivery logbook through the read extension, over FSC. Only the register's
-# peer, only on a read service of a component, only
+# LDV_READ_FSC (#686): the consent register reads a logbook through the read
+# extension, over FSC: a source's delivery logbook (ldv-lezen-bd/-brp/-lvg),
+# and to show why a consent was used, a source's main logbook
+# (ldv-lezen-*-verwerkingen) and a service provider's logbook
+# (ldv-lezen-hbv, ldv-lezen-ir, each behind that provider's own Inway).
+# Only the register's peer, only on a read service of a component, only
 # POST /data-processing-operations, and only with a body that holds exactly
 # one 32-hex traceId and nothing else. A read by data subject, activity or
 # time window is refused even though the read extension allows it: the
 # register knows which trace it wants from the data usage index, and
 # needs nothing else. It sits before the GraphQL checks because the body is
 # not GraphQL.
-_ldv_read_services := {"ldv-lezen-bd", "ldv-lezen-brp", "ldv-lezen-lvg"}
+_ldv_read_services := {
+	"ldv-lezen-bd", "ldv-lezen-brp", "ldv-lezen-lvg",
+	"ldv-lezen-bd-verwerkingen", "ldv-lezen-brp-verwerkingen", "ldv-lezen-lvg-verwerkingen",
+	"ldv-lezen-hbv", "ldv-lezen-ir",
+}
 
 _consent_register_peer := fsc_peers.peer_ids["consent-register"]
 

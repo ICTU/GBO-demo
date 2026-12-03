@@ -57,6 +57,10 @@ type Stored struct {
 // as a URI.
 func (s Stored) ProcessingActivityID() string { return attributeOf(s.Record, AttrProcessingActivityID) }
 
+// NextLogbookID is the logbook the processing continues in
+// (dpl.read.nextLogbookId); empty when it does not continue elsewhere.
+func (s Stored) NextLogbookID() string { return attributeOf(s.Record, AttrNextLogbookID) }
+
 // DataSubjectID is the pseudonymous identifier of the Betrokkene. Never a BSN
 // (REQ-60/72); DataSubjectIDType says which pseudonym space it lives in.
 func (s Stored) DataSubjectID() string { return attributeOf(s.Record, AttrDataSubjectID) }

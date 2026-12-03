@@ -29,7 +29,9 @@ func TestTheUsesEndpointChecksOwnership(t *testing.T) {
 			_, _ = w.Write([]byte(`{"consent_id":"c-1","status":"ACTIVE","subject_ref":"` + string(owner) + `"}`))
 		case "/consents/c-1/uses":
 			usesAsked++
-			_, _ = w.Write([]byte(`{"consent_id":"c-1","uses":[{"used_at":"2026-11-19T09:30:00.123Z","service_provider_oin":"99999999900000001800","service_provider":"Hypotheek-BV","source":"Belastingdienst","logbook_id":"99999999900000000200/bd"}],"notices":[]}`))
+			_, _ = w.Write([]byte(`{"consent_id":"c-1","uses":[{"used_at":"2026-11-19T09:30:00.123Z","service_provider_oin":"99999999900000001800","service_provider":"Hypotheek-BV","source":"Belastingdienst","logbook_id":"99999999900000000200/bd",` +
+				`"activities":[{"role":"dienstverlener","organisation":"Hypotheek-BV","uri":"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1","id":"hbv-inkomensgegevens-opvragen","version":"v1","name":"Opvragen van inkomensgegevens","verantwoordelijke":"Hypotheek-BV","doel":"doel","grondslag":"Toestemming","categorieen_betrokkenen":["Aanvragers"],"categorieen_persoonsgegevens":[],"ontvangers":["Hypotheek-BV"]}],` +
+				`"notices":["chain_incomplete"]}],"notices":[]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -70,6 +72,16 @@ func TestTheUsesEndpointChecksOwnership(t *testing.T) {
 	status, body := get("123456789")
 	if status != http.StatusOK || !strings.Contains(body, `"source":"Belastingdienst"`) || !strings.Contains(body, `"service_provider":"Hypotheek-BV"`) || !strings.Contains(body, `"used_at":"2026-11-19T09:30:00Z"`) {
 		t.Fatalf("owner: %d %s", status, body)
+	}
+	for _, want := range []string{
+		`"role":"dienstverlener"`, `"organisation":"Hypotheek-BV"`, `"id":"hbv-inkomensgegevens-opvragen"`, `"version":"v1"`,
+		`"name":"Opvragen van inkomensgegevens"`, `"doel":"doel"`, `"grondslag":"Toestemming"`, `"categorieen_betrokkenen":["Aanvragers"]`,
+		`"categorieen_persoonsgegevens":[]`, `"ontvangers":["Hypotheek-BV"]`, `"notices":["chain_incomplete"]`,
+		`"uri":"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the activities were not passed through: %s missing from %s", want, body)
+		}
 	}
 	if strings.Contains(body, "logbook_id") {
 		t.Errorf("the page needs no logbook ID: %s", body)

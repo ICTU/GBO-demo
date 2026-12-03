@@ -142,7 +142,8 @@ func TestTheReducedAnswerValidatesAgainstTheReadExtension(t *testing.T) {
 	if len(operations) != 1 {
 		t.Fatalf("operations = %v", operations)
 	}
-	// #686: no data subject, no resource, nothing but the activity.
+	// #686: no data subject, no resource, nothing but the activity (and a
+	// pointer, when the record has one; see the test below).
 	operation := operations[0].(map[string]any)
 	for _, absent := range []string{"resource", "parentSpanId"} {
 		if _, present := operation[absent]; present {
@@ -152,6 +153,36 @@ func TestTheReducedAnswerValidatesAgainstTheReadExtension(t *testing.T) {
 	encoded, _ := json.Marshal(operation["attributes"])
 	if string(encoded) != `{"dpl":{"core":{"processingActivityId":"https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1"}}}` {
 		t.Errorf("attributes = %s", encoded)
+	}
+}
+
+// A record that points to the next logbook keeps the pointer in the reduced
+// answer, so the consent register can follow the chain over FSC; the data
+// subject stays out.
+func TestTheReducedAnswerKeepsThePointerToTheNextLogbook(t *testing.T) {
+	handler, _ := newTestHandler(t)
+	body := validBody()
+	body["attributes"].(map[string]any)[ldv.AttrNextLogbookID] = "https://logboek.rvig.nl/data-processing-operations"
+	if response := post(t, handler, writeToken, body); response.Code != http.StatusCreated {
+		t.Fatalf("seed write status = %d, body = %s", response.Code, response.Body)
+	}
+	recorder := httptest.NewRecorder()
+	NewFSCReadHandler(handler.logbook, testLogbookID).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost,
+		"/data-processing-operations", bytes.NewBufferString(`{"traceId":"0af7651916cd43dd8448eb211c80319c"}`)))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
+	}
+	var answer map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	c := loadContract(t)
+	c.check(t, "response", c.openapi["ListDataProcessingOperations"], answer)
+	operation := answer["dataProcessingOperations"].([]any)[0].(map[string]any)
+	encoded, _ := json.Marshal(operation["attributes"])
+	want := `{"dpl":{"core":{"processingActivityId":"https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1"},"read":{"nextLogbookId":"https://logboek.rvig.nl/data-processing-operations"}}}`
+	if string(encoded) != want {
+		t.Errorf("attributes = %s, want %s", encoded, want)
 	}
 }
 

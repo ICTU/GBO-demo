@@ -346,11 +346,34 @@ func handleConsentUses(p *consent.Portal) http.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
+			// The activities and per-use notices go through unchanged.
+			type activityJSON struct {
+				Role                        string   `json:"role"`
+				Organisation                string   `json:"organisation"`
+				URI                         string   `json:"uri"`
+				ID                          string   `json:"id"`
+				Version                     string   `json:"version"`
+				Name                        string   `json:"name"`
+				Verantwoordelijke           string   `json:"verantwoordelijke"`
+				Doel                        string   `json:"doel"`
+				Grondslag                   string   `json:"grondslag"`
+				CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
+				CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
+				Ontvangers                  []string `json:"ontvangers"`
+			}
 			type useJSON struct {
-				UsedAt             string `json:"used_at"`
-				ServiceProviderOIN string `json:"service_provider_oin"`
-				ServiceProvider    string `json:"service_provider"`
-				Source             string `json:"source"`
+				UsedAt             string         `json:"used_at"`
+				ServiceProviderOIN string         `json:"service_provider_oin"`
+				ServiceProvider    string         `json:"service_provider"`
+				Source             string         `json:"source"`
+				Activities         []activityJSON `json:"activities"`
+				Notices            []string       `json:"notices"`
+			}
+			list := func(values []string) []string {
+				if values == nil {
+					return []string{}
+				}
+				return values
 			}
 			type noticeJSON struct {
 				Kind   string `json:"kind"`
@@ -361,11 +384,20 @@ func handleConsentUses(p *consent.Portal) http.HandlerFunc {
 				Notices []noticeJSON `json:"notices"`
 			}{Uses: []useJSON{}, Notices: []noticeJSON{}}
 			for _, use := range usage.Uses {
+				activities := []activityJSON{}
+				for _, a := range use.Activities {
+					a.CategorieenBetrokkenen = list(a.CategorieenBetrokkenen)
+					a.CategorieenPersoonsgegevens = list(a.CategorieenPersoonsgegevens)
+					a.Ontvangers = list(a.Ontvangers)
+					activities = append(activities, activityJSON(a))
+				}
 				out.Uses = append(out.Uses, useJSON{
 					UsedAt:             use.UsedAt.UTC().Format(time.RFC3339),
 					ServiceProviderOIN: use.ServiceProviderOIN,
 					ServiceProvider:    use.ServiceProvider,
 					Source:             use.Source,
+					Activities:         activities,
+					Notices:            list(use.Notices),
 				})
 			}
 			for _, notice := range usage.Notices {
