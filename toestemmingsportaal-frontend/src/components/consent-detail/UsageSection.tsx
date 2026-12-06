@@ -154,11 +154,12 @@ function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
   )
 }
 
-// What the citizen needs to know about the source's activity: its name, doel,
-// grondslag, Verantwoordelijke and whom and which data it concerns. The
-// recipients are left out, as the line above already names who received the
-// data, and so are the version and URI, an identifier rather than a link. The
-// developer portal shows every field.
+// What explains the source's part to the citizen: the activity's name, doel
+// and grondslag. The other register fields are left out: the Verantwoordelijke
+// is the heading above, the recipients are named in the use's own line, the
+// categories of data subjects and data are generic where the consent already
+// shows the data shared, and the version and URI are an identifier rather than
+// a link. The developer portal shows every field.
 function ActivityDetails({ activity }: { activity: UseActivity }) {
   const described = Boolean(activity.name)
   return (
@@ -170,9 +171,6 @@ function ActivityDetails({ activity }: { activity: UseActivity }) {
         <dl className="usage-activity-fields">
           <Field label="Doel" value={activity.doel} />
           <Field label="Grondslag" value={activity.grondslag} />
-          <Field label="Verantwoordelijke" value={activity.verantwoordelijke} />
-          <ListField label="Over wie" values={activity.categorieen_betrokkenen} />
-          <ListField label="Welke gegevens" values={activity.categorieen_persoonsgegevens} />
         </dl>
       )}
     </li>
@@ -185,16 +183,6 @@ function Field({ label, value }: { label: string; value: string }) {
     <>
       <dt>{label}</dt>
       <dd>{value}</dd>
-    </>
-  )
-}
-
-function ListField({ label, values }: { label: string; values: string[] }) {
-  if (!values || values.length === 0) return null
-  return (
-    <>
-      <dt>{label}</dt>
-      <dd>{values.length === 1 ? values[0] : <ul>{values.map((v) => <li key={v}>{v}</li>)}</ul>}</dd>
     </>
   )
 }
