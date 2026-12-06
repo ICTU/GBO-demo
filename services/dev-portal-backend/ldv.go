@@ -20,10 +20,10 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -89,15 +89,9 @@ type ldvChainResponse struct {
 	TraceID  string             `json:"trace_id"`
 	Logbooks []ldvLogbookResult `json:"logbooks"`
 	// Activities describes each verwerkingsactiviteit the records name, by
-	// its full URI, from the verwerkingsactiviteitenregister. A URI it does
-	// not describe is absent; the view shows the URI alone.
+	// its full URI, from the register files. A URI they do not describe is
+	// absent; the view shows the URI alone.
 	Activities map[string]activities.Activity `json:"activities"`
-}
-
-// activityDescriber describes a verwerkingsactiviteit by its full URI;
-// internal/activities asks the verwerkingsactiviteitenregister.
-type activityDescriber interface {
-	Lookup(ctx context.Context, uri string) (activities.Activity, error)
 }
 
 // processingActivityIDs collects the activity URIs of the records, each
@@ -168,70 +162,30 @@ func nextLogbookIDs(records []ldvRecord) []string {
 // Returns an empty list when no logbooks are configured, the way the txlog
 // endpoint does when fsc-infra is not running.
 func handleLdvChain(cfg config) http.HandlerFunc {
-	var describer activityDescriber = noActivities{}
-	if cfg.ActivityRegisterURL != "" {
-		describer = activities.New(cfg.ActivityRegisterURL, &http.Client{Timeout: activities.DefaultTimeout})
+	var index *activities.Index
+	if cfg.ActivityRegistersDir != "" {
+		var errs []error
+		index, errs = activities.Load(cfg.ActivityRegistersDir)
+		for _, err := range errs {
+			slog.Warn("a register file could not be read; the chain view shows its URIs alone", "err", err.Error())
+		}
 	}
-	return handleLdvChainWith(cfg, describer)
+	return handleLdvChainWith(cfg, index)
 }
 
-// ldvDescribeTimeout bounds all descriptions of one chain view together: a
-// slow register leaves activities undescribed rather than hold the view.
-const ldvDescribeTimeout = 2 * time.Second
-
-// ldvDescribesAtOnce caps the descriptions asked at once.
-const ldvDescribesAtOnce = 8
-
-// describeAll describes each URI, a few at a time and all within
-// ldvDescribeTimeout. A URI missing from the result is shown as itself.
-func describeAll(ctx context.Context, describer activityDescriber, uris []string) map[string]activities.Activity {
+// describeAll describes each URI the index holds. A URI it does not hold is
+// left out; the view shows it as itself.
+func describeAll(index *activities.Index, uris []string) map[string]activities.Activity {
 	described := map[string]activities.Activity{}
-	if len(uris) == 0 {
-		return described
-	}
-	ctx, cancel := context.WithTimeout(ctx, ldvDescribeTimeout)
-	defer cancel()
-	type result struct {
-		uri      string
-		activity activities.Activity
-		ok       bool
-	}
-	results := make(chan result, len(uris))
-	slots := make(chan struct{}, ldvDescribesAtOnce)
 	for _, uri := range uris {
-		go func() {
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				results <- result{uri: uri}
-				return
-			}
-			defer func() { <-slots }()
-			activity, err := describer.Lookup(ctx, uri)
-			results <- result{uri: uri, activity: activity, ok: err == nil}
-		}()
-	}
-	for range uris {
-		select {
-		case r := <-results:
-			if r.ok {
-				described[r.uri] = r.activity
-			}
-		case <-ctx.Done():
-			return described
+		if activity, ok := index.Lookup(uri); ok {
+			described[uri] = activity
 		}
 	}
 	return described
 }
 
-// noActivities describes nothing: without a register the view shows URIs.
-type noActivities struct{}
-
-func (noActivities) Lookup(context.Context, string) (activities.Activity, error) {
-	return activities.Activity{}, activities.ErrUnknownActivity
-}
-
-func handleLdvChainWith(cfg config, describer activityDescriber) http.HandlerFunc {
+func handleLdvChainWith(cfg config, index *activities.Index) http.HandlerFunc {
 	client := &http.Client{Timeout: 5 * time.Second}
 
 	fetch := func(logbook ldvLogbook, traceID string) ldvLogbookResult {
@@ -355,7 +309,7 @@ func handleLdvChainWith(cfg config, describer activityDescriber) http.HandlerFun
 			results = append(results, result)
 		}
 
-		described := describeAll(r.Context(), describer, processingActivityIDs(results))
+		described := describeAll(index, processingActivityIDs(results))
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(ldvChainResponse{TraceID: normalized, Logbooks: results, Activities: described})

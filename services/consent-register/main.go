@@ -108,9 +108,10 @@ type config struct {
 	// link for that source's read service (#686): logbook ID=URL pairs. A
 	// registration whose logbook ID is not in it gives no use.
 	UsageReadServices map[string]string
-	// ActivityRegisterURL is the verwerkingsactiviteitenregister, which
-	// resolves the activity URIs of a use (CONSENT_ACTIVITY_REGISTER_URL).
-	ActivityRegisterURL string
+	// ActivityRegistersDir holds the register files, one per organisation,
+	// that describe the activity URIs of a use
+	// (CONSENT_ACTIVITY_REGISTERS_DIR).
+	ActivityRegistersDir string
 }
 
 const (
@@ -134,7 +135,7 @@ func loadConfig() (config, error) {
 
 		UsageServiceProviders: parseSources(os.Getenv("CONSENT_USAGE_SERVICE_PROVIDERS")),
 		UsageReadServices:     parseSources(os.Getenv("CONSENT_USAGE_READ_SERVICES")),
-		ActivityRegisterURL:   os.Getenv("CONSENT_ACTIVITY_REGISTER_URL"),
+		ActivityRegistersDir:  os.Getenv("CONSENT_ACTIVITY_REGISTERS_DIR"),
 	}
 	if v := os.Getenv("CONSENT_USES_TIMEOUT"); v != "" {
 		timeout, err := time.ParseDuration(v)
@@ -778,11 +779,15 @@ func main() {
 		}
 	}
 
-	if cfg.ActivityRegisterURL != "" {
-		usage.Activities = activities.New(cfg.ActivityRegisterURL,
-			&http.Client{Timeout: activities.DefaultTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)})
+	if cfg.ActivityRegistersDir != "" {
+		index, errs := activities.Load(cfg.ActivityRegistersDir)
+		for _, err := range errs {
+			slog.Warn("a register file could not be read; its activities are shown as unavailable", "err", err.Error())
+		}
+		slog.Info("verwerkingsactiviteiten registers read", "dir", cfg.ActivityRegistersDir, "activities", index.Len())
+		usage.Activities = index
 	} else {
-		slog.Warn("no CONSENT_ACTIVITY_REGISTER_URL configured; the verwerkingsactiviteiten of a use cannot be described")
+		slog.Warn("no CONSENT_ACTIVITY_REGISTERS_DIR configured; the verwerkingsactiviteiten of a use cannot be described")
 	}
 
 	serve(

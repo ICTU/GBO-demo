@@ -342,8 +342,7 @@ export type LdvLogbookResult = {
   from?: string
 }
 
-// One verwerkingsactiviteit as the verwerkingsactiviteitenregister
-// describes it.
+// One verwerkingsactiviteit as its register file describes it.
 export type LdvActivity = {
   uri: string
   id: string

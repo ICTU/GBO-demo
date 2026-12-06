@@ -36,20 +36,15 @@ The citizen sees two answers to "why", from two places:
   from the record's `dpl.core.processingActivityId`. The data usage index points
   to that record, so no other logbook is read.
 
-Package `activities` describes each URI at the
-[verwerkingsactiviteitenregister](../verwerkingsactiviteitenregister/README.md):
-`GET /verwerkingsactiviteiten?uri=<full URI>` (public, no token). Each activity
-carries its grondslag as a toelichting (`grondslag`) and an AVG article 6(1)
-ground (`grondslag_soort`). A description is cached for five minutes, an unknown
-URI for one. When the register cannot be reached, a URI described before keeps
-its last description; one never described gets `activity_unavailable`. A failed
-request is not repeated for that URI within 30 seconds, and concurrent lookups
-of one URI share one request.
-
-The descriptions of one answer get their own two seconds of its deadline (see
-the time budget below). What is not described by then gets
-`activity_unavailable`; the request goes on and fills the cache for the next
-answer.
+Package `activities` describes each URI from the register files the logbooks
+validate their writes against: one read-only JSON file per organisation in
+[`services/ldv-logboek/config`](../ldv-logboek/config/), mounted at
+`CONSENT_ACTIVITY_REGISTERS_DIR`. Each file keeps the organisation's own
+`base_uri`, and an activity is keyed on its full URI. Each activity carries its
+grondslag as a toelichting (`grondslag`) and an AVG article 6(1) ground
+(`grondslag_soort`). The files are read once, at start; a change takes a
+restart. A file that cannot be read is logged and left out, and its activities
+get `activity_unavailable`. There is no register service to wait for.
 
 What the source did internally around the delivery (decryption, forwarding, the
 income year) and what the service provider did with the data afterwards are not
@@ -70,27 +65,27 @@ A use is never dropped for its reason. It carries a per-use notice instead:
 One answer has one deadline, `CONSENT_USES_TIMEOUT` (default 8 s), inside the
 consent portal's 10 s upstream timeout. The index lookup and the read-back of
 the delivery logbooks share it less two seconds, which are kept for the
-descriptions; those are asked at once, eight at a time. A phase cut off by the
-deadline gives its usual notice (`index_unavailable`, `source_unavailable`,
-`activity_unavailable`), and every use already read is returned.
+descriptions; those are asked at once, eight at a time. With the register files
+in memory they are immediate. A phase cut off by the deadline gives its usual
+notice (`index_unavailable`, `source_unavailable`, `activity_unavailable`), and
+every use already read is returned.
 
 ### Demo shortcut
 
-The register is read over plain HTTP, not over FSC. Its content is public, so no
-token is needed. It is one central service for every organisation; a real
-deployment reads each Verantwoordelijke's own published Register van
-Verwerkingsactiviteiten.
+The registers are files in this repository, mounted read-only, not each
+Verantwoordelijke's published Register van Verwerkingsactiviteiten. A real
+deployment reads those, where they are published.
 
 ## Configuration of the uses
 
-| Variable                          | Meaning                                                                                                                              |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATA_USAGE_INDEX_URL`            | the index lookup (`data-usage-lookup`) through `cr-outway`; unset, every answer is `index_unavailable`                               |
-| `CONSENT_USAGE_READ_SERVICES`     | `logbookID=URL;…`: the Outway grant link of each source's delivery logbook read service                                              |
-| `CONSENT_USAGE_SOURCES`           | `logbookID=name;…`: the source behind each logbook ID                                                                                |
-| `CONSENT_USAGE_SERVICE_PROVIDERS` | `OIN=name;…`: the service provider behind each OIN                                                                                   |
-| `CONSENT_ACTIVITY_REGISTER_URL`   | the verwerkingsactiviteitenregister; unset, every use is `activity_unavailable`                                                      |
-| `CONSENT_USES_TIMEOUT`            | one deadline for a whole uses answer, as a Go duration; default `8s`                                                                 |
+| Variable                          | Meaning                                                                                                |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `DATA_USAGE_INDEX_URL`            | the index lookup (`data-usage-lookup`) through `cr-outway`; unset, every answer is `index_unavailable` |
+| `CONSENT_USAGE_READ_SERVICES`     | `logbookID=URL;…`: the Outway grant link of each source's delivery logbook read service                |
+| `CONSENT_USAGE_SOURCES`           | `logbookID=name;…`: the source behind each logbook ID                                                  |
+| `CONSENT_USAGE_SERVICE_PROVIDERS` | `OIN=name;…`: the service provider behind each OIN                                                     |
+| `CONSENT_ACTIVITY_REGISTERS_DIR`  | the directory of register files, one per organisation; unset, every use is `activity_unavailable`      |
+| `CONSENT_USES_TIMEOUT`            | one deadline for a whole uses answer, as a Go duration; default `8s`                                   |
 
 ## Verify
 
