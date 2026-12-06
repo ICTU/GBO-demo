@@ -406,7 +406,7 @@ a:focus-visible, button:focus-visible, input:focus-visible {
 .usage-activity-toggle { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 700; text-align: left; }
 .usage-activity-fields {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: minmax(7.5em, max-content) 1fr;
   gap: 2px 14px;
   margin: 6px 0 0;
 }
