@@ -162,25 +162,8 @@ func TestNewLogbookRequiresItsCollaborators(t *testing.T) {
 	if _, err := NewLogbook(nil, testRegister(t), nil); err == nil {
 		t.Error("a logbook without a repository must not start")
 	}
-}
-
-// Before a register has been fetched, every record names an unknown
-// activity: it is refused and stays in its producer's outbox. Once a copy
-// arrives, the same record is accepted.
-func TestALogbookWithoutARegisterRefusesUntilItGetsOne(t *testing.T) {
-	logbook, err := NewLogbook(&fakeRepository{}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if logbook.HasRegister() || logbook.Register().Verantwoordelijke != "" {
-		t.Fatal("a logbook without a register reported one")
-	}
-	if _, err := logbook.Write(context.Background(), validRecord()); err == nil {
-		t.Fatal("a record was accepted without a register")
-	}
-	logbook.SetRegister(testRegister(t))
-	if _, err := logbook.Write(context.Background(), validRecord()); err != nil {
-		t.Fatalf("a valid record was refused after the register arrived: %v", err)
+	if _, err := NewLogbook(&fakeRepository{}, nil, nil); err == nil {
+		t.Error("a logbook without a register must not start")
 	}
 }
 

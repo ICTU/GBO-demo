@@ -78,7 +78,6 @@ qtsp-reference
 source-registry
 test-pid-source
 test-relying-party
-verwerkingsactiviteitenregister
 SERVICES
 
 # These services use local replace directives. A change to a sibling module
@@ -87,6 +86,14 @@ if matches_any 'services/ldv-client/*'; then
   for service in bron-sidecar brp-graphql-server consent-portal-backend \
     consent-register dienstverlener-backend eudi-adapter graphql-server \
     ldv-logboek lvg-graphql-server; do
+    go="$(append_unique "${go}" "${service}")"
+  done
+fi
+
+# The register files in services/ldv-logboek/config are read by the consent
+# register and the developer portal too; their tests load them.
+if matches_any 'services/ldv-logboek/config/*'; then
+  for service in consent-register dev-portal-backend; do
     go="$(append_unique "${go}" "${service}")"
   done
 fi
@@ -175,7 +182,6 @@ ldv-logboek
 lvg-graphql-server
 openftv-pdp
 qtsp-reference
-verwerkingsactiviteitenregister
 IMAGES
 
 if matches_any 'services/ldv-client/*'; then

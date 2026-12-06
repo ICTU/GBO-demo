@@ -19,9 +19,9 @@ behind `lvg-sidecar`; compose profiles `dvtp` and `full`.
   ([../../schemas/AGENTS.md](../../schemas/AGENTS.md)).
 - LDV: one record per ownership check, also for a `null` answer, under
   `LDV_ACTIVITY_BASE` plus `/lvg-vbo-eigendom/v1`, an activity in
-  `services/verwerkingsactiviteitenregister/data/lvg.json`.
-  `LDV_SCOPE_ACTIVITY_BASE` is the old name, kept as a fallback. Fail-closed as
-  in [../graphql-server](../graphql-server/AGENTS.md).
+  `services/ldv-logboek/config/lvg.json`. `LDV_SCOPE_ACTIVITY_BASE` is the old
+  name, kept as a fallback. Fail-closed as in
+  [../graphql-server](../graphql-server/AGENTS.md).
 
 ## Verify
 

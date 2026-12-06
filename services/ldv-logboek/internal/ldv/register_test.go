@@ -21,7 +21,6 @@ const minimalRegister = `{
   "verantwoordelijke": "Belastingdienst",
   "base_uri": "https://logboek.belastingdienst.nl/verwerkingsactiviteiten",
   "disclaimer": "demo",
-  "editie": "sha256:abc",
   "verwerkingsactiviteiten": [
     {"activiteitcode": "bd-ib-2025", "versie": "v1", "naam": "Verstrekken IB 2025", "doel": "demo", "grondslag": {"soort": "toestemming"}, "scope_id": "bd:ib:2025"},
     {"activiteitcode": "bd-ib-2024", "versie": "v1", "naam": "Verstrekken IB 2024", "doel": "demo", "grondslag": {"soort": "toestemming", "toelichting": "t"}, "scope_id": "bd:ib:2024"}
@@ -81,7 +80,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 		references        []string
 	}{
 		"Belastingdienst": {
-			path:              "../../../verwerkingsactiviteitenregister/data/belastingdienst.json",
+			path:              "../../config/belastingdienst.json",
 			verantwoordelijke: "Belastingdienst",
 			references: []string{
 				"https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-identiteit-ontsleuteling/v1",
@@ -93,7 +92,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 			},
 		},
 		"RvIG": {
-			path:              "../../../verwerkingsactiviteitenregister/data/rvig.json",
+			path:              "../../config/rvig.json",
 			verantwoordelijke: "RvIG",
 			references: []string{
 				"https://logboek.rvig.nl/verwerkingsactiviteiten/brp-identiteit-ontsleuteling/v1",
@@ -105,7 +104,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 			},
 		},
 		"Hypotheek-BV": {
-			path:              "../../../verwerkingsactiviteitenregister/data/hypotheek-bv.json",
+			path:              "../../config/hypotheek-bv.json",
 			verantwoordelijke: "Hypotheek-BV",
 			references: []string{
 				"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1",
@@ -114,7 +113,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 		// GBO is one organisation with one register; its logbooks
 		// (toestemming, EUDI adapter) each take the whole edition.
 		"GBO": {
-			path:              "../../../verwerkingsactiviteitenregister/data/gbo.json",
+			path:              "../../config/gbo.json",
 			verantwoordelijke: "GBO",
 			references: []string{
 				"https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-verlenen/v1",
@@ -154,5 +153,25 @@ func TestShippedRegistersLoad(t *testing.T) {
 				t.Errorf("register holds %d entries, the components name %d: %v", got, want, register.URIs())
 			}
 		})
+	}
+}
+
+// Every organisation's file in config/ is a valid register, named after its
+// organisation key: the logbooks, the consent register and the developer
+// portal all mount these files read-only.
+func TestEveryRegisterFileLoads(t *testing.T) {
+	paths, err := filepath.Glob("../../config/*.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no register files: %v", err)
+	}
+	for _, path := range paths {
+		register, err := LoadRegister(path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		if want := strings.TrimSuffix(filepath.Base(path), ".json"); register.Organisatie != want {
+			t.Errorf("%s: organisatie %q, want %q", path, register.Organisatie, want)
+		}
 	}
 }

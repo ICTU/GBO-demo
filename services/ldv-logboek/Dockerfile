@@ -12,9 +12,10 @@ RUN CGO_ENABLED=0 go build -o /server .
 FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
 RUN apk add --no-cache wget
 COPY --from=build /server /server
-# No register documents in the image: an instance fetches its organisation's
-# edition from the verwerkingsactiviteitenregister (REGISTER_URL,
-# REGISTER_ORGANISATION). Which organisation that is, is the only thing that
-# makes it "the logbook of the Belastingdienst" rather than of another.
+# The register documents ship with the image so an instance can run without a
+# mount; a deployment overrides REGISTER_PATH and mounts its own. Which one an
+# instance serves is the only thing that makes it "the logbook of the
+# Belastingdienst" rather than of some other Verantwoordelijke.
+COPY services/ldv-logboek/config/ /config/
 EXPOSE 4016
 CMD ["/server"]

@@ -18,12 +18,11 @@ import (
 // the logbook validates every write against this copy, so a record can
 // never reference an entry that is not there.
 //
-// The copy comes from the verwerkingsactiviteitenregister: the logbook
-// fetches its organisation's complete edition at start and every few
-// minutes, and replaces its copy with each valid one (see main and
-// package registersync). The document format is the register's own.
+// The copy is a read-only file, one per organisation (REGISTER_PATH, from
+// config/). The consent register and the developer portal read the same
+// files to describe an activity to a reader.
 type Register struct {
-	// Organisatie is the organisation's key in the register.
+	// Organisatie is the organisation's key: the file's name.
 	Organisatie string `json:"organisatie"`
 	// Verantwoordelijke is the organisation this register (and the logbook
 	// serving it) belongs to.
@@ -34,10 +33,7 @@ type Register struct {
 	BaseURI string `json:"base_uri"`
 	// Disclaimer is carried into every served entry so nobody mistakes the
 	// stand-in for a register of record.
-	Disclaimer string `json:"disclaimer,omitempty"`
-	// Editie identifies the edition this copy is, when it came from the
-	// register.
-	Editie     string     `json:"editie,omitempty"`
+	Disclaimer string     `json:"disclaimer,omitempty"`
 	Activities []Activity `json:"verwerkingsactiviteiten"`
 
 	byURI map[string]Activity
@@ -88,10 +84,9 @@ var (
 	versionPattern    = regexp.MustCompile(`^v[0-9]+$`)
 )
 
-// ParseRegister reads a register document (an edition, or a file in the
-// same format) and indexes it. It fails on an empty or inconsistent
-// document: a logbook keeps the copy it has rather than take one that
-// would reject writes it should accept.
+// ParseRegister reads a register document and indexes it. It fails on an
+// empty or inconsistent document: a logbook does not start with a register
+// that would reject writes it should accept.
 func ParseRegister(payload []byte) (*Register, error) {
 	var register Register
 	decoder := json.NewDecoder(bytes.NewReader(payload))

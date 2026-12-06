@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	ldvclient "gbo-demo/ldv-client"
@@ -61,47 +60,28 @@ type Clock func() time.Time
 // confirm it.
 type Logbook struct {
 	repository Repository
-	register   atomic.Pointer[Register]
+	register   *Register
 	now        Clock
 }
 
-// NewLogbook wires the use case. A nil clock means the wall clock. A nil
-// register means none has been fetched yet: until SetRegister gives one,
-// every record is refused for naming an unknown activity, and stays in its
-// producer's outbox.
+// NewLogbook wires the use case. A nil clock means the wall clock.
 func NewLogbook(repository Repository, register *Register, now Clock) (*Logbook, error) {
 	if repository == nil {
 		return nil, fmt.Errorf("logbook needs a repository")
 	}
+	if register == nil {
+		return nil, fmt.Errorf("logbook needs a verwerkingsactiviteiten register")
+	}
 	if now == nil {
 		now = time.Now
 	}
-	logbook := &Logbook{repository: repository, now: now}
-	if register != nil {
-		logbook.register.Store(register)
-	}
-	return logbook, nil
+	return &Logbook{repository: repository, register: register, now: now}, nil
 }
 
-// Register gives the current copy of the register, so the HTTP adapter can
-// serve it and name the Verantwoordelijke. Before any copy it is empty.
-func (l *Logbook) Register() *Register {
-	if register := l.register.Load(); register != nil {
-		return register
-	}
-	return &Register{}
-}
-
-// HasRegister reports whether the logbook holds a copy of its register.
-func (l *Logbook) HasRegister() bool { return l.register.Load() != nil }
-
-// SetRegister replaces the copy of the register: every write from now on
-// is judged against it. The caller has validated it (ParseRegister).
-func (l *Logbook) SetRegister(register *Register) {
-	if register != nil {
-		l.register.Store(register)
-	}
-}
+// Register exposes the register so the HTTP adapter can serve it at the URIs
+// the records point to. Records reference it; a reference nobody can resolve
+// is not a reference.
+func (l *Logbook) Register() *Register { return l.register }
 
 // Confirmation is what a producer gets back once the record is durable.
 // Duplicate says the record was already there, so the producer knows its
@@ -144,11 +124,7 @@ func (l *Logbook) Write(ctx context.Context, record Record) (Confirmation, error
 }
 
 func (l *Logbook) resolves(reference string) bool {
-	register := l.register.Load()
-	if register == nil {
-		return false
-	}
-	_, ok := register.Resolve(reference)
+	_, ok := l.register.Resolve(reference)
 	return ok
 }
 

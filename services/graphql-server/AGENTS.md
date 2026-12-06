@@ -28,9 +28,9 @@ or playground here; the developer portal's playground reads the introspection.
   withheld (500) when spooling fails. Unset: no records, and `sourceLogbook` is
   nil, so its methods stay nil-safe. One record per requested year (no filter:
   every year served), under `LDV_YEAR_ACTIVITY_TEMPLATE`. An activity missing
-  from `services/verwerkingsactiviteitenregister/data/belastingdienst.json` does
-  not fail the request: the logbook refuses it at delivery, which blocks the
-  outbox (see [../ldv-client](../ldv-client/AGENTS.md)).
+  from `services/ldv-logboek/config/belastingdienst.json` does not fail the
+  request: the logbook refuses it at delivery, which blocks the outbox (see
+  [../ldv-client](../ldv-client/AGENTS.md)).
 - `mockdata/` is also mounted into `dev-portal-backend` (`/citizens`).
 
 ## Verify

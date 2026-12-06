@@ -415,35 +415,6 @@ services:
       timeout: 3s
       retries: 5
 
-  # The Registers van Verwerkingsactiviteiten of every organisation in the
-  # demo, one read-only document per organisation, kept apart by path
-  # (/{organisatie}/verwerkingsactiviteiten). The logbooks fetch their
-  # organisation's edition from it; the consent register and the developer
-  # portal resolve activity URIs through it. Public content, plain HTTP, no
-  # token. Demo simplification: one central service; the reference prefers a
-  # register per organisation.
-  verwerkingsactiviteitenregister:
-    build: ./services/verwerkingsactiviteitenregister
-    restart: unless-stopped
-    ports:
-      - "${GBO_INTERNAL_BIND_ADDRESS:-127.0.0.1}:${GBO_PORT_VERWERKINGSACTIVITEITENREGISTER:-9434}:4030"
-    environment:
-      - OTEL_SERVICE_NAME=verwerkingsactiviteitenregister
-    volumes:
-      # A directory, not single files: a git checkout replaces files, which
-      # a single-file bind mount would not follow. Changes are live after a
-      # restart.
-      - ./services/verwerkingsactiviteitenregister/data:/data:ro
-    networks:
-      - backend
-      # The delivery logbooks of the sources sit on sources only.
-      - sources
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4030/health"]
-      <<: *healthcheck-timing
-      timeout: 3s
-      retries: 5
-
   # The Logboek Dataverwerkingen of the Belastingdienst (LDV v1.0.0). One
   # image, one instance per Verantwoordelijke — the same pattern as the
   # sidecars — because LDV has each Verantwoordelijke log its own processing
@@ -466,10 +437,9 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-bd
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=belastingdienst
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/belastingdienst.json
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -482,12 +452,12 @@ services:
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-bd-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     networks:
       - backend
       - sources
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -506,10 +476,9 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-brp
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=rvig
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/rvig.json
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -518,12 +487,12 @@ services:
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-brp-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     networks:
       - backend
       - sources
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -547,10 +516,9 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-toestemming
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=gbo
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/gbo.json
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -559,11 +527,11 @@ services:
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-toestemming-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     networks:
       - backend
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -579,20 +547,19 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-eudi-adapter
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=gbo
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/gbo.json
       - LDV_LOGBOOK_ID=https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-eudi-adapter-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     networks:
       - backend
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -612,20 +579,19 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-afnemer
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=hypotheek-bv
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/hypotheek-bv.json
       - LDV_LOGBOOK_ID=https://logboek.hypotheek-bv.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-afnemer-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     networks:
       - backend
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -644,21 +610,20 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-lvg
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=lvg
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/lvg.json
       - LDV_LOGBOOK_ID=https://logboek.lvg.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-lvg-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     networks:
       - backend
       - sources
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -674,20 +639,19 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-ir
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=installatieregister
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/installatieregister.json
       - LDV_LOGBOOK_ID=https://logboek.installatieregister.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-ir-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     networks:
       - backend
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -841,11 +805,14 @@ services:
       - CONSENT_USAGE_READ_SERVICES=99999999900000000200/ldv-lezen-bd=http://cr-outway:8080/ldv-lezen-bd;99999999900000000200/ldv-lezen-lvg=http://cr-outway:8080/ldv-lezen-lvg;99999999900000000400/ldv-lezen-brp=http://cr-outway:8080/ldv-lezen-brp
       - CONSENT_USAGE_SOURCES=99999999900000000200/ldv-lezen-bd=Belastingdienst;99999999900000000200/ldv-lezen-lvg=Landelijke Voorziening Gebouwen;99999999900000000400/ldv-lezen-brp=Basisregistratie Personen
       - CONSENT_USAGE_SERVICE_PROVIDERS=99999999900000000300=Hypotheek-BV;99999999900000001000=Installatie Register
-      # Why a consent was used: each use shows the verwerkingsactiviteiten it
-      # took part in, resolved by full URI at the verwerkingsactiviteitenregister
-      # (public, plain HTTP, no token). Unset, every use carries the notice
-      # activity_unavailable.
-      - CONSENT_ACTIVITY_REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      # Why a consent was used: each use shows the verwerkingsactiviteit the
+      # source logged for the delivery, described by full URI from the
+      # register files the logbooks validate against, read once at start.
+      # Unset, every use carries the notice activity_unavailable.
+      - CONSENT_ACTIVITY_REGISTERS_DIR=/registers
+    volumes:
+      # A directory, read-only: see the logbooks.
+      - ./services/ldv-logboek/config:/registers:ro
     networks:
       - backend
       # cr-inway forwards consent-status here (STATUS_PORT).
@@ -1185,25 +1152,24 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-bd
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=belastingdienst
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/belastingdienst.json
       - LDV_LOGBOOK_ID=https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-levering-bd-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     # sources: the sidecar writes (4016) and the developer portal reads.
     # source-gateways: the Inway reaches the read API (4018). Not on
     # backend, where the service providers are.
     networks:
       - sources
       - source-gateways
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -1223,25 +1189,24 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-brp
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=rvig
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/rvig.json
       - LDV_LOGBOOK_ID=https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-levering-brp-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     # sources: the sidecar writes (4016) and the developer portal reads.
     # source-gateways: the Inway reaches the read API (4018). Not on
     # backend, where the service providers are.
     networks:
       - sources
       - source-gateways
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -1262,25 +1227,24 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-lvg
       - DATABASE_PATH=/data/logboek.db
-      # The logbook's copy of its organisation's register: fetched at start
-      # and every five minutes; kept when the register is unreachable.
-      - REGISTER_URL=http://verwerkingsactiviteitenregister:4030
-      - REGISTER_ORGANISATION=lvg
+      # The register of its organisation: one read-only file per
+      # organisation in services/ldv-logboek/config.
+      - REGISTER_PATH=/config/lvg.json
       - LDV_LOGBOOK_ID=https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - LDV_FSC_READ_PORT=4018
     volumes:
       - logboek-levering-lvg-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./services/ldv-logboek/config:/config:ro
     # sources: the sidecar writes (4016) and the developer portal reads.
     # source-gateways: the Inway reaches the read API (4018). Not on
     # backend, where the service providers are.
     networks:
       - sources
       - source-gateways
-    depends_on:
-      verwerkingsactiviteitenregister:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -1920,9 +1884,9 @@ services:
       # address; "start" marks the logbooks of applications that start a
       # processing, where a reader begins.
       - LDV_LOGBOOKS=https://logboek.hypotheek-bv.test/data-processing-operations=Hypotheek-BV=http://logboek-afnemer:4016=start,https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations=GBO EUDI-adapter=http://logboek-eudi-adapter:4016=start,https://logboek.belastingdienst.nl/data-processing-operations=Belastingdienst=http://logboek-bd:4016,https://logboek.rvig.nl/data-processing-operations=RvIG=http://logboek-brp:4016,https://logboek.gbo.overheid.nl/toestemming/data-processing-operations=GBO toestemming=http://logboek-toestemming:4016,https://logboek.installatieregister.test/data-processing-operations=Installatie Register=http://logboek-ir:4016=start,https://logboek.lvg.test/data-processing-operations=LVG=http://logboek-lvg:4016,https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations=BD leveringen=http://logboek-levering-bd:4016=start,https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations=BRP leveringen=http://logboek-levering-brp:4016=start,https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations=LVG leveringen=http://logboek-levering-lvg:4016=start
-      # Describes the activity URIs in the chain view; unset, the view shows
-      # URIs alone.
-      - LDV_ACTIVITY_REGISTER_URL=http://verwerkingsactiviteitenregister:4030
+      # The register files that describe the activity URIs in the chain
+      # view, read once at start; unset, the view shows URIs alone.
+      - LDV_ACTIVITY_REGISTERS_DIR=/registers
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - FSC_TXLOG_EDI_URL=https://edi-txlog-api:9443
       - FSC_TXLOG_EDI_CERT=/certs/edi/internal-cert.pem
@@ -1987,6 +1951,8 @@ services:
       # read with a SELECT-only role (postgres-ftv-init creates it).
       - ADL_DATABASE_URL=postgres://adl_reader:${FTV_ADL_READER_PASSWORD}@postgres-ftv:5432/ftv_adl?sslmode=disable
     volumes:
+      # The register files for the chain view, read-only: see the logbooks.
+      - ./services/ldv-logboek/config:/registers:ro
       - dev-portal-var:/var
       - ./services/graphql-server/mockdata:/citizens:ro
       # The persons test-pid-source maps to PIDs. A directory, not the file:
