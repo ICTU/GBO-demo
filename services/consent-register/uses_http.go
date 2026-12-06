@@ -20,10 +20,11 @@ type useJSON struct {
 	ServiceProvider    string `json:"service_provider"`
 	Source             string `json:"source"`
 	LogbookID          string `json:"logbook_id"`
-	// Activities say why: the verwerkingsactiviteiten of the use, grouped
-	// per organisation, service provider first.
+	// Activities say why the source delivered: the verwerkingsactiviteit
+	// its delivery record names. Why the service provider asked is the
+	// consent's own purpose, which the portal already has.
 	Activities []activityJSON `json:"activities"`
-	// Notices are per use: activity_unavailable, chain_incomplete.
+	// Notices are per use: activity_unavailable.
 	Notices []string `json:"notices"`
 }
 
@@ -108,9 +109,6 @@ func handleConsentUses(store ConsentStore, logbook *registerLogbook, service use
 		}
 		for _, logbookID := range report.Unreadable {
 			slog.Warn("a registration names a logbook without a read service; it gives no use", "logbook_id", logbookID, "consent_id", c.ConsentID)
-		}
-		for _, err := range report.ChainErrs {
-			slog.Warn("the chain of a use could not be read whole; the use is shown with a notice", "err", err.Error())
 		}
 		for _, uri := range report.UndescribedActivities {
 			slog.Warn("no register describes an activity of a use; the use is shown with a notice", "activity", uri)

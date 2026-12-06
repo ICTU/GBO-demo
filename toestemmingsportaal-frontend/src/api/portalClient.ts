@@ -53,13 +53,13 @@ export async function revokeConsent(token: string, consentId: string): Promise<v
 /** The reason the portal gives for a consent that is already revoked or expired. */
 export const CONSENT_NOT_REVOCABLE = 'CONSENT_NOT_REVOCABLE'
 
-// One verwerkingsactiviteit a use took part in, as the register of its
-// Verantwoordelijke describes it. Everything after `version` is empty when
-// the register could not describe it; the use then carries the notice
-// activity_unavailable.
+// The verwerkingsactiviteit under which the source delivered, as the
+// register of its Verantwoordelijke describes it. Everything after `version`
+// is empty when the register could not describe it; the use then carries the
+// notice activity_unavailable.
 export type UseActivity = {
-  // dienstverlener: the party the consent was given to; bron: the source.
-  role: 'dienstverlener' | 'bron'
+  // bron: the source that delivered. The register reads no other logbook.
+  role: 'bron'
   organisation: string
   uri: string
   id: string
@@ -79,9 +79,9 @@ export type UseActivity = {
 }
 
 // What could not be shown of why a consent was used. activity_unavailable:
-// an activity could not be described; chain_incomplete: not every logbook
-// of the use could be read. The use itself is always shown.
-export type UseNotice = 'activity_unavailable' | 'chain_incomplete'
+// the source's activity could not be described. The use itself is always
+// shown.
+export type UseNotice = 'activity_unavailable'
 
 // One moment a consent was used: a source delivered data under it to the
 // service provider it was given to.
@@ -91,7 +91,8 @@ export type ConsentUse = {
   // Ready to show: the register names the service provider and the source.
   service_provider: string
   source: string
-  // Why: grouped per organisation, the service provider first.
+  // Why the source delivered. Why the service provider asked is the
+  // consent's own purpose (use_case), which the portal already has.
   activities: UseActivity[]
   notices: UseNotice[]
 }

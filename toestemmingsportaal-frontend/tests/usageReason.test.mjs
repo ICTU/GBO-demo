@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { groupByOrganisation, grondslagSoortLabel, reasonNotice, serviceProviderActivityName } from '../src/data/usageReason.ts'
+import { groupByOrganisation, grondslagSoortLabel, reasonNotice } from '../src/data/usageReason.ts'
 
-const activity = (organisation, role, name, id = name) => ({
-  role,
+const activity = (organisation, name, id = name) => ({
+  role: 'bron',
   organisation,
   uri: `https://example.test/verwerkingsactiviteiten/${id}/v1`,
   id: name ? id : '',
@@ -29,44 +29,34 @@ const use = (activities, notices = []) => ({
 
 test('groups the activities per organisation in the order the register gives', () => {
   const groups = groupByOrganisation([
-    activity('Hypotheek-BV', 'dienstverlener', 'Opvragen'),
-    activity('Belastingdienst', 'bron', 'Ontsleuteling'),
-    activity('Belastingdienst', 'bron', 'Levering'),
+    activity('Belastingdienst', 'Levering'),
+    activity('Belastingdienst', 'Levering IB', 'levering-ib'),
+    activity('Basisregistratie Personen', 'Levering BRP', 'levering-brp'),
   ])
   assert.deepEqual(
-    groups.map((g) => [g.organisation, g.role, g.activities.length]),
+    groups.map((g) => [g.organisation, g.activities.length]),
     [
-      ['Hypotheek-BV', 'dienstverlener', 1],
-      ['Belastingdienst', 'bron', 2],
+      ['Belastingdienst', 2],
+      ['Basisregistratie Personen', 1],
     ],
   )
 })
 
-test('the line names what the service provider did', () => {
-  const u = use([activity('Hypotheek-BV', 'dienstverlener', 'Opvragen'), activity('Belastingdienst', 'bron', 'Levering')])
-  assert.equal(serviceProviderActivityName(u), 'Opvragen')
-  assert.equal(serviceProviderActivityName(use([activity('Belastingdienst', 'bron', 'Levering')])), null)
+test('no notice when the source activity is described', () => {
+  assert.equal(reasonNotice(use([activity('Belastingdienst', 'Levering')])), null)
 })
 
-test('no notice when the whole reason is there', () => {
-  assert.equal(reasonNotice(use([activity('Hypotheek-BV', 'dienstverlener', 'Opvragen')])), null)
-})
-
-test('a reason that cannot be fetched keeps the use and says so', () => {
+test('a reason that cannot be fetched keeps the use and names the source', () => {
   assert.equal(
-    reasonNotice(use([activity('Belastingdienst', 'bron', '')], ['activity_unavailable'])),
-    'De reden van dit gebruik kan nu niet worden opgehaald.',
-  )
-  assert.equal(
-    reasonNotice(use([activity('Belastingdienst', 'bron', 'Levering')], ['chain_incomplete'])),
-    'Een deel van de reden van dit gebruik kan nu niet worden opgehaald.',
+    reasonNotice(use([activity('Belastingdienst', '')], ['activity_unavailable'])),
+    'Waarom Belastingdienst de gegevens leverde, kan nu niet worden opgehaald.',
   )
 })
 
 test('an answer without activities does not break the line', () => {
   const u = { ...use([]), activities: undefined, notices: undefined }
-  assert.equal(serviceProviderActivityName(u), null)
   assert.equal(reasonNotice(u), null)
+  assert.deepEqual(groupByOrganisation([]), [])
 })
 
 test('names each AVG ground with its article', () => {

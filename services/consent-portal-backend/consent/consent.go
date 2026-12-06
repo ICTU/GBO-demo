@@ -129,11 +129,11 @@ type Use struct {
 	ServiceProviderOIN string
 	ServiceProvider    string
 	Source             string
-	// Activities say why: the verwerkingsactiviteiten the use took part in,
-	// grouped per organisation, as the register gives them.
+	// Activities say why the source delivered: the verwerkingsactiviteit its
+	// delivery record names, as the register gives it.
 	Activities []Activity
-	// Notices are the register's per-use notices (activity_unavailable,
-	// chain_incomplete). The use is shown whatever they say.
+	// Notices are the register's per-use notices (activity_unavailable).
+	// The use is shown whatever they say.
 	Notices []string
 }
 

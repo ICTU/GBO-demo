@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { ConsentUsage, ConsentUse, UseActivity, getConsentUses } from '../../api/portalClient'
 import { formatHistorieDate } from '../../data/onderwerpMap'
-import { groupByOrganisation, grondslagSoortLabel, reasonNotice, serviceProviderActivityName } from '../../data/usageReason'
+import { groupByOrganisation, grondslagSoortLabel, reasonNotice } from '../../data/usageReason'
 
-type Props = { token: string; consentId: string }
+// purpose is the consent's own purpose, the one the citizen agreed to: why
+// the service provider asked. The register reads nothing of the service
+// provider for it.
+type Props = { token: string; consentId: string; purpose: string }
 
 // When the consent was used: one line per delivery a source registered under
 // it, newest first. "Not used" and "cannot be fetched now" stay apart: when
 // the uses cannot be fetched the citizen gets a notice, never an empty list
 // (decision D2, after FR-4 of the TransparantieApp report).
-export default function UsageSection({ token, consentId }: Props) {
+export default function UsageSection({ token, consentId, purpose }: Props) {
   const [usage, setUsage] = useState<ConsentUsage | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -79,7 +82,7 @@ export default function UsageSection({ token, consentId }: Props) {
       {usage.uses.length > 0 && (
         <ol className="usage-list">
           {usage.uses.map((u, i) => (
-            <UsageItem key={`${u.used_at}-${i}`} use={u} />
+            <UsageItem key={`${u.used_at}-${i}`} use={u} purpose={purpose} />
           ))}
         </ol>
       )}
@@ -87,12 +90,13 @@ export default function UsageSection({ token, consentId }: Props) {
   )
 }
 
-// One use: when, who, what the service provider did, and on request why,
-// per organisation. A use whose reason cannot be fetched stays in the list
-// with a notice (D2).
-function UsageItem({ use }: { use: ConsentUse }) {
+// One use: when, who, for what, and on request why. Why has two parts from
+// two places: the service provider's, which is the purpose the citizen
+// consented to, and the source's, the activity its delivery record names.
+// A use whose source reason cannot be fetched stays in the list with a
+// notice (D2).
+function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
   const [open, setOpen] = useState(false)
-  const activityName = serviceProviderActivityName(use)
   const notice = reasonNotice(use)
   const groups = groupByOrganisation(use.activities ?? [])
   return (
@@ -103,9 +107,9 @@ function UsageItem({ use }: { use: ConsentUse }) {
           <span className="usage-afnemer">{use.service_provider}</span> heeft gegevens ontvangen van{' '}
           <span className="usage-source">{use.source}</span>
         </div>
-        {activityName && <div className="usage-purpose">Voor: {activityName}</div>}
+        {purpose && <div className="usage-purpose">Voor: {purpose}</div>}
         {notice && <div className="usage-reason-notice">{notice}</div>}
-        {groups.length > 0 && (
+        {(purpose || groups.length > 0) && (
           <button
             type="button"
             className="btn-link-inline usage-why-toggle"
@@ -118,11 +122,23 @@ function UsageItem({ use }: { use: ConsentUse }) {
         )}
         {open && (
           <div className="usage-why">
+            {purpose && (
+              <section className="usage-org">
+                <h4 className="usage-org-name">
+                  {use.service_provider}
+                  <span className="usage-org-role">dienstverlener</span>
+                </h4>
+                <dl className="usage-activity-fields usage-consent-purpose">
+                  <dt>Waarvoor u toestemming gaf</dt>
+                  <dd>{purpose}</dd>
+                </dl>
+              </section>
+            )}
             {groups.map((group) => (
               <section key={group.organisation} className="usage-org">
                 <h4 className="usage-org-name">
                   {group.organisation}
-                  <span className="usage-org-role">{group.role === 'dienstverlener' ? 'dienstverlener' : 'bron'}</span>
+                  <span className="usage-org-role">bron</span>
                 </h4>
                 <ul className="usage-activities">
                   {group.activities.map((activity) => (

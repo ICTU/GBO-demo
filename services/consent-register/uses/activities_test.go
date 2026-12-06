@@ -108,11 +108,23 @@ func (s slowActivities) Lookup(ctx context.Context, uri string) (Activity, error
 	}
 }
 
+// fourUses is a delivery service whose trace holds four records, each
+// naming an activity of its own, so one answer has four URIs to describe.
+func fourUses(activities Activities) Service {
+	service := deliveryService(activities)
+	at := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
+	var records []Record
+	for i := range 4 {
+		records = append(records, Record{StartTime: at.Add(time.Duration(i) * time.Minute), ActivityURI: deliveryURI + "/" + string(rune('a'+i)), Organisation: "Belastingdienst"})
+	}
+	service.Logbooks = fakeLogbooks{records: map[string][]Record{"a": records}}
+	return service
+}
+
 // A slow register cannot hold the uses back: descriptions get one deadline
 // for the whole answer, and what is not described by then gets the notice.
 func TestASlowRegisterDoesNotHoldTheUsesBack(t *testing.T) {
-	service := deliveryService(slowActivities{delay: 2 * time.Second, asked: &atomic.Int32{}})
-	service.Chain = fakeChain{records: map[string][]ChainRecord{"a": hbvChain}}
+	service := fourUses(slowActivities{delay: 2 * time.Second, asked: &atomic.Int32{}})
 	service.DescribeTimeout = 200 * time.Millisecond
 
 	start := time.Now()
@@ -120,30 +132,65 @@ func TestASlowRegisterDoesNotHoldTheUsesBack(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("the uses took %v", elapsed)
 	}
-	if len(report.Uses) != 1 || !slices.Contains(report.Uses[0].Notices, NoticeActivityUnavailable) {
+	if len(report.Uses) != 4 {
 		t.Fatalf("uses = %+v", report.Uses)
 	}
-	if len(report.Uses[0].Activities) != 4 {
-		t.Fatalf("activities = %+v", report.Uses[0].Activities)
+	for _, use := range report.Uses {
+		if !slices.Contains(use.Notices, NoticeActivityUnavailable) || len(use.Activities) != 1 {
+			t.Fatalf("use = %+v", use)
+		}
 	}
 }
 
 // Descriptions are asked at once, not one after another.
 func TestActivitiesAreDescribedInParallel(t *testing.T) {
 	asked := &atomic.Int32{}
-	service := deliveryService(slowActivities{delay: 300 * time.Millisecond, asked: asked})
-	service.Chain = fakeChain{records: map[string][]ChainRecord{"a": hbvChain}}
+	service := fourUses(slowActivities{delay: 300 * time.Millisecond, asked: asked})
 	service.DescribeTimeout = 2 * time.Second
 
 	start := time.Now()
-	use := service.For(context.Background(), "c-1", "99999999900000000300").Uses[0]
+	report := service.For(context.Background(), "c-1", "99999999900000000300")
 	if elapsed := time.Since(start); elapsed > 900*time.Millisecond {
 		t.Fatalf("four descriptions took %v", elapsed)
 	}
-	if len(use.Notices) != 0 || use.Activities[0].Name != "beschreven" {
-		t.Fatalf("use = %+v", use)
+	for _, use := range report.Uses {
+		if len(use.Notices) != 0 || use.Activities[0].Name != "beschreven" {
+			t.Fatalf("use = %+v", use)
+		}
 	}
 	if asked.Load() != 4 {
 		t.Errorf("asked %d times for four URIs", asked.Load())
+	}
+}
+
+// One deadline holds for the whole answer: a source that does not answer
+// cannot hold the uses past it, even within its own ReadTimeout, and the
+// descriptions keep their window. The slow source gets source_unavailable;
+// the other source's use is shown and described.
+func TestTheAnswerDeadlineCutsOffASlowSource(t *testing.T) {
+	at := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
+	service := deliveryService(fakeActivities{deliveryURI: {Name: "Levering"}})
+	service.Index = fakeIndex{registrations: map[string][]Registration{"c-1": {
+		{LogbookID: bdComponent, TraceID: "a", RegisteredAt: at},
+		{LogbookID: lvgComponent, TraceID: "b", RegisteredAt: at},
+	}}}
+	service.Logbooks = fakeLogbooks{
+		records: map[string][]Record{"a": {{StartTime: at, ActivityURI: deliveryURI, Organisation: "Belastingdienst"}}},
+		slow:    map[string]bool{lvgComponent: true},
+	}
+	service.ReadTimeout = 10 * time.Second
+	service.AnswerTimeout = 300 * time.Millisecond
+	service.DescribeTimeout = 100 * time.Millisecond
+
+	start := time.Now()
+	report := service.For(context.Background(), "c-1", "99999999900000000300")
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("the answer took %v", elapsed)
+	}
+	if len(report.Uses) != 1 || report.Uses[0].Activities[0].Name != "Levering" || len(report.Uses[0].Notices) != 0 {
+		t.Fatalf("uses = %+v", report.Uses)
+	}
+	if len(report.Notices) != 1 || report.Notices[0].Kind != NoticeSourceUnavailable || report.Notices[0].Source != "Landelijke Voorziening Gebouwen" {
+		t.Fatalf("notices = %+v", report.Notices)
 	}
 }

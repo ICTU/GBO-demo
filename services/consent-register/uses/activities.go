@@ -3,6 +3,7 @@ package uses
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -35,14 +36,10 @@ type Activities interface {
 // ErrUnknownActivity is returned for a URI no register describes.
 var ErrUnknownActivity = errors.New("no register describes this activity")
 
-// Roles of the organisation behind an activity of a use.
-const (
-	// RoleServiceProvider is the dienstverlener the consent was given to.
-	RoleServiceProvider = "dienstverlener"
-	// RoleSource is the source that delivered, or another organisation its
-	// records point to.
-	RoleSource = "bron"
-)
+// RoleSource is the role of the organisation behind the activity of a use:
+// the source that delivered. The register reads no other organisation's
+// logbook, so it is the only role it gives.
+const RoleSource = "bron"
 
 // UseActivity is one verwerkingsactiviteit a use took part in, at one
 // organisation. Activity holds only its URI when no register could describe
@@ -118,4 +115,40 @@ func (s Service) describeAll(ctx context.Context, uris []string) map[string]Acti
 		}
 	}
 	return described
+}
+
+// activitiesOf gives the verwerkingsactiviteit of one use: the delivery the
+// source's record names, with its URI only (describeAll describes them for
+// all uses at once). None when the record names no activity.
+func activitiesOf(source string, record Record) []UseActivity {
+	if record.ActivityURI == "" {
+		return []UseActivity{}
+	}
+	organisation := record.Organisation
+	if organisation == "" {
+		organisation = source
+	}
+	return []UseActivity{{Role: RoleSource, Organisation: organisation, Activity: Activity{URI: record.ActivityURI}}}
+}
+
+// noticesOf fills in the descriptions of one use's activities and gives its
+// notices. Each URI not described is added to the report once.
+func noticesOf(activities []UseActivity, described map[string]Activity, record Record, report *Report) []string {
+	notices := []string{}
+	undescribed := false
+	for i := range activities {
+		description, ok := described[activities[i].URI]
+		if !ok {
+			undescribed = true
+			if !slices.Contains(report.UndescribedActivities, activities[i].URI) {
+				report.UndescribedActivities = append(report.UndescribedActivities, activities[i].URI)
+			}
+			continue
+		}
+		activities[i].Activity = description
+	}
+	if undescribed || record.ActivityURI == "" {
+		notices = append(notices, NoticeActivityUnavailable)
+	}
+	return notices
 }

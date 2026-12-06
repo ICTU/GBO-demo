@@ -128,7 +128,11 @@ export default function MijnToestemmingenDetail() {
           {token && (
             <div className="content-card">
               <h2 className="content-card-h2">Gebruik</h2>
-              <UsageSection token={token} consentId={consent.consent_id} />
+              <UsageSection
+                token={token}
+                consentId={consent.consent_id}
+                purpose={deriveDoel(consent.use_case)}
+              />
             </div>
           )}
 

@@ -424,21 +424,7 @@ services:
 
   hv-manager:
     <<: *manager
-    # Signs a connection to its logbook's read service only when the OpenFTV
-    # PDP allows it (policies/fsc/autosign.rego), as the source Managers do:
-    # the onboarding register admits the consent register's peer (...0700)
-    # to this peer, for ldv-lezen-hbv. Spelled out: the anchor *sign-by-pdp
-    # is defined further down, at bd-manager.
-    command:
-      [
-        "/usr/local/bin/manager",
-        "serve",
-        "--authzen-auto-sign-pdp-address=https://openftv-pdp:8443/authzen/v1",
-        "--authzen-auto-sign-pdp-root-ca=/authzen-ca/pdp-service.pem",
-      ]
-    volumes:
-      - ./orgs/hypotheekverlener-mock/pki:/certs:ro
-      - ../services/openftv-pdp/certs:/authzen-ca:ro
+    volumes: [./orgs/hypotheekverlener-mock/pki:/certs:ro]
     environment:
       <<: *manager-env
       TLS_GROUP_CERT: /certs/org/hypotheekverlener.pem
@@ -455,34 +441,6 @@ services:
       postgres: {condition: service_healthy}
       hv-migrations-manager: {condition: service_completed_successfully}
       hv-txlog-api: {condition: service_started}
-
-  # Hypotheek-BV's own Inway. It publishes one service, ldv-lezen-hbv: the
-  # reduced read API of Hypotheek-BV's logbook (logboek-afnemer:4018), for the
-  # consent register's peer only, so the register can read why Hypotheek-BV
-  # used a consent. Like the source Inways it asks the OpenFTV PDP about every
-  # request (LDV_READ_FSC). It reaches the logbook on hv-gateway, a network of
-  # this organisation alone.
-  hv-inway:
-    <<: *inway
-    networks:
-      - default
-      - hv-gateway
-    volumes:
-      - ./orgs/hypotheekverlener-mock/pki:/certs:ro
-      - ../services/openftv-pdp/certs:/authzen-ca:ro
-    environment:
-      <<: *inway-env
-      TLS_GROUP_CERT: /certs/org/hypotheekverlener.pem
-      TLS_GROUP_KEY: /certs/org/hypotheekverlener-key.pem
-      NAME: HvInway-01
-      SELF_ADDRESS: "https://hv-inway:443"
-      CONTROLLER_REGISTRATION_API_ADDRESS: https://hv-controller:9443
-      TX_LOG_API_ADDRESS: https://hv-txlog-api:9443
-      MANAGER_INTERNAL_UNAUTHENTICATED_ADDRESS: https://hv-manager:9444
-      AUTHZEN_SERVICE_ADDRESS: https://openftv-pdp:8443/authzen/v1
-      AUTHZEN_ROOT_CA: /authzen-ca/pdp-service.pem
-      AUTHZEN_WITH_BODY: "true"
-    depends_on: [hv-controller, hv-manager, hv-txlog-api]
 
   hv-outway:
     <<: *outway
@@ -858,9 +816,7 @@ services:
   # The consent register's Outway: the register looks up registrations in
   # the data usage index through it (data-usage-lookup, on its own peer) and
   # reads each use back from the delivery logbook of its source (#686:
-  # ldv-lezen-bd, ldv-lezen-brp and ldv-lezen-lvg). For the reason of a use
-  # it reads the service provider's logbook (ldv-lezen-hbv, ldv-lezen-ir) and
-  # the source's main logbook (ldv-lezen-*-verwerkingen). No host port.
+  # ldv-lezen-bd, ldv-lezen-brp and ldv-lezen-lvg). No host port.
   cr-outway:
     <<: *outway
     volumes: [./orgs/consent-register/pki:/certs:ro]
@@ -1007,14 +963,7 @@ services:
 
   ir-manager:
     <<: *manager
-    # Signs a connection to its logbook's read service only when the OpenFTV
-    # PDP allows it (policies/fsc/autosign.rego), as the source Managers do:
-    # the onboarding register admits the consent register's peer (...0700)
-    # to this peer, for ldv-lezen-ir.
-    command: *sign-by-pdp
-    volumes:
-      - ./orgs/installatieregister/pki:/certs:ro
-      - ../services/openftv-pdp/certs:/authzen-ca:ro
+    volumes: [./orgs/installatieregister/pki:/certs:ro]
     environment:
       <<: *manager-env
       TLS_GROUP_CERT: /certs/org/installatieregister.pem
@@ -1031,34 +980,6 @@ services:
       postgres: {condition: service_healthy}
       ir-migrations-manager: {condition: service_completed_successfully}
       ir-txlog-api: {condition: service_started}
-
-  # The Installatie Register's own Inway. It publishes one service,
-  # ldv-lezen-ir: the reduced read API of its logbook (logboek-ir:4018), for
-  # the consent register's peer only, so the register can read why the
-  # Installatie Register used a consent. Like the source Inways it asks the
-  # OpenFTV PDP about every request (LDV_READ_FSC). It reaches the logbook on
-  # ir-gateway, a network of this organisation alone.
-  ir-inway:
-    <<: *inway
-    networks:
-      - default
-      - ir-gateway
-    volumes:
-      - ./orgs/installatieregister/pki:/certs:ro
-      - ../services/openftv-pdp/certs:/authzen-ca:ro
-    environment:
-      <<: *inway-env
-      TLS_GROUP_CERT: /certs/org/installatieregister.pem
-      TLS_GROUP_KEY: /certs/org/installatieregister-key.pem
-      NAME: IrInway-01
-      SELF_ADDRESS: "https://ir-inway:443"
-      CONTROLLER_REGISTRATION_API_ADDRESS: https://ir-controller:9443
-      TX_LOG_API_ADDRESS: https://ir-txlog-api:9443
-      MANAGER_INTERNAL_UNAUTHENTICATED_ADDRESS: https://ir-manager:9444
-      AUTHZEN_SERVICE_ADDRESS: https://openftv-pdp:8443/authzen/v1
-      AUTHZEN_ROOT_CA: /authzen-ca/pdp-service.pem
-      AUTHZEN_WITH_BODY: "true"
-    depends_on: [ir-controller, ir-manager, ir-txlog-api]
 
   ir-outway:
     <<: *outway
@@ -1271,9 +1192,3 @@ networks:
   # Inways that publish a source join it.
   source-gateways:
     name: ${FSC_PROJECT_NAME:-fsc-infra}_source-gateways
-  # One per service provider with an Inway: between that Inway and its
-  # logbook in the main stack, so no other organisation's Inway reaches it.
-  hv-gateway:
-    name: ${FSC_PROJECT_NAME:-fsc-infra}_hv-gateway
-  ir-gateway:
-    name: ${FSC_PROJECT_NAME:-fsc-infra}_ir-gateway
