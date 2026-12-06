@@ -412,6 +412,7 @@ a:focus-visible, button:focus-visible, input:focus-visible {
 }
 .usage-activity-fields dt { color: var(--mute); }
 .usage-activity-fields dd { margin: 0; color: var(--ink-900); }
+.usage-activity-fields dd ul { margin: 0; padding-left: 18px; }
 .usage-consent-purpose { margin: 0; padding-left: 12px; border-left: 1px solid var(--rule); }
 @media (max-width: 560px) {
   .usage-activity-fields { grid-template-columns: 1fr; }
