@@ -97,7 +97,8 @@ type Use struct {
 	Source    string
 	LogbookID string
 	// Activities are the verwerkingsactiviteiten the use took part in: the
-	// source's delivery, why the source gave the data.
+	// source's delivery, why the source gave the data. The delivery comes
+	// first: MijnOverheid opens only the first activity of a use.
 	Activities []UseActivity
 	// Notices say what of the activities could not be shown
 	// (NoticeActivityUnavailable). The use itself is always shown (D2).
