@@ -117,7 +117,7 @@ function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
             aria-expanded={open}
           >
             <Chevron open={open} />
-            Waarom?
+            Waarom zijn uw gegevens gedeeld?
           </button>
         )}
         {open && (
@@ -154,7 +154,11 @@ function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
   )
 }
 
-// Every field the register gives, with version and URI small at the bottom.
+// What the citizen needs to know about the source's activity: its name, doel,
+// grondslag, Verantwoordelijke and whom and which data it concerns. The
+// recipients are left out, as the line above already names who received the
+// data, and so are the version and URI, an identifier rather than a link. The
+// developer portal shows every field.
 function ActivityDetails({ activity }: { activity: UseActivity }) {
   const described = Boolean(activity.name)
   return (
@@ -169,13 +173,8 @@ function ActivityDetails({ activity }: { activity: UseActivity }) {
           <Field label="Verantwoordelijke" value={activity.verantwoordelijke} />
           <ListField label="Over wie" values={activity.categorieen_betrokkenen} />
           <ListField label="Welke gegevens" values={activity.categorieen_persoonsgegevens} />
-          <ListField label="Ontvangers" values={activity.ontvangers} />
         </dl>
       )}
-      <div className="usage-activity-ref">
-        {activity.version && <>Versie {activity.version} · </>}
-        <span className="usage-activity-uri">{activity.uri}</span>
-      </div>
     </li>
   )
 }
