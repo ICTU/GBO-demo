@@ -117,7 +117,7 @@ function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
             aria-expanded={open}
           >
             <Chevron open={open} />
-            Waarom zijn uw gegevens gedeeld?
+            Details
           </button>
         )}
         {open && (
