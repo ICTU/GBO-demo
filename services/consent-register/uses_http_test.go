@@ -145,8 +145,8 @@ func TestTheUsesOfAConsentAreReadBackFromTheSource(t *testing.T) {
 		use.UsedAt != at.Format(time.RFC3339Nano) {
 		t.Errorf("use = %+v", use)
 	}
-	// No chain reader here: the delivery is the only activity, and a
-	// described use has no notices.
+	// The delivery is the only activity, and a described use has no
+	// notices.
 	if use.Notices == nil || len(use.Notices) != 0 || len(use.Activities) != 1 {
 		t.Fatalf("activities %v, notices %v", use.Activities, use.Notices)
 	}

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"consent-register/activities"
-	"consent-register/chain"
 	"consent-register/logbookreader"
 	"consent-register/usageindex"
 	"consent-register/uses"
@@ -109,13 +108,6 @@ type config struct {
 	// link for that source's read service (#686): logbook ID=URL pairs. A
 	// registration whose logbook ID is not in it gives no use.
 	UsageReadServices map[string]string
-	// ChainServiceProviders maps a service provider's OIN to the grant
-	// link for its logbook's read service, and ChainReadServices a logbook
-	// ID as a dpl.read.nextLogbookId names it to the grant link for that
-	// logbook's read service. Without ChainServiceProviders the register
-	// reads no chain and a use shows only its delivery.
-	ChainServiceProviders map[string]string
-	ChainReadServices     map[string]string
 	// ActivityRegisters are the read addresses of the logbooks whose
 	// activity lists describe the verwerkingsactiviteiten of a use
 	// (CONSENT_ACTIVITY_REGISTERS, comma-separated).
@@ -143,8 +135,6 @@ func loadConfig() (config, error) {
 
 		UsageServiceProviders: parseSources(os.Getenv("CONSENT_USAGE_SERVICE_PROVIDERS")),
 		UsageReadServices:     parseSources(os.Getenv("CONSENT_USAGE_READ_SERVICES")),
-		ChainServiceProviders: parseSources(os.Getenv("CONSENT_CHAIN_SERVICE_PROVIDERS")),
-		ChainReadServices:     parseSources(os.Getenv("CONSENT_CHAIN_READ_SERVICES")),
 		ActivityRegisters:     parseList(os.Getenv("CONSENT_ACTIVITY_REGISTERS")),
 	}
 	if v := os.Getenv("CONSENT_USES_TIMEOUT"); v != "" {
@@ -789,17 +779,6 @@ func main() {
 		}
 	}
 
-	// The rest of a use's reason: the service provider's logbook and the
-	// logbooks its records point to, over FSC like the delivery logbooks.
-	if len(cfg.ChainServiceProviders) > 0 {
-		usage.Chain = chain.Follower{Logbooks: logbookreader.Chain{
-			ServiceProviders: cfg.ChainServiceProviders,
-			Logbooks:         cfg.ChainReadServices,
-			HTTP:             &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)},
-		}}
-	} else {
-		slog.Warn("no CONSENT_CHAIN_SERVICE_PROVIDERS configured; a use shows only the activity of its delivery")
-	}
 	if len(cfg.ActivityRegisters) > 0 {
 		usage.Activities = activities.New(cfg.ActivityRegisters,
 			&http.Client{Timeout: activities.DefaultLoadTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)})

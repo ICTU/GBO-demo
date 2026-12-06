@@ -11,17 +11,16 @@
 // either: the register cannot confirm it, and says so in its own log, not
 // to the citizen.
 //
-// Each use also says why: the verwerkingsactiviteiten it took part in,
-// grouped per organisation. The delivery record names one; the service
-// provider's own logbook and the logbooks its records point to hold the
-// rest under the same trace (the Chain port), and every
-// activity URI is described from the registers (the Activities port). When
-// either falls short, the use stays and carries a notice of its own
-// (activity_unavailable, chain_incomplete; D2).
+// Each use also says why the source delivered: the verwerkingsactiviteit
+// the delivery record names, described from the source's register (the
+// Activities port). When it cannot be described, the use stays and carries
+// the notice activity_unavailable (D2). Why the service provider asked is
+// not read here: the consent itself holds the purpose the citizen agreed to,
+// and the portal shows it next to the uses.
 //
-// The package imports no transport. The index, the logbooks, the chain and
-// the registers are ports; their adapters are usageindex, logbookreader,
-// chain and activities.
+// The package imports no transport. The index, the logbooks and the
+// registers are ports; their adapters are usageindex, logbookreader and
+// activities.
 package uses
 
 import (
@@ -75,7 +74,7 @@ var ErrNoReadService = errors.New("no read service for this logbook")
 const DefaultReadTimeout = 5 * time.Second
 
 // DefaultAnswerTimeout bounds one answer as a whole: the index lookup, the
-// read-back, the chains and the descriptions share it. It stays inside the
+// read-back and the descriptions share it. It stays inside the
 // consent portal's ten-second upstream timeout, so the uses always reach the
 // citizen; what is not done by then gets its notice.
 const DefaultAnswerTimeout = 8 * time.Second
@@ -97,8 +96,8 @@ type Use struct {
 	// Source is the name of the source that delivered, from the logbook ID.
 	Source    string
 	LogbookID string
-	// Activities are the verwerkingsactiviteiten the use took part in,
-	// grouped per organisation: why the data was used.
+	// Activities are the verwerkingsactiviteiten the use took part in: the
+	// source's delivery, why the source gave the data.
 	Activities []UseActivity
 	// Notices say what of the activities could not be shown
 	// (NoticeActivityUnavailable). The use itself is always shown (D2).
@@ -141,10 +140,6 @@ type Report struct {
 	Unreadable []string
 	// SourceErrs is why a source's logbook could not be read, by source.
 	SourceErrs map[string]error
-	// ChainErrs is why chains could not be read whole, each reason once,
-	// for the register's own log. Keyed by the message, so a reason that
-	// many uses share is logged once; never by trace ID.
-	ChainErrs map[string]error
 	// UndescribedActivities lists the activity URIs no register could
 	// describe, for the register's own log.
 	UndescribedActivities []string
@@ -172,10 +167,6 @@ type Service struct {
 	// ReadsPerSource caps the reads of one source that run at once;
 	// DefaultReadsPerSource when zero.
 	ReadsPerSource int
-	// Chain reads the service provider's logbook and the logbooks it points
-	// to, per trace. Nil means the chain is not read (none configured): a
-	// use carries only its delivery activity, without a notice.
-	Chain Chain
 	// Activities describes the verwerkingsactiviteiten of a use. Nil means
 	// none can be described: every use gets NoticeActivityUnavailable.
 	Activities Activities
@@ -185,11 +176,10 @@ type Service struct {
 }
 
 // For returns the uses of the consent, newest first, within AnswerTimeout.
-// The index lookup, the read-back and the chains share that deadline less
+// The index lookup and the read-back share that deadline less
 // DescribeTimeout; the descriptions get the rest. A phase cut off by its
 // deadline gives the notice it gives for any other failure:
-// index_unavailable, source_unavailable, chain_incomplete or
-// activity_unavailable. A use already read is never dropped for it.
+// index_unavailable, source_unavailable or activity_unavailable. A use already read is never dropped for it.
 func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) Report {
 	timeout := s.AnswerTimeout
 	if timeout <= 0 {
@@ -231,10 +221,10 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 	failed := map[string]bool{}
 	read := map[string]bool{}
 	incomplete := map[string]bool{}
-	// The uses wait for their chains, read once per trace below.
+	// The uses wait for their descriptions, asked once per URI below.
 	type pendingUse struct {
-		source, traceID string
-		record          Record
+		source string
+		record Record
 	}
 	var pending []pendingUse
 	for i, registration := range registrations {
@@ -262,7 +252,7 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 			}
 			for _, record := range result.records {
 				report.Uses = append(report.Uses, use(registration, record.StartTime))
-				pending = append(pending, pendingUse{source: source, traceID: registration.TraceID, record: record})
+				pending = append(pending, pendingUse{source: source, record: record})
 			}
 			if result.truncated && !incomplete[source] {
 				incomplete[source] = true
@@ -270,16 +260,9 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 			}
 		}
 	}
-	var traceIDs []string
-	for _, p := range pending {
-		if !slices.Contains(traceIDs, p.traceID) {
-			traceIDs = append(traceIDs, p.traceID)
-		}
-	}
-	chains := s.readChains(ctx, serviceProviderOIN, traceIDs)
 	var uris []string
 	for i, p := range pending {
-		report.Uses[i].Activities = activitiesOf(p.source, p.record, chains[p.traceID])
+		report.Uses[i].Activities = activitiesOf(p.source, p.record)
 		for _, activity := range report.Uses[i].Activities {
 			if !slices.Contains(uris, activity.URI) {
 				uris = append(uris, activity.URI)
@@ -288,14 +271,7 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 	}
 	described := s.describeAll(answerCtx, uris)
 	for i, p := range pending {
-		chain := chains[p.traceID]
-		report.Uses[i].Notices = noticesOf(report.Uses[i].Activities, described, p.record, chain, &report)
-		if chain.err != nil {
-			if report.ChainErrs == nil {
-				report.ChainErrs = map[string]error{}
-			}
-			report.ChainErrs[chain.err.Error()] = chain.err
-		}
+		report.Uses[i].Notices = noticesOf(report.Uses[i].Activities, described, p.record, &report)
 	}
 	sort.SliceStable(report.Uses, func(a, b int) bool { return report.Uses[a].UsedAt.After(report.Uses[b].UsedAt) })
 	sort.Strings(report.SourcesRead)

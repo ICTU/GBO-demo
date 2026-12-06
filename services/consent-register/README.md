@@ -25,63 +25,45 @@ When the index cannot be reached the answer carries the notice
 
 ## Why a consent was used
 
-Each use carries the verwerkingsactiviteiten it took part in, grouped per
-organisation. Today that is one: the delivery the source's delivery record names
-(`role: bron`, for example `bd-levering-onder-toestemming`), read from the
-record's `dpl.core.processingActivityId`.
+The citizen sees two answers to "why", from two places:
+
+- **Why the service provider asked**: the purpose of the consent itself, the
+  one the citizen agreed to. The register already holds it (`use_case`), and
+  the portal shows it next to the uses, labelled as what the citizen consented
+  to. The register reads nothing of the service provider for it.
+- **Why the source delivered**: the verwerkingsactiviteit the source's delivery
+  record names (`role: bron`, for example `bd-levering-onder-toestemming`),
+  read from the record's `dpl.core.processingActivityId`. The data usage index
+  points to that record, so no other logbook is read.
 
 Package `activities` describes each URI from the activity lists the logbooks
 already serve (`GET /verwerkingsactiviteiten`, then
-`GET /verwerkingsactiviteiten/{id}/{version}`; public, no token). There is no
-register component of its own. Lookups key on the full URI: the GBO logbooks
-share a base URI. The index is refreshed every five minutes; an unknown URI
-triggers a refetch at most once a minute.
+`GET /verwerkingsactiviteiten/{id}/{version}`; public, no token): name, doel,
+grondslag. There is no register component of its own. Lookups key on the full
+URI: the GBO logbooks share a base URI. The index is refreshed every five
+minutes; an unknown URI triggers a refetch at most once a minute.
 
-### The rest of the chain
-
-The rest of the reason sits under the same trace ID in other logbooks: the
-service provider's own (`role: dienstverlener`, for example Hypotheek-BV's
-`hbv-inkomensgegevens-opvragen`) and the source's main logbook (for example the
-Belastingdienst's `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte` and
-`bd-ib-2025`). Package `chain` follows that chain the way the LDV read extension
-says a reader does, and the way the developer portal's `/ldv/` does: read the
-service provider's logbook by trace ID, then follow each record's
-`dpl.read.nextLogbookId`. The service groups the result per organisation,
-service provider first, then the source's main logbook, then the delivery, each
-URI once. This is the TransparantieApp model: the reader puts the chain together
-from the logbooks themselves; there is no central register of processings.
-
-`logbookreader.Chain` reads each logbook over FSC through `cr-outway`, like the
-delivery logbooks, with the same reduced answer (`ldv-lezen-hbv` and
-`ldv-lezen-ir` behind the service providers' own Inways,
-`ldv-lezen-*-verwerkingen` behind the sources'). The service provider's logbook
-is found by the consent's OIN, every further one by the logbook ID a pointer
-names. No token: the Inway and the PDP (`LDV_READ_FSC`) decide. Of each record
-the register decodes only the activity URI and the pointer, plus the
-organisation the logbook names itself after, never a subject identifier.
-
-A logbook that cuts its answer off (`Gbo-Ldv-Truncated`) makes the chain
-incomplete, but the records it did send are kept and their pointers followed.
-
-Without `CONSENT_CHAIN_SERVICE_PROVIDERS` no chain is read, and a use shows only
-its delivery, without a notice.
+What the source did internally around the delivery (decryption, forwarding, the
+income year) and what the service provider did with the data afterwards are not
+shown. Both sit in other logbooks under the same trace, and reading them is an
+open question for the technical design; a private service provider is not bound
+by LDV at all.
 
 ### Notices per use
 
-A use is never dropped for its reason. It carries per-use notices instead:
+A use is never dropped for its reason. It carries a per-use notice instead:
 
-| notice                 | meaning                                                                                                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `activity_unavailable` | an activity could not be described (no register read, or none holds the URI); it is listed with its URI only                                                      |
-| `chain_incomplete`     | only with a chain: a logbook in it could not be read, cut its answer off, holds no record of the trace, or the service provider's records point to no further one |
+| notice                 | meaning                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `activity_unavailable` | the activity could not be described (no register read, or none holds the URI), or the record names none; URI only, if any |
 
 ### Time budget
 
 One answer has one deadline, `CONSENT_USES_TIMEOUT` (default 8 s), inside the
-consent portal's 10 s upstream timeout. The index lookup, the read-back of the
-delivery logbooks and the chains share it less two seconds, which are kept for
-the descriptions; those are asked at once, eight at a time. A phase cut off by
-the deadline gives its usual notice (`source_unavailable`, `chain_incomplete`,
+consent portal's 10 s upstream timeout. The index lookup and the read-back of
+the delivery logbooks share it less two seconds, which are kept for the
+descriptions; those are asked at once, eight at a time. A phase cut off by the
+deadline gives its usual notice (`index_unavailable`, `source_unavailable`,
 `activity_unavailable`), and every use already read is returned.
 
 ### Demo shortcut
@@ -93,16 +75,14 @@ Verwerkingsactiviteiten, not a stand-in in its logbook.
 
 ## Configuration of the uses
 
-| Variable                          | Meaning                                                                                                                              |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATA_USAGE_INDEX_URL`            | the index lookup (`data-usage-lookup`) through `cr-outway`; unset, every answer is `index_unavailable`                               |
-| `CONSENT_USAGE_READ_SERVICES`     | `logbookID=URL;…`: the Outway grant link of each source's delivery logbook read service                                              |
-| `CONSENT_USAGE_SOURCES`           | `logbookID=name;…`: the source behind each logbook ID                                                                                |
-| `CONSENT_USAGE_SERVICE_PROVIDERS` | `OIN=name;…`: the service provider behind each OIN                                                                                   |
-| `CONSENT_CHAIN_SERVICE_PROVIDERS` | `OIN=URL;…`: the Outway grant link of each service provider's logbook read service; unset, no chain is read                          |
-| `CONSENT_CHAIN_READ_SERVICES`     | `logbookID=URL;…`: the grant link of each logbook a `dpl.read.nextLogbookId` may name; a pointer to another gives `chain_incomplete` |
-| `CONSENT_ACTIVITY_REGISTERS`      | comma-separated read addresses of the logbooks whose activity lists describe a URI; unset, every use is `activity_unavailable`       |
-| `CONSENT_USES_TIMEOUT`            | one deadline for a whole uses answer, as a Go duration; default `8s`                                                                 |
+| Variable                          | Meaning                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `DATA_USAGE_INDEX_URL`            | the index lookup (`data-usage-lookup`) through `cr-outway`; unset, every answer is `index_unavailable`                         |
+| `CONSENT_USAGE_READ_SERVICES`     | `logbookID=URL;…`: the Outway grant link of each source's delivery logbook read service                                        |
+| `CONSENT_USAGE_SOURCES`           | `logbookID=name;…`: the source behind each logbook ID                                                                          |
+| `CONSENT_USAGE_SERVICE_PROVIDERS` | `OIN=name;…`: the service provider behind each OIN                                                                             |
+| `CONSENT_ACTIVITY_REGISTERS`      | comma-separated read addresses of the logbooks whose activity lists describe a URI; unset, every use is `activity_unavailable` |
+| `CONSENT_USES_TIMEOUT`            | one deadline for a whole uses answer, as a Go duration; default `8s`                                                           |
 
 ## Verify
 

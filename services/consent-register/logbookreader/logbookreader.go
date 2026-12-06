@@ -1,12 +1,8 @@
-// Package logbookreader reads logbooks for the register through the
-// register's Outway (cr-outway) and the FSC read service of each logbook:
-// POST /data-processing-operations with one traceId, the reduced read API
-// of ldv-logboek. The Inway in front of the logbook puts the request to
-// the PDP (LDV_READ_FSC).
-//
-// Client reads a source's delivery logbook, for the uses of a consent
-// (#686). Chain reads the service provider's logbook and the logbooks its
-// records point to, for the reason of a use (package chain).
+// Package logbookreader reads the delivery logbook of a source for
+// the register, through the register's Outway (cr-outway) and the FSC read
+// service of that source (#686): POST /data-processing-operations with one
+// traceId, the reduced read API of ldv-logboek. The source's Inway puts the
+// request to the source's PDP (LDV_READ_FSC).
 package logbookreader
 
 import (
@@ -58,7 +54,7 @@ func (c Client) Read(ctx context.Context, logbookID, traceID string) ([]uses.Rec
 }
 
 // readAnswer is what the register decodes of a reduced read answer: the
-// organisation, and per record its start time, activity and pointer.
+// organisation, and per record its start time and activity.
 // Nothing else is decoded, so nothing else can be passed on.
 type readAnswer struct {
 	Metadata struct {
@@ -75,9 +71,6 @@ type readAnswer struct {
 				Core struct {
 					ProcessingActivityID string `json:"processingActivityId"`
 				} `json:"core"`
-				Read struct {
-					NextLogbookID string `json:"nextLogbookId"`
-				} `json:"read"`
 			} `json:"dpl"`
 		} `json:"attributes"`
 	} `json:"dataProcessingOperations"`
