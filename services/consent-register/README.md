@@ -27,14 +27,14 @@ When the index cannot be reached the answer carries the notice
 
 The citizen sees two answers to "why", from two places:
 
-- **Why the service provider asked**: the purpose of the consent itself, the
-  one the citizen agreed to. The register already holds it (`use_case`), and
-  the portal shows it next to the uses, labelled as what the citizen consented
-  to. The register reads nothing of the service provider for it.
+- **Why the service provider asked**: the purpose of the consent itself, the one
+  the citizen agreed to. The register already holds it (`use_case`), and the
+  portal shows it next to the uses, labelled as what the citizen consented to.
+  The register reads nothing of the service provider for it.
 - **Why the source delivered**: the verwerkingsactiviteit the source's delivery
-  record names (`role: bron`, for example `bd-levering-onder-toestemming`),
-  read from the record's `dpl.core.processingActivityId`. The data usage index
-  points to that record, so no other logbook is read.
+  record names (`role: bron`, for example `bd-levering-onder-toestemming`), read
+  from the record's `dpl.core.processingActivityId`. The data usage index points
+  to that record, so no other logbook is read.
 
 Package `activities` describes each URI from the activity lists the logbooks
 already serve (`GET /verwerkingsactiviteiten`, then
