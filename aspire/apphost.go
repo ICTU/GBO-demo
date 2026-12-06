@@ -212,8 +212,7 @@ func (m *model) build() {
 		if err != nil {
 			log.Fatalf("ASPNETCORE_URLS: %v", err)
 		}
-		// TODO(go-apphost/dashboard-from-containers): dev-portal-backend
-		// reads the dashboard's telemetry API, on the dashboard's frontend,
+		// dev-portal-backend reads the dashboard's telemetry API, on the dashboard's frontend,
 		// which listens on the host's loopback. A container reaches a host
 		// process only through Aspire's container tunnel, and only to an
 		// endpoint of the model; the dashboard's frontend is none.
@@ -221,7 +220,8 @@ func (m *model) build() {
 		// OrbStack, not on Docker Engine on Linux.) So this endpoint stands
 		// for it: Aspire's proxy for the endpoint forwards to the dashboard,
 		// and the process behind it only keeps the endpoint up (tail, since
-		// macOS's sleep has no "infinity").
+		// macOS's sleep has no "infinity"). Remove it once Aspire lets a
+		// container reference the dashboard.
 		dashboardAPI = m.executable("dashboard-api", "tail", m.repoRoot, "-f", "/dev/null").
 			WithHttpEndpoint(aspire.HttpEndpointTargetPort(port), aspire.HttpEndpointName("http")).
 			GetEndpoint("http")

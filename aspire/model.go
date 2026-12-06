@@ -240,9 +240,10 @@ func (m *model) dockerfile(name, context, dockerfile string) aspire.ContainerRes
 // containerArgs sets a container's arguments, some of which may be
 // parameters or reference expressions.
 //
-// TODO(go-apphost/string-args): WithArgs takes []string in the Go SDK, where C#
-// takes object[] (strings, parameters and expressions). Mixed arguments go
-// through WithArgsCallback.
+// WithArgs takes []string in the Go SDK by design: the object[] overload C#
+// uses for strings, parameters and expressions is not exported to polyglot
+// AppHosts (object[] is not ATS-compatible). Mixed arguments go through
+// WithArgsCallback, with the same result as C#.
 func (m *model) containerArgs(c aspire.ContainerResource, args ...any) aspire.ContainerResource {
 	if plain, ok := allStrings(args); ok {
 		return c.WithArgs(plain)
