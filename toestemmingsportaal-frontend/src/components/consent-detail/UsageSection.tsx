@@ -155,10 +155,10 @@ function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
 }
 
 // What the citizen needs to know about the source's activity: its name, doel,
-// grondslag, Verantwoordelijke and whom and which data it concerns. The
-// recipients are left out, as the line above already names who received the
-// data, and so are the version and URI, an identifier rather than a link. The
-// developer portal shows every field.
+// grondslag and whom and which data it concerns. The Verantwoordelijke is left
+// out, as it is the heading above, and so are the recipients, as the line above
+// already names who received the data, and the version and URI, an identifier
+// rather than a link. The developer portal shows every field.
 function ActivityDetails({ activity }: { activity: UseActivity }) {
   const described = Boolean(activity.name)
   return (
@@ -170,7 +170,6 @@ function ActivityDetails({ activity }: { activity: UseActivity }) {
         <dl className="usage-activity-fields">
           <Field label="Doel" value={activity.doel} />
           <GrondslagField soort={activity.grondslag_soort} toelichting={activity.grondslag} />
-          <Field label="Verantwoordelijke" value={activity.verantwoordelijke} />
           <ListField label="Over wie" values={activity.categorieen_betrokkenen} />
           <ListField label="Welke gegevens" values={activity.categorieen_persoonsgegevens} />
         </dl>
