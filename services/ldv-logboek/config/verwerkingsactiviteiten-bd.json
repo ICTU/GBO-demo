@@ -78,19 +78,16 @@
       "id": "bd-levering-onder-toestemming",
       "version": "v1",
       "name": "Verstrekken van gegevens onder toestemming",
-      "doel": "Gegevens verstrekken aan de dienstverlener aan wie de betrokkene toestemming gaf, voor het doel uit die toestemming, en die verstrekking vastleggen, zodat de betrokkene in MijnOverheid kan zien wanneer en waarvoor de toestemming is gebruikt.",
+      "doel": "Gegevens verstrekken aan de dienstverlener aan wie de betrokkene toestemming gaf, voor het doel van die toestemming.",
       "grondslag": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister.",
       "categorieen_betrokkenen": [
         "Betrokkenen met een toestemming voor deze bron"
       ],
       "categorieen_persoonsgegevens": [
-        "Inkomensgegevens uit de inkomstenbelasting waarvoor de betrokkene toestemming gaf",
-        "Logboek-pseudoniem van de betrokkene",
-        "Tijdstip van de levering"
+        "Inkomensgegevens uit de inkomstenbelasting waarvoor de betrokkene toestemming gaf"
       ],
       "ontvangers": [
-        "De dienstverlener aan wie de betrokkene toestemming gaf",
-        "Het toestemmingsregister (GBO), via de leesfunctie van dit logboek"
+        "De dienstverlener aan wie de betrokkene toestemming gaf"
       ]
     }
   ]
