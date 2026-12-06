@@ -403,7 +403,7 @@ a:focus-visible, button:focus-visible, input:focus-visible {
 .usage-org-role { font-weight: 400; font-size: 13px; color: var(--mute); }
 .usage-activities { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
 .usage-activity { padding-left: 12px; border-left: 1px solid var(--rule); }
-.usage-activity-name { font-weight: 700; color: var(--ink-900); }
+.usage-activity-toggle { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 700; text-align: left; }
 .usage-activity-fields {
   display: grid;
   grid-template-columns: max-content 1fr;

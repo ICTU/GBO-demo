@@ -134,15 +134,19 @@ function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
                 </dl>
               </section>
             )}
-            {groups.map((group) => (
+            {groups.map((group, groupIndex) => (
               <section key={group.organisation} className="usage-org">
                 <h4 className="usage-org-name">
                   {group.organisation}
                   <span className="usage-org-role">bron</span>
                 </h4>
                 <ul className="usage-activities">
-                  {group.activities.map((activity) => (
-                    <ActivityDetails key={activity.uri} activity={activity} />
+                  {group.activities.map((activity, index) => (
+                    <ActivityDetails
+                      key={activity.uri}
+                      activity={activity}
+                      initiallyOpen={groupIndex === 0 && index === 0}
+                    />
                   ))}
                 </ul>
               </section>
@@ -159,21 +163,42 @@ function UsageItem({ use, purpose }: { use: ConsentUse; purpose: string }) {
 // out, as it is the heading above, and so are the recipients, as the line above
 // already names who received the data, and the version and URI, an identifier
 // rather than a link. The developer portal shows every field.
-function ActivityDetails({ activity }: { activity: UseActivity }) {
+//
+// Each activity is titled "Activiteit" and folds open on its own. Only the
+// first activity of the use starts open. The consent register lists the
+// source's delivery activity first, as it answers why the data was shared;
+// today it is the only one.
+function ActivityDetails({ activity, initiallyOpen }: { activity: UseActivity; initiallyOpen: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen)
   const described = Boolean(activity.name)
   return (
     <li className="usage-activity">
-      <div className="usage-activity-name">
-        {described ? activity.name : 'Beschrijving van deze verwerking niet beschikbaar'}
-      </div>
-      {described && (
-        <dl className="usage-activity-fields">
-          <Field label="Doel" value={activity.doel} />
-          <Field label="Grondslag" value={activity.grondslag} />
-          <ListField label="Over wie" values={activity.categorieen_betrokkenen} />
-          <ListField label="Welke gegevens" values={activity.categorieen_persoonsgegevens} />
-        </dl>
-      )}
+      <dl className="usage-activity-fields">
+        <dt>Activiteit</dt>
+        <dd>
+          {described ? (
+            <button
+              type="button"
+              className="btn-link-inline usage-activity-toggle"
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+            >
+              <Chevron open={open} />
+              {activity.name}
+            </button>
+          ) : (
+            'Beschrijving van deze verwerking niet beschikbaar'
+          )}
+        </dd>
+        {described && open && (
+          <>
+            <Field label="Doel" value={activity.doel} />
+            <Field label="Grondslag" value={activity.grondslag} />
+            <ListField label="Over wie" values={activity.categorieen_betrokkenen} />
+            <ListField label="Welke gegevens" values={activity.categorieen_persoonsgegevens} />
+          </>
+        )}
+      </dl>
     </li>
   )
 }
