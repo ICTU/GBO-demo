@@ -41,7 +41,7 @@ export default function MijnToestemmingenOverview() {
       activeNav="toestemmingen"
       breadcrumb={[
         { label: 'Home', href: '#' },
-        { label: 'Toestemmingen', href: '#' },
+        { label: 'Toestemmingen', href: '/mijnoverheid/toestemmingen' },
         { label: 'Overzicht' },
       ]}
     >
