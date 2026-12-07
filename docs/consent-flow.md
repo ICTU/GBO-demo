@@ -355,6 +355,18 @@ ervan uit dat het mag; de BSNk-mock transformeert altijd.
 Intrekken werkt al bij de eerstvolgende vraag, omdat de PDP de status bij elke
 vraag ophaalt; die controle blijft ook met korte tokens nodig.
 
+Demo shortcut: een refresh laat BSNk transformeren voor de bronnen die nu in
+`CONSENT_SOURCES` staan, niet voor de bronnen van de toestemming. Komt er na een
+toestemming een bron bij, dan krijgt die bij de volgende refresh een waarde
+zonder dat de burger daarvoor toestemming gaf. Dat sluiten
+[BSNK-04](https://ictu.github.io/GBO-TO/main/requirements/pseudonymization/#bsnk-04)
+en [F-78](https://ictu.github.io/GBO-TO/main/traceability/findings/#f-78) uit:
+een extra bron vraagt een nieuwe toestemming. In de demo staat er standaard één
+bron in `CONSENT_SOURCES`, dus dit speelt alleen als iemand die lijst uitbreidt
+terwijl een toestemming loopt. Een echte uitrol transformeert alleen voor de
+bronnen van de toestemming, bijvoorbeeld uit de dienstencatalogus
+([#382](https://github.com/ICTU/GBO-demo/issues/382)).
+
 Demo shortcuts: beide endpoints van het register zijn, net als `POST /consents`,
 zonder authenticatie bereikbaar op het `backend`-netwerk; een echte uitrol
 beperkt ze tot de portal-backend. De binding van het refresh token aan de client

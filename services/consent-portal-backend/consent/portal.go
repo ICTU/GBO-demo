@@ -20,8 +20,12 @@ type Portal struct {
 	Watch       Observer // process-lifetime watchers; nil is fine
 	Logbook     Logbook  // Logboek Dataverwerkingen; nil means not in an LDV chain
 	// Sources are the parties a consent's token carries encrypted values for.
-	// BSNk makes those values when consent is given, and again at each
-	// refresh of the consent's proof.
+	// BSNk makes those values only while the citizen is present, so every
+	// source that will answer must be known here, when consent is given. A
+	// refresh of the consent's proof has BSNk make them again, for the
+	// sources configured at that moment. Demo shortcut: a source added after
+	// the consent then gets a value without the citizen; a real deployment
+	// transforms only for the sources of the consent.
 	Sources []Party
 	// AuthorisationListMaxAge is how long the portal uses its copy of BSNk's
 	// BSN authorisation list before reading it again. Zero reads it for every
