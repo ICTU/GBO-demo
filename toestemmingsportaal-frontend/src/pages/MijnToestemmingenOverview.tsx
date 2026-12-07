@@ -39,6 +39,7 @@ export default function MijnToestemmingenOverview() {
   return (
     <MijnOverheidLayout
       activeNav="toestemmingen"
+      sidebarLinks
       breadcrumb={[
         { label: 'Home', href: '#' },
         { label: 'Toestemmingen', href: '/mijnoverheid/toestemmingen' },

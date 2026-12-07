@@ -89,7 +89,9 @@ const I = {
 }
 
 // Only the Toestemmingen section exists in this demo; the other items are
-// decoration and stay inert.
+// decoration and stay inert. Even that item only links when a page opts in
+// with `sidebarLinks`: the consent-request flow (and above all its error
+// page) must not offer a way out to the overview.
 const NAV_ITEMS: { key: NavKey; label: string; icon: ReactNode; to?: string }[] = [
   { key: 'home', label: 'Home', icon: I.home },
   { key: 'berichtenbox', label: 'Berichtenbox', icon: I.mail },
@@ -108,10 +110,17 @@ const NAV_ITEMS: { key: NavKey; label: string; icon: ReactNode; to?: string }[] 
 type Props = {
   activeNav: NavKey
   breadcrumb: { label: string; href?: string }[]
+  /** Let the sidebar's Toestemmingen item link to the overview. Off by default. */
+  sidebarLinks?: boolean
   children: ReactNode
 }
 
-export default function MijnOverheidLayout({ activeNav, breadcrumb, children }: Props) {
+export default function MijnOverheidLayout({
+  activeNav,
+  breadcrumb,
+  sidebarLinks = false,
+  children,
+}: Props) {
   return (
     <div className="mo-shell">
       <header className="mo-topbar">
@@ -132,7 +141,7 @@ export default function MijnOverheidLayout({ activeNav, breadcrumb, children }: 
                   <span>{item.label}</span>
                 </>
               )
-              return item.to ? (
+              return sidebarLinks && item.to ? (
                 <Link key={item.key} to={item.to} className={className}>
                   {content}
                 </Link>

@@ -1330,8 +1330,10 @@ and this project adheres to
   consent's detail page the breadcrumb link and the sidebar item did nothing:
   the layout cancelled every click on them. Both now navigate to
   `/mijnoverheid/toestemmingen` within the app, and so does "← Terug naar
-  overzicht" (it reloaded the whole page). The other sidebar items stay inert,
-  since the demo has no pages behind them.
+  overzicht" (it reloaded the whole page). Only the consent-management pages
+  enable the sidebar link; the consent-request flow, and its error page above
+  all, still offer no way out to the overview. The other sidebar items stay
+  inert, since the demo has no pages behind them.
 - **An expired or revoked consent can no longer be revoked** (#600). The detail
   page only offered "Toestemming intrekken" for an active consent, but a revoke
   request sent directly set an expired consent to `REVOKED` and the register
