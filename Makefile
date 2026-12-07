@@ -1,4 +1,4 @@
-.PHONY: up down logs clean require-ftv-postgres demo-manager manager-seed fsc-local-env fsc-ca fsc-up fsc-networks fsc-all-up fsc-certs fsc-down fsc-test fsc-clean \
+.PHONY: up down logs clean require-ftv-postgres demo-manager manager-seed fsc-local-env fsc-ca fsc-up fsc-networks check-fsc-isolation fsc-all-up fsc-certs fsc-down fsc-test fsc-clean \
         fsc-seed-bri fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-ldv-lezen fsc-seed-lvg fsc-seed-int fsc-seed-asip fsc-seed-brp fsc-seed-rvig-source fsc-seed-metadata fsc-pdp-cert pdp-up \
         eudi-images asi-wallet-verifier-image source-metadata-up \
         require-development-cas create-development-registrar-root provision-wallet-registration provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-wallet-verifier provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
@@ -69,18 +69,19 @@ publish-trust-lists:
 # per-worktree fsc-infra side by side with another checkout's.
 FSC_PROJECT_NAME ?= fsc-infra
 FSC_INFRA_NETWORK ?= $(FSC_PROJECT_NAME)_default
-# The network between the Inways of the sources and the sidecars behind them,
-# owned by the same fsc-infra instance.
-FSC_SOURCE_GATEWAY_NETWORK ?= $(FSC_PROJECT_NAME)_source-gateways
+# The networks between each Inway and what it publishes, and between the
+# source Outways and the sidecars that call them, owned by the same fsc-infra
+# instance as <FSC_PROJECT_NAME>_<key> (#700, docs/fsc-service-isolation.md).
+FSC_SERVICE_NETWORKS := bd-inway-services brp-inway-services cr-inway-services bd-outway-clients brp-outway-clients
 FSC_COMPOSE = docker compose -p $(FSC_PROJECT_NAME) -f fsc-infra/docker-compose.yml
 
-# The base stack joins both networks above as external networks, so Compose
+# The base stack joins the networks above as external networks, so Compose
 # refuses to start it while they are missing, as after `make demo-down`.
 # Targets that start the base stack without the FSC stack create them here,
 # labelled as the fsc-infra project's own, so that a later fsc-infra `up`
 # uses them and `make demo-down` removes them.
 fsc-networks:
-	@for pair in default=$(FSC_INFRA_NETWORK) source-gateways=$(FSC_SOURCE_GATEWAY_NETWORK); do \
+	@for pair in default=$(FSC_INFRA_NETWORK) $(foreach n,$(FSC_SERVICE_NETWORKS),$(n)=$(FSC_PROJECT_NAME)_$(n)); do \
 	  key="$${pair%%=*}"; name="$${pair#*=}"; \
 	  docker network inspect "$$name" >/dev/null 2>&1 || \
 	    docker network create \
@@ -174,6 +175,11 @@ fsc-peers:
 
 fsc-peers-check:
 	@./scripts/check-fsc-peers.sh
+
+# On a running stack: every FSC listener answers only on the network of the
+# Inway that publishes it (#700, docs/fsc-service-isolation.md).
+check-fsc-isolation:
+	./scripts/check-fsc-isolation.sh
 
 # Structural check of the AGENTS.md files; see docs/intent-layer.md.
 # CI runs the same script.
@@ -658,7 +664,7 @@ fsc-pdp-cert:
 # starts *after* fsc-infra; this pulls it forward. The PDP loads its policies
 # before it serves and reads the onboarding register live, so once --wait
 # sees it healthy it decides on contracts.
-pdp-up: policy-check require-ftv-postgres fsc-pdp-cert
+pdp-up: policy-check require-ftv-postgres fsc-networks fsc-pdp-cert
 	docker compose up --build -d --wait --force-recreate openftv-pdp
 
 fsc-all-up: fsc-certs fsc-pdp-cert
@@ -734,7 +740,7 @@ fsc-seed-consent-status: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=consent-status \
-		-e SERVICE_ENDPOINT_URL=http://consent-register:4012 \
+		-e SERVICE_ENDPOINT_URL=http://consent-register.cr-inway:4012 \
 		-e SERVICE_INWAY_ADDRESS=https://cr-inway:443 \
 		-e PROVIDER_PEER_ID=99999999900000000700 \
 		-e PROVIDER_CONTROLLER_URL=https://cr-controller:9444 \
@@ -782,7 +788,7 @@ fsc-seed-consent-authorization: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=consent-authorization \
-		-e SERVICE_ENDPOINT_URL=http://consent-portal-backend:4013 \
+		-e SERVICE_ENDPOINT_URL=http://consent-portal-backend.cr-inway:4013 \
 		-e SERVICE_INWAY_ADDRESS=https://cr-inway:443 \
 		-e PROVIDER_PEER_ID=99999999900000000700 \
 		-e PROVIDER_CONTROLLER_URL=https://cr-controller:9444 \
@@ -803,7 +809,7 @@ fsc-seed-consent-authorization: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=consent-authorization \
-		-e SERVICE_ENDPOINT_URL=http://consent-portal-backend:4013 \
+		-e SERVICE_ENDPOINT_URL=http://consent-portal-backend.cr-inway:4013 \
 		-e SERVICE_INWAY_ADDRESS=https://cr-inway:443 \
 		-e PROVIDER_PEER_ID=99999999900000000700 \
 		-e PROVIDER_CONTROLLER_URL=https://cr-controller:9444 \
@@ -842,7 +848,7 @@ fsc-seed-lvg: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=lvg \
-		-e SERVICE_ENDPOINT_URL=http://lvg-sidecar:4011 \
+		-e SERVICE_ENDPOINT_URL=http://lvg-sidecar.bd-inway:4011 \
 		-e CONSUMER_PEER_ID=99999999900000001000 \
 		-e CONSUMER_MANAGER_URL=https://ir-manager:9443 \
 		-e CONSUMER_INTERNAL_DIR=/work/orgs/installatieregister/pki/internal \
@@ -879,7 +885,7 @@ fsc-seed-asip: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=brp \
-		-e SERVICE_ENDPOINT_URL=http://brp-sidecar:4011 \
+		-e SERVICE_ENDPOINT_URL=http://brp-sidecar.bd-inway:4011 \
 		-e CONSUMER_PEER_ID=99999999900000001200 \
 		-e CONSUMER_MANAGER_URL=https://asip-manager:9443 \
 		-e CONSUMER_INTERNAL_DIR=/work/orgs/asip/pki/internal \
@@ -899,7 +905,7 @@ fsc-seed-brp: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=brp \
-		-e SERVICE_ENDPOINT_URL=http://brp-sidecar:4011 \
+		-e SERVICE_ENDPOINT_URL=http://brp-sidecar.brp-inway:4011 \
 		-e SERVICE_INWAY_ADDRESS=https://brp-inway:443 \
 		-e PROVIDER_PEER_ID=99999999900000000400 \
 		-e PROVIDER_CONTROLLER_URL=https://brp-controller:9444 \
@@ -919,7 +925,7 @@ fsc-seed-rvig-source: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=brp \
-		-e SERVICE_ENDPOINT_URL=http://brp-sidecar:4011 \
+		-e SERVICE_ENDPOINT_URL=http://brp-sidecar.bd-inway:4011 \
 		-e CREATE_GRANT_LINK=false \
 		-v $(PWD)/fsc-infra:/work:ro \
 		-w /work \
@@ -937,7 +943,7 @@ fsc-seed-metadata: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=gbo-metadata-bd \
-		-e SERVICE_ENDPOINT_URL=http://graphql-server:4000 \
+		-e SERVICE_ENDPOINT_URL=http://graphql-server.bd-inway:4100 \
 		-e CREATE_GRANT_LINK=false \
 		-v $(PWD)/fsc-infra:/work:ro \
 		-w /work \
@@ -947,7 +953,7 @@ fsc-seed-metadata: fsc-local-env
 		--network $(FSC_INFRA_NETWORK) \
 		--env-file fsc-infra/.env \
 		-e SERVICE_NAME=gbo-metadata-rvig \
-		-e SERVICE_ENDPOINT_URL=http://brp-graphql-server:4001 \
+		-e SERVICE_ENDPOINT_URL=http://brp-graphql-server.bd-inway:4101 \
 		-e CREATE_GRANT_LINK=false \
 		-v $(PWD)/fsc-infra:/work:ro \
 		-w /work \

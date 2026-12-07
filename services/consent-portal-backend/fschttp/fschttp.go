@@ -7,13 +7,10 @@
 // The provider is the peer in the Fsc-Authorization token the Inway
 // forwards, never a field of the request. This listener trusts that header
 // without verifying the token, so it must be reachable only through the
-// Inway. Demo shortcut: it listens on all interfaces of a container that is
-// on both the fsc-infra and the backend compose network, so anything on
-// those networks, the service provider backends included, can call it
-// directly and claim any peer. A network of its own is not enough while one
-// process listens on every interface: a real deployment binds this listener
-// to an address only the Inway can reach, runs it as a separate process, or
-// verifies the token's signature (or authenticates the Inway with mTLS).
+// Inway: in compose it binds to FSC_LISTEN_HOST, this container's address on
+// the network it shares only with cr-inway, and the service provider
+// backends on backend cannot call it directly and claim another peer (#700,
+// docs/fsc-service-isolation.md).
 package fschttp
 
 import (

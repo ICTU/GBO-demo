@@ -681,6 +681,24 @@ and this project adheres to
 
 ### Changed
 
+- **FSC services are reachable only through their Inway** (#700). Each Inway
+  that publishes services has a network of its own with them
+  (`bd-inway-services`, `brp-inway-services`, `cr-inway-services`), and each
+  source Outway has one with the sidecars that call it (`bd-outway-clients`,
+  `brp-outway-clients`). The shared `source-gateways` network is gone. Every FSC
+  listener binds to `FSC_LISTEN_HOST`, its alias on its Inway's network, so the
+  other networks of its container no longer reach it: the consent register's
+  status listener, the consent portal's `consent-authorization` listener, both
+  listeners of the data usage index, the three sidecars and the read API of the
+  delivery logbooks. The graphql-servers publish their metadata on a listener of
+  their own (`FSC_METADATA_PORT`, 4100 and 4101) that serves only
+  `/.well-known/gbo`; their API port is no longer an FSC endpoint, and they and
+  `lvg-graphql-server` left `fsc-infra`. The service endpoint URLs in the seeds
+  name these aliases. `make check-fsc-isolation` probes every listener from each
+  network its container is on. A worktree without make sets `FSC_PROJECT_NAME`
+  in `.env` instead of `FSC_SOURCE_GATEWAY_NETWORK`. See
+  `docs/fsc-service-isolation.md`.
+
 - **Consent requires the citizen to confirm having read the information**
   (#598). The consent screen of the toestemmingsportaal has a checkbox "Ik heb
   gelezen wie mijn gegevens opvraagt, met welk doel, welke gegevens dat zijn en

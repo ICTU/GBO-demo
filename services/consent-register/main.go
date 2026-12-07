@@ -7,6 +7,7 @@ import (
 	"fmt"
 	ldv "gbo-demo/ldv-client"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -85,6 +86,11 @@ type config struct {
 	// StatusPort is the listener published as an FSC service; it serves
 	// only the status lookup (status.go).
 	StatusPort string
+	// FSCListenHost is the host the status listener binds to. Empty: every
+	// interface. In compose it names this container on the network it shares
+	// only with cr-inway, so nothing but the Inway reaches the listener
+	// (#700, docs/fsc-service-isolation.md).
+	FSCListenHost string
 	// Store is storeMemory or storePostgres.
 	Store          string
 	DatabaseURL    string
@@ -116,6 +122,7 @@ func loadConfig() (config, error) {
 	cfg := config{
 		Port:           getEnv("PORT", "4002"),
 		StatusPort:     getEnv("STATUS_PORT", "4012"),
+		FSCListenHost:  os.Getenv("FSC_LISTEN_HOST"),
 		Store:          os.Getenv("CONSENT_STORE"),
 		DatabaseURL:    os.Getenv("DATABASE_URL"),
 		SigningKeyPath: os.Getenv("CONSENT_SIGNING_KEY_PATH"),
@@ -771,7 +778,7 @@ func main() {
 			ReadHeaderTimeout: readHeaderTimeout,
 		},
 		&http.Server{
-			Addr:              ":" + cfg.StatusPort,
+			Addr:              net.JoinHostPort(cfg.FSCListenHost, cfg.StatusPort),
 			Handler:           otelhttp.NewHandler(withAccessLog(newStatusMux(store, logbook)), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 			ReadHeaderTimeout: readHeaderTimeout,
 		},

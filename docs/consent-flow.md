@@ -360,10 +360,11 @@ pseudoniem: een vraag naar haar identiteit faalt bij de sidecar. Een aanvraag
 zonder consent-token (de EUDI-route) gaat ongewijzigd door.
 
 Dat de vervanging pas na de beslissing komt, hangt eraan dat alleen de Inway de
-sidecar kan bereiken. In de demo zit de sidecar daarom alleen op een netwerk met
-de Inways van de bronnen (`source-gateways`) en op een netwerk met wat de bron
-bedient (`sources`), en publiceert hij geen poort. Een afnemer die de sidecar
-rechtstreeks zou bereiken, sloeg de PDP over.
+sidecar kan bereiken. In de demo luistert de sidecar daarom alleen op zijn adres
+in het netwerk dat hij deelt met de Inway die hem publiceert
+(`bd-inway-services`), en publiceert hij geen poort. Een afnemer die de sidecar
+rechtstreeks zou bereiken, sloeg de PDP over. Zie
+[`fsc-service-isolation.md`](fsc-service-isolation.md).
 
 Ontbrekende, ongeldige of niet-beschikbare context faalt gesloten met een
 gerichte reden, zoals `CONSENT_SIGNATURE_INVALID`, `CONSENT_TOKEN_EXPIRED`,

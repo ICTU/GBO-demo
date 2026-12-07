@@ -43,3 +43,16 @@ func (p *sourceMetadataPublisher) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(p.payload)
 }
+
+// newMetadataMux serves the source-metadata document and the health check
+// and nothing else: the listener behind the FSC metadata service, apart from
+// the source's own API (#700).
+func newMetadataMux(publisher http.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/.well-known/gbo", publisher)
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	return mux
+}

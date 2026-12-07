@@ -13,8 +13,9 @@ what to log, through [`../ldv-client`](../ldv-client/AGENTS.md).
   (`LDV_NEXT_LOGBOOK_IDS`) and the key in `dev-portal-backend`'s `LDV_LOGBOOKS`.
   Nothing checks this.
 - The FSC read listener (`NewFSCReadHandler`) has no auth of its own: only the
-  Inway may reach it, and its body check mirrors the PDP rule `LDV_READ_FSC` in
-  `policies/authz.rego`. Change both together.
+  Inway may reach it (it binds to `FSC_LISTEN_HOST`, see
+  `docs/fsc-service-isolation.md`), and its body check mirrors the PDP rule
+  `LDV_READ_FSC` in `policies/authz.rego`. Change both together.
 - A register belongs to a Verantwoordelijke, not to a logbook: the delivery
   logbooks (`logboek-levering-*`) load their source's whole register, so they
   accept any of its activities, not only the delivery activity.
