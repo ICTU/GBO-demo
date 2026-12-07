@@ -67,9 +67,9 @@ type config struct {
 	// LdvLogbooks are the Logboek Dataverwerkingen the chain view queries —
 	// one per Verantwoordelijke, because that is where LDV puts them.
 	LdvLogbooks []ldvLogbook
-	// ActivityRegistersDir holds the register files, one per organisation,
-	// that describe the activity URIs in the chain view.
-	ActivityRegistersDir string
+	// ActivityRegisterPath is the register file that describes the activity
+	// URIs in the chain view.
+	ActivityRegisterPath string
 	LdvReadToken         string
 	// ADLDatabaseURL reaches the Authorization Decision Log with a
 	// SELECT-only role. Empty leaves the portal without its audit view.
@@ -164,7 +164,7 @@ func loadConfig() config {
 		FscGroupID:           getEnv("FSC_GROUP_ID", "fsc-demo"),
 		FscTxlogPeers:        peers,
 		LdvLogbooks:          parseLdvLogbooks(os.Getenv("LDV_LOGBOOKS")),
-		ActivityRegistersDir: os.Getenv("LDV_ACTIVITY_REGISTERS_DIR"),
+		ActivityRegisterPath: os.Getenv("LDV_ACTIVITY_REGISTER_PATH"),
 		LdvReadToken:         os.Getenv("LDV_READ_TOKEN"),
 		ADLDatabaseURL:       os.Getenv("ADL_DATABASE_URL"),
 		QtspURL:              strings.TrimRight(os.Getenv("QTSP_URL"), "/"),

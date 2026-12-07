@@ -12,21 +12,22 @@ import (
 )
 
 // The chain view describes every activity its records name, by the full
-// URI, and leaves out what no register file describes.
+// URI, and leaves out what the register does not describe.
 func TestLdvChainDescribesTheActivitiesOfItsRecords(t *testing.T) {
 	const (
-		known   = "https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1"
-		unknown = "https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/weg/v1"
+		known   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1"
+		unknown = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/weg/v1"
 	)
 	dir := t.TempDir()
-	register := `{"verantwoordelijke":"Hypotheek-BV","base_uri":"https://logboek.hypotheek-bv.test/verwerkingsactiviteiten",
-		"verwerkingsactiviteiten":[{"activiteitcode":"hbv-inkomensgegevens-opvragen","versie":"v1","naam":"Opvragen","doel":"doel","grondslag":{"soort":"toestemming"}}]}`
-	if err := os.WriteFile(filepath.Join(dir, "hypotheek-bv.json"), []byte(register), 0o600); err != nil {
+	register := `{"base_uri":"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten",
+		"verwerkingsactiviteiten":[{"verantwoordelijke":"Hypotheek-BV","activiteitcode":"hbv-inkomensgegevens-opvragen","versie":"v1","naam":"Opvragen","doel":"doel","grondslag":{"soort":"toestemming"}}]}`
+	path := filepath.Join(dir, "verwerkingsactiviteiten.json")
+	if err := os.WriteFile(path, []byte(register), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	index, errs := activities.Load(dir)
-	if len(errs) != 0 {
-		t.Fatal(errs)
+	index, err := activities.Load(path)
+	if err != nil {
+		t.Fatal(err)
 	}
 	activity := func(uri string) map[string]any {
 		return map[string]any{"dpl": map[string]any{"core": map[string]any{"processingActivityId": uri}}}
@@ -60,7 +61,7 @@ func TestLdvChainDescribesTheActivitiesOfItsRecords(t *testing.T) {
 	}
 }
 
-// Without register files the view describes nothing: it shows URIs alone.
+// Without the register the view describes nothing: it shows URIs alone.
 func TestWithoutRegistersNoActivityIsDescribed(t *testing.T) {
 	if described := describeAll(nil, []string{"https://x.test/verwerkingsactiviteiten/y/v1"}); len(described) != 0 {
 		t.Fatalf("described = %v", described)

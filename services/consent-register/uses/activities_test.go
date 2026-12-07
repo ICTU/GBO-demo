@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const deliveryURI = "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1"
+const deliveryURI = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1"
 
 type fakeActivities map[string]Activity
 

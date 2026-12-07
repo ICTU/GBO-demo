@@ -12,22 +12,26 @@ import (
 	"strings"
 )
 
-// A Register is this logbook's copy of its Verantwoordelijke's Register van
-// Verwerkingsactiviteiten. LDV requires every record to name the
-// verwerkingsactiviteit it belongs to, by a reference a reader can resolve;
-// the logbook validates every write against this copy, so a record can
-// never reference an entry that is not there.
+// A Register is this logbook's view of the Register van
+// Verwerkingsactiviteiten: the activities of its own Verantwoordelijke. LDV
+// requires every record to name the verwerkingsactiviteit it belongs to, by a
+// reference a reader can resolve; the logbook validates every write against
+// this view, so a record can never reference an entry that is not there, nor
+// one of another organisation.
 //
-// The copy is a read-only file, one per organisation (REGISTER_PATH, from
-// config/). The consent register and the developer portal read the same
-// files to describe an activity to a reader.
+// The register is one read-only file for the whole chain (REGISTER_PATH,
+// registers/verwerkingsactiviteiten.json in the repository). Each activity
+// names its Verantwoordelijke; a logbook takes the ones of its own
+// (REGISTER_VERANTWOORDELIJKE). The consent register and the developer portal
+// read the same file to describe an activity to a reader.
+//
+// Demo shortcut: one fictitious central register stands in for the register
+// each Verantwoordelijke publishes itself.
 type Register struct {
-	// Organisatie is the organisation's key: the file's name.
-	Organisatie string `json:"organisatie"`
-	// Verantwoordelijke is the organisation this register (and the logbook
-	// serving it) belongs to.
-	Verantwoordelijke string `json:"verantwoordelijke"`
-	// BaseURI is where this register's entries live. Every activity's URI is
+	// Verantwoordelijke is the organisation this logbook belongs to. The
+	// document has none at the top; Load sets it.
+	Verantwoordelijke string `json:"-"`
+	// BaseURI is where the register's entries live. Every activity's URI is
 	// this plus /<activiteitcode>/<versie>, and that URI is what a record
 	// carries: dpl.core.processing_activity_id is a URI (§3.2.2.9).
 	BaseURI string `json:"base_uri"`
@@ -56,11 +60,13 @@ var GrondslagSoorten = []string{
 // Activity is one verwerkingsactiviteit. The logbook enforces only that a
 // record's reference resolves; the other fields describe it to a reader.
 type Activity struct {
-	ID        string    `json:"activiteitcode"`
-	Version   string    `json:"versie"`
-	Name      string    `json:"naam"`
-	Doel      string    `json:"doel"`
-	Grondslag Grondslag `json:"grondslag"`
+	// Verantwoordelijke is the organisation responsible for the activity.
+	Verantwoordelijke string    `json:"verantwoordelijke"`
+	ID                string    `json:"activiteitcode"`
+	Version           string    `json:"versie"`
+	Name              string    `json:"naam"`
+	Doel              string    `json:"doel"`
+	Grondslag         Grondslag `json:"grondslag"`
 	// ScopeID links the activity back to the dienstencatalogus scope it was
 	// derived from, where there is one (`bd:ib:2025`).
 	ScopeID                    string   `json:"scope_id,omitempty"`
@@ -84,44 +90,51 @@ var (
 	versionPattern    = regexp.MustCompile(`^v[0-9]+$`)
 )
 
-// ParseRegister reads a register document and indexes it. It fails on an
-// empty or inconsistent document: a logbook does not start with a register
-// that would reject writes it should accept.
-func ParseRegister(payload []byte) (*Register, error) {
+// ParseRegister reads a register document, checks all of it and keeps the
+// activities of one Verantwoordelijke. It fails on an empty or inconsistent
+// document, and when the Verantwoordelijke has no activities in it: a logbook
+// does not start with a register that would reject writes it should accept.
+func ParseRegister(payload []byte, verantwoordelijke string) (*Register, error) {
 	var register Register
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&register); err != nil {
 		return nil, fmt.Errorf("parse verwerkingsactiviteiten register: %w", err)
 	}
-	if err := register.index(); err != nil {
+	if err := register.check(); err != nil {
+		return nil, err
+	}
+	if err := register.selectOwn(verantwoordelijke); err != nil {
 		return nil, err
 	}
 	return &register, nil
 }
 
-// LoadRegister reads a register document from a file.
-func LoadRegister(path string) (*Register, error) {
+// LoadRegister reads a register document from a file and keeps the
+// activities of one Verantwoordelijke.
+func LoadRegister(path, verantwoordelijke string) (*Register, error) {
 	payload, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read verwerkingsactiviteiten register: %w", err)
 	}
-	return ParseRegister(payload)
+	return ParseRegister(payload, verantwoordelijke)
 }
 
-func (r *Register) index() error {
-	if strings.TrimSpace(r.Verantwoordelijke) == "" {
-		return fmt.Errorf("register has no verantwoordelijke")
-	}
+// check validates the whole document, every organisation's activities
+// included: one bad entry anywhere is a register no logbook starts on.
+func (r *Register) check() error {
 	base, err := url.Parse(strings.TrimSpace(r.BaseURI))
 	if err != nil || !base.IsAbs() || base.Host == "" {
-		return fmt.Errorf("register %q needs an absolute base_uri, got %q", r.Verantwoordelijke, r.BaseURI)
+		return fmt.Errorf("register needs an absolute base_uri, got %q", r.BaseURI)
 	}
 	if len(r.Activities) == 0 {
-		return fmt.Errorf("register %q has no verwerkingsactiviteiten", r.Verantwoordelijke)
+		return fmt.Errorf("register has no verwerkingsactiviteiten")
 	}
-	r.byURI = make(map[string]Activity, len(r.Activities))
+	seen := make(map[string]bool, len(r.Activities))
 	for _, activity := range r.Activities {
+		if strings.TrimSpace(activity.Verantwoordelijke) == "" {
+			return fmt.Errorf("verwerkingsactiviteit %q has no verantwoordelijke", activity.ID)
+		}
 		if !identifierPattern.MatchString(activity.ID) || !versionPattern.MatchString(activity.Version) {
 			return fmt.Errorf("verwerkingsactiviteit %q/%q: activiteitcode must be kebab-case and versie must look like 'v1'", activity.ID, activity.Version)
 		}
@@ -132,11 +145,34 @@ func (r *Register) index() error {
 			return fmt.Errorf("verwerkingsactiviteit %q: grondslag.soort %q is not an AVG article 6(1) ground", activity.ID, activity.Grondslag.Soort)
 		}
 		uri := activity.URI(r.BaseURI)
-		if _, duplicate := r.byURI[uri]; duplicate {
+		if seen[uri] {
 			return fmt.Errorf("verwerkingsactiviteit %q is declared twice", uri)
 		}
-		r.byURI[uri] = activity
+		seen[uri] = true
 	}
+	return nil
+}
+
+// selectOwn keeps the activities of one Verantwoordelijke and indexes them.
+func (r *Register) selectOwn(verantwoordelijke string) error {
+	verantwoordelijke = strings.TrimSpace(verantwoordelijke)
+	if verantwoordelijke == "" {
+		return fmt.Errorf("no verantwoordelijke given: a logbook belongs to one organisation")
+	}
+	r.Verantwoordelijke = verantwoordelijke
+	own := make([]Activity, 0, len(r.Activities))
+	r.byURI = make(map[string]Activity)
+	for _, activity := range r.Activities {
+		if activity.Verantwoordelijke != verantwoordelijke {
+			continue
+		}
+		own = append(own, activity)
+		r.byURI[activity.URI(r.BaseURI)] = activity
+	}
+	if len(own) == 0 {
+		return fmt.Errorf("register has no verwerkingsactiviteiten for verantwoordelijke %q", verantwoordelijke)
+	}
+	r.Activities = own
 	return nil
 }
 

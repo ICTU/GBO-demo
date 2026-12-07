@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -36,8 +35,11 @@ type config struct {
 	Port         string
 	DatabasePath string
 	RegisterPath string
-	WriteToken   string
-	ReadToken    string
+	// Verantwoordelijke is the organisation this logbook belongs to: the
+	// register's activities it accepts are those with this verantwoordelijke.
+	Verantwoordelijke string
+	WriteToken        string
+	ReadToken         string
 	// TLSCertPath and TLSKeyPath enable TLS. §3.2.1: "Het Logboek MOET TLS
 	// kunnen afdwingen" — the capability is required, using it is not, which
 	// is why these are optional and why a deployment behind a terminating
@@ -46,8 +48,8 @@ type config struct {
 	TLSKeyPath  string
 	// LogbookID is the URI of this logbook's read API — the value a record's
 	// dpl.read.nextLogbookId points at, and what the read response names
-	// itself by. Defaults to the register's base host, which is right for the
-	// demo and wrong for anything else.
+	// itself by. Required: the register is shared by every logbook, so it
+	// cannot tell them apart.
 	LogbookID string
 	// FSCReadPort, when set, serves the read extension for the consent
 	// register on a listener of its own, behind the source's Inway: no
@@ -57,15 +59,16 @@ type config struct {
 
 func loadConfig() config {
 	return config{
-		Port:         getEnv("PORT", "4016"),
-		DatabasePath: getEnv("DATABASE_PATH", "/data/logboek.db"),
-		RegisterPath: getEnv("REGISTER_PATH", "/config/verwerkingsactiviteiten.json"),
-		WriteToken:   os.Getenv("LDV_WRITE_TOKEN"),
-		ReadToken:    os.Getenv("LDV_READ_TOKEN"),
-		LogbookID:    os.Getenv("LDV_LOGBOOK_ID"),
-		TLSCertPath:  os.Getenv("LDV_TLS_CERT_PATH"),
-		TLSKeyPath:   os.Getenv("LDV_TLS_KEY_PATH"),
-		FSCReadPort:  os.Getenv("LDV_FSC_READ_PORT"),
+		Port:              getEnv("PORT", "4016"),
+		DatabasePath:      getEnv("DATABASE_PATH", "/data/logboek.db"),
+		RegisterPath:      getEnv("REGISTER_PATH", "/config/verwerkingsactiviteiten.json"),
+		Verantwoordelijke: os.Getenv("REGISTER_VERANTWOORDELIJKE"),
+		WriteToken:        os.Getenv("LDV_WRITE_TOKEN"),
+		ReadToken:         os.Getenv("LDV_READ_TOKEN"),
+		LogbookID:         os.Getenv("LDV_LOGBOOK_ID"),
+		TLSCertPath:       os.Getenv("LDV_TLS_CERT_PATH"),
+		TLSKeyPath:        os.Getenv("LDV_TLS_KEY_PATH"),
+		FSCReadPort:       os.Getenv("LDV_FSC_READ_PORT"),
 	}
 }
 
@@ -117,7 +120,12 @@ func main() {
 		slog.Warn("no LDV_READ_TOKEN configured; the read extension will refuse every request")
 	}
 
-	register, err := ldv.LoadRegister(cfg.RegisterPath)
+	if cfg.LogbookID == "" {
+		slog.Error("LDV_LOGBOOK_ID is required")
+		os.Exit(1)
+	}
+
+	register, err := ldv.LoadRegister(cfg.RegisterPath, cfg.Verantwoordelijke)
 	if err != nil {
 		slog.Error("loading verwerkingsactiviteiten register", "err", err)
 		os.Exit(1)
@@ -137,12 +145,6 @@ func main() {
 	}
 
 	logbookID := cfg.LogbookID
-	if logbookID == "" {
-		// Derived from the register so a demo instance needs no extra
-		// configuration; a deployment sets it explicitly.
-		logbookID = strings.TrimSuffix(register.BaseURI, "/verwerkingsactiviteiten") + "/data-processing-operations"
-		slog.Warn("no LDV_LOGBOOK_ID configured; derived one from the register", "logbook_id", logbookID)
-	}
 
 	stored, err := repository.Count(context.Background())
 	if err != nil {

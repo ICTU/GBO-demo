@@ -89,8 +89,8 @@ type ldvChainResponse struct {
 	TraceID  string             `json:"trace_id"`
 	Logbooks []ldvLogbookResult `json:"logbooks"`
 	// Activities describes each verwerkingsactiviteit the records name, by
-	// its full URI, from the register files. A URI they do not describe is
-	// absent; the view shows the URI alone.
+	// its full URI, from the register. A URI it does not describe is absent;
+	// the view shows the URI alone.
 	Activities map[string]activities.Activity `json:"activities"`
 }
 
@@ -163,11 +163,11 @@ func nextLogbookIDs(records []ldvRecord) []string {
 // endpoint does when fsc-infra is not running.
 func handleLdvChain(cfg config) http.HandlerFunc {
 	var index *activities.Index
-	if cfg.ActivityRegistersDir != "" {
-		var errs []error
-		index, errs = activities.Load(cfg.ActivityRegistersDir)
-		for _, err := range errs {
-			slog.Warn("a register file could not be read; the chain view shows its URIs alone", "err", err.Error())
+	if cfg.ActivityRegisterPath != "" {
+		var err error
+		index, err = activities.Load(cfg.ActivityRegisterPath)
+		if err != nil {
+			slog.Warn("the register could not be read; the chain view shows URIs alone", "err", err.Error())
 		}
 	}
 	return handleLdvChainWith(cfg, index)

@@ -89,7 +89,7 @@ An OTel-shaped log record with the mandatory fields — `trace_id`, `span_id`,
   "end_time": 1788343201500,
   "resource": { "attributes": { "service.name": "graphql-server" } },
   "attributes": {
-    "dpl.core.processing_activity_id": "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-2025/v1",
+    "dpl.core.processing_activity_id": "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2025/v1",
     "dpl.core.data_subject_id": "LP-5b1f0e8a2c47d9e3a6b0f1c2",
     "dpl.core.data_subject_id_type": "logboek-pseudoniem",
     "dpl.core.foreign_operation.processor": "https://fsc.gbo.overheid.nl/peers/AAAABBBBCCCCDDDDEEEE",
@@ -170,18 +170,29 @@ at the boundary instead of writing a BSN into a store meant to be retained.
 ## The verwerkingsactiviteiten register (a stand-in)
 
 Every record must name a **resolvable, versioned** verwerkingsactiviteit. The
-registers are read-only files in [`config/`](config/), one per organisation,
+register is one read-only file for the whole chain,
+[`registers/verwerkingsactiviteiten.json`](../../registers/verwerkingsactiviteiten.json),
 derived from the dienstencatalogus scope definitions (`bd:ib:2025`,
-`bd:ib:2024`) plus the infrastructural processings around them. Each file keeps
-the organisation's own `base_uri`: an activity's URI is that base address plus
-`activiteitcode` plus `versie`, so a reference starts with the base address of
-the organisation responsible for it.
+`bd:ib:2024`) plus the infrastructural processings around them. Every activity
+lives under one fictitious base address,
+`https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten`: an
+activity's URI is that base plus `activiteitcode` plus `versie`. Each activity
+names its `verantwoordelijke`; the code prefix (`bd-`, `brp-`, `lvg-`, `ir-`,
+`hbv-`, `gbo-`) keeps the codes unique.
 
-Each logbook loads its organisation's file at start (`REGISTER_PATH`) and
-validates every write against it. Compose mounts `config/` read-only, so a
-change applies after a restart; the image also carries the files, so an instance
-runs without a mount. No register service is involved: a logbook never refuses a
-record because a register is unavailable.
+Each logbook loads the file at start (`REGISTER_PATH`), checks all of it, and
+accepts the activities of its own organisation (`REGISTER_VERANTWOORDELIJKE`).
+It does not start on an invalid file, nor when its organisation has no
+activities in it. Compose mounts `registers/` read-only, so a change applies
+after a restart; the image also carries the file, so an instance runs without a
+mount. No register service is involved: a logbook never refuses a record because
+a register is unavailable. As the base address no longer tells logbooks apart,
+`LDV_LOGBOOK_ID` is required.
+
+**Demo shortcut.** One fictitious central register stands in for the Register
+van Verwerkingsactiviteiten each Verantwoordelijke publishes itself. In a real
+chain an activity's URI would start with the base address of the organisation
+responsible for it, and a reader would resolve it there.
 
 The logbook serves its register, for whoever reads it:
 
@@ -191,19 +202,18 @@ GET /verwerkingsactiviteiten/bd-ib-2025/v1 → one entry
 ```
 
 The consent register and the developer portal do not read these endpoints: they
-mount the same files and describe a URI from them.
+mount the same file and describe a URI from it.
 
 **This is not an RvVA.** It has no legal status. Whether the real thing extends
 the dienstencatalogus or becomes a separate facility is an open question; the
 stand-in exists to make that gap tangible without blocking, and every served
 entry carries a disclaimer saying so.
 
-One register per Verantwoordelijke. GBO's is one register for its two logbooks,
+A logbook accepts the activities of its Verantwoordelijke. GBO has two logbooks,
 so each accepts all of GBO's activities, not only those of its own system. The
 references below and in the trees under
 [Which flow lands where](#which-flow-lands-where) are short for the full URI a
-record carries, `<base_uri>/<activiteitcode>/<versie>`. The Belastingdienst's
-([`belastingdienst.json`](config/belastingdienst.json)):
+record carries, `<base_uri>/<activiteitcode>/<versie>`. The Belastingdienst's:
 
 | reference                        | Dataverwerking                                        | logged by        |
 | -------------------------------- | ----------------------------------------------------- | ---------------- |
@@ -212,7 +222,7 @@ record carries, `<base_uri>/<activiteitcode>/<versie>`. The Belastingdienst's
 | `bd-ib-2025/v1`                  | verstrekking inkomensgegevens IB 2025                 | `graphql-server` |
 | `bd-ib-2024/v1`                  | verstrekking inkomensgegevens IB 2024                 | `graphql-server` |
 
-RvIG's ([`rvig.json`](config/rvig.json)):
+RvIG's:
 
 | reference                              | Dataverwerking                                        | logged by            |
 | -------------------------------------- | ----------------------------------------------------- | -------------------- |
@@ -221,15 +231,14 @@ RvIG's ([`rvig.json`](config/rvig.json)):
 | `brp-akte-overlijden/v1`               | verstrekking akte van overlijden                      | `brp-graphql-server` |
 | `brp-persoonsgegevens-verstrekking/v1` | verstrekking BRP-persoonsgegevens                     | `brp-graphql-server` |
 
-Hypotheek-BV's, for `logboek-afnemer`
-([`hypotheek-bv.json`](config/hypotheek-bv.json)) — a fictitious consumer's,
-applied provisionally (see [Scope](#scope)):
+Hypotheek-BV's, for `logboek-afnemer` — a fictitious consumer's, applied
+provisionally (see [Scope](#scope)):
 
 | reference                          | Dataverwerking                                            | logged by                |
 | ---------------------------------- | --------------------------------------------------------- | ------------------------ |
 | `hbv-inkomensgegevens-opvragen/v1` | asking a source for income data for a mortgage assessment | `dienstverlener-backend` |
 
-GBO's own, for `logboek-toestemming` ([`gbo.json`](config/gbo.json)):
+GBO's own, for `logboek-toestemming`:
 
 | reference                      | Dataverwerking                                                                                                                                                             | logged by                |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
@@ -239,7 +248,7 @@ GBO's own, for `logboek-toestemming` ([`gbo.json`](config/gbo.json)):
 | `gbo-toestemming-status/v1`    | confirming a consent's status to the PDP                                                                                                                                   | `consent-register`       |
 | `gbo-toestemming-inzage/v1`    | showing a citizen their own consents                                                                                                                                       | `consent-register`       |
 
-And for `logboek-eudi-adapter` (also [`gbo.json`](config/gbo.json)):
+And for `logboek-eudi-adapter`:
 
 | reference                        | Dataverwerking                                                                 | logged by      |
 | -------------------------------- | ------------------------------------------------------------------------------ | -------------- |
@@ -247,8 +256,7 @@ And for `logboek-eudi-adapter` (also [`gbo.json`](config/gbo.json)):
 | `gbo-bsn-ontvangst-aanvrager/v1` | receiving the BSN from the caller of a pre-authorized offer (no PID presented) | `eudi-adapter` |
 | `gbo-attestatie-samenstellen/v1` | assembling an attestation from source data                                     | `eudi-adapter` |
 
-The LVG/Installatie Register pilot's registers are [`lvg.json`](config/lvg.json)
-and [`installatieregister.json`](config/installatieregister.json); who logs
+The LVG/Installatie Register pilot's activities are in the same file; who logs
 which activity there is in [`docs/lvg-ir.md`](../../docs/lvg-ir.md).
 
 A component names the activity it performs; the logbook refuses a reference its
@@ -346,10 +354,11 @@ is FSC's.
 | --------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `PORT`                                  | `4016`                                 |                                                                                                                |
 | `DATABASE_PATH`                         | `/data/logboek.db`                     | SQLite, like `dvtp-onboarding-register`                                                                        |
-| `REGISTER_PATH`                         | `/config/verwerkingsactiviteiten.json` | the organisation's register file: which Verantwoordelijke this instance is                                     |
+| `REGISTER_PATH`                         | `/config/verwerkingsactiviteiten.json` | the chain's register file                                                                                      |
+| `REGISTER_VERANTWOORDELIJKE`            | —                                      | required; which Verantwoordelijke this instance is: it accepts that organisation's activities                  |
 | `LDV_WRITE_TOKEN`                       | —                                      | required; the service refuses to start without it                                                              |
 | `LDV_READ_TOKEN`                        | —                                      | the read extension refuses every request without it                                                            |
-| `LDV_LOGBOOK_ID`                        | derived from the register              | the URI of this logbook's read API                                                                             |
+| `LDV_LOGBOOK_ID`                        | —                                      | required; the URI of this logbook's read API                                                                   |
 | `LDV_TLS_CERT_PATH`, `LDV_TLS_KEY_PATH` | —                                      | terminate TLS here. Both or neither: one without the other fails startup rather than quietly serving plaintext |
 | `LDV_FSC_READ_PORT`                     | —                                      | serve the reduced read API for the consent register behind the Inway (#686)                                    |
 
@@ -402,7 +411,7 @@ Producer configuration:
 | `LDV_WRITE_TOKEN`                                 | must match the logbook's                                                                                                                                                                                                                                                                                                                                         |
 | `LDV_SUBJECT_PSEUDONYM_KEY`                       | key for `logboek-pseudoniem` derivation                                                                                                                                                                                                                                                                                                                          |
 | `LDV_DECRYPTION_ACTIVITY`, `LDV_FORWARD_ACTIVITY` | `bron-sidecar`/`brp-sidecar` only — the same image runs in front of every bron, and each bron's register names its activities in its own terms                                                                                                                                                                                                                   |
-| `LDV_YEAR_ACTIVITY_TEMPLATE`                      | `graphql-server` only, the full activity URI with the year as `%d`, e.g. `https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-%d/v1`                                                                                                                                                                                                                |
+| `LDV_YEAR_ACTIVITY_TEMPLATE`                      | `graphql-server` only, the full activity URI with the year as `%d`, e.g. `https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-%d/v1`                                                                                                                                                                                                      |
 | `LDV_ACTIVITY_BASE`                               | `lvg-graphql-server` only; the source appends its fixed `lvg-vbo-eigendom/v1` activity. `LDV_SCOPE_ACTIVITY_BASE` remains a fallback for existing deployments                                                                                                                                                                                                    |
 | `LDV_BSNK_NEXT_LOGBOOK_ID`                        | `consent-portal-backend` only — where BSNk's side of a consent intake can be looked up, set as `dpl.read.nextLogbookId` on that record. Deriving the portal's own reference and a source reading its value call nobody, so their records point nowhere. BSNk has no read API in the demo, so it is a page about the mock, the fallback the read extension allows |
 

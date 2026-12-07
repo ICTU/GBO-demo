@@ -90,10 +90,10 @@ if matches_any 'services/ldv-client/*'; then
   done
 fi
 
-# The register files in services/ldv-logboek/config are read by the consent
-# register and the developer portal too; their tests load them.
-if matches_any 'services/ldv-logboek/config/*'; then
-  for service in consent-register dev-portal-backend; do
+# The register in registers/ is read by the logbooks, the consent register
+# and the developer portal; their tests load it.
+if matches_any 'registers/*'; then
+  for service in ldv-logboek consent-register dev-portal-backend; do
     go="$(append_unique "${go}" "${service}")"
   done
 fi

@@ -167,7 +167,7 @@ func TestTheUsesOfAConsentAreReadBackFromTheSource(t *testing.T) {
 	}
 }
 
-const usesTestDelivery = "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1"
+const usesTestDelivery = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1"
 
 type describedActivities map[string]uses.Activity
 

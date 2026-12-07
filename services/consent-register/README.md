@@ -36,15 +36,15 @@ The citizen sees two answers to "why", from two places:
   from the record's `dpl.core.processingActivityId`. The data usage index points
   to that record, so no other logbook is read.
 
-Package `activities` describes each URI from the register files the logbooks
-validate their writes against: one read-only JSON file per organisation in
-[`services/ldv-logboek/config`](../ldv-logboek/config/), mounted at
-`CONSENT_ACTIVITY_REGISTERS_DIR`. Each file keeps the organisation's own
-`base_uri`, and an activity is keyed on its full URI. Each activity carries its
-grondslag as a toelichting (`grondslag`) and an AVG article 6(1) ground
-(`grondslag_soort`). The files are read once, at start; a change takes a
-restart. A file that cannot be read is logged and left out, and its activities
-get `activity_unavailable`. There is no register service to wait for.
+Package `activities` describes each URI from the register the logbooks validate
+their writes against: one read-only JSON file for the whole chain,
+[`registers/verwerkingsactiviteiten.json`](../../registers/verwerkingsactiviteiten.json),
+mounted at `CONSENT_ACTIVITY_REGISTER_PATH`. An activity is keyed on its full
+URI and names its own Verantwoordelijke. It carries its grondslag as a
+toelichting (`grondslag`) and an AVG article 6(1) ground (`grondslag_soort`).
+The file is read once, at start; a change takes a restart. When it cannot be
+read, that is logged and every activity gets `activity_unavailable`. There is no
+register service to wait for.
 
 What the source did internally to get the data (decryption, forwarding, the
 income year) is not shown: it is not relevant to the citizen, and the delivery
@@ -65,16 +65,17 @@ A use is never dropped for its reason. It carries a per-use notice instead:
 One answer has one deadline, `CONSENT_USES_TIMEOUT` (default 8 s), inside the
 consent portal's 10 s upstream timeout. The index lookup and the read-back of
 the delivery logbooks share it less two seconds, which are kept for the
-descriptions; those are asked at once, eight at a time. With the register files
-in memory they are immediate. A phase cut off by the deadline gives its usual
+descriptions; those are asked at once, eight at a time. With the register in
+memory they are immediate. A phase cut off by the deadline gives its usual
 notice (`index_unavailable`, `source_unavailable`, `activity_unavailable`), and
 every use already read is returned.
 
 ### Demo shortcut
 
-The registers are files in this repository, mounted read-only, not each
-Verantwoordelijke's published Register van Verwerkingsactiviteiten. A real
-deployment reads those, where they are published.
+One fictitious central register, a file in this repository under one fictitious
+base address, stands in for the Register van Verwerkingsactiviteiten each
+Verantwoordelijke publishes itself. A real deployment reads those, where they
+are published.
 
 ## Configuration of the uses
 
@@ -84,7 +85,7 @@ deployment reads those, where they are published.
 | `CONSENT_USAGE_READ_SERVICES`     | `logbookID=URL;…`: the Outway grant link of each source's delivery logbook read service                |
 | `CONSENT_USAGE_SOURCES`           | `logbookID=name;…`: the source behind each logbook ID                                                  |
 | `CONSENT_USAGE_SERVICE_PROVIDERS` | `OIN=name;…`: the service provider behind each OIN                                                     |
-| `CONSENT_ACTIVITY_REGISTERS_DIR`  | the directory of register files, one per organisation; unset, every use is `activity_unavailable`      |
+| `CONSENT_ACTIVITY_REGISTER_PATH`  | the register file; unset, every use is `activity_unavailable`                                          |
 | `CONSENT_USES_TIMEOUT`            | one deadline for a whole uses answer, as a Go duration; default `8s`                                   |
 
 ## Verify

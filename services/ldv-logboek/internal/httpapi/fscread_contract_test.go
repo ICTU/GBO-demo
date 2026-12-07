@@ -150,7 +150,7 @@ func TestTheReducedAnswerValidatesAgainstTheReadExtension(t *testing.T) {
 		}
 	}
 	encoded, _ := json.Marshal(operation["attributes"])
-	if string(encoded) != `{"dpl":{"core":{"processingActivityId":"https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1"}}}` {
+	if string(encoded) != `{"dpl":{"core":{"processingActivityId":"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1"}}}` {
 		t.Errorf("attributes = %s", encoded)
 	}
 }

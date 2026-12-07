@@ -15,19 +15,22 @@ what to log, through [`../ldv-client`](../ldv-client/AGENTS.md).
 - The FSC read listener (`NewFSCReadHandler`) has no auth of its own: only the
   Inway may reach it, and its body check mirrors the PDP rule `LDV_READ_FSC` in
   `policies/authz.rego`. Change both together.
-- The register files in `config/`, one per organisation, are also read by
-  `consent-register` and `dev-portal-backend` (mounted read-only at
+- The register is one file for the whole chain,
+  [`registers/verwerkingsactiviteiten.json`](../../registers/verwerkingsactiviteiten.json),
+  also read by `consent-register` and `dev-portal-backend` (mounted read-only at
   `/registers`). A format change touches all three readers.
-- A register belongs to a Verantwoordelijke, not to a logbook: the delivery
-  logbooks (`logboek-levering-*`) load their source's whole register, so they
-  accept any of its activities, not only the delivery activity.
+- A logbook accepts the activities of its Verantwoordelijke
+  (`REGISTER_VERANTWOORDELIJKE`), not of its own system: the delivery logbooks
+  (`logboek-levering-*`) accept any of their source's activities, not only the
+  delivery activity.
 
 ## Patterns
 
-New instance: the organisation's register file in `config/` (named after its
-`organisatie`), compose service with `REGISTER_PATH`, the read-only `config/`
-mount, its own volume and `LDV_LOGBOOK_ID`, an `LDV_LOGBOOKS` entry. New
-activity: register entry, then its URI in the producer's environment.
+New instance: the organisation's activities in the register, compose service
+with `REGISTER_PATH`, `REGISTER_VERANTWOORDELIJKE`, the read-only `registers/`
+mount, its own volume and `LDV_LOGBOOK_ID` (required), an `LDV_LOGBOOKS` entry.
+New activity: register entry with its `verantwoordelijke`, then its URI in the
+producer's environment.
 
 ## Pitfalls
 
