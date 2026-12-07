@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -171,11 +170,9 @@ const usesTestDelivery = "https://verwerkingsactiviteitenregister.test/verwerkin
 
 type describedActivities map[string]uses.Activity
 
-func (d describedActivities) Lookup(_ context.Context, uri string) (uses.Activity, error) {
-	if activity, ok := d[uri]; ok {
-		return activity, nil
-	}
-	return uses.Activity{}, uses.ErrUnknownActivity
+func (d describedActivities) Lookup(uri string) (uses.Activity, bool) {
+	activity, ok := d[uri]
+	return activity, ok
 }
 
 func TestAnUnreachableIndexIsANoticeNotAnEmptyList(t *testing.T) {

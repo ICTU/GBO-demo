@@ -73,8 +73,8 @@ var ErrNoReadService = errors.New("no read service for this logbook")
 // DefaultReadTimeout bounds all reads of one source's logbook together.
 const DefaultReadTimeout = 5 * time.Second
 
-// DefaultAnswerTimeout bounds one answer as a whole: the index lookup, the
-// read-back and the descriptions share it. It stays inside the
+// DefaultAnswerTimeout bounds one answer as a whole: the index lookup and the
+// read-back share it. It stays inside the
 // consent portal's ten-second upstream timeout, so the uses always reach the
 // citizen; what is not done by then gets its notice.
 const DefaultAnswerTimeout = 8 * time.Second
@@ -171,31 +171,20 @@ type Service struct {
 	// Activities describes the verwerkingsactiviteiten of a use. Nil means
 	// none can be described: every use gets NoticeActivityUnavailable.
 	Activities Activities
-	// DescribeTimeout bounds all descriptions of one answer together;
-	// DefaultDescribeTimeout when zero.
-	DescribeTimeout time.Duration
 }
 
 // For returns the uses of the consent, newest first, within AnswerTimeout.
-// The index lookup and the read-back share that deadline less
-// DescribeTimeout; the descriptions get the rest. A phase cut off by its
-// deadline gives the notice it gives for any other failure:
-// index_unavailable, source_unavailable or activity_unavailable. A use already read is never dropped for it.
+// The index lookup and the read-back share that deadline; the descriptions
+// come from memory and take none of it. A phase cut off by the deadline gives
+// the notice it gives for any other failure: index_unavailable or
+// source_unavailable. A use already read is never dropped for it.
 func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) Report {
 	timeout := s.AnswerTimeout
 	if timeout <= 0 {
 		timeout = DefaultAnswerTimeout
 	}
-	answerCtx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	// The reads share the deadline less the descriptions' own window, so a
-	// slow logbook cannot leave no time to describe what was read.
-	ctx = answerCtx
-	if reads := timeout - s.describeTimeout(); reads > 0 {
-		var cancelReads context.CancelFunc
-		ctx, cancelReads = context.WithTimeout(answerCtx, reads)
-		defer cancelReads()
-	}
 	if s.Index == nil {
 		return Report{Uses: []Use{}, Notices: []Notice{{Kind: NoticeIndexUnavailable}}}
 	}
@@ -222,7 +211,7 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 	failed := map[string]bool{}
 	read := map[string]bool{}
 	incomplete := map[string]bool{}
-	// The uses wait for their descriptions, asked once per URI below.
+	// The uses get their descriptions below, once per URI.
 	type pendingUse struct {
 		source string
 		record Record
@@ -270,7 +259,7 @@ func (s Service) For(ctx context.Context, consentID, serviceProviderOIN string) 
 			}
 		}
 	}
-	described := s.describeAll(answerCtx, uris)
+	described := s.describeAll(uris)
 	for i, p := range pending {
 		report.Uses[i].Notices = noticesOf(report.Uses[i].Activities, described, p.record, &report)
 	}

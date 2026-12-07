@@ -15,7 +15,6 @@
 package activities
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -88,10 +87,8 @@ func Load(path string) (*Index, error) {
 // Len is how many activities the index describes, for the start-up log.
 func (i *Index) Len() int { return len(i.byURI) }
 
-// Lookup implements uses.Activities. It never waits: the index is in memory.
-func (i *Index) Lookup(_ context.Context, uri string) (uses.Activity, error) {
-	if activity, ok := i.byURI[uri]; ok {
-		return activity, nil
-	}
-	return uses.Activity{}, uses.ErrUnknownActivity
+// Lookup implements uses.Activities.
+func (i *Index) Lookup(uri string) (uses.Activity, bool) {
+	activity, ok := i.byURI[uri]
+	return activity, ok
 }

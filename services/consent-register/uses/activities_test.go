@@ -2,9 +2,7 @@ package uses
 
 import (
 	"context"
-	"errors"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -13,17 +11,9 @@ const deliveryURI = "https://verwerkingsactiviteitenregister.test/verwerkingsact
 
 type fakeActivities map[string]Activity
 
-func (f fakeActivities) Lookup(_ context.Context, uri string) (Activity, error) {
-	if activity, ok := f[uri]; ok {
-		return activity, nil
-	}
-	return Activity{}, ErrUnknownActivity
-}
-
-type downActivities struct{}
-
-func (downActivities) Lookup(context.Context, string) (Activity, error) {
-	return Activity{}, errors.New("connection refused")
+func (f fakeActivities) Lookup(uri string) (Activity, bool) {
+	activity, ok := f[uri]
+	return activity, ok
 }
 
 func deliveryService(activities Activities) Service {
@@ -59,9 +49,8 @@ func TestTheDeliveryActivityOfAUseIsDescribed(t *testing.T) {
 // notice, and keeps the URI it could not describe.
 func TestAnUndescribedActivityKeepsTheUseWithANotice(t *testing.T) {
 	for name, activities := range map[string]Activities{
-		"unknown URI":       fakeActivities{},
-		"registers down":    downActivities{},
-		"no registers read": nil,
+		"unknown URI":      fakeActivities{},
+		"no register read": nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			report := deliveryService(activities).For(context.Background(), "c-1", "x")
@@ -91,82 +80,10 @@ func TestARecordWithoutAnActivityGetsTheNotice(t *testing.T) {
 	}
 }
 
-// slowActivities describes every URI, each after delay, unless the caller
-// gives up first.
-type slowActivities struct {
-	delay time.Duration
-	asked *atomic.Int32
-}
-
-func (s slowActivities) Lookup(ctx context.Context, uri string) (Activity, error) {
-	s.asked.Add(1)
-	select {
-	case <-time.After(s.delay):
-		return Activity{Name: "beschreven"}, nil
-	case <-ctx.Done():
-		return Activity{}, ctx.Err()
-	}
-}
-
-// fourUses is a delivery service whose trace holds four records, each
-// naming an activity of its own, so one answer has four URIs to describe.
-func fourUses(activities Activities) Service {
-	service := deliveryService(activities)
-	at := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
-	var records []Record
-	for i := range 4 {
-		records = append(records, Record{StartTime: at.Add(time.Duration(i) * time.Minute), ActivityURI: deliveryURI + "/" + string(rune('a'+i)), Organisation: "Belastingdienst"})
-	}
-	service.Logbooks = fakeLogbooks{records: map[string][]Record{"a": records}}
-	return service
-}
-
-// A slow register cannot hold the uses back: descriptions get one deadline
-// for the whole answer, and what is not described by then gets the notice.
-func TestASlowRegisterDoesNotHoldTheUsesBack(t *testing.T) {
-	service := fourUses(slowActivities{delay: 2 * time.Second, asked: &atomic.Int32{}})
-	service.DescribeTimeout = 200 * time.Millisecond
-
-	start := time.Now()
-	report := service.For(context.Background(), "c-1", "99999999900000000300")
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("the uses took %v", elapsed)
-	}
-	if len(report.Uses) != 4 {
-		t.Fatalf("uses = %+v", report.Uses)
-	}
-	for _, use := range report.Uses {
-		if !slices.Contains(use.Notices, NoticeActivityUnavailable) || len(use.Activities) != 1 {
-			t.Fatalf("use = %+v", use)
-		}
-	}
-}
-
-// Descriptions are asked at once, not one after another.
-func TestActivitiesAreDescribedInParallel(t *testing.T) {
-	asked := &atomic.Int32{}
-	service := fourUses(slowActivities{delay: 300 * time.Millisecond, asked: asked})
-	service.DescribeTimeout = 2 * time.Second
-
-	start := time.Now()
-	report := service.For(context.Background(), "c-1", "99999999900000000300")
-	if elapsed := time.Since(start); elapsed > 900*time.Millisecond {
-		t.Fatalf("four descriptions took %v", elapsed)
-	}
-	for _, use := range report.Uses {
-		if len(use.Notices) != 0 || use.Activities[0].Name != "beschreven" {
-			t.Fatalf("use = %+v", use)
-		}
-	}
-	if asked.Load() != 4 {
-		t.Errorf("asked %d times for four URIs", asked.Load())
-	}
-}
-
 // One deadline holds for the whole answer: a source that does not answer
-// cannot hold the uses past it, even within its own ReadTimeout, and the
-// descriptions keep their window. The slow source gets source_unavailable;
-// the other source's use is shown and described.
+// cannot hold the uses past it, even within its own ReadTimeout. The slow
+// source gets source_unavailable; the other source's use is shown and
+// described.
 func TestTheAnswerDeadlineCutsOffASlowSource(t *testing.T) {
 	at := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
 	service := deliveryService(fakeActivities{deliveryURI: {Name: "Levering"}})
@@ -180,7 +97,6 @@ func TestTheAnswerDeadlineCutsOffASlowSource(t *testing.T) {
 	}
 	service.ReadTimeout = 10 * time.Second
 	service.AnswerTimeout = 300 * time.Millisecond
-	service.DescribeTimeout = 100 * time.Millisecond
 
 	start := time.Now()
 	report := service.For(context.Background(), "c-1", "99999999900000000300")

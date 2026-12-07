@@ -64,11 +64,10 @@ A use is never dropped for its reason. It carries a per-use notice instead:
 
 One answer has one deadline, `CONSENT_USES_TIMEOUT` (default 8 s), inside the
 consent portal's 10 s upstream timeout. The index lookup and the read-back of
-the delivery logbooks share it less two seconds, which are kept for the
-descriptions; those are asked at once, eight at a time. With the register in
-memory they are immediate. A phase cut off by the deadline gives its usual
-notice (`index_unavailable`, `source_unavailable`, `activity_unavailable`), and
-every use already read is returned.
+the delivery logbooks share it. The descriptions are map reads from the register
+in memory and take none of it. A phase cut off by the deadline gives its usual
+notice (`index_unavailable`, `source_unavailable`), and every use already read
+is returned.
 
 ### Demo shortcut
 
