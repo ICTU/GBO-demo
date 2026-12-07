@@ -72,6 +72,13 @@ func TestLoadRegisterKeepsOnlyItsOwnVerantwoordelijke(t *testing.T) {
 	}
 }
 
+// Whitespace after the document is not trailing data.
+func TestLoadRegisterAcceptsTrailingWhitespace(t *testing.T) {
+	if _, err := LoadRegister(writeRegister(t, minimalRegister+"\n\n  \t\n"), "Belastingdienst"); err != nil {
+		t.Fatalf("load register: %v", err)
+	}
+}
+
 func TestLoadRegisterRejectsUnusableDocuments(t *testing.T) {
 	cases := map[string]string{
 		"no verantwoordelijke":        `{"base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
