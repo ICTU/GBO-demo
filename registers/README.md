@@ -30,4 +30,6 @@ then its URI into the producer's environment; see
 **Demo shortcut.** This is not an RvVA and has no legal status. One fictitious
 central register stands in for the register each Verantwoordelijke publishes
 itself. In a real chain an activity's URI starts with the base address of the
-organisation responsible for it, and a reader resolves it there.
+organisation responsible for it, and a reader resolves it there. The grondslag
+soort per activity is a demo fill-in, not legally assessed: each
+Verantwoordelijke determines its own grounds.
