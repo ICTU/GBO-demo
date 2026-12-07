@@ -630,7 +630,9 @@ services:
       context: .
       dockerfile: services/graphql-server/Dockerfile
     ports:
-      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_GRAPHQL:-9400}:4000"
+      # Loopback by default: the source API has no login, and a consumer may
+      # reach it only through the Inway (#700, docs/fsc-service-isolation.md).
+      - "${GBO_INTERNAL_BIND_ADDRESS:-127.0.0.1}:${GBO_PORT_GRAPHQL:-9400}:4000"
     environment:
       - OTEL_SERVICE_NAME=graphql-server
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
@@ -682,7 +684,7 @@ services:
       context: .
       dockerfile: services/brp-graphql-server/Dockerfile
     ports:
-      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_BRP_GRAPHQL:-9401}:4001"
+      - "${GBO_INTERNAL_BIND_ADDRESS:-127.0.0.1}:${GBO_PORT_BRP_GRAPHQL:-9401}:4001"
     environment:
       - OTEL_SERVICE_NAME=brp-graphql-server
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
@@ -1044,7 +1046,7 @@ services:
       dockerfile: services/lvg-graphql-server/Dockerfile
     profiles: [dvtp, full]
     ports:
-      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_LVG_GRAPHQL:-9408}:4008"
+      - "${GBO_INTERNAL_BIND_ADDRESS:-127.0.0.1}:${GBO_PORT_LVG_GRAPHQL:-9408}:4008"
     environment:
       - OTEL_SERVICE_NAME=lvg-graphql-server
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317

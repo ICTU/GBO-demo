@@ -101,8 +101,14 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
   debugging tool that is not deployed. A real source does not expose its API to
   a GBO tool.
 - The API port of a graphql-server with a metadata listener binds to every
-  interface, so `bd-inway` reaches it too. The host ports (9400, 9401, 9408)
-  stay published for the developer portal's local dev server.
+  interface, so `bd-inway` reaches it too.
+- The host ports of the source APIs (9400, 9401, 9408) stay published for the
+  developer portal's local dev server, but on `GBO_INTERNAL_BIND_ADDRESS`
+  (loopback by default), like the other ports without a login. A container
+  therefore cannot reach them through its network's gateway. Docker Desktop is
+  the exception: there `host.docker.internal` forwards to the host's loopback,
+  so a container still reaches every port published on loopback. A real source
+  publishes no port of its internal API.
 - `backend` is still one network for all service providers and GBO's own
   services. A network per organisation is a follow-up.
 - The other listeners of a service, such as the register's :4002 and the
@@ -128,4 +134,6 @@ docker compose exec consent-register wget -qO- http://consent-register.cr-inway:
 `scripts/check-fsc-isolation.sh` (`make check-fsc-isolation`) probes every
 listener in the table, and the source APIs, from each network its container is
 on. Then it checks from every network of the service provider backends that none
-of them answers.
+of them answers, by name or through the published host ports on the network's
+gateway. A Docker error, a probe container that does not run, or a run without
+any probe fails the check with exit status 2.
