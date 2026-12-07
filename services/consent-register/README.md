@@ -46,11 +46,11 @@ grondslag as a toelichting (`grondslag`) and an AVG article 6(1) ground
 restart. A file that cannot be read is logged and left out, and its activities
 get `activity_unavailable`. There is no register service to wait for.
 
-What the source did internally around the delivery (decryption, forwarding, the
-income year) and what the service provider did with the data afterwards are not
-shown. Both sit in other logbooks under the same trace, and reading them is an
-open question for the technical design; a private service provider is not bound
-by LDV at all.
+What the source did internally to get the data (decryption, forwarding, the
+income year) is not shown: it is not relevant to the citizen, and the delivery
+answers why the source shared the data. What the service provider did with the
+data afterwards is not shown either; a private service provider is not bound by
+LDV at all.
 
 ### Notices per use
 
