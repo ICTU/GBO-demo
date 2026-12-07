@@ -191,6 +191,13 @@ Het token van deze developer-API is vijf minuten geldig
 die vijf minuten opnieuw consent, anders weigert de PDP met
 `CONSENT_TOKEN_EXPIRED`.
 
+Demo shortcut: zo'n toestemming is maar één looptijd van het token bruikbaar,
+omdat deze API geen refresh token geeft.
+[REQ-19](https://ictu.github.io/GBO-TO/main/requirements/consent/#req-19) vraagt
+dat een toestemming binnen haar geldigheid steeds bruikbaar is. De integrator
+krijgt de refresh zodra [#702](https://github.com/ICTU/GBO-demo/issues/702) hem
+naar de pushed-authorization flow brengt.
+
 | Situatie                                                       | Uitkomst                                                                                                      |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | consent aan Hypotheek-BV, integrator gemandateerd voor DVT0001 | ALLOW                                                                                                         |

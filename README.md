@@ -424,12 +424,14 @@ The key ID is `CONSENT_SIGNING_KEY_ID` when set, else the key's RFC 7638 JWK
 thumbprint, so a new key always gets a new key ID and the PDP fetches the JWKS
 again instead of verifying with a cached old key. The demo JWKS exposes only the
 current key; production rotation must retain old public keys until their tokens
-expire, at most one token lifetime. `CONSENT_PROOF_LIFETIME` (a duration,
-default `5m`) bounds how long one token is valid; `0` makes a token valid until
-its consent ends. A consent given for a named client peer also gets a refresh
-token, with which that client fetches a new token without the citizen; the
-register keeps only the token's hash and the peer, and the portal has BSNk make
-the encrypted values again for each new token (see
+expire: at most one token lifetime for tokens issued with a lifetime, but until
+the consent ends with `CONSENT_PROOF_LIFETIME=0` and for tokens a PostgreSQL
+register issued before the lifetime was set. `CONSENT_PROOF_LIFETIME` (a
+duration, default `5m`) bounds how long one token is valid; `0` makes a token
+valid until its consent ends. A consent given for a named client peer also gets
+a refresh token, with which that client fetches a new token without the citizen;
+the register keeps only the token's hash and the peer, and the portal has BSNk
+make the encrypted values again for each new token (see
 [docs/consent-flow.md](docs/consent-flow.md)). The direct developer API gives no
 refresh token, so its token is valid for five minutes. That bound is about the
 register's signing key: the encrypted values in a token are made for one BSNk

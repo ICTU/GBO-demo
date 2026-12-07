@@ -293,9 +293,12 @@ aan `valid_until`, zoals vóór de refresh. Het register geeft `exp` ook als
 Een korte looptijd begrenst hoe lang een uitgelekt token bruikbaar is, en hoe
 lang een token geldt dat met een vervangen signing key van het register is
 ondertekend: na een herstart van het register met een nieuwe sleutel is er na
-hooguit vijf minuten geen geldig token met de oude `kid` meer. Die grens gaat
-over de sleutel van het register. De versleutelde waarden in een token zijn
-gemaakt voor één sleutelversie van elke bron
+hooguit vijf minuten geen geldig token met de oude `kid` meer. Dat geldt voor
+tokens die met een looptijd zijn uitgegeven: met `CONSENT_PROOF_LIFETIME=0`, en
+voor tokens die een Postgres-register uitgaf voordat de looptijd aanstond, geldt
+een token tot het einde van zijn toestemming. Die grens gaat over de sleutel van
+het register. De versleutelde waarden in een token zijn gemaakt voor één
+sleutelversie van elke bron
 ([BSNK-08](https://ictu.github.io/GBO-TO/main/requirements/pseudonymization/#bsnk-08)),
 en een bron moet een oude sleutelversie bewaren zolang tokens met die versie in
 gebruik zijn. Omdat het portaal de waarden bij elke refresh opnieuw laat maken,
@@ -333,6 +336,14 @@ token: het token is vijf minuten geldig, en daarna geeft een nieuwe
 `POST /portal/consents` een nieuw consent met een nieuw token. Het developer
 portal vult een verlopen token niet meer in, maar toont "Bewijs verlopen: geef
 opnieuw toestemming".
+
+Demo shortcut: een toestemming via de directe developer-API (het developer
+portal, `make demo-integrator`) is daardoor maar één looptijd van het token
+bruikbaar, omdat die API geen refresh token geeft.
+[REQ-19](https://ictu.github.io/GBO-TO/main/requirements/consent/#req-19) vraagt
+dat een toestemming binnen haar geldigheid steeds bruikbaar is. De integrator
+krijgt de refresh zodra [#702](https://github.com/ICTU/GBO-demo/issues/702) hem
+naar de pushed-authorization flow brengt.
 
 De provider gebruikt het refresh token op het token endpoint van het portaal
 over FSC (RFC 6749 §6): `POST /token` met `grant_type=refresh_token`,
