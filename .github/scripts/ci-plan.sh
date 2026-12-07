@@ -220,6 +220,11 @@ if matches_any 'schemas/pdp-mirror/*' 'docker-compose.yml'; then
   docker="$(append_unique "${docker}" 'openftv-pdp')"
 fi
 
+# The logbook image carries the register, for instances without a mount.
+if matches_any 'registers/verwerkingsactiviteiten.json'; then
+  docker="$(append_unique "${docker}" 'ldv-logboek')"
+fi
+
 # A root .dockerignore change affects each image built with the repository as
 # its context. Service-specific contexts do not read this file.
 if matches_any '.dockerignore'; then

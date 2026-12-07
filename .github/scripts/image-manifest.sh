@@ -103,7 +103,7 @@ eudi-wallet-verifier|.|./services/eudi-wallet-verifier/Dockerfile|.dockerignore 
 test-pid-source|./services/test-pid-source|./services/test-pid-source/Dockerfile|services/test-pid-source|linux/amd64|false|test-pid-source
 graphql-server|.|./services/graphql-server/Dockerfile|.dockerignore services/graphql-server services/ldv-client|linux/amd64|false|graphql-server
 lvg-graphql-server|.|./services/lvg-graphql-server/Dockerfile|.dockerignore services/lvg-graphql-server services/ldv-client|linux/amd64|false|lvg-graphql-server
-ldv-logboek|.|./services/ldv-logboek/Dockerfile|.dockerignore services/ldv-logboek services/ldv-client|linux/amd64|false|ldv-logboek
+ldv-logboek|.|./services/ldv-logboek/Dockerfile|.dockerignore services/ldv-logboek services/ldv-client registers/verwerkingsactiviteiten.json|linux/amd64|false|ldv-logboek
 landing-page|./landing-page|./landing-page/Dockerfile|landing-page|linux/amd64|false|landing-page
 openftv-pdp|.|./services/openftv-pdp/Dockerfile|.dockerignore services/openftv-pdp services/ftv-graphql-mapper schemas/pdp-mirror policies|linux/amd64|false|openftv-pdp
 qtsp-reference|./services/qtsp-reference|./services/qtsp-reference/Dockerfile|services/qtsp-reference|linux/amd64|false|qtsp-reference
