@@ -93,11 +93,18 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
 
 ## Demo shortcuts
 
-- The graphql-servers' own API (:4000, :4001, :4008) is not an FSC endpoint.
-  Each sidecar reaches its source on `sources`. The developer portal's
-  playground and `dev-portal-backend` also reach them directly, on `backend` and
-  `sources`. Those direct routes skip the PDP. A real source does not expose its
-  API to a GBO tool.
+- The graphql-servers' own API (:4000, :4001, :4008) is not an FSC endpoint, and
+  the servers are on `sources` only, not on `backend` where the service
+  providers are (REQ-81, GBO-TO R25). Each sidecar reaches its source there. So
+  do the developer portal's playground (`developer-portal` joins `sources` for
+  it) and `dev-portal-backend`. Those two direct routes skip the PDP: a GBO
+  debugging tool that is not deployed. A real source does not expose its API to
+  a GBO tool.
+- The API port of a graphql-server with a metadata listener binds to every
+  interface, so `bd-inway` reaches it too. The host ports (9400, 9401, 9408)
+  stay published for the developer portal's local dev server.
+- `backend` is still one network for all service providers and GBO's own
+  services. A network per organisation is a follow-up.
 - The other listeners of a service, such as the register's :4002 and the
   logbooks' :4016, still bind to every interface. The Inway can therefore reach
   them on its network. An Inway forwards only to the endpoint of a service its
@@ -118,5 +125,7 @@ docker compose exec dienstverlener-backend wget -qO- -T 3 http://consent-registe
 docker compose exec consent-register wget -qO- http://consent-register.cr-inway:4012/health
 ```
 
-`scripts/check-fsc-isolation.sh` runs these probes for every listener in the
-table.
+`scripts/check-fsc-isolation.sh` (`make check-fsc-isolation`) probes every
+listener in the table, and the source APIs, from each network its container is
+on. Then it checks from every network of the service provider backends that none
+of them answers.

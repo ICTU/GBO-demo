@@ -692,11 +692,14 @@ and this project adheres to
   listeners of the data usage index, the three sidecars and the read API of the
   delivery logbooks. The graphql-servers publish their metadata on a listener of
   their own (`FSC_METADATA_PORT`, 4100 and 4101) that serves only
-  `/.well-known/gbo`; their API port is no longer an FSC endpoint, and they and
-  `lvg-graphql-server` left `fsc-infra`. The service endpoint URLs in the seeds
-  name these aliases. `make check-fsc-isolation` probes every listener from each
-  network its container is on. A worktree without make sets `FSC_PROJECT_NAME`
-  in `.env` instead of `FSC_SOURCE_GATEWAY_NETWORK`. See
+  `/.well-known/gbo`; their API port is no longer an FSC endpoint. The three
+  graphql-servers left `fsc-infra` and `backend`, so a service provider backend
+  no longer reaches a source API directly (REQ-81, GBO-TO R25); the developer
+  portal joins `sources` for its playground. The service endpoint URLs in the
+  seeds name these aliases. `make check-fsc-isolation` probes every listener
+  from each network its container is on, and the source APIs and FSC listeners
+  from the service providers' networks. A worktree without make sets
+  `FSC_PROJECT_NAME` in `.env` instead of `FSC_SOURCE_GATEWAY_NETWORK`. See
   `docs/fsc-service-isolation.md`.
 
 - **Consent requires the citizen to confirm having read the information**

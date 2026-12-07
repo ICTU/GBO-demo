@@ -26,7 +26,9 @@ or playground here; the developer portal's playground reads the introspection.
   `POST /graphql` only. That endpoint is a listener of its own
   (`FSC_METADATA_PORT`, `newMetadataMux`) that serves only the document, bound
   to `FSC_LISTEN_HOST` on `bd-inway-services`. The API port is not an FSC
-  endpoint (`docs/fsc-service-isolation.md`).
+  endpoint, and the server is on `sources` only, never on `backend` with the
+  service providers (REQ-81; `docs/fsc-service-isolation.md`). The same holds
+  for `brp-` and `lvg-graphql-server`.
 - `LDV_LOGBOOK_URL` set: the answer is held until its records are spooled, and
   withheld (500) when spooling fails. Unset: no records, and `sourceLogbook` is
   nil, so its methods stay nil-safe. One record per requested year (no filter:

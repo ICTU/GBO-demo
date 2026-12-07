@@ -646,7 +646,7 @@ services:
       # source-metadata document, bound to this container's address on the
       # network it shares with bd-inway (#700). The source's own API (4000)
       # is not published over FSC: bron-sidecar reaches it on sources, and
-      # the developer portal's playground on backend (demo shortcut: a real
+      # so does the developer portal's playground (demo shortcut: a real
       # source does not expose its API to a GBO tool).
       - FSC_METADATA_PORT=4100
       - FSC_LISTEN_HOST=graphql-server.bd-inway
@@ -655,8 +655,10 @@ services:
       # record durable before it reaches the logbook.
       - ldv-outbox-graphql-server:/data
       - ./services/graphql-server/config:/config:ro
+    # Not on backend, where the service providers are: a consumer reaches
+    # the source only through the Inway, the PDP and the sidecar (REQ-81,
+    # GBO-TO R25).
     networks:
-      backend:
       sources:
       bd-inway-services:
         aliases: [graphql-server.bd-inway]
@@ -700,8 +702,8 @@ services:
       # record durable before it reaches the logbook.
       - ldv-outbox-brp-graphql-server:/data
       - ./services/brp-graphql-server/config:/config:ro
+    # Not on backend; see graphql-server.
     networks:
-      backend:
       sources:
       bd-inway-services:
         aliases: [brp-graphql-server.bd-inway]
@@ -1053,9 +1055,9 @@ services:
       - LDV_ACTIVITY_BASE=https://logboek.lvg.test/verwerkingsactiviteiten
     volumes:
       - ldv-outbox-lvg-graphql-server:/data
-    # Not an FSC endpoint: lvg-sidecar reaches it on sources.
+    # Not an FSC endpoint: lvg-sidecar reaches it on sources. Not on
+    # backend; see graphql-server.
     networks:
-      - backend
       - sources
     depends_on:
       otel-collector:
@@ -2009,6 +2011,10 @@ services:
     networks:
       - frontend
       - backend
+      # The playground's proxy to the source APIs, which are on sources
+      # only. Demo shortcut: a GBO debugging tool that is not deployed
+      # reaches the sources directly, without the PDP (#700).
+      - sources
     depends_on:
       dev-portal-backend:
         condition: service_healthy
