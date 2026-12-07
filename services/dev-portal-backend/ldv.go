@@ -23,9 +23,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+
+	"gbo-demo/dev-portal-backend/internal/activities"
 )
 
 // ldvLogbook is one Verantwoordelijke's logbook the portal may query.
@@ -85,6 +88,29 @@ type ldvLogbookResult struct {
 type ldvChainResponse struct {
 	TraceID  string             `json:"trace_id"`
 	Logbooks []ldvLogbookResult `json:"logbooks"`
+	// Activities describes each verwerkingsactiviteit the records name, by
+	// its full URI, from the register files. A URI they do not describe is
+	// absent; the view shows the URI alone.
+	Activities map[string]activities.Activity `json:"activities"`
+}
+
+// processingActivityIDs collects the activity URIs of the records, each
+// once. The read extension nests it: dpl.core.processingActivityId.
+func processingActivityIDs(results []ldvLogbookResult) []string {
+	seen := map[string]bool{}
+	var uris []string
+	for _, result := range results {
+		for _, record := range result.Records {
+			dpl, _ := record.Attributes["dpl"].(map[string]any)
+			core, _ := dpl["core"].(map[string]any)
+			uri, _ := core["processingActivityId"].(string)
+			if uri = strings.TrimSpace(uri); uri != "" && !seen[uri] {
+				seen[uri] = true
+				uris = append(uris, uri)
+			}
+		}
+	}
+	return uris
 }
 
 // parseLdvLogbooks reads the "id=name=url[=start],…" configuration. The id is
@@ -136,6 +162,30 @@ func nextLogbookIDs(records []ldvRecord) []string {
 // Returns an empty list when no logbooks are configured, the way the txlog
 // endpoint does when fsc-infra is not running.
 func handleLdvChain(cfg config) http.HandlerFunc {
+	var index *activities.Index
+	if cfg.ActivityRegistersDir != "" {
+		var errs []error
+		index, errs = activities.Load(cfg.ActivityRegistersDir)
+		for _, err := range errs {
+			slog.Warn("a register file could not be read; the chain view shows its URIs alone", "err", err.Error())
+		}
+	}
+	return handleLdvChainWith(cfg, index)
+}
+
+// describeAll describes each URI the index holds. A URI it does not hold is
+// left out; the view shows it as itself.
+func describeAll(index *activities.Index, uris []string) map[string]activities.Activity {
+	described := map[string]activities.Activity{}
+	for _, uri := range uris {
+		if activity, ok := index.Lookup(uri); ok {
+			described[uri] = activity
+		}
+	}
+	return described
+}
+
+func handleLdvChainWith(cfg config, index *activities.Index) http.HandlerFunc {
 	client := &http.Client{Timeout: 5 * time.Second}
 
 	fetch := func(logbook ldvLogbook, traceID string) ldvLogbookResult {
@@ -259,7 +309,9 @@ func handleLdvChain(cfg config) http.HandlerFunc {
 			results = append(results, result)
 		}
 
+		described := describeAll(index, processingActivityIDs(results))
+
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(ldvChainResponse{TraceID: normalized, Logbooks: results})
+		_ = json.NewEncoder(w).Encode(ldvChainResponse{TraceID: normalized, Logbooks: results, Activities: described})
 	}
 }

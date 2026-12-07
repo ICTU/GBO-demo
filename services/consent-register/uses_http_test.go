@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -75,10 +76,12 @@ func createTestConsent(t *testing.T, url string) string {
 
 type usesAnswer struct {
 	Uses []struct {
-		UsedAt             string `json:"used_at"`
-		ServiceProviderOIN string `json:"service_provider_oin"`
-		ServiceProvider    string `json:"service_provider"`
-		Source             string `json:"source"`
+		UsedAt             string           `json:"used_at"`
+		ServiceProviderOIN string           `json:"service_provider_oin"`
+		ServiceProvider    string           `json:"service_provider"`
+		Source             string           `json:"source"`
+		Activities         []map[string]any `json:"activities"`
+		Notices            []string         `json:"notices"`
 	} `json:"uses"`
 	Notices []struct {
 		Kind string `json:"kind"`
@@ -112,7 +115,8 @@ func TestTheUsesOfAConsentAreReadBackFromTheSource(t *testing.T) {
 		}}
 	})
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"dataProcessingOperations":[{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","startTime":"` + at.Format(time.RFC3339Nano) + `"}]}`))
+		_, _ = w.Write([]byte(`{"metadata":{"organizationName":"Belastingdienst"},"dataProcessingOperations":[{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","startTime":"` + at.Format(time.RFC3339Nano) + `",
+			"attributes":{"dpl":{"core":{"processingActivityId":"` + usesTestDelivery + `"}}}}]}`))
 	}))
 	t.Cleanup(source.Close)
 	logbook := ldvtest.New(t, consentGrantActivity, consentListActivity, consentUsageReadActivity)
@@ -121,6 +125,11 @@ func TestTheUsesOfAConsentAreReadBackFromTheSource(t *testing.T) {
 		Sources:          map[string]string{"99999999900000000200/ldv-lezen-bd": "Belastingdienst"},
 		ServiceProviders: map[string]string{usesTestProvider: "Hypotheek-BV"},
 		Logbooks:         logbookreader.Client{Services: map[string]string{"99999999900000000200/ldv-lezen-bd": source.URL}},
+		Activities: describedActivities{usesTestDelivery: {
+			ID: "bd-levering-onder-toestemming", Version: "v1", Name: "Levering onder toestemming",
+			Verantwoordelijke: "Belastingdienst", Doel: "doel", Grondslag: "Toestemming", GrondslagSoort: "toestemming",
+			Ontvangers: []string{"Hypotheek-BV"},
+		}},
 	})
 	consentID = createTestConsent(t, url)
 
@@ -136,6 +145,37 @@ func TestTheUsesOfAConsentAreReadBackFromTheSource(t *testing.T) {
 		use.UsedAt != at.Format(time.RFC3339Nano) {
 		t.Errorf("use = %+v", use)
 	}
+	// The delivery is the only activity, and a described use has no
+	// notices.
+	if use.Notices == nil || len(use.Notices) != 0 || len(use.Activities) != 1 {
+		t.Fatalf("activities %v, notices %v", use.Activities, use.Notices)
+	}
+	activity := use.Activities[0]
+	for key, want := range map[string]any{
+		"role": "bron", "organisation": "Belastingdienst", "uri": usesTestDelivery, "id": "bd-levering-onder-toestemming",
+		"version": "v1", "name": "Levering onder toestemming", "verantwoordelijke": "Belastingdienst", "doel": "doel",
+		"grondslag": "Toestemming", "grondslag_soort": "toestemming",
+	} {
+		if activity[key] != want {
+			t.Errorf("%s = %v, want %v", key, activity[key], want)
+		}
+	}
+	for _, key := range []string{"categorieen_betrokkenen", "categorieen_persoonsgegevens", "ontvangers"} {
+		if _, ok := activity[key].([]any); !ok {
+			t.Errorf("%s = %#v, want an array", key, activity[key])
+		}
+	}
+}
+
+const usesTestDelivery = "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1"
+
+type describedActivities map[string]uses.Activity
+
+func (d describedActivities) Lookup(_ context.Context, uri string) (uses.Activity, error) {
+	if activity, ok := d[uri]; ok {
+		return activity, nil
+	}
+	return uses.Activity{}, uses.ErrUnknownActivity
 }
 
 func TestAnUnreachableIndexIsANoticeNotAnEmptyList(t *testing.T) {

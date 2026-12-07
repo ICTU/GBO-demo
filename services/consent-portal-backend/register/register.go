@@ -118,6 +118,22 @@ func (c Client) Uses(ctx context.Context, consentID string) (consent.Usage, erro
 			ServiceProviderOIN string `json:"service_provider_oin"`
 			ServiceProvider    string `json:"service_provider"`
 			Source             string `json:"source"`
+			Activities         []struct {
+				Role                        string   `json:"role"`
+				Organisation                string   `json:"organisation"`
+				URI                         string   `json:"uri"`
+				ID                          string   `json:"id"`
+				Version                     string   `json:"version"`
+				Name                        string   `json:"name"`
+				Verantwoordelijke           string   `json:"verantwoordelijke"`
+				Doel                        string   `json:"doel"`
+				Grondslag                   string   `json:"grondslag"`
+				GrondslagSoort              string   `json:"grondslag_soort"`
+				CategorieenBetrokkenen      []string `json:"categorieen_betrokkenen"`
+				CategorieenPersoonsgegevens []string `json:"categorieen_persoonsgegevens"`
+				Ontvangers                  []string `json:"ontvangers"`
+			} `json:"activities"`
+			Notices []string `json:"notices"`
 		} `json:"uses"`
 		Notices []struct {
 			Kind   string `json:"kind"`
@@ -137,7 +153,13 @@ func (c Client) Uses(ctx context.Context, consentID string) (consent.Usage, erro
 		if err != nil {
 			return consent.Usage{}, fmt.Errorf("the register sent used_at %q: %w", u.UsedAt, err)
 		}
-		usage.Uses = append(usage.Uses, consent.Use{UsedAt: at, ServiceProviderOIN: u.ServiceProviderOIN, ServiceProvider: u.ServiceProvider, Source: u.Source})
+		use := consent.Use{UsedAt: at, ServiceProviderOIN: u.ServiceProviderOIN, ServiceProvider: u.ServiceProvider, Source: u.Source,
+			Activities: []consent.Activity{}, Notices: []string{}}
+		for _, a := range u.Activities {
+			use.Activities = append(use.Activities, consent.Activity(a))
+		}
+		use.Notices = append(use.Notices, u.Notices...)
+		usage.Uses = append(usage.Uses, use)
 	}
 	for _, n := range out.Notices {
 		usage.Notices = append(usage.Notices, consent.Notice{Kind: n.Kind, Source: n.Source})

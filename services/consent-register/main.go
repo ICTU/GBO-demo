@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"consent-register/activities"
 	"consent-register/logbookreader"
 	"consent-register/usageindex"
 	"consent-register/uses"
@@ -97,6 +98,8 @@ type config struct {
 	// service of the data usage index. Without it the register answers
 	// every uses request with the index-unavailable notice.
 	UsageIndexURL string
+	// UsesTimeout bounds one GET /consents/{id}/uses answer as a whole.
+	UsesTimeout time.Duration
 	// UsageSources names the source behind each logbook ID, and
 	// UsageServiceProviders the party behind each OIN (parseSources).
 	UsageSources          map[string]string
@@ -105,6 +108,10 @@ type config struct {
 	// link for that source's read service (#686): logbook ID=URL pairs. A
 	// registration whose logbook ID is not in it gives no use.
 	UsageReadServices map[string]string
+	// ActivityRegistersDir holds the register files, one per organisation,
+	// that describe the activity URIs of a use
+	// (CONSENT_ACTIVITY_REGISTERS_DIR).
+	ActivityRegistersDir string
 }
 
 const (
@@ -128,6 +135,14 @@ func loadConfig() (config, error) {
 
 		UsageServiceProviders: parseSources(os.Getenv("CONSENT_USAGE_SERVICE_PROVIDERS")),
 		UsageReadServices:     parseSources(os.Getenv("CONSENT_USAGE_READ_SERVICES")),
+		ActivityRegistersDir:  os.Getenv("CONSENT_ACTIVITY_REGISTERS_DIR"),
+	}
+	if v := os.Getenv("CONSENT_USES_TIMEOUT"); v != "" {
+		timeout, err := time.ParseDuration(v)
+		if err != nil || timeout <= 0 {
+			return config{}, fmt.Errorf("CONSENT_USES_TIMEOUT must be a positive duration, not %q", v)
+		}
+		cfg.UsesTimeout = timeout
 	}
 	switch cfg.Store {
 	case "":
@@ -748,7 +763,7 @@ func main() {
 		slog.Warn("no LDV_LOGBOOK_URL configured; this register writes no Logboek Dataverwerkingen records")
 	}
 
-	usage := uses.Service{Sources: cfg.UsageSources, ServiceProviders: cfg.UsageServiceProviders}
+	usage := uses.Service{Sources: cfg.UsageSources, ServiceProviders: cfg.UsageServiceProviders, AnswerTimeout: cfg.UsesTimeout}
 	if cfg.UsageIndexURL != "" {
 		usage.Index = usageindex.Client{
 			URL:  cfg.UsageIndexURL,
@@ -762,6 +777,17 @@ func main() {
 			Services: cfg.UsageReadServices,
 			HTTP:     &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)},
 		}
+	}
+
+	if cfg.ActivityRegistersDir != "" {
+		index, errs := activities.Load(cfg.ActivityRegistersDir)
+		for _, err := range errs {
+			slog.Warn("a register file could not be read; its activities are shown as unavailable", "err", err.Error())
+		}
+		slog.Info("verwerkingsactiviteiten registers read", "dir", cfg.ActivityRegistersDir, "activities", index.Len())
+		usage.Activities = index
+	} else {
+		slog.Warn("no CONSENT_ACTIVITY_REGISTERS_DIR configured; the verwerkingsactiviteiten of a use cannot be described")
 	}
 
 	serve(

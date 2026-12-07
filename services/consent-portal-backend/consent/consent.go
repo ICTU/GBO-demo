@@ -129,6 +129,32 @@ type Use struct {
 	ServiceProviderOIN string
 	ServiceProvider    string
 	Source             string
+	// Activities say why the source delivered: the verwerkingsactiviteit its
+	// delivery record names, as the register gives it.
+	Activities []Activity
+	// Notices are the register's per-use notices (activity_unavailable).
+	// The use is shown whatever they say.
+	Notices []string
+}
+
+// Activity is one verwerkingsactiviteit of a use. The portal passes it on
+// unchanged; the fields after Version are empty when the register could
+// not describe it.
+type Activity struct {
+	Role              string
+	Organisation      string
+	URI               string
+	ID                string
+	Version           string
+	Name              string
+	Verantwoordelijke string
+	Doel              string
+	Grondslag         string
+	// GrondslagSoort is the AVG article 6(1) ground, e.g. toestemming.
+	GrondslagSoort              string
+	CategorieenBetrokkenen      []string
+	CategorieenPersoonsgegevens []string
+	Ontvangers                  []string
 }
 
 // Notice is what the citizen is told when the uses cannot all be shown: the

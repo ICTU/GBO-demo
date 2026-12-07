@@ -90,6 +90,14 @@ if matches_any 'services/ldv-client/*'; then
   done
 fi
 
+# The register files in services/ldv-logboek/config are read by the consent
+# register and the developer portal too; their tests load them.
+if matches_any 'services/ldv-logboek/config/*'; then
+  for service in consent-register dev-portal-backend; do
+    go="$(append_unique "${go}" "${service}")"
+  done
+fi
+
 if matches_any 'services/ftv-graphql-mapper/*'; then
   go="$(append_unique "${go}" 'bron-sidecar')"
 fi
