@@ -85,6 +85,10 @@ func TestLoadRegisterRejectsUnusableDocuments(t *testing.T) {
 		"grondslag not an AVG ground": `{"base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"verantwoordelijke": "BD", "activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "wettelijke taak"}}]}`,
 		"unknown field":               `{"base_uri": "https://l.test/v", "activities": [], "verwerkingsactiviteiten": [{"verantwoordelijke": "BD", "activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
 		"duplicate reference":         `{"base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"verantwoordelijke": "BD", "activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}, {"verantwoordelijke": "BD", "activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]}`,
+		// A second document or trailing garbage: the other readers reject the
+		// whole file, so the logbook must too.
+		"trailing data":   `{"base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"verantwoordelijke": "BD", "activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]} x`,
+		"second document": `{"base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"verantwoordelijke": "BD", "activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}]} {}`,
 		// One bad entry of another organisation still stops every logbook.
 		"bad entry elsewhere": `{"base_uri": "https://l.test/v", "verwerkingsactiviteiten": [{"verantwoordelijke": "BD", "activiteitcode": "a", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "toestemming"}}, {"verantwoordelijke": "X", "activiteitcode": "b", "versie": "v1", "naam": "n", "doel": "d", "grondslag": {"soort": "wettelijke taak"}}]}`,
 	}

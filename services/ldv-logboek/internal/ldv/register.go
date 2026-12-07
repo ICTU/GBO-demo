@@ -3,7 +3,9 @@ package ldv
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"regexp"
@@ -100,6 +102,11 @@ func ParseRegister(payload []byte, verantwoordelijke string) (*Register, error) 
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&register); err != nil {
 		return nil, fmt.Errorf("parse verwerkingsactiviteiten register: %w", err)
+	}
+	// One document and nothing after it: the other readers parse the whole
+	// file, so a logbook must not start on a file they would reject.
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parse verwerkingsactiviteiten register: unexpected data after the document")
 	}
 	if err := register.check(); err != nil {
 		return nil, err
