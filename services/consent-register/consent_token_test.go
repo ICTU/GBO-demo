@@ -182,7 +182,7 @@ func TestProofLifetimeSetting(t *testing.T) {
 		want    time.Duration
 		wantErr bool
 	}{
-		{value: "", want: 0},
+		{value: "", want: 5 * time.Minute},
 		{value: "0", want: 0},
 		{value: "5m", want: 5 * time.Minute},
 		{value: "90s", want: 90 * time.Second},
