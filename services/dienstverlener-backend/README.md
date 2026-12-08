@@ -117,7 +117,7 @@ Demo shortcuts:
 | `PORT`                                                       | `4006`                                  | Listen port                                                                                             |
 | `QUERY_KIND`                                                 | `bd`                                    | Which question the source gets: `bd` or `lvg`                                                           |
 | `OUTWAY_URL`, `OUTWAY_PATH`                                  | `http://hv-outway:8080`, `/bri/graphql` | The source, through the Outway                                                                          |
-| `CONSENT_CLIENT_ID`                                          | unset                                   | The provider's Peer ID (digits only: it is part of the cookie name); unset turns the consent routes off |
+| `CONSENT_CLIENT_ID`                                          | unset                                   | The provider's exact Peer ID (20 ASCII letters or digits, case preserved); unset turns the consent routes off |
 | `CONSENT_REDIRECT_URI`                                       |                                         | A return location registered for the peer in the onboarding register (exact match)                      |
 | `CONSENT_PORTAL_URL`                                         |                                         | Public address of the consent portal                                                                    |
 | `CONSENT_AUTHORIZATION_URL`                                  |                                         | `consent-authorization` through the Outway, e.g. `http://hv-outway:8080/consent-authorization`          |

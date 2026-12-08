@@ -112,7 +112,7 @@ func loadConfig() (config, error) {
 	// The client id is part of the session cookie's name; a character a
 	// cookie name cannot hold would make the browser never get the cookie.
 	if !isPeerID(cfg.ConsentClientID) {
-		return config{}, fmt.Errorf("CONSENT_CLIENT_ID: %q is not a Peer ID (digits only)", cfg.ConsentClientID)
+		return config{}, fmt.Errorf("CONSENT_CLIENT_ID: %q must be a Peer ID of exactly 20 ASCII letters or digits", cfg.ConsentClientID)
 	}
 	for name, value := range map[string]string{
 		"CONSENT_REDIRECT_URI":      cfg.ConsentRedirectURI,
@@ -126,13 +126,15 @@ func loadConfig() (config, error) {
 	return cfg, nil
 }
 
-// isPeerID reports whether s is an FSC Peer ID: an OIN, all digits.
+// isPeerID checks the ASCII alphanumeric peer ID format used by onboarding.
 func isPeerID(s string) bool {
-	if s == "" {
+	if len(s) != 20 {
 		return false
 	}
 	for _, c := range s {
-		if c < '0' || c > '9' {
+		switch {
+		case '0' <= c && c <= '9', 'A' <= c && c <= 'Z', 'a' <= c && c <= 'z':
+		default:
 			return false
 		}
 	}
