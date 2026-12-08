@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Market stall permit in the reference QTSP** (#797). "Standplaatsvergunning"
+  is no longer coming soon: the citizen uploads the permit, the QTSP fills in
+  permit number, holder and valid-until, editable, and has them verified at the
+  municipality's source. The demo does not read the file; it fills in the values
+  of test person Frouke Jansen's permit and removes the file. The request page
+  posts `multipart/form-data`, up to 10 MB.
+
 - **List indexes in `asi` pointers** (#797). A field pointer in the `asi`
   capability may now hold a list index (`/besluiten/0/vervaldatum`), and so may
   `result_pointer` in practice (`/data/zaken/0`): the ASIP takes that element of

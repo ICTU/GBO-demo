@@ -33,7 +33,8 @@ type Attribute struct {
 	Example    string
 }
 
-// DemoAttributes are the BRP attributes of the demo's ASIP, with the values
+// DemoAttributes are the attributes of the demo's ASIP: the BRP's, and the
+// municipality's market stall permit; with the values
 // of test person Frouke Jansen as examples.
 var DemoAttributes = []Attribute{
 	{"https://gbo.example/attributes/family_name/1", "Familienaam", `{"family_name":"Jansen"}`},
@@ -41,6 +42,7 @@ var DemoAttributes = []Attribute{
 	{"https://gbo.example/attributes/birth_date/1", "Geboortedatum", `{"birth_date":"2000-03-24"}`},
 	{"https://gbo.example/attributes/nationality/1", "Nationaliteit", `{"nationalities":["NL","BE"]}`},
 	{"https://gbo.example/attributes/address/1", "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
+	{"https://gbo.example/attributes/market_stall_permit/1", "Standplaatsvergunning", `{"permit_number":"CLZ-00002340","holder_name":"Frouke Jansen","valid_until":"02-08-2027"}`},
 }
 
 const (
@@ -184,9 +186,32 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	if err := r.ParseForm(); err != nil {
+	// The page posts multipart, for a product's document. The file is never
+	// opened, and removed when the request ends.
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	err := r.ParseMultipartForm(maxUpload)
+	if errors.Is(err, http.ErrNotMultipart) {
+		err = r.ParseForm()
+	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		f := defaultForm(h.products)
+		f.Summary = []formError{{Message: msgUploadTooLarge}}
+		h.renderForm(w, http.StatusRequestEntityTooLarge, f, id)
+		return
+	case err != nil:
 		errorPage(w, http.StatusBadRequest, "Het formulier kon niet worden gelezen.")
 		return
+	}
+	if r.MultipartForm != nil {
+		if f, read := readUpload(h.products, r.PostForm, r.MultipartForm.File); read {
+			h.renderForm(w, http.StatusOK, f, id)
+			return
+		}
 	}
 	// The page offers products to verify; retrieval stays with the request
 	// API.
