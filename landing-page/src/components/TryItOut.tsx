@@ -62,6 +62,19 @@ const DVTP_SCENARIOS: DvtpScenario[] = [
   },
 ]
 
+const QTSP_STEPS: ReactNode[] = [
+  <>Log in bij de QTSP met de NL Wallet, of met de testgegevens van Frouke Jansen.</>,
+  <>Kies wat je laat verifiëren en controleer de velden.</>,
+  <>
+    Keur het verzoek goed bij de autorisatieserver van de overheid, met de NL Wallet of de
+    DigiD-mock.
+  </>,
+  <>
+    Bekijk het verzegelde resultaat. Bij een match laad je met een QR-code een testverklaring in
+    de NL Wallet.
+  </>,
+]
+
 export default function TryItOut() {
   const [scenario, setScenario] = useState(DVTP_SCENARIOS[0].key)
   const [usecases, setUsecases] = useState<WalletUsecase[]>([])
@@ -84,8 +97,8 @@ export default function TryItOut() {
       <div className="shell">
         <h2 className="h2-serif h2-serif--tight">Zelf uitproberen</h2>
         <p className="prose prose--measure cta-lede">
-          Twee stromen kun je hier zelf doorlopen. Je start ze allebei hieronder; voor de
-          wallet-stroom heb je de NL Wallet op je telefoon nodig.
+          Drie stromen kun je hier zelf doorlopen. Voor de wallet-stroom heb je de NL Wallet op
+          je telefoon nodig; bij de QTSP is die optioneel.
         </p>
 
         <div className="tryout-grid">
@@ -212,6 +225,46 @@ export default function TryItOut() {
                 </p>
               </div>
             )}
+          </article>
+
+          {/* Full width under the other two: three cards side by side leave
+              too little room for the choice buttons and steps. */}
+          <article id="qtsp" className="tryout tryout--wide">
+            <div className="tryout-col">
+              <div className="tryout-head">
+                <span className="tryout-num">03</span>
+                <div>
+                  <h3 className="tryout-title">Laat een gegeven verifiëren bij de bron</h3>
+                  <p className="tryout-meta">ASI · eIDAS 45e · browser, NL Wallet optioneel</p>
+                </div>
+              </div>
+              {/* Names no attribute or source, so the text stays true when
+                  the QTSP can verify more than the address. */}
+              <p className="tryout-desc">
+                Een vertrouwensdienstverlener (QTSP) laat een gegeven van je verifiëren bij de bron
+                voordat hij een verklaring uitgeeft. Hij vraagt nooit je BSN en krijgt alleen
+                antwoord op de vraag die hij stelt.
+              </p>
+              <p className="tryout-hint">
+                De QTSP in deze demo is een referentieclient, geen echte QTSP. De verklaring is
+                gemarkeerd als test en niet gekwalificeerd.
+              </p>
+            </div>
+            <div className="tryout-col">
+              <ol className="tryout-steps">
+                {QTSP_STEPS.map((step, i) => (
+                  <li key={i}>
+                    <span className="tryout-step-num" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+              <ExternalLink href={links.qtsp} describes="de referentie-QTSP" className="btn-primary">
+                Start bij de QTSP ↗
+              </ExternalLink>
+            </div>
           </article>
         </div>
 

@@ -40,6 +40,7 @@ export const links = {
     import.meta.env.VITE_INSTALLATIE_REGISTER_URL,
     'http://localhost:9004',
   ),
+  qtsp: resolve(rc?.qtspUrl, import.meta.env.VITE_QTSP_URL, 'http://localhost:9427'),
   /* De GraphQL-playground (GraphiQL 5 + explorer + Voyager) hangt onder de
      developer-portal en bedient elke bron via een bron-keuze — vandaar geen
      eigen env-var meer, maar het pad achter de portal-URL. */
