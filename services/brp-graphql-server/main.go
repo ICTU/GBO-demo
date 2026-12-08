@@ -167,6 +167,11 @@ type config struct {
 	// Inway (#700, docs/fsc-service-isolation.md).
 	MetadataPort  string
 	FSCListenHost string
+	// APIListenHost is the host the source's own API (Port) binds to; empty
+	// is every interface. In compose it names this container on its
+	// organisation's source network, so the Inway network it shares for the
+	// metadata listener does not reach the API (#700).
+	APIListenHost string
 }
 
 func loadConfig() (config, error) {
@@ -174,6 +179,7 @@ func loadConfig() (config, error) {
 		Port:               getEnv("PORT", "4001"),
 		MetadataPort:       os.Getenv("FSC_METADATA_PORT"),
 		FSCListenHost:      os.Getenv("FSC_LISTEN_HOST"),
+		APIListenHost:      os.Getenv("API_LISTEN_HOST"),
 		MockDataPath:       getEnv("MOCKDATA_PATH", "mockdata/personen.json"),
 		SourceMetadataPath: os.Getenv("GBO_SOURCE_METADATA_PATH"),
 	}, nil
@@ -1035,7 +1041,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.APIListenHost, cfg.Port),
 		Handler:           otelhttp.NewHandler(withAccessLog(newMux(&schema, tracer, logbook, publisher)), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}

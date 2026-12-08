@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Proves on a running stack that every FSC listener answers only on the
-# network of the Inway that publishes it, and that the source APIs answer
-# only on sources, not on backend where the service providers are (#700,
-# REQ-81, docs/fsc-service-isolation.md).
+# network of the Inway that publishes it, and that the source APIs and the
+# delivery logbooks' write APIs answer only on their own organisation's source
+# network: not on backend where the service providers are, and not on a
+# network another organisation is on (#700, REQ-81,
+# docs/fsc-service-isolation.md).
 #
 # For each listener below it connects to the container's address on every
 # network the container is on, from a throwaway container on that network.
 # The port must be open on the listed networks and closed on all the others.
-# Then, from every network of the service provider backends, it tries each
-# source API and FSC listener by name, and each published host port of a
-# source API through the network's gateway: none may answer. A service that is
-# not running (another profile) is skipped.
+# Then it checks that no source API publishes a port on the Docker host, and
+# from every network of the service provider backends it tries each source API
+# and FSC listener by name: none may answer. Last, from every
+# network of each source organisation's containers, it tries the source APIs
+# and delivery logbooks of the other organisations: none may answer. A
+# service that is not running (another profile) is skipped.
 #
 # A Docker or Compose error, or a probe container that does not run, fails the
 # check; so does a run in which no probe ran. Exit status: 0 isolated, 1 a
@@ -37,13 +41,13 @@ logboek-levering-lvg|4018|bd-inway-services
 logboek-levering-brp|4018|brp-inway-services
 graphql-server|4100|bd-inway-services
 brp-graphql-server|4101|bd-inway-services
-graphql-server|4000|sources bd-inway-services
-brp-graphql-server|4001|sources bd-inway-services
-lvg-graphql-server|4008|sources
+graphql-server|4000|bd-source
+brp-graphql-server|4001|brp-source
+lvg-graphql-server|4008|lvg-source
+logboek-levering-bd|4016|bd-source
+logboek-levering-brp|4016|brp-source
+logboek-levering-lvg|4016|lvg-source
 "
-# The API port of a graphql-server with a metadata listener binds to every
-# interface, so its Inway's network reaches it too; an Inway forwards only to
-# the endpoints its Controller registered (docs/fsc-service-isolation.md).
 
 CONSUMERS="dienstverlener-backend ir-backend integrator-backend"
 TARGETS="graphql-server:4000 brp-graphql-server:4001 lvg-graphql-server:4008
@@ -51,9 +55,11 @@ bron-sidecar:4011 brp-sidecar:4011 lvg-sidecar:4011
 consent-register:4012 consent-portal-backend:4013
 data-usage-index:4019 data-usage-index:4020
 logboek-levering-bd:4018 logboek-levering-brp:4018 logboek-levering-lvg:4018
+logboek-levering-bd:4016 logboek-levering-brp:4016 logboek-levering-lvg:4016
 graphql-server.bd-inway:4100 consent-register.cr-inway:4012"
-# Source APIs whose port the stack publishes on the Docker host.
-PUBLISHED_SOURCES="graphql-server brp-graphql-server lvg-graphql-server"
+# Source APIs, which may publish no port on the Docker host: a published port
+# reaches the container from every network through the host (#700).
+SOURCE_APIS="graphql-server brp-graphql-server lvg-graphql-server"
 
 die() {
   echo "ERROR $*" >&2
@@ -118,22 +124,33 @@ while IFS='|' read -r service port allowed; do
   done <<<"$networks"
 done <<<"$LISTENERS"
 
-# Published host ports of the source APIs, as HOST_PORT values.
-host_ports=""
-for service in $PUBLISHED_SOURCES; do
+# organisation | its containers | what only its own containers may reach.
+# bd-inway also publishes RvIG's and LVG's services (the onboarding proof), so
+# their sidecars and delivery logbooks share bd-inway-services: only the FSC
+# listeners there may answer, and those only the Inway uses.
+ORGANISATIONS="
+bd|graphql-server bron-sidecar logboek-levering-bd|graphql-server:4000 graphql-server.bd-source:4000 logboek-levering-bd:4016 logboek-levering-bd.bd-source:4016
+brp|brp-graphql-server brp-sidecar logboek-levering-brp|brp-graphql-server:4001 brp-graphql-server.brp-source:4001 logboek-levering-brp:4016 logboek-levering-brp.brp-source:4016
+lvg|lvg-graphql-server lvg-sidecar logboek-levering-lvg|lvg-graphql-server:4008 logboek-levering-lvg:4016 logboek-levering-lvg.lvg-source:4016
+"
+
+for service in $SOURCE_APIS; do
   container=$(container_of "$service")
   [ -n "$container" ] || continue
-  ports=$(docker inspect "$container" \
-    --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}} {{end}}{{end}}') ||
+  published=$(docker inspect "$container" \
+    --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}') ||
     die "docker inspect $service failed"
-  for p in $ports; do
-    case " $host_ports " in *" $p "*) ;; *) host_ports="$host_ports $p" ;; esac
-  done
+  checked=$((checked + 1))
+  if [ -z "$published" ]; then
+    printf 'ok    %-24s publishes no host port\n' "$service"
+  else
+    printf 'FAIL  %-24s publishes %s on the host\n' "$service" "$published"
+    failures=$((failures + 1))
+  fi
 done
 
 # The consumer's view: from every network a service provider backend is on,
-# no source API, sidecar or FSC listener answers, by service name or by alias,
-# and no published source API port answers through the network's gateway.
+# no source API, sidecar or FSC listener answers, by service name or by alias.
 for consumer in $CONSUMERS; do
   container=$(container_of "$consumer")
   [ -n "$container" ] || { echo "skip  $consumer: not running"; continue; }
@@ -141,15 +158,8 @@ for consumer in $CONSUMERS; do
     --format '{{range $n, $e := .NetworkSettings.Networks}}{{$n}} {{end}}') ||
     die "docker inspect $consumer failed"
   for network in $networks; do
-    gateway=$(docker network inspect "$network" \
-      --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}') ||
-      die "docker network inspect $network failed"
-    targets=$TARGETS
-    for g in $gateway; do
-      for p in $host_ports; do targets="$targets $g:$p"; done
-    done
     # shellcheck disable=SC2086 # one target per word
-    result=$(probe "$network" $targets) || exit 2
+    result=$(probe "$network" $TARGETS) || exit 2
     open=$(awk '$1 == "open" { print $2 }' <<<"$result")
     checked=$((checked + 1))
     if [ -z "$open" ]; then
@@ -161,6 +171,37 @@ for consumer in $CONSUMERS; do
     fi
   done
 done
+
+# Between the source organisations: from every network one organisation's
+# containers are on, nothing of another organisation answers.
+while IFS='|' read -r org members _; do
+  [ -n "$org" ] || continue
+  others=$(awk -F'|' -v o="$org" 'NF == 3 && $1 != o { print $3 }' <<<"$ORGANISATIONS")
+  networks=""
+  for member in $members; do
+    container=$(container_of "$member")
+    [ -n "$container" ] || continue
+    member_networks=$(docker inspect "$container" \
+      --format '{{range $n, $e := .NetworkSettings.Networks}}{{$n}} {{end}}') ||
+      die "docker inspect $member failed"
+    for n in $member_networks; do
+      case " $networks " in *" $n "*) ;; *) networks="$networks $n" ;; esac
+    done
+  done
+  [ -n "$networks" ] || { echo "skip  $org: not running"; continue; }
+  for network in $networks; do
+    # shellcheck disable=SC2086 # one target per word
+    result=$(probe "$network" $others) || exit 2
+    open=$(awk '$1 == "open" { print $2 }' <<<"$result")
+    checked=$((checked + 1))
+    if [ -z "$open" ]; then
+      printf 'ok    %-24s reaches no other source on %s\n' "$org" "$network"
+    else
+      printf 'FAIL  %-24s reaches %s on %s\n' "$org" "$(echo $open)" "$network"
+      failures=$((failures + 1))
+    fi
+  done
+done <<<"$ORGANISATIONS"
 
 echo "$checked probes, $failures failed"
 [ "$checked" -gt 0 ] || die "no probe ran; is the stack up?"

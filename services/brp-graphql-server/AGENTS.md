@@ -8,8 +8,9 @@ for the "Akte van overlijden" attestation. It publishes its source document,
 `config/gbo-source-metadata.json` (version 1.1, with `eudi` and `asi`), at
 `/.well-known/gbo`, through its own FSC service `gbo-metadata-rvig` straight at
 this server, on a metadata-only listener (`FSC_METADATA_PORT`, bound to
-`FSC_LISTEN_HOST`; `docs/fsc-service-isolation.md`). Callers: the EUDI issuance
-and the ASIP (`asi-provider`), both through `brp-sidecar`.
+`FSC_LISTEN_HOST`). Its API binds to `API_LISTEN_HOST`, its alias on
+`brp-source` (`docs/fsc-service-isolation.md`). Callers: the EUDI issuance and
+the ASIP (`asi-provider`), both through `brp-sidecar`.
 
 ## Contracts
 

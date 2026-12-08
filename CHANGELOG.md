@@ -694,14 +694,19 @@ and this project adheres to
   their own (`FSC_METADATA_PORT`, 4100 and 4101) that serves only
   `/.well-known/gbo`; their API port is no longer an FSC endpoint. The three
   graphql-servers left `fsc-infra` and `backend`, so a service provider backend
-  no longer reaches a source API directly (REQ-81, GBO-TO R25); the developer
-  portal joins `sources` for its playground. Their host ports (9400, 9401, 9408)
-  bind to `GBO_INTERNAL_BIND_ADDRESS`, loopback by default, instead of every
-  interface. The service endpoint URLs in the seeds name these aliases.
-  `make check-fsc-isolation` probes every listener from each network its
-  container is on, and the source APIs, their host ports and the FSC listeners
-  from the service providers' networks; a Docker error or a run without probes
-  fails it. A worktree without make sets `FSC_PROJECT_NAME` in `.env` instead of
+  no longer reaches a source API directly (REQ-81, GBO-TO R25). `sources` is
+  split into one network per source organisation (`bd-source`, `brp-source`,
+  `lvg-source`), and the graphql-servers' API and the delivery logbooks' write
+  API bind to their alias there (`API_LISTEN_HOST`), so one organisation no
+  longer reaches another's API on `sources` or on `bd-inway-services`. The
+  developer portal and `dev-portal-backend` join all three. The source APIs
+  publish no host port any more (`GBO_PORT_GRAPHQL`, `GBO_PORT_BRP_GRAPHQL` and
+  `GBO_PORT_LVG_GRAPHQL` are gone). The service endpoint URLs in the seeds name
+  these aliases. `make check-fsc-isolation` probes every listener from each
+  network its container is on, the source APIs and FSC listeners from the
+  service providers' networks, and each source organisation's view of the
+  others; a Docker error or a run without probes fails it. A worktree without
+  make sets `FSC_PROJECT_NAME` in `.env` instead of
   `FSC_SOURCE_GATEWAY_NETWORK`. See `docs/fsc-service-isolation.md`.
 
 - **Consent requires the citizen to confirm having read the information**

@@ -18,8 +18,9 @@ Each listener that is an FSC service endpoint:
 2. binds to its own address on that network and nowhere else.
 
 Rule 2 is needed because the same container is usually on other networks too,
-such as `backend`, `sources` or `fsc-infra`. A listener on every interface would
-be reachable there, and a separate network would not help.
+such as `backend`, its organisation's source network or `fsc-infra`. A listener
+on every interface would be reachable there, and a separate network would not
+help.
 
 The compose files do this as follows:
 
@@ -73,6 +74,25 @@ Belastingdienst's peer. That is the onboarding proof's choice
 (`fsc-seed-rvig-source`), and this change keeps it. So `brp-sidecar` is on both
 source Inway networks, with one listener for each.
 
+### Source networks: one per organisation
+
+The main stack has one network per source organisation, between its sidecar, its
+source API and the logbooks they write to. No service provider is on them, and
+no organisation is on another's.
+
+| Network      | The organisation's own containers                                          |
+| ------------ | -------------------------------------------------------------------------- |
+| `bd-source`  | `bron-sidecar`, `graphql-server`, `logboek-bd`, `logboek-levering-bd`      |
+| `brp-source` | `brp-sidecar`, `brp-graphql-server`, `logboek-brp`, `logboek-levering-brp` |
+| `lvg-source` | `lvg-sidecar`, `lvg-graphql-server`, `logboek-lvg`, `logboek-levering-lvg` |
+
+Because `bd-inway` publishes services of all three organisations,
+`bd-inway-services` holds containers of each. Their listeners other than the FSC
+endpoint must therefore not answer there either. The graphql-servers' API and
+the delivery logbooks' write API bind to the container's alias on its own source
+network, `<service>.<org>-source` (`API_LISTEN_HOST`), and callers use that
+alias. `lvg-graphql-server` is on `lvg-source` only and needs no bind host.
+
 ## Which listener trusts what
 
 | FSC service                    | Listener                                           | Trusts from the Inway                                           | Bound to                                |
@@ -93,28 +113,26 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
 
 ## Demo shortcuts
 
-- The graphql-servers' own API (:4000, :4001, :4008) is not an FSC endpoint, and
-  the servers are on `sources` only, not on `backend` where the service
-  providers are (REQ-81, GBO-TO R25). Each sidecar reaches its source there. So
-  do the developer portal's playground (`developer-portal` joins `sources` for
-  it) and `dev-portal-backend`. Those two direct routes skip the PDP: a GBO
-  debugging tool that is not deployed. A real source does not expose its API to
-  a GBO tool.
-- The API port of a graphql-server with a metadata listener binds to every
-  interface, so `bd-inway` reaches it too.
-- The host ports of the source APIs (9400, 9401, 9408) stay published for the
-  developer portal's local dev server, but on `GBO_INTERNAL_BIND_ADDRESS`
-  (loopback by default), like the other ports without a login. A container
-  therefore cannot reach them through its network's gateway. Docker Desktop is
-  the exception: there `host.docker.internal` forwards to the host's loopback,
-  so a container still reaches every port published on loopback. A real source
-  publishes no port of its internal API.
+- The graphql-servers' own API (:4000, :4001, :4008) is not an FSC endpoint and
+  answers only on its organisation's source network, not on `backend` where the
+  service providers are (REQ-81, GBO-TO R25), and publishes no host port. A
+  published port would reach the container from every network through the Docker
+  host. The developer portal's playground and `dev-portal-backend` join all
+  three source networks to reach the APIs and the logbooks. Those direct routes
+  skip the PDP: a GBO debugging tool that is not deployed. A real source does
+  not expose its API to a GBO tool.
+- The decryption component and the OTel collector are shared and on all three
+  source networks. Every source would run its own decryption component.
+- `bd-inway` publishes services of three organisations, so their FSC listeners
+  (the sidecars, the delivery logbooks' read API, the metadata listeners) share
+  `bd-inway-services` and reach each other there. An Inway per organisation
+  removes that: RvIG has `brp-inway` already, LVG has none.
 - `backend` is still one network for all service providers and GBO's own
   services. A network per organisation is a follow-up.
-- The other listeners of a service, such as the register's :4002 and the
-  logbooks' :4016, still bind to every interface. The Inway can therefore reach
-  them on its network. An Inway forwards only to the endpoint of a service its
-  own Controller registered, so this is not a path for a consumer.
+- The other listeners of a service, such as the register's :4002, still bind to
+  every interface. The Inway can therefore reach them on its network. An Inway
+  forwards only to the endpoint of a service its own Controller registered, so
+  this is not a path for a consumer.
 - Isolation is by network and bind address, which is option (a) of #700. A real
   deployment can add mTLS between the Inway and the service (c), or have the
   service verify the token's signature (b).
@@ -134,6 +152,7 @@ docker compose exec consent-register wget -qO- http://consent-register.cr-inway:
 `scripts/check-fsc-isolation.sh` (`make check-fsc-isolation`) probes every
 listener in the table, and the source APIs, from each network its container is
 on. Then it checks from every network of the service provider backends that none
-of them answers, by name or through the published host ports on the network's
-gateway. A Docker error, a probe container that does not run, or a run without
-any probe fails the check with exit status 2.
+of them answers, that no source API publishes a host port, and that no source
+organisation reaches another's API or delivery logbook from any network its
+containers are on. A Docker error, a probe container that does not run, or a run
+without any probe fails the check with exit status 2.

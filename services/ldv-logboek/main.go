@@ -59,6 +59,11 @@ type config struct {
 	// only with the source's Inway, so nothing but the Inway reaches the
 	// listener (#700, docs/fsc-service-isolation.md).
 	FSCListenHost string
+	// APIListenHost is the host the logbook's own API (Port) binds to.
+	// Empty: every interface. In compose a delivery logbook names itself on
+	// its organisation's source network, so the other organisations on its
+	// Inway's network do not reach the write API (#700).
+	APIListenHost string
 }
 
 func loadConfig() config {
@@ -73,6 +78,7 @@ func loadConfig() config {
 		TLSKeyPath:    os.Getenv("LDV_TLS_KEY_PATH"),
 		FSCReadPort:   os.Getenv("LDV_FSC_READ_PORT"),
 		FSCListenHost: os.Getenv("FSC_LISTEN_HOST"),
+		APIListenHost: os.Getenv("API_LISTEN_HOST"),
 	}
 }
 
@@ -158,7 +164,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.APIListenHost, cfg.Port),
 		Handler:           httpapi.NewHandler(logbook, cfg.WriteToken, cfg.ReadToken, logbookID),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}

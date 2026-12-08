@@ -17,8 +17,9 @@ forwarded.
 - No authentication, and the consent token is not verified here: only the Inways
   may reach it. It listens only on its address on the Inway networks
   (`FSC_LISTEN_HOST`, comma-separated, one per Inway that publishes it), not on
-  `sources` or the Outway network, and publishes no port. A caller that reaches
-  it directly skips the PDP. See `docs/fsc-service-isolation.md`.
+  its organisation's source network or the Outway network, and publishes no
+  port. A caller that reaches it directly skips the PDP. See
+  `docs/fsc-service-isolation.md`.
 - It forwards only the FTV GraphQL profile's transport subset (`transport.go`).
   The `Content-Type` check is the PDP mapper's own `ftvgraphql.IsJSONMediaType`,
   through a `replace` to `../ftv-graphql-mapper`, so a change there rebuilds
