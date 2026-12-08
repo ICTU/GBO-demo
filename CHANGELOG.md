@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **QTSP route on the landing page.** "Zelf uitproberen" has a third card,
+  "Laat een gegeven verifiëren bij de bron", full width under the other two,
+  with a button to the reference QTSP. Its URL comes from `QTSP_URL` at runtime,
+  or from `VITE_QTSP_URL` in the dev server (compose: `QTSP_PUBLIC_URL`, else
+  port 9427). The card names no attribute or source, so it stays true when the
+  QTSP verifies more than the address.
+
 - **Short-lived consent proofs and a refresh token in the consent register**
   (#647). `CONSENT_PROOF_LIFETIME` (a duration such as `5m`) bounds a proof:
   `exp` is the earlier of now plus the lifetime and `valid_until`, which stays
