@@ -144,18 +144,46 @@ func (f Field) build(result any) (value any, ok bool, err error) {
 func lookup(document any, pointer string) (any, bool, error) {
 	at := document
 	for _, name := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
-		if at == nil {
+		switch node := at.(type) {
+		case nil:
 			return nil, false, nil
-		}
-		object, ok := at.(map[string]any)
-		if !ok {
-			return nil, false, fmt.Errorf("%s does not lead through objects", pointer)
-		}
-		if at, ok = object[name]; !ok {
-			return nil, false, nil
+		case map[string]any:
+			var ok bool
+			if at, ok = node[name]; !ok {
+				return nil, false, nil
+			}
+		case []any:
+			// A list is passed by an index, as in RFC 6901; an index past
+			// the end is a value the source does not hold.
+			index, ok := listIndex(name)
+			if !ok {
+				return nil, false, fmt.Errorf("%s does not give an index at a list", pointer)
+			}
+			if index >= len(node) {
+				return nil, false, nil
+			}
+			at = node[index]
+		default:
+			return nil, false, fmt.Errorf("%s does not lead through objects and lists", pointer)
 		}
 	}
 	return at, at != nil, nil
+}
+
+// listIndex reads a pointer segment as a list index: 0 or digits without a
+// leading zero (RFC 6901 section 4). A GraphQL name cannot start with a
+// digit, so an index is never a field.
+func listIndex(segment string) (int, bool) {
+	if segment == "" || len(segment) > 1 && segment[0] == '0' {
+		return 0, false
+	}
+	for _, r := range segment {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	index, err := strconv.Atoi(segment)
+	return index, err == nil
 }
 
 func isEmpty(v any) bool {

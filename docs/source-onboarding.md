@@ -482,10 +482,12 @@ verlopen is, antwoordt de ASIP met 503 op verify, retrieve en discovery.
   | `const`              | een vaste waarde, van het type van het lid                                                                               |
   | `each` + `pointer`   | per element van de lijst bij `each` het veld bij `pointer`; alleen voor een lijst-lid, en een lijst-lid heeft het altijd |
 
-  Pointers zijn JSON Pointers (RFC 6901) met alleen GraphQL-veldnamen als
-  segment, relatief aan `result_pointer` (en binnen `each` aan het element).
-  Ieder verplicht lid heeft een koppeling; een veld dat geen lid is, wordt
-  geweigerd.
+  Pointers zijn JSON Pointers (RFC 6901) met GraphQL-veldnamen en lijstindexen
+  als segment, relatief aan `result_pointer` (en binnen `each` aan het element).
+  Een index kiest één element uit een lijst (`/besluiten/0/vervaldatum`); de
+  ASIP vraagt dan de hele lijst op (`besluiten { vervaldatum }`). Een index
+  voorbij het einde is een waarde die de bron niet heeft. Ieder verplicht lid
+  heeft een koppeling; een veld dat geen lid is, wordt geweigerd.
 
 - **Wat niet gecontroleerd wordt.** Onboarding controleert de vorm, niet het
   GraphQL-schema van de bron en niet of de policy van de bron de selectie
