@@ -2,12 +2,16 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import {
+  CONSENT_ENDED_MESSAGE,
   completeConsent,
   ConsentFlowError,
+  consentEnded,
   portalAddress,
   readPortalReturn,
+  restartConsent,
   startConsent,
 } from '../src/lib/consentFlow.ts'
+import { hypotheekConsentRequest } from '../src/lib/consentRequest.ts'
 
 const portal = 'https://toestemmingsportaal.example/toestemming/start?client_id=99999999900000000300&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Aabc'
 
@@ -90,4 +94,45 @@ test('the return page takes the code out of the address bar and completes once',
   assert.match(source, /completeConsent\(back\)/)
   assert.equal([...source.matchAll(/completeConsent\(/g)].length, 1)
   assert.match(source, /completedRef\.current = true/)
+})
+
+test('an answer with consent_ended is told apart from every other answer', () => {
+  assert.equal(consentEnded({ allowed: false, error: 'consent_ended', error_description: 'x' }), true)
+  for (const other of [
+    { allowed: false, denial_code: 'UNAVAILABLE' },
+    { allowed: false, error: 'consent_portal_unavailable' },
+    { allowed: true, data: {} },
+    { error: 'CONSENT_ENDED' },
+    null,
+    undefined,
+    'consent_ended',
+  ]) {
+    assert.equal(consentEnded(other), false, JSON.stringify(other))
+  }
+  assert.equal(CONSENT_ENDED_MESSAGE, 'De toestemming is beëindigd. Vraag opnieuw toestemming.')
+})
+
+test('the button next to the message starts a new consent request and goes to the portal', async () => {
+  const { calls, fetchImpl } = fakeFetch([{ body: { redirect_to: portal } }])
+  const visited = []
+  const request = hypotheekConsentRequest(new Date('2026-11-30T12:00:00Z'))
+  await restartConsent(request, fetchImpl, (url) => visited.push(url))
+  assert.deepEqual(visited, [portal])
+  assert.equal(calls[0].path, '/api/consent/start')
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    service: 'aangiftegegevens',
+    scopes: ['bd:ib:2025', 'bd:ib:2024'],
+    valid_until: '2027-02-28T12:00:00.000Z',
+  })
+
+  const refused = fakeFetch([{ status: 502, body: { error: 'consent_portal_unavailable' } }])
+  await assert.rejects(restartConsent(request, refused.fetchImpl, (url) => visited.push(url)), ConsentFlowError)
+  assert.equal(visited.length, 1)
+})
+
+test('the return page shows the message with that button on consent_ended', async () => {
+  const page = await readFile(new URL('../src/pages/Return.tsx', import.meta.url), 'utf8')
+  assert.match(page, /consentEnded\(response\) \? \(\s*<ConsentEnded \/>/)
+  assert.match(page, /\{CONSENT_ENDED_MESSAGE\}/)
+  assert.match(page, /restartConsent\(hypotheekConsentRequest\(\)\)/)
 })

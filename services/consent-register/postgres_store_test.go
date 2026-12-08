@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"consent-register/refresh"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -314,5 +317,97 @@ func TestPostgreSQLStoreRevokesOnlyAnActiveConsent(t *testing.T) {
 
 	if _, found, err := store.Revoke(ctx, "test-"+uuid.NewString(), now, noRecord); found || err != nil {
 		t.Fatalf("Revoke of an unknown consent = found %v, err %v; want not found", found, err)
+	}
+}
+
+// A consent with a refresh token keeps its hash and peer across a reopened
+// store and is found by the hash, also once revoked (the refresh core then
+// refuses it on its status). No column holds an encrypted value.
+func TestPostgreSQLStoreKeepsTheRefreshTokenHashAndPeer(t *testing.T) {
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	store, err := NewPostgreSQLStore(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("create PostgreSQL store: %v", err)
+	}
+	t.Cleanup(store.Close)
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	token := "token-" + uuid.NewString()
+	withToken := &Consent{
+		ConsentID: "test-refresh-" + uuid.NewString(), Status: "ACTIVE", SubjectRef: "EP-refresh",
+		DienstverlenrOIN: "99999999900000000300", Scopes: []string{"inkomen:read"},
+		ScopeEntries: []ScopeEntry{{Bronhouder: "MinBZK", ScopeID: "inkomen:read", ConsentedFields: []string{"verzamelinkomen"}}},
+		UseCase:      "hypotheek", CreatedAt: now, ValidUntil: now.Add(time.Hour),
+		RefreshTokenHash: refresh.HashToken(token), ClientPeer: "99999999900000000300",
+	}
+	plain := &Consent{
+		ConsentID: "test-plain-" + uuid.NewString(), Status: "ACTIVE", SubjectRef: "EP-refresh",
+		DienstverlenrOIN: "99999999900000000300", Scopes: []string{"inkomen:read"}, ScopeEntries: []ScopeEntry{},
+		UseCase: "hypotheek", CreatedAt: now, ValidUntil: now.Add(time.Hour),
+	}
+	for _, consent := range []*Consent{withToken, plain} {
+		id := consent.ConsentID
+		t.Cleanup(func() {
+			if _, err := store.pool.Exec(ctx, "DELETE FROM consents WHERE consent_id = $1", id); err != nil {
+				t.Errorf("cleanup: %v", err)
+			}
+		})
+		if err := store.Create(ctx, consent, nil); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+
+	reopened, err := NewPostgreSQLStore(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	t.Cleanup(reopened.Close)
+	found, ok, err := reopened.ByRefreshToken(ctx, refresh.HashToken(token))
+	if err != nil || !ok {
+		t.Fatalf("by refresh token: %v %v", ok, err)
+	}
+	if found.ConsentID != withToken.ConsentID || found.ClientPeer != withToken.ClientPeer || found.Status != "ACTIVE" ||
+		found.SubjectRef != "EP-refresh" || len(found.ScopeEntries) != 1 || !found.ValidUntil.Equal(withToken.ValidUntil) {
+		t.Fatalf("found %+v", found)
+	}
+	if _, ok, err := reopened.ByRefreshToken(ctx, refresh.HashToken("unknown")); err != nil || ok {
+		t.Fatalf("unknown token: %v %v", ok, err)
+	}
+	var hash []byte
+	var peer string
+	if err := reopened.pool.QueryRow(ctx, "SELECT refresh_token_hash, client_peer FROM consents WHERE consent_id = $1",
+		plain.ConsentID).Scan(&hash, &peer); err != nil || hash != nil || peer != "" {
+		t.Fatalf("a consent without a refresh token keeps hash %x, peer %q (%v)", hash, peer, err)
+	}
+
+	if _, ok, err := reopened.Revoke(ctx, withToken.ConsentID, now, noRecord); err != nil || !ok {
+		t.Fatalf("revoke: %v %v", ok, err)
+	}
+	revoked, ok, err := reopened.ByRefreshToken(ctx, refresh.HashToken(token))
+	if err != nil || !ok || revoked.Status != "REVOKED" {
+		t.Fatalf("revoked consent by its token: %+v %v %v", revoked, ok, err)
+	}
+
+	var columns []string
+	rows, err := reopened.pool.Query(ctx, "SELECT column_name FROM information_schema.columns WHERE table_name = 'consents'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		columns = append(columns, name)
+	}
+	rows.Close()
+	for _, name := range columns {
+		if strings.Contains(name, "encrypted") {
+			t.Fatalf("consents has a column %q", name)
+		}
 	}
 }

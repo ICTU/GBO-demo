@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { HistoryRun, IssuancePayload, UsePayload } from '../types'
-import { consentTokenFor } from '../util/consentTokens'
+import { consentTokenFor, proofExpiredMessage, proofExpiry } from '../util/consentTokens'
 import { consumerFor, DEFAULT_VBO_ID, isLvgScope } from '../util/consumer'
 
 type Props = {
@@ -79,6 +79,18 @@ export default function UseForm({ payload, setPayload, history }: Props) {
     })
   }
 
+  // Render again when the token in the form expires, so the message shows
+  // without another change to the form.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const expiry = payload.consent_token ? proofExpiry(payload.consent_token) : null
+    const wait = expiry === null ? null : expiry - Date.now()
+    if (wait === null || wait <= 0) return
+    const timer = setTimeout(() => setNow(Date.now()), wait + 1000)
+    return () => clearTimeout(timer)
+  }, [payload.consent_token])
+  const expiredMessage = proofExpiredMessage(payload.consent_id, payload.consent_token ?? '', Math.max(now, Date.now()))
+
   const jaren = payload.belastingjaren ?? [2025]
   const fields = payload.fields ?? DEFAULT_FIELDS
   const lvg = isLvgScope(payload.scope_id)
@@ -119,6 +131,7 @@ export default function UseForm({ payload, setPayload, history }: Props) {
           value={payload.consent_token ?? ''}
           onChange={(e) => setPayload({ ...payload, consent_token: e.target.value.trim() })}
         />
+        {expiredMessage && <div className="hint" role="alert" style={{ fontSize: 12, color: 'var(--deny-br)', marginTop: 6 }}>{expiredMessage}</div>}
       </div>
 
       <div className="field">

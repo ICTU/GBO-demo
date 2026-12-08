@@ -771,6 +771,9 @@ services:
       - CONSENT_STORE=memory
       - CONSENT_TOKEN_ISSUER=https://consent-register.gbo.test
       - CONSENT_TOKEN_AUDIENCE=gbo:dvtp:pdp
+      # How long one consent token is valid, as a duration (default 5m).
+      # 0: until its consent ends. The client refreshes a shorter one.
+      - CONSENT_PROOF_LIFETIME=${CONSENT_PROOF_LIFETIME:-5m}
       # The status lookup's own listener, published as the FSC service
       # consent-status through cr-inway (#383). It serves nothing else, and
       # it trusts the Fsc-Authorization header the Inway forwards, so it
@@ -1757,6 +1760,8 @@ services:
       # de bezoeker.
       - VITE_DIENSTVERLENER_URL=${DIENSTVERLENER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_DV_MOCK:-9001}}
       - VITE_INSTALLATIE_REGISTER_URL=${KEYPER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_KEYPER_MOCK:-9004}}
+      # The QTSP runs only after `make demo-asi`; without it the link is dead.
+      - VITE_QTSP_URL=${QTSP_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_QTSP:-9427}}
       - VITE_TOESTEMMINGSPORTAAL_URL=${TOESTEMMINGSPORTAAL_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_TOESTEMMINGSPORTAAL:-9002}}
       - VITE_DEVELOPER_PORTAL_URL=${DEVELOPER_PORTAL_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_DEVELOPER_PORTAL:-9003}}
       # De wallet-QR wordt client-side samengesteld, net als in de

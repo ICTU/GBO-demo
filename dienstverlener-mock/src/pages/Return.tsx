@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { completeConsent, readPortalReturn, type Outcome } from '../lib/consentFlow'
+import {
+  CONSENT_ENDED_MESSAGE,
+  completeConsent,
+  consentEnded,
+  readPortalReturn,
+  restartConsent,
+  type Outcome,
+} from '../lib/consentFlow'
+import { hypotheekConsentRequest } from '../lib/consentRequest'
 import { demoSessionHeader } from '../lib/demoSession'
 import { denialMessage } from '../lib/denialMessage'
 import {
@@ -28,6 +36,7 @@ type QueryResponse = {
   denial_code?: string
   trace_id?: string
   denied_years?: number[]
+  error?: string
 }
 
 const STEPS = [
@@ -206,6 +215,45 @@ function ErrorPanel({
   )
 }
 
+// ConsentEnded: the backend could not refresh the consent token, because the
+// citizen revoked the consent or it has ended. Only a new consent helps.
+function ConsentEnded() {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const again = async () => {
+    setBusy(true)
+    setFailed(false)
+    try {
+      await restartConsent(hypotheekConsentRequest())
+    } catch {
+      setFailed(true)
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="hb-card">
+      <h1>Toestemming beëindigd</h1>
+      <p role="alert">{CONSENT_ENDED_MESSAGE}</p>
+      <p>
+        U kunt uw aanvraag ook afronden door zelf inkomensbewijzen aan te leveren (loonstroken,
+        aangifte).
+      </p>
+      <div className="hb-actions-row">
+        <button className="hb-digid-btn" onClick={again} disabled={busy}>
+          <img src="/Logo_of_DigiD.png" alt="" width={36} height={36} />
+          <span className="label">{busy ? 'Bezig…' : 'Opnieuw toestemming geven'}</span>
+        </button>
+      </div>
+      {failed && (
+        <p className="hb-status-denied" role="alert">
+          Opnieuw toestemming vragen via MijnOverheid kan nu niet worden gestart. Probeer het later
+          opnieuw.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function Denied() {
   return (
     <div className="hb-card">
@@ -334,6 +382,8 @@ export default function Return() {
           <ErrorPanel onRefresh={() => runQuery(true)} refreshing={refreshing} />
         ) : !response ? (
           <Loading phase={phase} />
+        ) : consentEnded(response) ? (
+          <ConsentEnded />
         ) : rows ? (
           <Result
             rows={rows}

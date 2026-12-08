@@ -11,6 +11,7 @@
 //	                 what a citizen may be told. Imports no transport library.
 //	consentrequest/  domain core — asking the citizen for consent: pushed
 //	                 request, code exchange, the consent token in the session
+//	                 and its refresh before it expires
 //	outway/          driven adapter — the source and the consent portal,
 //	                 through the FSC Outway
 //	sessionstore/    driven adapter — sessions, in memory
@@ -66,8 +67,8 @@ const upstreamRequestTimeout = 30 * time.Second
 // reach the logbook, not whether they do.
 const ldvDeliveryInterval = 2 * time.Second
 
-// sessionLifetime is how long a browser session, and the consent token it
-// holds, is kept.
+// sessionLifetime is how long a browser session, and the consent and refresh
+// tokens it holds, is kept.
 const sessionLifetime = 12 * time.Hour
 
 type config struct {
@@ -111,7 +112,7 @@ func loadConfig() (config, error) {
 	// The client id is part of the session cookie's name; a character a
 	// cookie name cannot hold would make the browser never get the cookie.
 	if !isPeerID(cfg.ConsentClientID) {
-		return config{}, fmt.Errorf("CONSENT_CLIENT_ID: %q is not a Peer ID (digits only)", cfg.ConsentClientID)
+		return config{}, fmt.Errorf("CONSENT_CLIENT_ID: %q must be a Peer ID of exactly 20 ASCII letters or digits", cfg.ConsentClientID)
 	}
 	for name, value := range map[string]string{
 		"CONSENT_REDIRECT_URI":      cfg.ConsentRedirectURI,
@@ -125,13 +126,15 @@ func loadConfig() (config, error) {
 	return cfg, nil
 }
 
-// isPeerID reports whether s is an FSC Peer ID: an OIN, all digits.
+// isPeerID checks the ASCII alphanumeric peer ID format used by onboarding.
 func isPeerID(s string) bool {
-	if s == "" {
+	if len(s) != 20 {
 		return false
 	}
 	for _, c := range s {
-		if c < '0' || c > '9' {
+		switch {
+		case '0' <= c && c <= '9', 'A' <= c && c <= 'Z', 'a' <= c && c <= 'z':
+		default:
 			return false
 		}
 	}

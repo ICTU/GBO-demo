@@ -10,6 +10,49 @@ and this project adheres to
 
 ### Added
 
+- **QTSP route on the landing page.** "Zelf uitproberen" has a third card, "Laat
+  een gegeven verifiëren bij de bron", full width under the other two, with a
+  button to the reference QTSP. Its URL comes from `QTSP_URL` at runtime, or
+  from `VITE_QTSP_URL` in the dev server (compose: `QTSP_PUBLIC_URL`, else port
+  9427). The card names no attribute or source, so it stays true when the QTSP
+  verifies more than the address.
+
+- **Short-lived consent proofs and a refresh token in the consent register**
+  (#647). `CONSENT_PROOF_LIFETIME` (a duration such as `5m`) bounds a proof:
+  `exp` is the earlier of now plus the lifetime and `valid_until`, which stays
+  the end of the consent; the default is `5m`, and `0` makes `exp` `valid_until`
+  as before. `POST /consents` returns `expires_at`, and, when the request names
+  `client_peer`, an opaque refresh token bound to that FSC peer; the register
+  keeps only its SHA-256 and the peer. A refresh takes two internal calls:
+  `POST /proofs/refresh/check` checks the token and answers the consent without
+  any encrypted value, and `POST /proofs/refresh` signs a new proof over the
+  encrypted values the portal had BSNk make again, which the register does not
+  keep. The refresh token is not rotated and stays usable until `valid_until`.
+  Each signed refresh is logged as `gbo-toestemmingsbewijs-vernieuwen`.
+
+- **Refresh grant on the consent portal's token endpoint** (#647). A decision in
+  the pushed authorization flow names the client's FSC peer, so the register
+  gives a refresh token bound to it. `POST /token` now answers the code exchange
+  with `expires_in` and `refresh_token`, and accepts `grant_type=refresh_token`
+  from the same FSC peer. The portal has the register check the token, has BSNk
+  make the encrypted values for the sources again from the kept polymorphic
+  values (with the current BSN authorisation list and key versions), logs that
+  as `gbo-bsn-pseudonimisering` with reason `toestemmingsbewijs-vernieuwen`, and
+  has the register sign a new consent token over them. The answer has
+  `expires_in` and no new refresh token (it is not rotated). A revoked or ended
+  consent, an unknown token or another peer gives `invalid_grant`, a scope that
+  is not the whole consent `invalid_scope`, both without a call to BSNk; BSNk or
+  the register not answering gives `server_error`.
+
+- **Providers refresh the consent token before it expires** (#647). The provider
+  backend (Hypotheek-BV, Installatie Register) keeps the refresh token and the
+  token's expiry in its session and, before a query, refreshes a token that
+  expires within one minute. When the refresh is refused with `invalid_grant`
+  (the consent was revoked or has ended), the consent leaves the session and the
+  query answers `403 consent_ended`; both frontends then show "De toestemming is
+  beëindigd. Vraag opnieuw toestemming." with a button that asks consent again.
+  An unreachable portal leaves the current token in use until it expires.
+
 - **Batch size per source and per attestation type** (#745): the own credential
   issuer publishes `batch_credential_issuance` per provider and, per credential
   configuration, a `credential_reuse_policy` (`arf_annex_ii`, `once_only` only;
@@ -681,6 +724,20 @@ and this project adheres to
 
 ### Changed
 
+- **Consent proofs are valid for five minutes by default** (#647).
+  `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in
+  compose (`0` keeps a proof valid until its consent ends). The providers
+  refresh the proof while the consent runs. A leaked proof stops counting within
+  five minutes, and so does a proof signed with a replaced signing key of the
+  register. That bound is about the register's key: the encrypted values in a
+  proof are made for one BSNk key version of each source, and a source keeps an
+  old key version as long as proofs with it are in use. Because each refresh has
+  BSNk make the values again, a refreshed proof carries the key version of that
+  moment, which shortens that time. The direct developer API
+  (`POST /portal/consents`) gives a five-minute proof without a refresh token.
+  The developer portal no longer fills in an expired proof (it reads `exp` from
+  the token) and shows "Bewijs verlopen: geef opnieuw toestemming" instead.
+
 - **FSC services are reachable only through their Inway** (#700). Each Inway
   that publishes services has a network of its own with them
   (`bd-inway-services`, `brp-inway-services`, `cr-inway-services`), and each
@@ -729,6 +786,12 @@ and this project adheres to
   `make policy-check` and the rego job in CI) fails when that file is stale or
   when the DVTP onboarding register's `demo.json` names a peer that `peers.txt`
   does not hold. Decisions are unchanged.
+- **Consent proof may expire before its consent** (#647): the source PDP
+  (`policies/gbo/consent.rego`) no longer requires a consent proof's `exp` to
+  equal its `valid_until`; it accepts `exp <= valid_until` and refuses a proof
+  that outlives its consent with `CONSENT_CONTEXT_INVALID`. This prepares for
+  short-lived proofs that keep the end of the consent in `valid_until`. Proof
+  lifetimes are unchanged.
 - **The safety audit runs in CI** (`safety` job, `make check-safety`) and scans
   every tracked file. It now flags OINs with a real register prefix; test data
   uses demo OINs (`99999999…`) instead.
