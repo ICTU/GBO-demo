@@ -7,9 +7,9 @@
 # register's peer (...0700) connects to it; a grant link on cr-outway lets
 # the register address it by name:
 #
-#   ldv-lezen-bd   ...0200  bd-inway   logboek-levering-bd:4018
-#   ldv-lezen-lvg  ...0200  bd-inway   logboek-levering-lvg:4018
-#   ldv-lezen-brp  ...0400  brp-inway  logboek-levering-brp:4018
+#   ldv-lezen-bd   ...0200  bd-inway   logboek-levering-bd.bd-inway:4018
+#   ldv-lezen-lvg  ...0200  bd-inway   logboek-levering-lvg.bd-inway:4018
+#   ldv-lezen-brp  ...0400  brp-inway  logboek-levering-brp.brp-inway:4018
 #
 # The source Managers sign the connection only for a peer the onboarding
 # register admits to them; ...0700 is listed for ...0200 and ...0400. The
@@ -28,9 +28,9 @@ SERVICES="${SERVICES:-ldv-lezen-bd ldv-lezen-lvg ldv-lezen-brp}"
 # service | endpoint | Inway | provider peer | Controller | Manager | internal certs dir
 provider() {
   case "$1" in
-    ldv-lezen-bd) echo "http://logboek-levering-bd:4018|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
-    ldv-lezen-lvg) echo "http://logboek-levering-lvg:4018|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
-    ldv-lezen-brp) echo "http://logboek-levering-brp:4018|https://brp-inway:443|99999999900000000400|https://brp-controller:9444|https://brp-manager:9443|orgs/brp-mock/pki/internal" ;;
+    ldv-lezen-bd) echo "http://logboek-levering-bd.bd-inway:4018|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
+    ldv-lezen-lvg) echo "http://logboek-levering-lvg.bd-inway:4018|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
+    ldv-lezen-brp) echo "http://logboek-levering-brp.brp-inway:4018|https://brp-inway:443|99999999900000000400|https://brp-controller:9444|https://brp-manager:9443|orgs/brp-mock/pki/internal" ;;
     *) echo "unknown service: $1" >&2; return 1 ;;
   esac
 }

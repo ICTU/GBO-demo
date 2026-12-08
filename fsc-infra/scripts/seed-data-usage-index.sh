@@ -31,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FSC_INFRA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 SERVICE_NAME="${SERVICE_NAME:-data-usage-index}"
-SERVICE_ENDPOINT_URL="${SERVICE_ENDPOINT_URL:-http://data-usage-index:4019}"
+SERVICE_ENDPOINT_URL="${SERVICE_ENDPOINT_URL:-http://data-usage-index.cr-inway:4019}"
 GRANT_LINK_PATH="${GRANT_LINK_PATH:-/data-usage-index}"
 CONSUMERS="${CONSUMERS:-bd brp}"
 
@@ -66,7 +66,7 @@ done
 
 echo "── data-usage-lookup for the consent register (99999999900000000700) ──"
 SERVICE_NAME="${LOOKUP_SERVICE_NAME:-data-usage-lookup}" \
-SERVICE_ENDPOINT_URL="${LOOKUP_ENDPOINT_URL:-http://data-usage-index:4020}" \
+SERVICE_ENDPOINT_URL="${LOOKUP_ENDPOINT_URL:-http://data-usage-index.cr-inway:4020}" \
 SERVICE_INWAY_ADDRESS=https://cr-inway:443 \
 PROVIDER_PEER_ID=99999999900000000700 \
 PROVIDER_CONTROLLER_URL=https://cr-controller:9444 \

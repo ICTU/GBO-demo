@@ -551,11 +551,12 @@ services:
 
   bd-inway:
     <<: *inway
-    # The sidecars behind this Inway are reachable on source-gateways only,
-    # so that nothing but an Inway, after its PDP's allow, reaches them.
+    # What this Inway publishes listens only on bd-inway-services, which
+    # nothing else of another party joins: nothing but this Inway, after its
+    # PDP's allow, reaches it (#700, docs/fsc-service-isolation.md).
     networks:
       - default
-      - source-gateways
+      - bd-inway-services
     volumes:
       - ./orgs/belastingdienst-mock/pki:/certs:ro
       # The OpenFTV PDP self-signed cert serves as CA for the AuthZen
@@ -582,11 +583,12 @@ services:
 
   # The Belastingdienst peer's Outway, so its sidecars can register each delivery under a
   # consent at the data usage index (service data-usage-index on the
-  # register's peer ...0700, #687). On source-gateways because that is the
-  # only network the sidecars are on; it publishes no host port.
+  # register's peer ...0700, #687). The sidecars reach it on
+  # bd-outway-clients, apart from the network where its Inway reaches them;
+  # it publishes no host port.
   bd-outway:
     <<: *outway
-    networks: [default, source-gateways]
+    networks: [default, bd-outway-clients]
     volumes: [./orgs/belastingdienst-mock/pki:/certs:ro]
     environment:
       <<: *outway-env
@@ -675,11 +677,11 @@ services:
 
   brp-inway:
     <<: *inway
-    # The sidecars behind this Inway are reachable on source-gateways only,
-    # so that nothing but an Inway, after its PDP's allow, reaches them.
+    # What this Inway publishes listens only on brp-inway-services (#700,
+    # docs/fsc-service-isolation.md).
     networks:
       - default
-      - source-gateways
+      - brp-inway-services
     volumes:
       - ./orgs/brp-mock/pki:/certs:ro
       - ../services/openftv-pdp/certs:/authzen-ca:ro
@@ -699,11 +701,11 @@ services:
 
   # RvIG's peer's Outway, so its sidecars can register each delivery under a
   # consent at the data usage index (service data-usage-index on the
-  # register's peer ...0700, #687). On source-gateways because that is the
-  # only network the sidecars are on; it publishes no host port.
+  # register's peer ...0700, #687). The sidecar reaches it on
+  # brp-outway-clients; it publishes no host port.
   brp-outway:
     <<: *outway
-    networks: [default, source-gateways]
+    networks: [default, brp-outway-clients]
     volumes: [./orgs/brp-mock/pki:/certs:ro]
     environment:
       <<: *outway-env
@@ -797,6 +799,13 @@ services:
 
   cr-inway:
     <<: *inway
+    # The register's FSC listeners (consent-status, consent-authorization,
+    # data-usage-index, data-usage-lookup) trust the Fsc-Authorization token
+    # this Inway forwards, so they listen only on cr-inway-services (#700,
+    # docs/fsc-service-isolation.md).
+    networks:
+      - default
+      - cr-inway-services
     volumes: [./orgs/consent-register/pki:/certs:ro]
     environment:
       <<: *inway-env
@@ -1188,7 +1197,18 @@ volumes:
   postgres-data:
 
 networks:
-  # Shared with the main stack's sidecars (see source-gateways there). Only the
-  # Inways that publish a source join it.
-  source-gateways:
-    name: ${FSC_PROJECT_NAME:-fsc-infra}_source-gateways
+  # One network per Inway between it and what it publishes, and one per
+  # source Outway for the sidecars that call it. The main stack joins them as
+  # external networks under the same names. A service on an Inway network
+  # binds its FSC listener to its address there (FSC_LISTEN_HOST), so nothing
+  # but that Inway reaches the listener (#700, docs/fsc-service-isolation.md).
+  bd-inway-services:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_bd-inway-services
+  brp-inway-services:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_brp-inway-services
+  cr-inway-services:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_cr-inway-services
+  bd-outway-clients:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_bd-outway-clients
+  brp-outway-clients:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_brp-outway-clients

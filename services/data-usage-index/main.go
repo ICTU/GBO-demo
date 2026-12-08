@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -40,9 +41,14 @@ const (
 type config struct {
 	// FSCPort serves the registrations (FSC service data-usage-index) and
 	// LookupPort the lookup (FSC service data-usage-lookup).
-	FSCPort      string
-	LookupPort   string
-	DatabasePath string
+	FSCPort    string
+	LookupPort string
+	// FSCListenHost is the host both listeners bind to. Empty: every
+	// interface. In compose it names this container on the network it shares
+	// only with cr-inway, so nothing but the Inway reaches them (#700,
+	// docs/fsc-service-isolation.md).
+	FSCListenHost string
+	DatabasePath  string
 	// LookupPeers names the peers that may look up, next to the FSC
 	// contract. Empty: the contract alone decides.
 	LookupPeers []string
@@ -50,10 +56,11 @@ type config struct {
 
 func loadConfig() config {
 	return config{
-		FSCPort:      getEnv("FSC_PORT", "4019"),
-		LookupPort:   getEnv("LOOKUP_PORT", "4020"),
-		DatabasePath: getEnv("DATABASE_PATH", "/data/data-usage-index.db"),
-		LookupPeers:  strings.Fields(strings.ReplaceAll(os.Getenv("LOOKUP_PEERS"), ",", " ")),
+		FSCPort:       getEnv("FSC_PORT", "4019"),
+		LookupPort:    getEnv("LOOKUP_PORT", "4020"),
+		FSCListenHost: os.Getenv("FSC_LISTEN_HOST"),
+		DatabasePath:  getEnv("DATABASE_PATH", "/data/data-usage-index.db"),
+		LookupPeers:   strings.Fields(strings.ReplaceAll(os.Getenv("LOOKUP_PEERS"), ",", " ")),
 	}
 }
 
@@ -104,12 +111,12 @@ func main() {
 	notHealth := otelhttp.WithFilter(filters.Not(filters.Path("/health")))
 	servers := []*http.Server{
 		{
-			Addr:              ":" + cfg.FSCPort,
+			Addr:              net.JoinHostPort(cfg.FSCListenHost, cfg.FSCPort),
 			Handler:           otelhttp.NewHandler(httpapi.NewFSCHandler(index, store), serviceName, notHealth),
 			ReadHeaderTimeout: readHeaderTimeout,
 		},
 		{
-			Addr:              ":" + cfg.LookupPort,
+			Addr:              net.JoinHostPort(cfg.FSCListenHost, cfg.LookupPort),
 			Handler:           otelhttp.NewHandler(httpapi.NewLookupHandler(index, store, cfg.LookupPeers), serviceName, notHealth),
 			ReadHeaderTimeout: readHeaderTimeout,
 		},
