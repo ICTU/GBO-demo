@@ -4,7 +4,9 @@
 //
 // Endpoint: POST /api/dvtp/query  {consent_token?, scope_id?, belastingjaren?, fields?, vbo_id?}
 //
-//	consent_token defaults to the consent of the caller's session (consent.go)
+//	consent_token defaults to the consent of the caller's session (consent.go),
+//	refreshed first when it nears its expiry; 403 consent_ended when the
+//	consent was revoked or has ended
 //	→ FSC Outway: pick contract by grant-link, sign token, open mTLS to Inway
 //	→ FSC Inway proxy: forward GraphQL query (with the placeholder as bsn variable)
 //	   ↳ PEP → OpenFTV → sidecar (placeholder → BSN) → source
@@ -90,7 +92,11 @@ func handleQuery(c *consumer.Consumer, flow *ConsentFlow) http.HandlerFunc {
 				writeJSON(w, status, map[string]string{"error": description})
 				return
 			}
-			body.ConsentToken = flow.consentToken(r)
+			token, ok := flow.consentToken(w, r)
+			if !ok {
+				return
+			}
+			body.ConsentToken = token
 		}
 
 		ctx, span := otel.Tracer("dienstverlener-backend").Start(r.Context(), "dvtp.query")

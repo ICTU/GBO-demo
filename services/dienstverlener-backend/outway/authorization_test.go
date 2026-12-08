@@ -139,3 +139,46 @@ func TestARefusedExchangeIsARefusal(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestTheExchangeCarriesTheRefreshTokenAndTheLifetime(t *testing.T) {
+	portal, _ := consentPortal(t, http.StatusOK, `{"access_token":"a.b.c","token_type":"Bearer","expires_in":300,"refresh_token":"rt-1","scope":"bd:ib:2025","consent_id":"c-1"}`)
+	grant, err := portal.Exchange(context.Background(), consentrequest.CodeExchange{ClientID: "99999999900000000300", Code: "code-1"})
+	if err != nil {
+		t.Fatalf("exchange: %v", err)
+	}
+	if grant.RefreshToken != "rt-1" || grant.ExpiresIn != 5*time.Minute {
+		t.Errorf("grant %+v", grant)
+	}
+}
+
+func TestTheRefreshSendsTheRefreshTokenWithoutScope(t *testing.T) {
+	portal, got := consentPortal(t, http.StatusOK, `{"access_token":"d.e.f","token_type":"Bearer","expires_in":120,"scope":"bd:ib:2025","consent_id":"c-1"}`)
+	ctx, traceID := tracedContext(t)
+
+	grant, err := portal.Refresh(ctx, consentrequest.RefreshRequest{ClientID: "99999999900000000300", RefreshToken: "rt-1"})
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if grant.Token != "d.e.f" || grant.ExpiresIn != 2*time.Minute || grant.RefreshToken != "" || grant.ConsentID != "c-1" {
+		t.Errorf("grant %+v", grant)
+	}
+	want := url.Values{"grant_type": {"refresh_token"}, "client_id": {"99999999900000000300"}, "refresh_token": {"rt-1"}}
+	if got.path != "/consent-authorization/token" || got.form.Encode() != want.Encode() {
+		t.Errorf("path %s, form %v", got.path, got.form)
+	}
+	if tp := got.header.Get("Traceparent"); !strings.Contains(tp, traceID) {
+		t.Errorf("traceparent %q, want trace %s", tp, traceID)
+	}
+}
+
+func TestARefusedRefreshIsARefusal(t *testing.T) {
+	portal, _ := consentPortal(t, http.StatusBadRequest, `{"error":"invalid_grant","error_description":"the consent is not active"}`)
+	_, err := portal.Refresh(context.Background(), consentrequest.RefreshRequest{RefreshToken: "rt-1"})
+	var refusal *consentrequest.Refusal
+	if !errors.As(err, &refusal) || refusal.Code != "invalid_grant" {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "rt-1") {
+		t.Errorf("the error names the refresh token: %v", err)
+	}
+}

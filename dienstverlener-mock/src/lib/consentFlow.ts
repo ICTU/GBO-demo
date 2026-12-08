@@ -89,3 +89,28 @@ export async function completeConsent(back: PortalReturn, fetchImpl: Fetch = fet
     answer.outcome === 'granted' || answer.outcome === 'denied' ? answer.outcome : 'failed'
   return { outcome, consent_id: answer.consent_id, scopes: answer.scopes }
 }
+
+// What the citizen sees when the backend answers a question with
+// consent_ended: the consent portal refused to refresh the consent token,
+// because the consent was revoked or has ended. The backend took the consent
+// out of its session, so only a new consent helps.
+export const CONSENT_ENDED_MESSAGE = 'De toestemming is beëindigd. Vraag opnieuw toestemming.'
+
+// consentEnded reads a question's answer (the body of /api/dvtp/query).
+export function consentEnded(answer: unknown): boolean {
+  return (
+    typeof answer === 'object' &&
+    answer !== null &&
+    (answer as Record<string, unknown>).error === 'consent_ended'
+  )
+}
+
+// restartConsent starts a new consent request and sends the browser to the
+// portal: the action next to CONSENT_ENDED_MESSAGE.
+export async function restartConsent(
+  request: ConsentRequest,
+  fetchImpl: Fetch = fetch,
+  go: (url: string) => void = (url) => window.location.assign(url),
+): Promise<void> {
+  go(await startConsent(request, fetchImpl))
+}
