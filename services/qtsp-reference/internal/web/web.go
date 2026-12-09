@@ -38,16 +38,19 @@ const (
 	givenNameAttribute   = "https://gbo.example/attributes/given_name/1"
 	birthDateAttribute   = "https://gbo.example/attributes/birth_date/1"
 	nationalityAttribute = "https://gbo.example/attributes/nationality/1"
+	addressAttribute     = "https://gbo.example/attributes/address/1"
 )
 
-// DemoAttributes are the BRP attributes of the demo's ASIP, with the values
+// DemoAttributes are the attributes of the demo's ASIP: the BRP's, and the
+// municipality's market stall permit; with the values
 // of test person Frouke Jansen as examples.
 var DemoAttributes = []Attribute{
 	{familyNameAttribute, "Familienaam", `{"family_name":"Jansen"}`},
 	{givenNameAttribute, "Voornamen", `{"given_name":"Frouke"}`},
 	{birthDateAttribute, "Geboortedatum", `{"birth_date":"2000-03-24"}`},
 	{nationalityAttribute, "Nationaliteit", `{"nationalities":["NL","BE"]}`},
-	{"https://gbo.example/attributes/address/1", "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
+	{addressAttribute, "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
+	{"https://gbo.example/attributes/market_stall_permit/1", "Standplaatsvergunning", `{"permit_number":"CLZ-00002340","holder_name":"Frouke Jansen","valid_until":"02-08-2027"}`},
 }
 
 const (
@@ -145,13 +148,20 @@ func WithEUDIWallet(w login.Wallet) Option {
 	return func(h *Handler) { h.eudi = w }
 }
 
-// WithVerificationEndpoints adds the Enable-U choices while pinning existing
-// web products to the original discovery endpoint.
+// brpAttributes are the attributes the BRP provides; the market stall permit
+// comes from the municipality's source (ICTU/GBO-demo#797).
+var brpAttributes = []string{familyNameAttribute, givenNameAttribute, birthDateAttribute, nationalityAttribute, addressAttribute}
+
+// WithVerificationEndpoints adds the Enable-U choices while pinning the
+// existing BRP products to the original discovery endpoint. Other products,
+// such as the market stall permit, keep discovery by attribute.
 func WithVerificationEndpoints(brp, enableU string) Option {
 	return func(h *Handler) {
 		products := slices.Clone(h.products)
 		for i := range products {
-			products[i].Endpoint = brp
+			if slices.Contains(brpAttributes, products[i].Identifier) {
+				products[i].Endpoint = brp
+			}
 		}
 		address := products[0]
 		address.ID = "address-enable-u"
@@ -182,6 +192,7 @@ func (h *Handler) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.form)
 	mux.HandleFunc("POST /start", h.start)
+	mux.HandleFunc("POST /upload/{product}", h.upload)
 	mux.HandleFunc("GET /callback", h.callback)
 	mux.HandleFunc("GET /api/attributes", h.listAttributes)
 	mux.HandleFunc("POST /api/requests", h.createRequest)
@@ -201,19 +212,63 @@ func (h *Handler) routes() http.Handler {
 // form is the request form for a logged-in citizen, and otherwise the login
 // page: no request without a login.
 func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
-	id := h.loggedIn(r)
-	if id == nil {
+	_, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
 		h.loginPage(w, http.StatusOK, "", "", loginHint{})
 		return
 	}
-	h.renderForm(w, http.StatusOK, defaultForm(h.products, *id), id)
+	h.renderForm(w, http.StatusOK, defaultForm(h.products, *s.identity, s.uploads), s.identity)
+}
+
+// upload reads the document of a product: the request page again, with the
+// fields the document holds. The demo does not open the file; it is removed
+// when the request ends. That the document was read is kept in the login,
+// not in the page.
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
+	loginID, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	product := uploadable(h.products, r.PathValue("product"))
+	if product == nil {
+		errorPage(w, http.StatusNotFound, "Voor dit product kunt u geen document uploaden.")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	err := r.ParseMultipartForm(1 << 20)
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	f := defaultForm(h.products, *s.identity, s.uploads)
+	f.Selected = product.ID
+	target := fileField(product.ID)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		f.fail(target, msgUploadTooLarge)
+		h.renderForm(w, http.StatusRequestEntityTooLarge, f, s.identity)
+		return
+	case err != nil:
+		errorPage(w, http.StatusBadRequest, "Het formulier kon niet worden gelezen.")
+		return
+	}
+	if files := r.MultipartForm.File["document"]; len(files) == 0 || files[0].Size == 0 {
+		f.fail(target, msgNoUpload)
+		h.renderForm(w, http.StatusBadRequest, f, s.identity)
+		return
+	}
+	h.setUploaded(loginID, product.ID, true)
+	f.read(*product)
+	f.Notice = noticeRead
+	h.renderForm(w, http.StatusOK, f, s.identity)
 }
 
 // start reads the chosen product, plans the verification, registers when
 // needed, and sends the browser to the authorization server.
 func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
-	id := h.loggedIn(r)
-	if id == nil {
+	loginID, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -223,9 +278,9 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page offers products to verify; retrieval stays with the request
 	// API.
-	request, f, ok := readProduct(h.products, r.PostForm)
+	request, f, ok := readProduct(h.products, r.PostForm, s.uploads)
 	if !ok {
-		h.renderForm(w, http.StatusBadRequest, f, id)
+		h.renderForm(w, http.StatusBadRequest, f, s.identity)
 		return
 	}
 	p, err := h.prepareForEndpoint(r.Context(), "verify", request.Attributes, request.Endpoint)
@@ -234,7 +289,9 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 		errorPage(w, refused.status, refused.message)
 		return
 	}
-	h.begin(w, r, p, "", *id)
+	// The verification starts: a document read for it is used up.
+	h.setUploaded(loginID, f.Selected, false)
+	h.begin(w, r, p, "", *s.identity)
 }
 
 // prepare checks a request, finds the data service that provides all its

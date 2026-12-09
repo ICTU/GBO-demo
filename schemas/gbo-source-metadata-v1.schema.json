@@ -268,9 +268,9 @@
       ]
     },
     "fieldPointer": {
-      "description": "JSON Pointer (RFC 6901) whose segments are GraphQL field names; the ASIP derives the selection from it.",
+      "description": "JSON Pointer (RFC 6901) whose segments are GraphQL field names or list indexes; the ASIP derives the selection from the field names.",
       "type": "string",
-      "pattern": "^(/[_A-Za-z][_0-9A-Za-z]*)+$"
+      "pattern": "^(/([_A-Za-z][_0-9A-Za-z]*|0|[1-9][0-9]*))+$"
     },
     "graphqlName": {
       "type": "string",
