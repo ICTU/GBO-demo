@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -34,11 +35,12 @@ type Attribute struct {
 }
 
 const (
-	familyNameAttribute  = "https://gbo.example/attributes/family_name/1"
-	givenNameAttribute   = "https://gbo.example/attributes/given_name/1"
-	birthDateAttribute   = "https://gbo.example/attributes/birth_date/1"
-	nationalityAttribute = "https://gbo.example/attributes/nationality/1"
-	addressAttribute     = "https://gbo.example/attributes/address/1"
+	familyNameAttribute        = "https://gbo.example/attributes/family_name/1"
+	givenNameAttribute         = "https://gbo.example/attributes/given_name/1"
+	birthDateAttribute         = "https://gbo.example/attributes/birth_date/1"
+	nationalityAttribute       = "https://gbo.example/attributes/nationality/1"
+	addressAttribute           = "https://gbo.example/attributes/address/1"
+	marketStallPermitAttribute = "https://gbo.example/attributes/market_stall_permit/1"
 )
 
 // DemoAttributes are the attributes of the demo's ASIP: the BRP's, and the
@@ -50,7 +52,7 @@ var DemoAttributes = []Attribute{
 	{birthDateAttribute, "Geboortedatum", `{"birth_date":"2000-03-24"}`},
 	{nationalityAttribute, "Nationaliteit", `{"nationalities":["NL","BE"]}`},
 	{addressAttribute, "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
-	{"https://gbo.example/attributes/market_stall_permit/1", "Standplaatsvergunning", `{"permit_number":"CLZ-00002340","holder_name":"Frouke Jansen","valid_until":"02-08-2027"}`},
+	{marketStallPermitAttribute, "Standplaatsvergunning", `{"permit_number":"CLZ-00002340","holder_name":"Frouke Jansen","valid_until":"02-08-2027"}`},
 }
 
 const (
@@ -92,8 +94,8 @@ func (r *refusal) Error() string { return r.message }
 type Handler struct {
 	client     *qtsp.Client
 	attributes []Attribute
-	// products are what the request page offers; the request API keeps
-	// offering every attribute.
+	// products are the choices on the request page. The request API
+	// also offers attributes that have no product on the page.
 	products []Product
 	// secure marks the session cookie Secure: the QTSP is served over https.
 	secure bool
@@ -148,6 +150,41 @@ func WithEUDIWallet(w login.Wallet) Option {
 	return func(h *Handler) { h.eudi = w }
 }
 
+// WithProductStates overrides the availability of the named products. Apply
+// after WithVerificationEndpoints so the Enable-U products are present when
+// configured. A disabled web product removes its API attribute only when no
+// other available product exposes that same attribute.
+func WithProductStates(states map[string]bool) (Option, error) {
+	for id := range states {
+		if id != enableUAddressProduct && id != enableUPersonalProduct &&
+			!slices.ContainsFunc(DemoProducts, func(p Product) bool { return p.ID == id }) {
+			return nil, fmt.Errorf("unknown product %q", id)
+		}
+	}
+	return func(h *Handler) {
+		h.products = slices.Clone(h.products)
+		disabledAttrs, availableAttrs := map[string]bool{}, map[string]bool{}
+		for i := range h.products {
+			p := &h.products[i]
+			if enabled, configured := states[p.ID]; configured {
+				p.Disabled = !enabled
+			}
+			if p.Identifier == "" {
+				continue
+			}
+			if p.Disabled {
+				disabledAttrs[p.Identifier] = true
+			}
+			if p.Available() {
+				availableAttrs[p.Identifier] = true
+			}
+		}
+		h.attributes = slices.DeleteFunc(slices.Clone(h.attributes), func(a Attribute) bool {
+			return disabledAttrs[a.Identifier] && !availableAttrs[a.Identifier]
+		})
+	}, nil
+}
+
 // brpAttributes are the attributes the BRP provides; the market stall permit
 // comes from the municipality's source (ICTU/GBO-demo#797).
 var brpAttributes = []string{familyNameAttribute, givenNameAttribute, birthDateAttribute, nationalityAttribute, addressAttribute}
@@ -164,7 +201,7 @@ func WithVerificationEndpoints(brp, enableU string) Option {
 			}
 		}
 		address := products[0]
-		address.ID = "address-enable-u"
+		address.ID = enableUAddressProduct
 		address.Label = "Adres verifiëren (Enable-U)"
 		address.Description = "We controleren het ingevulde adres. Het voorbeeld is voor fictief test-BSN 999991772."
 		address.Endpoint = enableU
@@ -178,7 +215,7 @@ func WithVerificationEndpoints(brp, enableU string) Option {
 			address.Fields[i].Default = defaults[address.Fields[i].Name]
 		}
 		h.products = append(products, address, Product{
-			ID: "person-enable-u", Label: "Persoonsgegevens verifiëren (Enable-U)",
+			ID: enableUPersonalProduct, Label: "Persoonsgegevens verifiëren (Enable-U)",
 			Description: "U kunt de ingevulde gegevens aanpassen. Bij de mock-login is het voorbeeld voor fictief test-BSN 999991772 ingevuld.",
 			Endpoint:    enableU, PersonalData: true,
 			Fields: []Field{

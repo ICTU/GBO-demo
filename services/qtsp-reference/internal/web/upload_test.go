@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
@@ -87,6 +88,38 @@ const (
 	addressChosen = `<input type="radio" name="product" value="address" checked>`
 	errAtFile     = `aria-describedby="m-file-standplaatsvergunning"`
 )
+
+func TestPermitDisabled(t *testing.T) {
+	state, err := WithProductStates(map[string]bool{"standplaatsvergunning": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, c := loggedInEnv(t,
+		WithVerificationEndpoints("https://asip.test/brp/authsrc-api", "https://asip.test/enable-u/authsrc-api"), state)
+	resp, page := e.do(t, c, http.MethodGet, "/", nil)
+	lacks(t, resp, page, http.StatusOK, addressChosen,
+		"value=\"address-enable-u\">", "value=\"person-enable-u\">",
+		"value=\"standplaatsvergunning\" disabled>", "Binnenkort")
+	if strings.Contains(page, "/upload/standplaatsvergunning") {
+		t.Error("disabled product still offers the upload form")
+	}
+
+	resp, page = upload(t, e, c, "standplaatsvergunning", []byte("not read"))
+	lacks(t, resp, page, http.StatusNotFound, "Voor dit product kunt u geen document uploaden.")
+	resp, page = e.do(t, c, http.MethodPost, "/start", permitForm(nil))
+	lacks(t, resp, page, http.StatusBadRequest, msgProductUnavailable)
+
+	resp, page = e.do(t, c, http.MethodGet, "/api/attributes", nil)
+	lacks(t, resp, page, http.StatusOK, addressAttribute)
+	if strings.Contains(page, permitID) {
+		t.Error("disabled attribute still listed")
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/requests", strings.NewReader(
+		`{"operation":"verify","attributes":[{"identifier":"`+permitID+`","value":{}}]}`))
+	rec := httptest.NewRecorder()
+	e.h.routes().ServeHTTP(rec, req)
+	lacks(t, rec.Result(), rec.Body.String(), http.StatusBadRequest, "Onbekend attribuut")
+}
 
 func TestPermitUpload(t *testing.T) {
 	t.Run("an upload fills in the permit's fields, editable, and starts nothing", func(t *testing.T) {

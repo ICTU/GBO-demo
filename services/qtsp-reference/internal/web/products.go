@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -23,6 +24,7 @@ type Product struct {
 	Fields       []Field
 	Endpoint     string
 	PersonalData bool
+	Disabled     bool
 	// Upload, when set, makes the citizen upload a document first; its
 	// fields appear only after it is read.
 	Upload *Upload
@@ -46,7 +48,12 @@ type Field struct {
 }
 
 // Available reports whether the product can be requested.
-func (p Product) Available() bool { return p.Identifier != "" || p.PersonalData }
+func (p Product) Available() bool { return !p.Disabled && (p.Identifier != "" || p.PersonalData) }
+
+const (
+	enableUAddressProduct  = "address-enable-u"
+	enableUPersonalProduct = "person-enable-u"
+)
 
 type productVerification struct {
 	Attributes []qtsp.Attribute
@@ -75,7 +82,7 @@ var DemoProducts = []Product{
 	{
 		ID: "standplaatsvergunning", Label: "Standplaatsvergunning",
 		Description: "We laten bij de gemeente controleren of u een geldige standplaatsvergunning heeft.",
-		Identifier:  "https://gbo.example/attributes/market_stall_permit/1",
+		Identifier:  marketStallPermitAttribute,
 		Fields: []Field{
 			{Name: "permit_number", Label: "Zaaknummer", Required: true},
 			{Name: "holder_name", Label: "Vergunninghouder", Required: true},
@@ -254,6 +261,10 @@ type formView struct {
 	Products []Product
 	Form     productForm
 	Who      *login.Identity
+}
+
+func (v formView) HasAvailableProduct() bool {
+	return slices.ContainsFunc(v.Products, Product.Available)
 }
 
 func (h *Handler) renderForm(w http.ResponseWriter, status int, f productForm, who *login.Identity) {

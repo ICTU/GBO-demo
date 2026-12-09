@@ -23,9 +23,9 @@ func address() url.Values {
 	}
 }
 
-func loggedInEnv(t *testing.T) (loginEnv, *http.Client) {
+func loggedInEnv(t *testing.T, opts ...Option) (loginEnv, *http.Client) {
 	t.Helper()
-	e := newLoginEnv(t, nil)
+	e := newLoginEnv(t, nil, opts...)
 	c := browser()
 	e.do(t, c, http.MethodPost, "/login/mock", url.Values{"family_name": {"Jansen"}, "given_name": {"Frouke"}, "birthdate": {"2000-03-24"}, "nationalities": {"NL, BE"}})
 	return e, c
@@ -279,4 +279,44 @@ func TestEnableUMockPrefill(t *testing.T) {
 			"family_name": "Andere naam", "given_name": "Eva", "birth_date": "2002-04-04", "nationalities": "BE",
 		})
 	}
+}
+
+func TestProductStates(t *testing.T) {
+	setup := func(t *testing.T, states map[string]bool) (loginEnv, *http.Client) {
+		t.Helper()
+		opt, err := WithProductStates(states)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loggedInEnv(t, WithVerificationEndpoints("https://asip.test/brp/authsrc-api",
+			"https://asip.test/enable-u/authsrc-api"), opt)
+	}
+	t.Run("disabling a source-specific product does not disable shared attributes", func(t *testing.T) {
+		e, c := setup(t, map[string]bool{"address": false, "address-enable-u": true, "person-enable-u": false})
+		resp, page := e.do(t, c, http.MethodGet, "/", nil)
+		lacks(t, resp, page, http.StatusOK, `value="address" disabled>`,
+			`value="address-enable-u">`, `value="person-enable-u" disabled>`)
+		resp, page = e.do(t, c, http.MethodPost, "/start", address())
+		lacks(t, resp, page, http.StatusBadRequest, msgProductUnavailable)
+
+		resp, page = e.do(t, c, http.MethodGet, "/api/attributes", nil)
+		lacks(t, resp, page, http.StatusOK, addressAttribute, familyNameAttribute)
+	})
+	t.Run("all web products can be disabled together", func(t *testing.T) {
+		e, c := setup(t, map[string]bool{
+			"address": false, "address-enable-u": false, "person-enable-u": false, "standplaatsvergunning": false,
+		})
+		resp, page := e.do(t, c, http.MethodGet, "/", nil)
+		lacks(t, resp, page, http.StatusOK, `value="address" disabled>`,
+			`value="address-enable-u" disabled>`, `value="person-enable-u" disabled>`, `value="standplaatsvergunning" disabled>`)
+		if strings.Contains(page, ">Aanvragen</button>") {
+			t.Error("page still offers to start a request without an enabled product")
+		}
+
+		resp, page = e.do(t, c, http.MethodGet, "/api/attributes", nil)
+		lacks(t, resp, page, http.StatusOK, familyNameAttribute)
+		if strings.Contains(page, addressAttribute) || strings.Contains(page, permitID) {
+			t.Error("attributes exclusively offered by disabled products are still listed")
+		}
+	})
 }
