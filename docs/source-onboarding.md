@@ -107,9 +107,11 @@ een promotie vereist daarom altijd een gecontroleerde rollout.
 
 In een wegwerpbare demo mag de expliciete goedkeuring worden overgeslagen met
 `reconcile-sources --auto-promote`. De reconciler genereert en promoveert dan na
-een volledig succesvolle reconciliation automatisch. Dit verandert niets aan de
-technische noodzaak om de issuance-server na een gewijzigde TOML te herstarten.
-De optie staat standaard uit en hoort niet in een productieomgeving.
+elke reconciliation automatisch, uit de bronnen die bruikbaar zijn; een bron die
+faalt blijft erbuiten of gaat mee op zijn vorige versie binnen de grace. Dit
+verandert niets aan de technische noodzaak om de issuance-server na een
+gewijzigde TOML te herstarten. De optie staat standaard uit en hoort niet in een
+productieomgeving.
 
 ## Transportprofielen
 
