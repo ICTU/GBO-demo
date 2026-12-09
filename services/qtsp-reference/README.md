@@ -90,26 +90,30 @@ fields (street, house number, postal code, city, country) are filled in one by
 one, prefilled with the address of test person Frouke Jansen, and the QTSP
 composes the attribute value from them. **Standplaatsvergunning** verifies the
 municipality's market stall permit (#797). Its fields (permit number, holder,
-valid until) appear only after the citizen uploads the permit: the first
-"Aanvragen" with a file returns the page with the fields filled in and editable,
-the second starts the verification. The demo does not read the file: it fills in
-the values of Frouke Jansen's permit at the source, its date as the source
-writes it (`dd-mm-jjjj`), and the file is removed when the request ends. Without
-an upload the page comes back with "Upload uw vergunning."; a file over 10 MB is
-refused. Name, given names, birth date and nationality are no products: the QTSP
-has them from the citizen's PID. The page only verifies; retrieval, and every
-attribute, stay available through the request API below. Without a product, with
-a product that is not available, or with an empty field (all address fields are
-required: the ASIP compares the whole address), the page comes back with the
-message and the typed values. `POST /start` (with a login; otherwise back to the
-login page) plans, registers if needed, and sends the browser to the
-authorization server. It keeps `state` and the PKCE verifier in a session behind
-an HttpOnly, SameSite=Lax cookie (in memory, 10 minutes). `GET /callback` checks
-the session and `state`, takes the token, asks the ASIP, and shows the result
-per attribute. The seal check is a technical detail, folded away under
-"Technische details" when the seal is valid; an invalid seal stays in view, and
-the result is not accepted. A denial shows "Geweigerd"; a callback without a
-matching session or `state` is refused before any token request.
+valid until) appear only after the citizen uploads the permit. "Uitlezen" posts
+the file to `POST /upload/standplaatsvergunning`, a form of its own beside the
+request form, so a request never carries a file; the page comes back with the
+fields filled in and editable, and "Aanvragen" starts the verification. The demo
+does not read the file: it fills in the values of Frouke Jansen's permit at the
+source, its date as the source writes it (`dd-mm-jjjj`), and the file is removed
+when the upload ends. That the permit was read is kept in the citizen's login on
+the server, not in the page, and is used up when the verification starts.
+Without an upload the page comes back with "Upload uw vergunning."; a file over
+10 MB is refused with the permit still chosen. Name, given names, birth date and
+nationality are no products: the QTSP has them from the citizen's PID. The page
+only verifies; retrieval, and every attribute, stay available through the
+request API below. Without a product, with a product that is not available, or
+with an empty field (all address fields are required: the ASIP compares the
+whole address), the page comes back with the message and the typed values.
+`POST /start` (with a login; otherwise back to the login page) plans, registers
+if needed, and sends the browser to the authorization server. It keeps `state`
+and the PKCE verifier in a session behind an HttpOnly, SameSite=Lax cookie (in
+memory, 10 minutes). `GET /callback` checks the session and `state`, takes the
+token, asks the ASIP, and shows the result per attribute. The seal check is a
+technical detail, folded away under "Technische details" when the seal is valid;
+an invalid seal stays in view, and the result is not accepted. A denial shows
+"Geweigerd"; a callback without a matching session or `state` is refused before
+any token request.
 
 ### Request API
 

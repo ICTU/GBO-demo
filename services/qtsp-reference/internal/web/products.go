@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"sort"
@@ -94,11 +93,8 @@ const (
 	noticeRead            = "Uitgelezen uit uw upload. Controleer de gegevens en klik op Aanvragen."
 )
 
-// maxUpload bounds the request page's body, the uploaded document included.
+// maxUpload bounds the body of an upload, the document included.
 const maxUpload = 10 << 20
-
-// uploadedField is the hidden input that says a product's document was read.
-func uploadedField(product string) string { return "uploaded-" + product }
 
 // fileField is the file input of a product's document.
 func fileField(product string) string { return "file-" + product }
@@ -108,7 +104,8 @@ func fileField(product string) string { return "file-" + product }
 type productForm struct {
 	Selected string
 	Values   map[string]string
-	// Uploaded holds the products whose document was read; Notice says so.
+	// Uploaded holds the products whose document was read in this login;
+	// Notice says that one was just read.
 	Uploaded map[string]bool
 	Notice   string
 	// Errors are per field, by input id; Summary lists every message.
@@ -122,8 +119,9 @@ type formError struct{ Target, Message string }
 func fieldID(product, field string) string { return "f-" + product + "-" + field }
 
 // defaultForm is the page before anything is posted: the first available
-// product chosen, with its defaults.
-func defaultForm(products []Product) productForm {
+// product chosen, with its defaults, and the fields read from the documents
+// uploaded in this login.
+func defaultForm(products []Product, uploaded map[string]bool) productForm {
 	f := productForm{Values: map[string]string{}, Errors: map[string]string{}, Uploaded: map[string]bool{}}
 	for _, p := range products {
 		if f.Selected == "" && p.Available() {
@@ -132,16 +130,34 @@ func defaultForm(products []Product) productForm {
 		for _, fl := range p.Fields {
 			f.Values[fieldID(p.ID, fl.Name)] = fl.Default
 		}
+		if p.Upload != nil && uploaded[p.ID] {
+			f.read(p)
+		}
 	}
 	return f
 }
 
+// read fills in the fields of p as read from its document.
+func (f *productForm) read(p Product) {
+	f.Uploaded[p.ID] = true
+	for _, fl := range p.Fields {
+		f.Values[fieldID(p.ID, fl.Name)] = p.Upload.Read[fl.Name]
+	}
+}
+
+// fail adds a message at the input with id target.
+func (f *productForm) fail(target, message string) {
+	f.Errors[target] = message
+	f.Summary = append(f.Summary, formError{Target: target, Message: message})
+}
+
 // readProduct reads the posted form: the attribute to verify, or the form
-// again with what is wrong. Only the chosen product's fields are checked.
-func readProduct(products []Product, form url.Values) (qtsp.Attribute, productForm, bool) {
+// again with what is wrong. Only the chosen product's fields are checked. A
+// product with a document can be requested only when uploaded holds it.
+func readProduct(products []Product, form url.Values, uploaded map[string]bool) (qtsp.Attribute, productForm, bool) {
 	f := productForm{Selected: form.Get("product"), Values: map[string]string{}, Errors: map[string]string{}, Uploaded: map[string]bool{}}
 	for _, p := range products {
-		if p.Upload != nil && form.Get(uploadedField(p.ID)) == "1" {
+		if p.Upload != nil && uploaded[p.ID] {
 			f.Uploaded[p.ID] = true
 		}
 		for _, fl := range p.Fields {
@@ -168,9 +184,7 @@ func readProduct(products []Product, form url.Values) (qtsp.Attribute, productFo
 		f.Summary = append(f.Summary, formError{Message: msgProductUnavailable})
 		return qtsp.Attribute{}, f, false
 	case chosen.Upload != nil && !f.Uploaded[chosen.ID]:
-		target := fileField(chosen.ID)
-		f.Errors[target] = msgNoUpload
-		f.Summary = append(f.Summary, formError{Target: target, Message: msgNoUpload})
+		f.fail(fileField(chosen.ID), msgNoUpload)
 		return qtsp.Attribute{}, f, false
 	}
 	value := map[string]string{}
@@ -179,9 +193,7 @@ func readProduct(products []Product, form url.Values) (qtsp.Attribute, productFo
 		v := f.Values[id]
 		if v == "" {
 			if fl.Required {
-				msg := "Vul " + strings.ToLower(fl.Label) + " in."
-				f.Errors[id] = msg
-				f.Summary = append(f.Summary, formError{Target: id, Message: msg})
+				f.fail(id, "Vul "+strings.ToLower(fl.Label)+" in.")
 			}
 			continue
 		}
@@ -194,27 +206,14 @@ func readProduct(products []Product, form url.Values) (qtsp.Attribute, productFo
 	return qtsp.Attribute{Identifier: chosen.Identifier, Value: raw}, f, true
 }
 
-// readUpload reads the uploaded document of the chosen product, when one was
-// sent: the form again, with the fields the document holds. The demo does not
-// open the file; the caller removes it. ok is false when there was none.
-func readUpload(products []Product, form url.Values, files map[string][]*multipart.FileHeader) (productForm, bool) {
-	var chosen *Product
+// uploadable returns the available product id with a document, or nil.
+func uploadable(products []Product, id string) *Product {
 	for i := range products {
-		if products[i].ID == form.Get("product") && products[i].Upload != nil {
-			chosen = &products[i]
+		if products[i].ID == id && products[i].Available() && products[i].Upload != nil {
+			return &products[i]
 		}
 	}
-	if chosen == nil || len(files[fileField(chosen.ID)]) == 0 || files[fileField(chosen.ID)][0].Size == 0 {
-		return productForm{}, false
-	}
-	_, f, _ := readProduct(products, form)
-	f.Selected, f.Summary, f.Errors = chosen.ID, nil, map[string]string{}
-	f.Uploaded[chosen.ID] = true
-	for _, fl := range chosen.Fields {
-		f.Values[fieldID(chosen.ID, fl.Name)] = chosen.Upload.Read[fl.Name]
-	}
-	f.Notice = noticeRead
-	return f, true
+	return nil
 }
 
 // formView is what the request page template gets.

@@ -117,10 +117,13 @@ const foot = `<footer class="qp-ft">GBO demo test QTSP · fictieve vertrouwensdi
 </body></html>
 `
 
+// formPage is the request page. A product's document goes in a form of its
+// own, upload-<id>, outside the request form: a request never carries a
+// document, and an upload never starts a request.
 var formPage = template.Must(template.New("form").Parse(head + `
 <title>Attestatie aanvragen</title><style>` + style + `</style></head><body>
 ` + top + `
-<main class="qp-main"><form class="qp-card" method="post" action="/start" enctype="multipart/form-data" novalidate>
+<main class="qp-main"><div class="qp-card"><form method="post" action="/start" novalidate>
 <h1>Attestatie aanvragen</h1>
 <p class="lead">Kies welke gegevens u wilt laten controleren bij de bron. Daarna kunt u de verklaring in uw NL Wallet zetten.</p>
 {{with .Form.Notice}}<div class="qp-note ok" role="status"><span aria-hidden="true">✓</span><div>{{.}}</div></div>{{end}}
@@ -129,8 +132,9 @@ var formPage = template.Must(template.New("form").Parse(head + `
 <legend>Wat wilt u laten verifiëren?</legend>
 {{$form := .Form}}{{range .Products}}{{$p := .}}{{if .Available}}<div class="qp-prod">
 <label class="qp-prod-h"><input type="radio" name="product" value="{{.ID}}"{{if eq $form.Selected .ID}} checked{{end}}><div><b>{{.Label}}</b><span>{{.Description}}</span></div></label>
-<div class="qp-prod-f">{{if and .Upload (not (index $form.Uploaded .ID))}}{{$fid := printf "file-%s" .ID}}{{$err := index $form.Errors $fid}}<div class="qp-fld{{if $err}} err{{end}}"><p class="sec">{{.Upload.Prompt}}</p><label for="{{$fid}}">Uw vergunning <span class="hint">(scan, foto of pdf)</span></label><input type="file" id="{{$fid}}" name="{{$fid}}" accept="image/*,application/pdf"{{if $err}} aria-invalid="true" aria-describedby="m-{{$fid}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$fid}}">{{$err}}</span>{{end}}</div>
-{{else}}{{if .Upload}}<input type="hidden" name="uploaded-{{.ID}}" value="1">{{end}}<div class="qp-g-adr">
+<div class="qp-prod-f">{{if and .Upload (not (index $form.Uploaded .ID))}}{{$fid := printf "file-%s" .ID}}{{$up := printf "upload-%s" .ID}}{{$err := index $form.Errors $fid}}<div class="qp-fld{{if $err}} err{{end}}"><p class="sec">{{.Upload.Prompt}}</p><label for="{{$fid}}">Uw vergunning <span class="hint">(scan, foto of pdf)</span></label><input type="file" id="{{$fid}}" name="document" form="{{$up}}" accept="image/*,application/pdf"{{if $err}} aria-invalid="true" aria-describedby="m-{{$fid}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$fid}}">{{$err}}</span>{{end}}</div>
+<div class="qp-fld"><button class="qp-btn sec" type="submit" form="{{$up}}">Uitlezen</button></div>
+{{else}}<div class="qp-g-adr">
 {{range .Fields}}{{$id := printf "f-%s-%s" $p.ID .Name}}{{$err := index $form.Errors $id}}<div class="qp-fld{{if .Wide}} w2{{end}}{{if $err}} err{{end}}"><label for="{{$id}}">{{.Label}}{{if .Hint}} <span class="hint">({{.Hint}})</span>{{end}}</label><input type="text" id="{{$id}}" name="{{$id}}" value="{{index $form.Values $id}}" autocomplete="off"{{if $err}} aria-invalid="true" aria-describedby="m-{{$id}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$id}}">{{$err}}</span>{{end}}</div>
 {{end}}</div>{{end}}</div>
 </div>
@@ -139,7 +143,7 @@ var formPage = template.Must(template.New("form").Parse(head + `
 </div>
 {{end}}{{end}}</fieldset>
 <div class="qp-actions"><button class="qp-btn" type="submit">Aanvragen</button><span class="sec">U wordt doorgestuurd naar de autorisatieserver van de bron om toestemming te geven.</span></div>
-</form></main>
+</form>{{range .Products}}{{if and .Available .Upload}}<form id="upload-{{.ID}}" method="post" action="/upload/{{.ID}}" enctype="multipart/form-data" novalidate hidden></form>{{end}}{{end}}</div></main>
 ` + foot))
 
 var resultPage = template.Must(template.New("result").Funcs(template.FuncMap{"badge": badge, "shown": shown}).Parse(head + `

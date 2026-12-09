@@ -151,6 +151,7 @@ func (h *Handler) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.form)
 	mux.HandleFunc("POST /start", h.start)
+	mux.HandleFunc("POST /upload/{product}", h.upload)
 	mux.HandleFunc("GET /callback", h.callback)
 	mux.HandleFunc("GET /api/attributes", h.listAttributes)
 	mux.HandleFunc("POST /api/requests", h.createRequest)
@@ -170,54 +171,75 @@ func (h *Handler) routes() http.Handler {
 // form is the request form for a logged-in citizen, and otherwise the login
 // page: no request without a login.
 func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
-	id := h.loggedIn(r)
-	if id == nil {
+	_, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
 		h.loginPage(w, http.StatusOK, "", "", loginHint{})
 		return
 	}
-	h.renderForm(w, http.StatusOK, defaultForm(h.products), id)
+	h.renderForm(w, http.StatusOK, defaultForm(h.products, s.uploads), s.identity)
 }
 
-// start reads the chosen product, plans the verification, registers when
-// needed, and sends the browser to the authorization server.
-func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
-	id := h.loggedIn(r)
-	if id == nil {
+// upload reads the document of a product: the request page again, with the
+// fields the document holds. The demo does not open the file; it is removed
+// when the request ends. That the document was read is kept in the login,
+// not in the page.
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
+	loginID, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	// The page posts multipart, for a product's document. The file is never
-	// opened, and removed when the request ends.
-	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-	err := r.ParseMultipartForm(maxUpload)
-	if errors.Is(err, http.ErrNotMultipart) {
-		err = r.ParseForm()
+	product := uploadable(h.products, r.PathValue("product"))
+	if product == nil {
+		errorPage(w, http.StatusNotFound, "Voor dit product kunt u geen document uploaden.")
+		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	err := r.ParseMultipartForm(1 << 20)
 	if r.MultipartForm != nil {
 		defer func() { _ = r.MultipartForm.RemoveAll() }()
 	}
+	f := defaultForm(h.products, s.uploads)
+	f.Selected = product.ID
+	target := fileField(product.ID)
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		f := defaultForm(h.products)
-		f.Summary = []formError{{Message: msgUploadTooLarge}}
-		h.renderForm(w, http.StatusRequestEntityTooLarge, f, id)
+		f.fail(target, msgUploadTooLarge)
+		h.renderForm(w, http.StatusRequestEntityTooLarge, f, s.identity)
 		return
 	case err != nil:
 		errorPage(w, http.StatusBadRequest, "Het formulier kon niet worden gelezen.")
 		return
 	}
-	if r.MultipartForm != nil {
-		if f, read := readUpload(h.products, r.PostForm, r.MultipartForm.File); read {
-			h.renderForm(w, http.StatusOK, f, id)
-			return
-		}
+	if files := r.MultipartForm.File["document"]; len(files) == 0 || files[0].Size == 0 {
+		f.fail(target, msgNoUpload)
+		h.renderForm(w, http.StatusBadRequest, f, s.identity)
+		return
+	}
+	h.setUploaded(loginID, product.ID, true)
+	f.read(*product)
+	f.Notice = noticeRead
+	h.renderForm(w, http.StatusOK, f, s.identity)
+}
+
+// start reads the chosen product, plans the verification, registers when
+// needed, and sends the browser to the authorization server.
+func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
+	loginID, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		errorPage(w, http.StatusBadRequest, "Het formulier kon niet worden gelezen.")
+		return
 	}
 	// The page offers products to verify; retrieval stays with the request
 	// API.
-	attr, f, ok := readProduct(h.products, r.PostForm)
+	attr, f, ok := readProduct(h.products, r.PostForm, s.uploads)
 	if !ok {
-		h.renderForm(w, http.StatusBadRequest, f, id)
+		h.renderForm(w, http.StatusBadRequest, f, s.identity)
 		return
 	}
 	p, err := h.prepare(r.Context(), "verify", []qtsp.Attribute{attr})
@@ -226,7 +248,9 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 		errorPage(w, refused.status, refused.message)
 		return
 	}
-	h.begin(w, r, p, "", *id)
+	// The verification starts: a document read for it is used up.
+	h.setUploaded(loginID, f.Selected, false)
+	h.begin(w, r, p, "", *s.identity)
 }
 
 // prepare checks a request, finds the data service that provides all its
