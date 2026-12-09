@@ -88,20 +88,13 @@ func TestSourceReleaseDigestIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestPromoteCompleteSourceSetRequiresAndActivatesEveryConfiguredSource(t *testing.T) {
+func TestPromoteUsableSourcesActivatesEveryPromotedSource(t *testing.T) {
 	now := time.Date(2026, 8, 31, 10, 0, 0, 0, time.UTC)
 	registry := &registryUseCaseFake{candidates: map[string]SourceCandidate{
 		"belastingdienst": registryTestCandidate("belastingdienst", "income", now),
+		"rvig":            registryTestCandidate("rvig", "address", now),
 	}}
-	if _, err := PromoteCompleteSourceSet(context.Background(), registry, []string{"belastingdienst", "rvig"}, now); err == nil || !strings.Contains(err.Error(), "rvig") {
-		t.Fatalf("missing configured candidate error = %v", err)
-	}
-	if registry.promoted != nil {
-		t.Fatal("incomplete source set was promoted")
-	}
-
-	registry.candidates["rvig"] = registryTestCandidate("rvig", "address", now)
-	result, err := PromoteCompleteSourceSet(context.Background(), registry, []string{"belastingdienst", "rvig"}, now)
+	result, err := PromoteUsableSources(context.Background(), registry, []UsableSource{{SourceID: "belastingdienst"}, {SourceID: "rvig"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +106,7 @@ func TestPromoteCompleteSourceSetRequiresAndActivatesEveryConfiguredSource(t *te
 	}
 }
 
-func TestPromoteCompleteSourceSetPreservesOperatorRollback(t *testing.T) {
+func TestPromoteUsableSourcesPreservesOperatorRollback(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 31, 10, 0, 0, 0, time.UTC)
 	registry := newMemoryRegistry()
@@ -121,7 +114,7 @@ func TestPromoteCompleteSourceSetPreservesOperatorRollback(t *testing.T) {
 	if err := registry.PutCandidate(ctx, firstCandidate); err != nil {
 		t.Fatal(err)
 	}
-	first, err := PromoteCompleteSourceSet(ctx, registry, []string{"belastingdienst"}, now)
+	first, err := PromoteUsableSources(ctx, registry, []UsableSource{{SourceID: "belastingdienst"}}, now)
 	if err != nil || !first.Activated {
 		t.Fatalf("first promotion = %+v, err = %v", first, err)
 	}
@@ -130,7 +123,7 @@ func TestPromoteCompleteSourceSetPreservesOperatorRollback(t *testing.T) {
 	if err := registry.PutCandidate(ctx, secondCandidate); err != nil {
 		t.Fatal(err)
 	}
-	second, err := PromoteCompleteSourceSet(ctx, registry, []string{"belastingdienst"}, now.Add(time.Minute))
+	second, err := PromoteUsableSources(ctx, registry, []UsableSource{{SourceID: "belastingdienst"}}, now.Add(time.Minute))
 	if err != nil || !second.Activated || second.Release.ID == first.Release.ID {
 		t.Fatalf("second promotion = %+v, err = %v", second, err)
 	}
@@ -138,7 +131,7 @@ func TestPromoteCompleteSourceSetPreservesOperatorRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reconciled, err := PromoteCompleteSourceSet(ctx, registry, []string{"belastingdienst"}, now.Add(2*time.Minute))
+	reconciled, err := PromoteUsableSources(ctx, registry, []UsableSource{{SourceID: "belastingdienst"}}, now.Add(2*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
