@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"gbo-demo/qtsp-reference/internal/login"
 )
 
 // address is the address product's form, filled with Frouke Jansen's address.
@@ -59,10 +61,11 @@ func TestRequestPageOffersProducts(t *testing.T) {
 // P2: the address product becomes a verification of the address attribute,
 // its value composed from the fields.
 func TestAddressProductComposesTheValue(t *testing.T) {
-	attr, _, ok := readProduct(DemoProducts, address(), nil)
-	if !ok || attr.Identifier != "https://gbo.example/attributes/address/1" {
-		t.Fatalf("readProduct = %+v, %v", attr, ok)
+	request, _, ok := readProduct(DemoProducts, address(), nil)
+	if !ok || len(request.Attributes) != 1 || request.Attributes[0].Identifier != "https://gbo.example/attributes/address/1" {
+		t.Fatalf("readProduct = %+v, %v", request, ok)
 	}
+	attr := request.Attributes[0]
 	var got map[string]string
 	if err := json.Unmarshal(attr.Value, &got); err != nil {
 		t.Fatal(err)
@@ -170,5 +173,76 @@ func TestSealCheckIsATechnicalDetail(t *testing.T) {
 	invalid := page(&sealView{Error: "the seal does not verify over the response body"})
 	if strings.Contains(invalid, "<details") || !strings.Contains(invalid, "Zegel ongeldig") {
 		t.Errorf("invalid seal not in view:\n%s", invalid)
+	}
+}
+
+func TestEnableUVerificationProducts(t *testing.T) {
+	h := newHandler(nil, DemoAttributes, "https://qtsp.test", nil)
+	const brp = "https://asip.test/brp/authsrc-api"
+	const enableU = "https://asip.test/enable-u/authsrc-api"
+	WithVerificationEndpoints(brp, enableU)(h)
+	original, _, ok := readProduct(h.products, address(), nil)
+	if !ok || original.Endpoint != brp {
+		t.Fatalf("default verification = %+v, %v; want BRP", original, ok)
+	}
+	// The permit is no BRP product: it keeps discovery by attribute
+	// (ICTU/GBO-demo#797).
+	permit, _, ok := readProduct(h.products, permitForm(nil), map[string]bool{"standplaatsvergunning": true})
+	if !ok || permit.Endpoint != "" {
+		t.Fatalf("permit verification = %+v, %v; want no pinned endpoint", permit, ok)
+	}
+	form := url.Values{"product": {"address-enable-u"}}
+	for k, v := range address() {
+		if strings.HasPrefix(k, "f-address-") {
+			form["f-address-enable-u-"+strings.TrimPrefix(k, "f-address-")] = v
+		}
+	}
+	request, _, ok := readProduct(h.products, form, nil)
+	if !ok || request.Endpoint != enableU || len(request.Attributes) != 1 || request.Attributes[0].Identifier != DemoAttributes[4].Identifier {
+		t.Fatalf("Enable-U address = %+v, %v", request, ok)
+	}
+
+	who := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
+	prefilled := defaultForm(h.products, who, nil)
+	rec := httptest.NewRecorder()
+	h.renderForm(rec, http.StatusOK, prefilled, &who)
+	page := rec.Body.String()
+	for _, want := range []string{
+		"Adres verifiëren (Enable-U)", "Persoonsgegevens verifiëren (Enable-U)",
+		"f-person-enable-u-family_name", "f-person-enable-u-given_name",
+		"f-person-enable-u-birth_date", "f-person-enable-u-nationalities",
+		"value=\x22Jansen\x22", "value=\x22Frouke\x22", "value=\x222000-03-24\x22", "value=\x22NL\x22",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	form = url.Values{
+		"product":                         {"person-enable-u"},
+		"f-person-enable-u-family_name":   {"Andere naam"},
+		"f-person-enable-u-given_name":    {"Eva"},
+		"f-person-enable-u-birth_date":    {"2002-04-04"},
+		"f-person-enable-u-nationalities": {"be, nl"},
+	}
+	request, _, ok = readProduct(h.products, form, nil)
+	if !ok || request.Endpoint != enableU || len(request.Attributes) != 4 {
+		t.Fatalf("Enable-U personal data = %+v, %v", request, ok)
+	}
+	want := map[string]string{
+		familyNameAttribute:  "{\"family_name\":\"Andere naam\"}",
+		givenNameAttribute:   "{\"given_name\":\"Eva\"}",
+		birthDateAttribute:   "{\"birth_date\":\"2002-04-04\"}",
+		nationalityAttribute: "{\"nationalities\":[\"BE\",\"NL\"]}",
+	}
+	for _, attr := range request.Attributes {
+		if string(attr.Value) != want[attr.Identifier] {
+			t.Errorf("%s = %s, want %s", attr.Identifier, attr.Value, want[attr.Identifier])
+		}
+	}
+	for _, bad := range []string{"", "3100-02-31"} {
+		form.Set("f-person-enable-u-birth_date", bad)
+		if _, f, ok := readProduct(h.products, form, nil); ok || len(f.Summary) == 0 {
+			t.Errorf("invalid posted date %q accepted", bad)
+		}
 	}
 }

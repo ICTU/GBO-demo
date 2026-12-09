@@ -11,18 +11,18 @@ import (
 	"gbo-demo/qtsp-reference/internal/qtsp"
 )
 
-// Product is what the citizen can have verified on the request page: one
-// attribute of a data service, filled in field by field. A product without an
-// attribute is shown but not available yet. Name, given names, birth date and
-// nationality are no products: the QTSP has them from the citizen's PID.
+// Product is a verification choice. It compares values submitted in the
+// request form, which may be prefilled from the citizen's login.
 type Product struct {
 	ID          string
 	Label       string
 	Description string
 	// Identifier is the attribute the product verifies; empty when the
 	// product is not available yet.
-	Identifier string
-	Fields     []Field
+	Identifier   string
+	Fields       []Field
+	Endpoint     string
+	PersonalData bool
 	// Upload, when set, makes the citizen upload a document first; its
 	// fields appear only after it is read.
 	Upload *Upload
@@ -46,7 +46,12 @@ type Field struct {
 }
 
 // Available reports whether the product can be requested.
-func (p Product) Available() bool { return p.Identifier != "" }
+func (p Product) Available() bool { return p.Identifier != "" || p.PersonalData }
+
+type productVerification struct {
+	Attributes []qtsp.Attribute
+	Endpoint   string
+}
 
 // DemoProducts are the products of the demo's request page. The address
 // fields are those of the ASIP's address attribute, prefilled with the
@@ -58,7 +63,7 @@ func (p Product) Available() bool { return p.Identifier != "" }
 var DemoProducts = []Product{
 	{
 		ID: "address", Label: "Adres", Description: "We laten bij de bron controleren of dit adres klopt.",
-		Identifier: "https://gbo.example/attributes/address/1",
+		Identifier: addressAttribute,
 		Fields: []Field{
 			{Name: "street", Label: "Straat", Default: "Coolsingel", Required: true},
 			{Name: "house_number", Label: "Huisnummer", Hint: "met toevoeging", Default: "12 B", Required: true},
@@ -119,16 +124,21 @@ type formError struct{ Target, Message string }
 func fieldID(product, field string) string { return "f-" + product + "-" + field }
 
 // defaultForm is the page before anything is posted: the first available
-// product chosen, with its defaults, and the fields read from the documents
-// uploaded in this login.
-func defaultForm(products []Product, uploaded map[string]bool) productForm {
+// product chosen, with its defaults or the citizen's own data, and the
+// fields read from the documents uploaded in this login.
+func defaultForm(products []Product, who login.Identity, uploaded map[string]bool) productForm {
+	personal := map[string]string{"family_name": who.FamilyName, "given_name": who.GivenName, "birth_date": who.Birthdate, "nationalities": strings.Join(who.Nationalities, ", ")}
 	f := productForm{Values: map[string]string{}, Errors: map[string]string{}, Uploaded: map[string]bool{}}
 	for _, p := range products {
 		if f.Selected == "" && p.Available() {
 			f.Selected = p.ID
 		}
 		for _, fl := range p.Fields {
-			f.Values[fieldID(p.ID, fl.Name)] = fl.Default
+			value := fl.Default
+			if p.PersonalData {
+				value = personal[fl.Name]
+			}
+			f.Values[fieldID(p.ID, fl.Name)] = value
 		}
 		if p.Upload != nil && uploaded[p.ID] {
 			f.read(p)
@@ -154,7 +164,7 @@ func (f *productForm) fail(target, message string) {
 // readProduct reads the posted form: the attribute to verify, or the form
 // again with what is wrong. Only the chosen product's fields are checked. A
 // product with a document can be requested only when uploaded holds it.
-func readProduct(products []Product, form url.Values, uploaded map[string]bool) (qtsp.Attribute, productForm, bool) {
+func readProduct(products []Product, form url.Values, uploaded map[string]bool) (productVerification, productForm, bool) {
 	f := productForm{Selected: form.Get("product"), Values: map[string]string{}, Errors: map[string]string{}, Uploaded: map[string]bool{}}
 	for _, p := range products {
 		if p.Upload != nil && uploaded[p.ID] {
@@ -174,19 +184,20 @@ func readProduct(products []Product, form url.Values, uploaded map[string]bool) 
 	switch {
 	case f.Selected == "":
 		f.Summary = append(f.Summary, formError{Message: msgNoProduct})
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	case chosen == nil:
 		f.Selected = ""
 		f.Summary = append(f.Summary, formError{Message: msgUnknownProduct})
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	case !chosen.Available():
 		f.Selected = ""
 		f.Summary = append(f.Summary, formError{Message: msgProductUnavailable})
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	case chosen.Upload != nil && !f.Uploaded[chosen.ID]:
 		f.fail(fileField(chosen.ID), msgNoUpload)
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	}
+
 	value := map[string]string{}
 	for _, fl := range chosen.Fields {
 		id := fieldID(chosen.ID, fl.Name)
@@ -200,10 +211,32 @@ func readProduct(products []Product, form url.Values, uploaded map[string]bool) 
 		value[fl.Name] = v
 	}
 	if len(f.Summary) > 0 {
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	}
+	if chosen.PersonalData {
+		identity, err := login.Mock(value["family_name"], value["given_name"], value["birth_date"], value["nationalities"])
+		if err != nil {
+			f.Summary = append(f.Summary, formError{Message: "Gebruik JJJJ-MM-DD voor de geboortedatum en tweeletterige landcodes voor nationaliteiten."})
+			return productVerification{}, f, false
+		}
+		return productVerification{Endpoint: chosen.Endpoint, Attributes: []qtsp.Attribute{
+			personalAttribute(familyNameAttribute, "family_name", identity.FamilyName),
+			personalAttribute(givenNameAttribute, "given_name", identity.GivenName),
+			personalAttribute(birthDateAttribute, "birth_date", identity.Birthdate),
+			personalAttribute(nationalityAttribute, "nationalities", identity.Nationalities),
+		}}, f, true
+	}
+
 	raw, _ := json.Marshal(value)
-	return qtsp.Attribute{Identifier: chosen.Identifier, Value: raw}, f, true
+	return productVerification{
+		Attributes: []qtsp.Attribute{{Identifier: chosen.Identifier, Value: raw}},
+		Endpoint:   chosen.Endpoint,
+	}, f, true
+}
+
+func personalAttribute(identifier, key string, value any) qtsp.Attribute {
+	raw, _ := json.Marshal(map[string]any{key: value})
+	return qtsp.Attribute{Identifier: identifier, Value: raw}
 }
 
 // uploadable returns the available product id with a document, or nil.

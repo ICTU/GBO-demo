@@ -33,15 +33,23 @@ type Attribute struct {
 	Example    string
 }
 
+const (
+	familyNameAttribute  = "https://gbo.example/attributes/family_name/1"
+	givenNameAttribute   = "https://gbo.example/attributes/given_name/1"
+	birthDateAttribute   = "https://gbo.example/attributes/birth_date/1"
+	nationalityAttribute = "https://gbo.example/attributes/nationality/1"
+	addressAttribute     = "https://gbo.example/attributes/address/1"
+)
+
 // DemoAttributes are the attributes of the demo's ASIP: the BRP's, and the
 // municipality's market stall permit; with the values
 // of test person Frouke Jansen as examples.
 var DemoAttributes = []Attribute{
-	{"https://gbo.example/attributes/family_name/1", "Familienaam", `{"family_name":"Jansen"}`},
-	{"https://gbo.example/attributes/given_name/1", "Voornamen", `{"given_name":"Frouke"}`},
-	{"https://gbo.example/attributes/birth_date/1", "Geboortedatum", `{"birth_date":"2000-03-24"}`},
-	{"https://gbo.example/attributes/nationality/1", "Nationaliteit", `{"nationalities":["NL","BE"]}`},
-	{"https://gbo.example/attributes/address/1", "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
+	{familyNameAttribute, "Familienaam", `{"family_name":"Jansen"}`},
+	{givenNameAttribute, "Voornamen", `{"given_name":"Frouke"}`},
+	{birthDateAttribute, "Geboortedatum", `{"birth_date":"2000-03-24"}`},
+	{nationalityAttribute, "Nationaliteit", `{"nationalities":["NL","BE"]}`},
+	{addressAttribute, "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
 	{"https://gbo.example/attributes/market_stall_permit/1", "Standplaatsvergunning", `{"permit_number":"CLZ-00002340","holder_name":"Frouke Jansen","valid_until":"02-08-2027"}`},
 }
 
@@ -140,6 +148,39 @@ func WithEUDIWallet(w login.Wallet) Option {
 	return func(h *Handler) { h.eudi = w }
 }
 
+// brpAttributes are the attributes the BRP provides; the market stall permit
+// comes from the municipality's source (ICTU/GBO-demo#797).
+var brpAttributes = []string{familyNameAttribute, givenNameAttribute, birthDateAttribute, nationalityAttribute, addressAttribute}
+
+// WithVerificationEndpoints adds the Enable-U choices while pinning the
+// existing BRP products to the original discovery endpoint. Other products,
+// such as the market stall permit, keep discovery by attribute.
+func WithVerificationEndpoints(brp, enableU string) Option {
+	return func(h *Handler) {
+		products := slices.Clone(h.products)
+		for i := range products {
+			if slices.Contains(brpAttributes, products[i].Identifier) {
+				products[i].Endpoint = brp
+			}
+		}
+		address := products[0]
+		address.ID = "address-enable-u"
+		address.Label = "Adres verifiëren (Enable-U)"
+		address.Endpoint = enableU
+		h.products = append(products, address, Product{
+			ID: "person-enable-u", Label: "Persoonsgegevens verifiëren (Enable-U)",
+			Description: "We controleren de ingevulde persoonsgegevens. U kunt de vooraf ingevulde gegevens aanpassen.",
+			Endpoint:    enableU, PersonalData: true,
+			Fields: []Field{
+				{Name: "family_name", Label: "Familienaam", Required: true},
+				{Name: "given_name", Label: "Voornamen", Required: true},
+				{Name: "birth_date", Label: "Geboortedatum", Hint: "JJJJ-MM-DD", Required: true},
+				{Name: "nationalities", Label: "Nationaliteiten", Hint: "landcodes gescheiden door komma's", Required: true},
+			},
+		})
+	}
+}
+
 func newHandler(client *qtsp.Client, attributes []Attribute, publicURL string, wallet login.Wallet) *Handler {
 	return &Handler{
 		client: client, attributes: attributes, products: DemoProducts, secure: strings.HasPrefix(publicURL, "https://"), publicURL: strings.TrimRight(publicURL, "/"),
@@ -176,7 +217,7 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
 		h.loginPage(w, http.StatusOK, "", "", loginHint{})
 		return
 	}
-	h.renderForm(w, http.StatusOK, defaultForm(h.products, s.uploads), s.identity)
+	h.renderForm(w, http.StatusOK, defaultForm(h.products, *s.identity, s.uploads), s.identity)
 }
 
 // upload reads the document of a product: the request page again, with the
@@ -199,7 +240,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	if r.MultipartForm != nil {
 		defer func() { _ = r.MultipartForm.RemoveAll() }()
 	}
-	f := defaultForm(h.products, s.uploads)
+	f := defaultForm(h.products, *s.identity, s.uploads)
 	f.Selected = product.ID
 	target := fileField(product.ID)
 	var tooLarge *http.MaxBytesError
@@ -237,12 +278,12 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page offers products to verify; retrieval stays with the request
 	// API.
-	attr, f, ok := readProduct(h.products, r.PostForm, s.uploads)
+	request, f, ok := readProduct(h.products, r.PostForm, s.uploads)
 	if !ok {
 		h.renderForm(w, http.StatusBadRequest, f, s.identity)
 		return
 	}
-	p, err := h.prepare(r.Context(), "verify", []qtsp.Attribute{attr})
+	p, err := h.prepareForEndpoint(r.Context(), "verify", request.Attributes, request.Endpoint)
 	var refused *refusal
 	if errors.As(err, &refused) {
 		errorPage(w, refused.status, refused.message)
@@ -257,6 +298,10 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 // attributes, and registers at its authorization server when needed. Every
 // error is a refusal.
 func (h *Handler) prepare(ctx context.Context, operation string, attrs []qtsp.Attribute) (prepared, error) {
+	return h.prepareForEndpoint(ctx, operation, attrs, "")
+}
+
+func (h *Handler) prepareForEndpoint(ctx context.Context, operation string, attrs []qtsp.Attribute, endpoint string) (prepared, error) {
 	if operation != "verify" && operation != "retrieve" {
 		return prepared{}, &refusal{http.StatusBadRequest, "Kies verifiëren of ophalen."}
 	}
@@ -280,9 +325,11 @@ func (h *Handler) prepare(ctx context.Context, operation string, attrs []qtsp.At
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	plan, err := h.client.Plan(ctx, ids)
+	plan, err := h.client.PlanForEndpoint(ctx, ids, endpoint)
 	var none *qtsp.NoDataServiceError
 	switch {
+	case errors.Is(err, qtsp.ErrSelectedDataServiceUnavailable):
+		return prepared{}, &refusal{http.StatusUnprocessableEntity, "De gekozen bron biedt niet alle gevraagde attributen aan."}
 	case errors.Is(err, qtsp.ErrNoCommonDataService):
 		return prepared{}, &refusal{http.StatusUnprocessableEntity, "Geen enkele bron levert al deze attributen. Vraag ze apart aan: een toestemming geldt voor één bron."}
 	case errors.As(err, &none):

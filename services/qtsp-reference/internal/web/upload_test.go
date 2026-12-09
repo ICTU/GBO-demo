@@ -59,12 +59,12 @@ func permitForm(edit map[string]string) url.Values {
 
 func permitValue(t *testing.T, form url.Values) map[string]string {
 	t.Helper()
-	attr, f, ok := readProduct(DemoProducts, form, map[string]bool{"standplaatsvergunning": true})
-	if !ok || attr.Identifier != permitID {
-		t.Fatalf("readProduct = %+v, %v, %+v", attr, ok, f.Summary)
+	request, f, ok := readProduct(DemoProducts, form, map[string]bool{"standplaatsvergunning": true})
+	if !ok || len(request.Attributes) != 1 || request.Attributes[0].Identifier != permitID {
+		t.Fatalf("readProduct = %+v, %v, %+v", request, ok, f.Summary)
 	}
 	var got map[string]string
-	if err := json.Unmarshal(attr.Value, &got); err != nil {
+	if err := json.Unmarshal(request.Attributes[0].Value, &got); err != nil {
 		t.Fatal(err)
 	}
 	return got
