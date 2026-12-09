@@ -121,7 +121,7 @@ func (s *selection) on(typeName string) *selection {
 func (s *selection) add(pointer string) {
 	at := s
 	for _, name := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
-		if _, isIndex := listIndex(name); isIndex {
+		if isListIndex(name) {
 			continue
 		}
 		if at.fields[name] == nil {

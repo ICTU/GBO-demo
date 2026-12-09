@@ -90,6 +90,21 @@ func TestPermitFirstCase(t *testing.T) {
 		}
 	})
 
+	t.Run("an index beyond the range of an int is left out of the query", func(t *testing.T) {
+		capability := loadPermitCapability(t)
+		attribute := capability.Attributes[0]
+		attribute.Fields["valid_until"] = Field{Pointer: "/besluiten/99999999999999999999/vervaldatum"}
+		capability.Attributes = []Attribute{attribute}
+		document, err := capability.Plan([]Request{{Identifier: permit, Members: []string{"valid_until"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `query Asi($bsn: String!) { zaken(zaakType: "APV Standplaatsvergunning", initiatorBsn: $bsn) { besluiten { vervaldatum } } }`
+		if got, want := canonical(t, document), canonical(t, want); got != want {
+			t.Fatalf("Plan() =\n%s\nwant\n%s", got, want)
+		}
+	})
+
 	t.Run("a field pointer with an index builds the query without the index", func(t *testing.T) {
 		document, err := loadPermitCapability(t).Plan([]Request{{Identifier: permit}})
 		if err != nil {
@@ -112,6 +127,7 @@ func TestLookupListIndex(t *testing.T) {
 	}{
 		{"/list/1", "b", true, false},
 		{"/list/2", nil, false, false},
+		{"/list/99999999999999999999", nil, false, false},
 		{"/object/0", "key", true, false},
 		{"/list/01", nil, false, true},
 		{"/list/-1", nil, false, true},
