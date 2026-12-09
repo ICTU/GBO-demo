@@ -166,16 +166,26 @@ func WithVerificationEndpoints(brp, enableU string) Option {
 		address := products[0]
 		address.ID = "address-enable-u"
 		address.Label = "Adres verifiëren (Enable-U)"
+		address.Description = "We controleren het ingevulde adres. Het voorbeeld is voor fictief test-BSN 999991772."
 		address.Endpoint = enableU
+		// Copy the input definitions so these mock defaults do not replace the BRP example.
+		address.Fields = slices.Clone(address.Fields)
+		defaults := map[string]string{
+			"street": "Groenewoudsedijk", "house_number": "51", "postal_code": "3528BG",
+			"city": "Utrecht", "country": "NL",
+		}
+		for i := range address.Fields {
+			address.Fields[i].Default = defaults[address.Fields[i].Name]
+		}
 		h.products = append(products, address, Product{
 			ID: "person-enable-u", Label: "Persoonsgegevens verifiëren (Enable-U)",
-			Description: "We controleren de ingevulde persoonsgegevens. U kunt de vooraf ingevulde gegevens aanpassen.",
+			Description: "U kunt de ingevulde gegevens aanpassen. Bij de mock-login is het voorbeeld voor fictief test-BSN 999991772 ingevuld.",
 			Endpoint:    enableU, PersonalData: true,
 			Fields: []Field{
-				{Name: "family_name", Label: "Familienaam", Required: true},
-				{Name: "given_name", Label: "Voornamen", Required: true},
-				{Name: "birth_date", Label: "Geboortedatum", Hint: "JJJJ-MM-DD", Required: true},
-				{Name: "nationalities", Label: "Nationaliteiten", Hint: "landcodes gescheiden door komma's", Required: true},
+				{Name: "family_name", Label: "Familienaam", Default: "Jansen", Required: true},
+				{Name: "given_name", Label: "Voornamen", Default: "Frouke", Required: true},
+				{Name: "birth_date", Label: "Geboortedatum", Hint: "JJJJ-MM-DD", Default: "2000-03-24", Required: true},
+				{Name: "nationalities", Label: "Nationaliteiten", Hint: "landcodes gescheiden door komma's", Default: "NL", Required: true},
 			},
 		})
 	}

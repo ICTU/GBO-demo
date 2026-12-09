@@ -123,9 +123,9 @@ type formError struct{ Target, Message string }
 // fieldID is the id of a product's input on the page.
 func fieldID(product, field string) string { return "f-" + product + "-" + field }
 
-// defaultForm is the page before anything is posted: the first available
-// product chosen, with its defaults or the citizen's own data, and the
-// fields read from the documents uploaded in this login.
+// defaultForm selects the first available product. It prefills source-specific
+// demo defaults or the citizen's wallet data, and fills in the fields read from
+// documents uploaded in this login.
 func defaultForm(products []Product, who login.Identity, uploaded map[string]bool) productForm {
 	personal := map[string]string{"family_name": who.FamilyName, "given_name": who.GivenName, "birth_date": who.Birthdate, "nationalities": strings.Join(who.Nationalities, ", ")}
 	f := productForm{Values: map[string]string{}, Errors: map[string]string{}, Uploaded: map[string]bool{}}
@@ -135,7 +135,7 @@ func defaultForm(products []Product, who login.Identity, uploaded map[string]boo
 		}
 		for _, fl := range p.Fields {
 			value := fl.Default
-			if p.PersonalData {
+			if p.PersonalData && !who.Mocked() {
 				value = personal[fl.Name]
 			}
 			f.Values[fieldID(p.ID, fl.Name)] = value

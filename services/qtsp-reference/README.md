@@ -20,8 +20,8 @@ The web demo can pin a product to a specific data service:
    Enable-U address and personal-data products use the Enable-U endpoint. The
    selected endpoint must advertise all requested attributes; there is no
    fallback to another source. The personal-data product compares the name,
-   birth date and nationalities submitted in the form. Values from the citizen's
-   login only prefill editable fields.
+   birth date and nationalities submitted in the form. The values used to
+   prefill the editable fields are not used in place of submitted inputs.
 2. The record's `endpointDescription` is the data service's **contract**. Its
    server must be the record's `endpointURI`. Its `x-oauth-authorization-server`
    names the **authorization server's metadata** (RFC 8414), and the issuer must
@@ -96,20 +96,23 @@ fonts.
 is for one data service). **Adres** verifies the BRP address attribute; its
 fields (street, house number, postal code, city, country) are filled in one by
 one, prefilled with the address of test person Frouke Jansen, and the QTSP
-composes the attribute value from them. **Standplaatsvergunning** verifies the
-municipality's market stall permit (#797). Its fields (permit number, holder,
-valid until) appear only after the citizen uploads the permit. "Uitlezen" posts
-the file to `POST /upload/standplaatsvergunning`, a form of its own beside the
-request form, so a request never carries a file; the page comes back with the
-fields filled in and editable, and "Aanvragen" starts the verification. The demo
-does not read the file: it fills in the values of Frouke Jansen's permit at the
-source, its date as the source writes it (`dd-mm-jjjj`), and the file is removed
-when the upload ends. That the permit was read is kept in the citizen's login on
-the server, not in the page, and is used up when the verification starts.
-Without an upload the page comes back with "Upload uw vergunning."; a file over
-10 MB is refused with the permit still chosen. Name, given names, birth date and
-nationality are no products: the QTSP has them from the citizen's PID. The page
-only verifies; retrieval, and every attribute, stay available through the
+composes the attribute value from them. When Enable-U is configured, its address
+product prefills that source's example for fictional BSN `999991772`, and its
+personal-data product prefills the example identity for that BSN on mock login.
+On wallet login, the personal-data product prefills the identity from the
+wallet. All verification fields can be edited. **Standplaatsvergunning**
+verifies the municipality's market stall permit (#797). Its fields (permit
+number, holder, valid until) appear only after the citizen uploads the permit.
+"Uitlezen" posts the file to `POST /upload/standplaatsvergunning`, a form of its
+own beside the request form, so a request never carries a file; the page comes
+back with the fields filled in and editable, and "Aanvragen" starts the
+verification. The demo does not read the file: it fills in the values of Frouke
+Jansen's permit at the source, its date as the source writes it (`dd-mm-jjjj`),
+and the file is removed when the upload ends. That the permit was read is kept
+in the citizen's login on the server, not in the page, and is used up when the
+verification starts. Without an upload the page comes back with "Upload uw
+vergunning."; a file over 10 MB is refused with the permit still chosen. The
+page only verifies; retrieval, and every attribute, stay available through the
 request API below. Without a product, with a product that is not available, or
 with an empty field (all address fields are required: the ASIP compares the
 whole address), the page comes back with the message and the typed values.
