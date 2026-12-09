@@ -17,6 +17,7 @@ import (
 var (
 	ErrNoActiveRelease = errors.New("source registry has no active release")
 	ErrReleaseNotFound = errors.New("source release not found")
+	ErrNoUsableSource  = errors.New("no source has a usable version")
 )
 
 // PublicCertificate describes certificate material that may safely cross the
@@ -129,34 +130,35 @@ type PromotionResult struct {
 	Activated bool
 }
 
-// PromoteCompleteSourceSet is the release-composition use case. It refuses to
-// silently drop a configured source, delegates atomic release activation to
-// the registry port, and only marks sources active after that succeeds.
-func PromoteCompleteSourceSet(ctx context.Context, registry SourceRegistry, sourceIDs []string, at time.Time) (PromotionResult, error) {
+// PromoteUsableSources is the release-composition use case. It composes one
+// release from the usable sources of a reconcile run and leaves out a source
+// without a candidate in grace, so one failing source does not hold back the
+// others. Without any usable source it promotes nothing and the active
+// release stays. It delegates atomic release activation to the registry port
+// and only marks sources active after that succeeds; a stale source keeps its
+// status.
+func PromoteUsableSources(ctx context.Context, registry SourceRegistry, sources []UsableSource, at time.Time) (PromotionResult, error) {
 	if registry == nil {
 		return PromotionResult{}, fmt.Errorf("source registry is required")
 	}
-	if len(sourceIDs) == 0 {
-		return PromotionResult{}, fmt.Errorf("configured source set is empty")
-	}
-	candidates := make([]SourceCandidate, 0, len(sourceIDs))
-	seen := make(map[string]struct{}, len(sourceIDs))
-	for _, sourceID := range sourceIDs {
-		if _, duplicate := seen[sourceID]; duplicate {
-			return PromotionResult{}, fmt.Errorf("configured source_id %q is duplicated", sourceID)
+	candidates := make([]SourceCandidate, 0, len(sources))
+	stale := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		if _, duplicate := stale[source.SourceID]; duplicate {
+			return PromotionResult{}, fmt.Errorf("source_id %q is duplicated", source.SourceID)
 		}
-		seen[sourceID] = struct{}{}
-		candidate, found, err := registry.Candidate(ctx, sourceID)
+		stale[source.SourceID] = source.Stale
+		candidate, found, err := registry.Candidate(ctx, source.SourceID)
 		if err != nil {
 			return PromotionResult{}, err
 		}
-		if !found {
-			return PromotionResult{}, fmt.Errorf("configured source %q has no complete candidate", sourceID)
-		}
-		if at.After(candidate.StaleUntil) {
-			return PromotionResult{}, fmt.Errorf("configured source %q is outside stale grace", sourceID)
+		if !found || at.After(candidate.StaleUntil) {
+			continue
 		}
 		candidates = append(candidates, candidate)
+	}
+	if len(candidates) == 0 {
+		return PromotionResult{}, ErrNoUsableSource
 	}
 	release, err := NewSourceRelease(at, candidates)
 	if err != nil {
@@ -173,6 +175,9 @@ func PromoteCompleteSourceSet(ctx context.Context, registry SourceRegistry, sour
 		return PromotionResult{Release: release, Activated: false}, nil
 	}
 	for _, candidate := range candidates {
+		if stale[candidate.SourceID] {
+			continue
+		}
 		if err := registry.PutStatus(ctx, Status{
 			SourceID: candidate.SourceID, State: StateActive,
 			MetadataVersion: candidate.MetadataVersion, DeploymentDigest: candidate.DeploymentDigest,

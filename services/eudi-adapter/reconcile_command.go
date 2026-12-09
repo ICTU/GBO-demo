@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -128,26 +129,35 @@ func runReconcileCommand(ctx context.Context, arguments []string, dependencies r
 			sources:     sources, store: store, backend: backend,
 			statuses: statuses,
 		}
-		if err := reconciler.Reconcile(ctx, dependencies.now()); err != nil {
+		now := dependencies.now()
+		report, err := reconciler.ReconcileReport(ctx, now)
+		if err != nil {
 			return err
 		}
+		var promote func([]onboardingcore.UsableSource) error
 		if options.autoPromote {
-			sourceIDs := make([]string, len(sources))
-			for index, source := range sources {
-				sourceIDs[index] = source.SourceID
+			promote = func(usable []onboardingcore.UsableSource) error {
+				sourceIDs := make([]string, len(usable))
+				for index, source := range usable {
+					sourceIDs[index] = source.SourceID
+				}
+				if err := registryBackend.RequireLoadableCandidates(sourceIDs); err != nil {
+					return err
+				}
+				promotion, err := onboardingcore.PromoteUsableSources(ctx, registry, usable, now)
+				if err != nil {
+					return err
+				}
+				if promotion.Activated {
+					_, _ = fmt.Fprintf(dependencies.stdout, "source release %s activated\n", promotion.Release.ID)
+				} else {
+					_, _ = fmt.Fprintf(dependencies.stdout, "source release %s already exists; preserving operator-selected active release\n", promotion.Release.ID)
+				}
+				return nil
 			}
-			if err := registryBackend.RequireLoadableCandidates(sourceIDs); err != nil {
-				return fmt.Errorf("promote complete source release: %w", err)
-			}
-			promotion, err := onboardingcore.PromoteCompleteSourceSet(ctx, registry, sourceIDs, dependencies.now())
-			if err != nil {
-				return fmt.Errorf("promote complete source release: %w", err)
-			}
-			if promotion.Activated {
-				_, _ = fmt.Fprintf(dependencies.stdout, "source release %s activated\n", promotion.Release.ID)
-			} else {
-				_, _ = fmt.Fprintf(dependencies.stdout, "source release %s already exists; preserving operator-selected active release\n", promotion.Release.ID)
-			}
+		}
+		if err := finishReconcile(report, promote); err != nil {
+			return err
 		}
 		_, _ = fmt.Fprintln(dependencies.stdout, "source reconciliation completed")
 		return nil
@@ -170,6 +180,19 @@ func runReconcileCommand(ctx context.Context, arguments []string, dependencies r
 			}
 		}
 	}
+}
+
+// finishReconcile promotes the usable sources of a run before it reports the
+// sources that failed, so one failing source does not hold back a release for
+// the others. The run still fails and names every failing source.
+func finishReconcile(report onboardingcore.Report, promote func([]onboardingcore.UsableSource) error) error {
+	runErr := report.Err()
+	if promote != nil {
+		if err := promote(report.Usable()); err != nil {
+			return errors.Join(runErr, fmt.Errorf("promote source release: %w", err))
+		}
+	}
+	return runErr
 }
 
 func parseReconcileOptions(arguments []string, errorOutput io.Writer) (reconcileOptions, error) {

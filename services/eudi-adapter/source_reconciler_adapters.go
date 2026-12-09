@@ -11,12 +11,19 @@ import (
 	"gbo-demo/source-registry/onboarding"
 )
 
-// Reconcile is the package-main composition seam for the onboarding use case.
-// Protocol and persistence details stay in adapters below; all source-level
-// decisions are made by onboarding.Service.
+// Reconcile runs one reconcile cycle and fails when any source failed.
 func (r *sourceReconciler) Reconcile(ctx context.Context, now time.Time) error {
+	report, err := r.ReconcileReport(ctx, now)
+	return errors.Join(err, report.Err())
+}
+
+// ReconcileReport is the package-main composition seam for the onboarding use
+// case. Protocol and persistence details stay in adapters below; all
+// source-level decisions are made by onboarding.Service. The error covers only
+// a failure of the whole run; the report holds the result of every source.
+func (r *sourceReconciler) ReconcileReport(ctx context.Context, now time.Time) (onboarding.Report, error) {
 	if r == nil || r.sourceClient == nil || r.store == nil || r.backend == nil {
-		return fmt.Errorf("source reconciler is incomplete")
+		return onboarding.Report{}, fmt.Errorf("source reconciler is incomplete")
 	}
 	service, err := onboarding.New(onboarding.Options{OutwayURL: r.outwayURL}, onboarding.Dependencies[certificateArtifacts, *validatedSourceRegistration, *sourceActivation]{
 		Sources:      sourceCatalogAdapter{sources: r.sources},
@@ -28,10 +35,9 @@ func (r *sourceReconciler) Reconcile(ctx context.Context, now time.Time) error {
 		Statuses:     statusRepositoryAdapter{writer: r.statuses},
 	})
 	if err != nil {
-		return err
+		return onboarding.Report{}, err
 	}
-	report, err := service.Reconcile(ctx, now)
-	return errors.Join(err, report.Err())
+	return service.Reconcile(ctx, now)
 }
 
 type sourceCatalogAdapter struct {

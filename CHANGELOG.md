@@ -744,6 +744,17 @@ and this project adheres to
 
 ### Changed
 
+- **One failing source no longer holds back a release for the others** (#606).
+  `reconcile-sources --auto-promote` promotes the sources that are usable after
+  a run. A stale source goes in on its previous version while that version is in
+  grace, and keeps its `stale` status. A blocked source stays out, also when its
+  previous version is still in grace, so a withdrawn contract or certificate set
+  stops issuance at the next release. Without any usable source, nothing is
+  promoted and the active release stays. The run still fails and names every
+  failing source, after the promotion. An operator rollback stays until new
+  content arrives, and a candidate the adapter cannot load still stops the whole
+  promotion.
+
 - **Consent proofs are valid for five minutes by default** (#647).
   `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in
   compose (`0` keeps a proof valid until its consent ends). The providers
