@@ -8,7 +8,8 @@ clearly marked, non-qualified test statement. Part of epic #336.
 
 ## What it does
 
-It discovers attributes, the data-service contract and the authorization server. The web demo can pin a product to a specific data service:
+It discovers attributes, the data-service contract and the authorization server.
+The web demo can pin a product to a specific data service:
 
 1. **Discover** (clause 5.3): the Discover Interface (`QTSP_DIP_URL`, the demo's
    `asi-discovery-stub`) gives the `dataService` record of each requested
@@ -18,8 +19,8 @@ It discovers attributes, the data-service contract and the authorization server.
    and the Enable-U address and personal-data products use the Enable-U
    endpoint. The selected endpoint must advertise all requested attributes;
    there is no fallback to another source. The personal-data product compares
-   the name, birth date and nationalities submitted in the form. Values
-   from the citizen's login only prefill editable fields.
+   the name, birth date and nationalities submitted in the form. Values from the
+   citizen's login only prefill editable fields.
 2. The record's `endpointDescription` is the data service's **contract**. Its
    server must be the record's `endpointURI`. Its `x-oauth-authorization-server`
    names the **authorization server's metadata** (RFC 8414), and the issuer must
