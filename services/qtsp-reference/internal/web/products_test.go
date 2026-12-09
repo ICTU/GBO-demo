@@ -37,7 +37,10 @@ func TestRequestPageOffersProducts(t *testing.T) {
 	for _, want := range []string{
 		"Wat wilt u laten verifiëren?",
 		`<input type="radio" name="product" value="address" checked>`,
-		`<input type="radio" name="product" value="standplaatsvergunning" disabled>`, "Binnenkort",
+		`<input type="radio" name="product" value="standplaatsvergunning">`,
+		`<input type="file" id="file-standplaatsvergunning" name="document" form="upload-standplaatsvergunning"`,
+		`<form method="post" action="/start" novalidate>`,
+		`<form id="upload-standplaatsvergunning" method="post" action="/upload/standplaatsvergunning" enctype="multipart/form-data"`,
 		`name="f-address-street" value="Coolsingel"`, `name="f-address-house_number" value="12 B"`, `name="f-address-postal_code" value="3011 AD"`,
 		`name="f-address-city" value="Rotterdam"`, `name="f-address-country" value="NL"`,
 	} {
@@ -45,7 +48,8 @@ func TestRequestPageOffersProducts(t *testing.T) {
 			t.Errorf("request page lacks %q", want)
 		}
 	}
-	for _, unwanted := range []string{`name="operation"`, "Ophalen", "<textarea", "Familienaam"} {
+	// The permit's fields appear only after its document is read.
+	for _, unwanted := range []string{`name="operation"`, "Ophalen", "<textarea", "Familienaam", `name="f-standplaatsvergunning-permit_number"`, "Binnenkort"} {
 		if strings.Contains(page, unwanted) {
 			t.Errorf("request page still has %q", unwanted)
 		}
@@ -55,7 +59,7 @@ func TestRequestPageOffersProducts(t *testing.T) {
 // P2: the address product becomes a verification of the address attribute,
 // its value composed from the fields.
 func TestAddressProductComposesTheValue(t *testing.T) {
-	attr, _, ok := readProduct(DemoProducts, address())
+	attr, _, ok := readProduct(DemoProducts, address(), nil)
 	if !ok || attr.Identifier != "https://gbo.example/attributes/address/1" {
 		t.Fatalf("readProduct = %+v, %v", attr, ok)
 	}
@@ -104,7 +108,6 @@ func TestProductRefusals(t *testing.T) {
 		product, want string
 	}{
 		"P4 no product":      {"", msgNoProduct},
-		"P5 not available":   {"standplaatsvergunning", msgProductUnavailable},
 		"P5 unknown product": {"shoe_size", msgUnknownProduct},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -119,6 +122,15 @@ func TestProductRefusals(t *testing.T) {
 				t.Errorf("redirected to %s", resp.Header.Get("Location"))
 			}
 		})
+	}
+}
+
+// P5: a product without an attribute is shown but cannot be requested.
+func TestUnavailableProduct(t *testing.T) {
+	products := append(DemoProducts, Product{ID: "visvergunning", Label: "Visvergunning"})
+	_, f, ok := readProduct(products, url.Values{"product": {"visvergunning"}}, nil)
+	if ok || len(f.Summary) != 1 || f.Summary[0].Message != msgProductUnavailable {
+		t.Fatalf("readProduct = %v, %+v; want %q", ok, f.Summary, msgProductUnavailable)
 	}
 }
 
