@@ -39,7 +39,10 @@ func TestRequestPageOffersProducts(t *testing.T) {
 	for _, want := range []string{
 		"Wat wilt u laten verifiëren?",
 		`<input type="radio" name="product" value="address" checked>`,
-		`<input type="radio" name="product" value="standplaatsvergunning" disabled>`, "Binnenkort",
+		`<input type="radio" name="product" value="standplaatsvergunning">`,
+		`<input type="file" id="file-standplaatsvergunning" name="document" form="upload-standplaatsvergunning"`,
+		`<form method="post" action="/start" novalidate>`,
+		`<form id="upload-standplaatsvergunning" method="post" action="/upload/standplaatsvergunning" enctype="multipart/form-data"`,
 		`name="f-address-street" value="Coolsingel"`, `name="f-address-house_number" value="12 B"`, `name="f-address-postal_code" value="3011 AD"`,
 		`name="f-address-city" value="Rotterdam"`, `name="f-address-country" value="NL"`,
 	} {
@@ -47,7 +50,8 @@ func TestRequestPageOffersProducts(t *testing.T) {
 			t.Errorf("request page lacks %q", want)
 		}
 	}
-	for _, unwanted := range []string{`name="operation"`, "Ophalen", "<textarea", "Familienaam"} {
+	// The permit's fields appear only after its document is read.
+	for _, unwanted := range []string{`name="operation"`, "Ophalen", "<textarea", "Familienaam", `name="f-standplaatsvergunning-permit_number"`, "Binnenkort"} {
 		if strings.Contains(page, unwanted) {
 			t.Errorf("request page still has %q", unwanted)
 		}
@@ -57,7 +61,7 @@ func TestRequestPageOffersProducts(t *testing.T) {
 // P2: the address product becomes a verification of the address attribute,
 // its value composed from the fields.
 func TestAddressProductComposesTheValue(t *testing.T) {
-	request, _, ok := readProduct(DemoProducts, address())
+	request, _, ok := readProduct(DemoProducts, address(), nil)
 	if !ok || len(request.Attributes) != 1 || request.Attributes[0].Identifier != "https://gbo.example/attributes/address/1" {
 		t.Fatalf("readProduct = %+v, %v", request, ok)
 	}
@@ -107,7 +111,6 @@ func TestProductRefusals(t *testing.T) {
 		product, want string
 	}{
 		"P4 no product":      {"", msgNoProduct},
-		"P5 not available":   {"standplaatsvergunning", msgProductUnavailable},
 		"P5 unknown product": {"shoe_size", msgUnknownProduct},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -122,6 +125,15 @@ func TestProductRefusals(t *testing.T) {
 				t.Errorf("redirected to %s", resp.Header.Get("Location"))
 			}
 		})
+	}
+}
+
+// P5: a product without an attribute is shown but cannot be requested.
+func TestUnavailableProduct(t *testing.T) {
+	products := append(DemoProducts, Product{ID: "visvergunning", Label: "Visvergunning"})
+	_, f, ok := readProduct(products, url.Values{"product": {"visvergunning"}}, nil)
+	if ok || len(f.Summary) != 1 || f.Summary[0].Message != msgProductUnavailable {
+		t.Fatalf("readProduct = %v, %+v; want %q", ok, f.Summary, msgProductUnavailable)
 	}
 }
 
@@ -169,9 +181,15 @@ func TestEnableUVerificationProducts(t *testing.T) {
 	const brp = "https://asip.test/brp/authsrc-api"
 	const enableU = "https://asip.test/enable-u/authsrc-api"
 	WithVerificationEndpoints(brp, enableU)(h)
-	original, _, ok := readProduct(h.products, address())
+	original, _, ok := readProduct(h.products, address(), nil)
 	if !ok || original.Endpoint != brp {
 		t.Fatalf("default verification = %+v, %v; want BRP", original, ok)
+	}
+	// The permit is no BRP product: it keeps discovery by attribute
+	// (ICTU/GBO-demo#797).
+	permit, _, ok := readProduct(h.products, permitForm(nil), map[string]bool{"standplaatsvergunning": true})
+	if !ok || permit.Endpoint != "" {
+		t.Fatalf("permit verification = %+v, %v; want no pinned endpoint", permit, ok)
 	}
 	form := url.Values{"product": {"address-enable-u"}}
 	for k, v := range address() {
@@ -179,13 +197,13 @@ func TestEnableUVerificationProducts(t *testing.T) {
 			form["f-address-enable-u-"+strings.TrimPrefix(k, "f-address-")] = v
 		}
 	}
-	request, _, ok := readProduct(h.products, form)
+	request, _, ok := readProduct(h.products, form, nil)
 	if !ok || request.Endpoint != enableU || len(request.Attributes) != 1 || request.Attributes[0].Identifier != DemoAttributes[4].Identifier {
 		t.Fatalf("Enable-U address = %+v, %v", request, ok)
 	}
 
 	who := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
-	prefilled := defaultForm(h.products, who)
+	prefilled := defaultForm(h.products, who, nil)
 	rec := httptest.NewRecorder()
 	h.renderForm(rec, http.StatusOK, prefilled, &who)
 	page := rec.Body.String()
@@ -206,7 +224,7 @@ func TestEnableUVerificationProducts(t *testing.T) {
 		"f-person-enable-u-birth_date":    {"2002-04-04"},
 		"f-person-enable-u-nationalities": {"be, nl"},
 	}
-	request, _, ok = readProduct(h.products, form)
+	request, _, ok = readProduct(h.products, form, nil)
 	if !ok || request.Endpoint != enableU || len(request.Attributes) != 4 {
 		t.Fatalf("Enable-U personal data = %+v, %v", request, ok)
 	}
@@ -223,7 +241,7 @@ func TestEnableUVerificationProducts(t *testing.T) {
 	}
 	for _, bad := range []string{"", "3100-02-31"} {
 		form.Set("f-person-enable-u-birth_date", bad)
-		if _, f, ok := readProduct(h.products, form); ok || len(f.Summary) == 0 {
+		if _, f, ok := readProduct(h.products, form, nil); ok || len(f.Summary) == 0 {
 			t.Errorf("invalid posted date %q accepted", bad)
 		}
 	}
@@ -245,7 +263,7 @@ func TestEnableUMockPrefill(t *testing.T) {
 		FamilyName: "Andere naam", GivenName: "Eva", Birthdate: "2002-04-04",
 		Nationalities: []string{"BE"}, Means: login.MeansMock,
 	}
-	form := defaultForm(h.products, who)
+	form := defaultForm(h.products, who, nil)
 	check(form, "address", map[string]string{
 		"street": "Coolsingel", "house_number": "12 B", "postal_code": "3011 AD", "city": "Rotterdam", "country": "NL",
 	})
@@ -257,7 +275,7 @@ func TestEnableUMockPrefill(t *testing.T) {
 	})
 	for _, means := range []string{login.MeansWallet, login.MeansEUDIWallet} {
 		who.Means = means
-		check(defaultForm(h.products, who), "person-enable-u", map[string]string{
+		check(defaultForm(h.products, who, nil), "person-enable-u", map[string]string{
 			"family_name": "Andere naam", "given_name": "Eva", "birth_date": "2002-04-04", "nationalities": "BE",
 		})
 	}

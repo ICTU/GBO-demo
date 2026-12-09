@@ -5,6 +5,7 @@ import (
 	"errors"
 	"html/template"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -63,6 +64,9 @@ type loginState struct {
 	walletMeans string
 	// request is the request of the request API to start after the login.
 	request string
+	// uploads holds the products whose document was read in this login,
+	// until their verification starts.
+	uploads map[string]bool
 	expires time.Time
 }
 
@@ -106,7 +110,27 @@ func (h *Handler) loginOf(r *http.Request) (string, loginState, bool) {
 	if s == nil {
 		return "", loginState{}, false
 	}
-	return c.Value, *s, true
+	copied := *s
+	copied.uploads = maps.Clone(s.uploads)
+	return c.Value, copied, true
+}
+
+// setUploaded records in the login with id whether the document of product
+// was read.
+func (h *Handler) setUploaded(id, product string, read bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.logins[id]
+	switch {
+	case s == nil:
+	case read:
+		if s.uploads == nil {
+			s.uploads = map[string]bool{}
+		}
+		s.uploads[product] = true
+	default:
+		delete(s.uploads, product)
+	}
 }
 
 // newLogin replaces this browser's login with s.

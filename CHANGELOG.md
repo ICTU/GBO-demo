@@ -10,6 +10,26 @@ and this project adheres to
 
 ### Added
 
+- **Market stall permit in the reference QTSP** (#797). "Standplaatsvergunning"
+  is no longer coming soon: the citizen uploads the permit, the QTSP fills in
+  permit number, holder and valid-until, editable, and has them verified at the
+  municipality's source. The demo does not read the file; it fills in the values
+  of test person Frouke Jansen's permit and removes the file. The upload has a
+  form of its own, `POST /upload/standplaatsvergunning` (up to 10 MB), and is
+  kept in the citizen's login until the verification starts.
+
+- **List indexes in `asi` pointers** (#797). A field pointer in the `asi`
+  capability may now hold a list index (`/besluiten/0/vervaldatum`), and so may
+  `result_pointer` in practice (`/data/zaken/0`): the ASIP takes that element of
+  the list, and leaves the index out of the query it derives
+  (`besluiten { vervaldatum }`). An index past the end is a value the source
+  does not hold, so verify answers `Unknown`. The source metadata schema allows
+  the index in `fieldPointer`; every existing document stays valid.
+
+- **Market stall permit in the attribute catalogue** (#797).
+  `https://gbo.example/attributes/market_stall_permit/1` has `permit_number`,
+  `holder_name` and `valid_until`, all required.
+
 - **QTSP route on the landing page.** "Zelf uitproberen" has a third card, "Laat
   een gegeven verifiëren bij de bron", full width under the other two, with a
   button to the reference QTSP. Its URL comes from `QTSP_URL` at runtime, or
