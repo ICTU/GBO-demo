@@ -116,12 +116,22 @@ func (e *NoDataServiceError) Error() string {
 // the request; a token is for one data service, so one request is too.
 var ErrNoCommonDataService = errors.New("no single data service provides all the attributes: request them separately")
 
+// ErrSelectedDataServiceUnavailable means discovery did not return the
+// configured endpoint for every requested attribute.
+var ErrSelectedDataServiceUnavailable = errors.New("the selected data service does not provide all the attributes")
+
 // Plan discovers a data service that provides all the attributes, its
 // contract and its authorization server. A directory can list several data
 // services for an attribute (several ASIPs); the plan takes those that
 // provide every requested attribute, and of those the first by endpoint, so
 // the choice is the same on every run.
 func (c *Client) Plan(ctx context.Context, attributes []string) (Plan, error) {
+	return c.PlanForEndpoint(ctx, attributes, "")
+}
+
+// PlanForEndpoint selects an explicit endpoint only when discovery says it
+// provides every requested attribute. An empty endpoint keeps automatic discovery.
+func (c *Client) PlanForEndpoint(ctx context.Context, attributes []string, endpoint string) (Plan, error) {
 	if len(attributes) == 0 {
 		return Plan{}, errors.New("no attributes")
 	}
@@ -158,15 +168,21 @@ func (c *Client) Plan(ctx context.Context, attributes []string) (Plan, error) {
 			}
 		}
 	}
-	if len(common) == 0 {
-		return Plan{}, ErrNoCommonDataService
+	if endpoint == "" {
+		if len(common) == 0 {
+			return Plan{}, ErrNoCommonDataService
+		}
+		endpoints := make([]string, 0, len(common))
+		for candidate := range common {
+			endpoints = append(endpoints, candidate)
+		}
+		slices.Sort(endpoints)
+		endpoint = endpoints[0]
 	}
-	endpoints := make([]string, 0, len(common))
-	for endpoint := range common {
-		endpoints = append(endpoints, endpoint)
+	chosen, ok := common[endpoint]
+	if !ok {
+		return Plan{}, ErrSelectedDataServiceUnavailable
 	}
-	slices.Sort(endpoints)
-	chosen := common[endpoints[0]]
 	p := Plan{Attributes: attributes, EndpointURI: chosen.endpoint, Contract: chosen.contract, Provider: chosen.provider}
 	var contract struct {
 		Servers []struct {

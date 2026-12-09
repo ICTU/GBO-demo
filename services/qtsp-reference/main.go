@@ -87,7 +87,10 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	var opts []web.Option
+	opts, err := verificationOptions()
+	if err != nil {
+		return err
+	}
 	if eudi, err := eudiWalletLogin(); err != nil {
 		return err
 	} else if eudi != nil {
@@ -307,6 +310,26 @@ func registerAtStart(ctx context.Context, client *qtsp.Client) error {
 		}
 		wait = min(wait*2, 30*time.Second)
 	}
+}
+
+// verificationOptions enables the additional web products only when both
+// dedicated discovery endpoints are configured.
+func verificationOptions() ([]web.Option, error) {
+	brp := strings.TrimRight(os.Getenv("QTSP_BRP_ENDPOINT"), "/")
+	enableU := strings.TrimRight(os.Getenv("QTSP_ENABLE_U_ENDPOINT"), "/")
+	if brp == "" && enableU == "" {
+		return nil, nil
+	}
+	for _, endpoint := range []string{brp, enableU} {
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+			return nil, errors.New("QTSP_BRP_ENDPOINT and QTSP_ENABLE_U_ENDPOINT must be absolute HTTP(S) endpoints")
+		}
+	}
+	if brp == enableU {
+		return nil, errors.New("QTSP_BRP_ENDPOINT and QTSP_ENABLE_U_ENDPOINT must be different")
+	}
+	return []web.Option{web.WithVerificationEndpoints(brp, enableU)}, nil
 }
 
 // newClient builds the client from the environment, and the HTTP client
