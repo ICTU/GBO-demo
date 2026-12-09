@@ -126,9 +126,9 @@ var formPage = template.Must(template.New("form").Parse(head + `
 <legend>Wat wilt u laten verifiëren?</legend>
 {{$form := .Form}}{{range .Products}}{{$p := .}}{{if .Available}}<div class="qp-prod">
 <label class="qp-prod-h"><input type="radio" name="product" value="{{.ID}}"{{if eq $form.Selected .ID}} checked{{end}}><div><b>{{.Label}}</b><span>{{.Description}}</span></div></label>
-<div class="qp-prod-f"><div class="qp-g-adr">
+{{if .Fields}}<div class="qp-prod-f"><div class="qp-g-adr">
 {{range .Fields}}{{$id := printf "f-%s-%s" $p.ID .Name}}{{$err := index $form.Errors $id}}<div class="qp-fld{{if .Wide}} w2{{end}}{{if $err}} err{{end}}"><label for="{{$id}}">{{.Label}}{{if .Hint}} <span class="hint">({{.Hint}})</span>{{end}}</label><input type="text" id="{{$id}}" name="{{$id}}" value="{{index $form.Values $id}}" autocomplete="off"{{if $err}} aria-invalid="true" aria-describedby="m-{{$id}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$id}}">{{$err}}</span>{{end}}</div>
-{{end}}</div></div>
+{{end}}</div></div>{{end}}
 </div>
 {{else}}<div class="qp-prod off">
 <label class="qp-prod-h"><input type="radio" name="product" value="{{.ID}}" disabled><div><b>{{.Label}}</b><span>{{.Description}}</span></div><em class="qp-soon">Binnenkort</em></label>

@@ -11,18 +11,18 @@ import (
 	"gbo-demo/qtsp-reference/internal/qtsp"
 )
 
-// Product is what the citizen can have verified on the request page: one
-// attribute of a data service, filled in field by field. A product without an
-// attribute is shown but not available yet. Name, given names, birth date and
-// nationality are no products: the QTSP has them from the citizen's PID.
+// Product is a verification choice. It compares values submitted in the
+// request form, which may be prefilled from the citizen's login.
 type Product struct {
 	ID          string
 	Label       string
 	Description string
 	// Identifier is the attribute the product verifies; empty when the
 	// product is not available yet.
-	Identifier string
-	Fields     []Field
+	Identifier   string
+	Fields       []Field
+	Endpoint     string
+	PersonalData bool
 }
 
 // Field is one input of a product: Name is its key in the attribute value.
@@ -34,7 +34,12 @@ type Field struct {
 }
 
 // Available reports whether the product can be requested.
-func (p Product) Available() bool { return p.Identifier != "" }
+func (p Product) Available() bool { return p.Identifier != "" || p.PersonalData }
+
+type productVerification struct {
+	Attributes []qtsp.Attribute
+	Endpoint   string
+}
 
 // DemoProducts are the products of the demo's request page. The address
 // fields are those of the ASIP's address attribute, prefilled with the
@@ -83,14 +88,19 @@ func fieldID(product, field string) string { return "f-" + product + "-" + field
 
 // defaultForm is the page before anything is posted: the first available
 // product chosen, with its defaults.
-func defaultForm(products []Product) productForm {
+func defaultForm(products []Product, who login.Identity) productForm {
+	personal := map[string]string{"family_name": who.FamilyName, "given_name": who.GivenName, "birth_date": who.Birthdate, "nationalities": strings.Join(who.Nationalities, ", ")}
 	f := productForm{Values: map[string]string{}, Errors: map[string]string{}}
 	for _, p := range products {
 		if f.Selected == "" && p.Available() {
 			f.Selected = p.ID
 		}
 		for _, fl := range p.Fields {
-			f.Values[fieldID(p.ID, fl.Name)] = fl.Default
+			value := fl.Default
+			if p.PersonalData {
+				value = personal[fl.Name]
+			}
+			f.Values[fieldID(p.ID, fl.Name)] = value
 		}
 	}
 	return f
@@ -98,7 +108,7 @@ func defaultForm(products []Product) productForm {
 
 // readProduct reads the posted form: the attribute to verify, or the form
 // again with what is wrong. Only the chosen product's fields are checked.
-func readProduct(products []Product, form url.Values) (qtsp.Attribute, productForm, bool) {
+func readProduct(products []Product, form url.Values) (productVerification, productForm, bool) {
 	f := productForm{Selected: form.Get("product"), Values: map[string]string{}, Errors: map[string]string{}}
 	for _, p := range products {
 		for _, fl := range p.Fields {
@@ -115,16 +125,17 @@ func readProduct(products []Product, form url.Values) (qtsp.Attribute, productFo
 	switch {
 	case f.Selected == "":
 		f.Summary = append(f.Summary, formError{Message: msgNoProduct})
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	case chosen == nil:
 		f.Selected = ""
 		f.Summary = append(f.Summary, formError{Message: msgUnknownProduct})
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	case !chosen.Available():
 		f.Selected = ""
 		f.Summary = append(f.Summary, formError{Message: msgProductUnavailable})
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	}
+
 	value := map[string]string{}
 	for _, fl := range chosen.Fields {
 		id := fieldID(chosen.ID, fl.Name)
@@ -140,10 +151,32 @@ func readProduct(products []Product, form url.Values) (qtsp.Attribute, productFo
 		value[fl.Name] = v
 	}
 	if len(f.Summary) > 0 {
-		return qtsp.Attribute{}, f, false
+		return productVerification{}, f, false
 	}
+	if chosen.PersonalData {
+		identity, err := login.Mock(value["family_name"], value["given_name"], value["birth_date"], value["nationalities"])
+		if err != nil {
+			f.Summary = append(f.Summary, formError{Message: "Gebruik JJJJ-MM-DD voor de geboortedatum en tweeletterige landcodes voor nationaliteiten."})
+			return productVerification{}, f, false
+		}
+		return productVerification{Endpoint: chosen.Endpoint, Attributes: []qtsp.Attribute{
+			personalAttribute(familyNameAttribute, "family_name", identity.FamilyName),
+			personalAttribute(givenNameAttribute, "given_name", identity.GivenName),
+			personalAttribute(birthDateAttribute, "birth_date", identity.Birthdate),
+			personalAttribute(nationalityAttribute, "nationalities", identity.Nationalities),
+		}}, f, true
+	}
+
 	raw, _ := json.Marshal(value)
-	return qtsp.Attribute{Identifier: chosen.Identifier, Value: raw}, f, true
+	return productVerification{
+		Attributes: []qtsp.Attribute{{Identifier: chosen.Identifier, Value: raw}},
+		Endpoint:   chosen.Endpoint,
+	}, f, true
+}
+
+func personalAttribute(identifier, key string, value any) qtsp.Attribute {
+	raw, _ := json.Marshal(map[string]any{key: value})
+	return qtsp.Attribute{Identifier: identifier, Value: raw}
 }
 
 // formView is what the request page template gets.
