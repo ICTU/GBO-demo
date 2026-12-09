@@ -112,26 +112,41 @@ and the file is removed when the upload ends. That the permit was read is kept
 in the citizen's login on the server, not in the page, and is used up when the
 verification starts. Without an upload the page comes back with "Upload uw
 vergunning."; a file over 10 MB is refused with the permit still chosen. The
-page only verifies; retrieval, and every attribute, stay available through the
-request API below. Without a product, with a product that is not available, or
-with an empty field (all address fields are required: the ASIP compares the
-whole address), the page comes back with the message and the typed values.
-`POST /start` (with a login; otherwise back to the login page) plans, registers
-if needed, and sends the browser to the authorization server. It keeps `state`
-and the PKCE verifier in a session behind an HttpOnly, SameSite=Lax cookie (in
-memory, 10 minutes). `GET /callback` checks the session and `state`, takes the
-token, asks the ASIP, and shows the result per attribute. The seal check is a
-technical detail, folded away under "Technische details" when the seal is valid;
-an invalid seal stays in view, and the result is not accepted. A denial shows
-"Geweigerd"; a callback without a matching session or `state` is refused before
-any token request.
+page only verifies; retrieval stays available through the request API below.
+Without a product, with a product that is not available, or with an empty field
+(all address fields are required: the ASIP compares the whole address), the page
+comes back with the message and the typed values. `POST /start` (with a login;
+otherwise back to the login page) plans, registers if needed, and sends the
+browser to the authorization server. It keeps `state` and the PKCE verifier in a
+session behind an HttpOnly, SameSite=Lax cookie (in memory, 10 minutes).
+`GET /callback` checks the session and `state`, takes the token, asks the ASIP,
+and shows the result per attribute. The seal check is a technical detail, folded
+away under "Technische details" when the seal is valid; an invalid seal stays in
+view, and the result is not accepted. A denial shows "Geweigerd"; a callback
+without a matching session or `state` is refused before any token request.
+
+### Product availability
+
+Set `QTSP_PRODUCT_STATES` to a comma-separated list of `product=enabled` or
+`product=disabled` entries. Omitted products keep their default availability.
+The current IDs are `address`, `standplaatsvergunning`, `address-enable-u` and
+`person-enable-u`. Enable-U products still require their discovery endpoints to
+be configured.
+
+For example, `QTSP_PRODUCT_STATES=standplaatsvergunning=disabled` keeps the
+permit card visible as "Binnenkort" and rejects its uploads and requests.
+Single-attribute products also stop offering their attribute in the request API
+unless another enabled product shares it. API-only attributes remain available,
+so disabling the Enable-U personal-data card does not disable BRP personal data
+in the API.
 
 ### Request API
 
 The developer portal lays a request down here and follows it, while the user
 still goes through the QTSP:
 
-- `GET /api/attributes`: the attributes the form offers, with an example value.
+- `GET /api/attributes`: the attributes available to the QTSP, with example
+  values.
 - `POST /api/requests` with
   `{"operation":"verify","attributes":[{"identifier":"…","value":{…}}]}` (for
   `retrieve`, without values), and optionally `login_hint` with test data for

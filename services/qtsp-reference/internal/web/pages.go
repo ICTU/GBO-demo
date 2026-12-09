@@ -142,7 +142,7 @@ var formPage = template.Must(template.New("form").Parse(head + `
 <label class="qp-prod-h"><input type="radio" name="product" value="{{.ID}}" disabled><div><b>{{.Label}}</b><span>{{.Description}}</span></div><em class="qp-soon">Binnenkort</em></label>
 </div>
 {{end}}{{end}}</fieldset>
-<div class="qp-actions"><button class="qp-btn" type="submit">Aanvragen</button><span class="sec">U wordt doorgestuurd naar de autorisatieserver van de bron om toestemming te geven.</span></div>
+{{if .HasAvailableProduct}}<div class="qp-actions"><button class="qp-btn" type="submit">Aanvragen</button><span class="sec">U wordt doorgestuurd naar de autorisatieserver van de bron om toestemming te geven.</span></div>{{end}}
 </form>{{range .Products}}{{if and .Available .Upload}}<form id="upload-{{.ID}}" method="post" action="/upload/{{.ID}}" enctype="multipart/form-data" novalidate hidden></form>{{end}}{{end}}</div></main>
 ` + foot))
 
