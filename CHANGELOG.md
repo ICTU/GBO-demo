@@ -744,6 +744,13 @@ and this project adheres to
 
 ### Changed
 
+- **The offer list leaves out only a source past its grace** (#606).
+  `/eudi-offers.json` used to answer 503 for every source once one source's
+  metadata passed its grace. It now leaves out the offers of that source and
+  lists the others; a stale source within grace stays listed, and a refresh that
+  extends a source's grace brings its offers back. Only when no source is within
+  grace does it answer 503.
+
 - **One failing source no longer holds back a release for the others** (#606).
   `reconcile-sources --auto-promote` promotes the sources that are usable after
   a run. A stale source goes in on its previous version while that version is in
