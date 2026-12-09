@@ -228,3 +228,37 @@ func TestEnableUVerificationProducts(t *testing.T) {
 		}
 	}
 }
+
+func TestEnableUMockPrefill(t *testing.T) {
+	h := newHandler(nil, DemoAttributes, "https://qtsp.test", nil)
+	WithVerificationEndpoints("https://asip.test/brp/authsrc-api", "https://asip.test/enable-u/authsrc-api")(h)
+
+	check := func(form productForm, product string, want map[string]string) {
+		t.Helper()
+		for field, value := range want {
+			if got := form.Values[fieldID(product, field)]; got != value {
+				t.Errorf("%s %s = %q, want %q", product, field, got, value)
+			}
+		}
+	}
+	who := login.Identity{
+		FamilyName: "Andere naam", GivenName: "Eva", Birthdate: "2002-04-04",
+		Nationalities: []string{"BE"}, Means: login.MeansMock,
+	}
+	form := defaultForm(h.products, who)
+	check(form, "address", map[string]string{
+		"street": "Coolsingel", "house_number": "12 B", "postal_code": "3011 AD", "city": "Rotterdam", "country": "NL",
+	})
+	check(form, "address-enable-u", map[string]string{
+		"street": "Groenewoudsedijk", "house_number": "51", "postal_code": "3528BG", "city": "Utrecht", "country": "NL",
+	})
+	check(form, "person-enable-u", map[string]string{
+		"family_name": "Jansen", "given_name": "Frouke", "birth_date": "2000-03-24", "nationalities": "NL",
+	})
+	for _, means := range []string{login.MeansWallet, login.MeansEUDIWallet} {
+		who.Means = means
+		check(defaultForm(h.products, who), "person-enable-u", map[string]string{
+			"family_name": "Andere naam", "given_name": "Eva", "birth_date": "2002-04-04", "nationalities": "BE",
+		})
+	}
+}

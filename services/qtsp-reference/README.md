@@ -19,8 +19,8 @@ The web demo can pin a product to a specific data service:
    and the Enable-U address and personal-data products use the Enable-U
    endpoint. The selected endpoint must advertise all requested attributes;
    there is no fallback to another source. The personal-data product compares
-   the name, birth date and nationalities submitted in the form. Values from the
-   citizen's login only prefill editable fields.
+   the name, birth date and nationalities submitted in the form. The values used
+   to prefill the editable fields are not used in place of submitted inputs.
 2. The record's `endpointDescription` is the data service's **contract**. Its
    server must be the record's `endpointURI`. Its `x-oauth-authorization-server`
    names the **authorization server's metadata** (RFC 8414), and the issuer must
@@ -95,22 +95,25 @@ fonts.
 is for one data service). **Adres** verifies the BRP address attribute; its
 fields (street, house number, postal code, city, country) are filled in one by
 one, prefilled with the address of test person Frouke Jansen, and the QTSP
-composes the attribute value from them. **Standplaatsvergunning** is shown as
-coming soon: no source of market stall permits exists yet. Name, given names,
-birth date and nationality are no products: the QTSP has them from the citizen's
-PID. The page only verifies; retrieval, and every attribute, stay available
-through the request API below. Without a product, with a product that is not
-available, or with an empty field (all address fields are required: the ASIP
-compares the whole address), the page comes back with the message and the typed
-values. `POST /start` (with a login; otherwise back to the login page) plans,
-registers if needed, and sends the browser to the authorization server. It keeps
-`state` and the PKCE verifier in a session behind an HttpOnly, SameSite=Lax
-cookie (in memory, 10 minutes). `GET /callback` checks the session and `state`,
-takes the token, asks the ASIP, and shows the result per attribute. The seal
-check is a technical detail, folded away under "Technische details" when the
-seal is valid; an invalid seal stays in view, and the result is not accepted. A
-denial shows "Geweigerd"; a callback without a matching session or `state` is
-refused before any token request.
+composes the attribute value from them. When Enable-U is configured, its address
+product prefills that source's example for fictional BSN `999991772`, and its
+personal-data product prefills the example identity for that BSN on mock login.
+On wallet login, the personal-data product prefills the identity from the
+wallet. All verification fields can be edited. **Standplaatsvergunning** is
+shown as coming soon: no source of market stall permits exists yet. The page
+only verifies; retrieval, and every attribute, stay available through the
+request API below. Without a product, with a product that is not available, or
+with an empty field (all address fields are required: the ASIP compares the
+whole address), the page comes back with the message and the typed values.
+`POST /start` (with a login; otherwise back to the login page) plans, registers
+if needed, and sends the browser to the authorization server. It keeps `state`
+and the PKCE verifier in a session behind an HttpOnly, SameSite=Lax cookie (in
+memory, 10 minutes). `GET /callback` checks the session and `state`, takes the
+token, asks the ASIP, and shows the result per attribute. The seal check is a
+technical detail, folded away under "Technische details" when the seal is valid;
+an invalid seal stays in view, and the result is not accepted. A denial shows
+"Geweigerd"; a callback without a matching session or `state` is refused before
+any token request.
 
 ### Request API
 

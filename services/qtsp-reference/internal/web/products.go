@@ -87,7 +87,8 @@ type formError struct{ Target, Message string }
 func fieldID(product, field string) string { return "f-" + product + "-" + field }
 
 // defaultForm is the page before anything is posted: the first available
-// product chosen, with its defaults.
+// product chosen, with source-specific demo defaults. A wallet login supplies
+// the editable personal fields instead of using the mock fixture.
 func defaultForm(products []Product, who login.Identity) productForm {
 	personal := map[string]string{"family_name": who.FamilyName, "given_name": who.GivenName, "birth_date": who.Birthdate, "nationalities": strings.Join(who.Nationalities, ", ")}
 	f := productForm{Values: map[string]string{}, Errors: map[string]string{}}
@@ -97,7 +98,7 @@ func defaultForm(products []Product, who login.Identity) productForm {
 		}
 		for _, fl := range p.Fields {
 			value := fl.Default
-			if p.PersonalData {
+			if p.PersonalData && !who.Mocked() {
 				value = personal[fl.Name]
 			}
 			f.Values[fieldID(p.ID, fl.Name)] = value
