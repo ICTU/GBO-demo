@@ -748,8 +748,8 @@ and this project adheres to
   `/eudi-offers.json` used to answer 503 for every source once one source's
   metadata passed its grace. It now leaves out the offers of that source and
   lists the others; a stale source within grace stays listed, and a refresh that
-  extends a source's grace brings its offers back without a new release. Only
-  when no source is within grace does it answer 503.
+  extends a source's grace brings its offers back. Only when no source is within
+  grace does it answer 503.
 
 - **Consent proofs are valid for five minutes by default** (#647).
   `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in

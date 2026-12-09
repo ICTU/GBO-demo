@@ -127,13 +127,14 @@ func newSourceReleaseRuntimeMux(ctx context.Context, cfg config, client *http.Cl
 		publication.ServeHTTP(w, request)
 	})
 	mux.HandleFunc("GET /eudi-offers.json", func(w http.ResponseWriter, request *http.Request) {
-		now := time.Now()
-		snapshot, err := runtime.current(request.Context(), now)
+		snapshot, err := runtime.current(request.Context(), time.Now())
 		if err != nil {
 			http.Error(w, "source release unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		offers, ok := snapshot.offersAt(now)
+		// Read the clock after loading: a cold start waits for the first
+		// release, and a grace may end in the meantime.
+		offers, ok := snapshot.offersAt(time.Now())
 		if !ok {
 			http.Error(w, "source release unavailable", http.StatusServiceUnavailable)
 			return

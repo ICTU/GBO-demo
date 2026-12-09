@@ -428,7 +428,7 @@ func TestOfferListLeavesOutOnlySourcesPastGrace(t *testing.T) {
 	})
 }
 
-func TestOfferListTakesBackASourceWhoseGraceIsExtended(t *testing.T) {
+func TestOfferListTakesBackASourceWhoseLifecycleIsExtendedInPlace(t *testing.T) {
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	release := twoSourceRelease(t, now.Add(-30*time.Minute), now)
 	registry := &runtimeRegistryFake{active: release.ID, releases: map[string]onboarding.SourceRelease{release.ID: release}}
@@ -440,7 +440,9 @@ func TestOfferListTakesBackASourceWhoseGraceIsExtended(t *testing.T) {
 	later := release.Sources[0].StaleUntil.Add(time.Minute)
 	assertOffers(t, first, later, "offer-b")
 
-	// A 304 at A extends its lifecycle in place: same release, no rebuild.
+	// The registry extends A's lifecycle in place: same release, no rebuild.
+	// This covers the runtime's lifecycle path only; whether a 304 at the
+	// source reaches it, or creates a new release, is up to the registry.
 	extended := release
 	extended.Sources = append([]onboarding.ReleaseSource(nil), release.Sources...)
 	extended.Sources[0].CheckedAt = later
@@ -461,6 +463,46 @@ func TestOfferListTakesBackASourceWhoseGraceIsExtended(t *testing.T) {
 		t.Fatalf("release = %s, want %s", refreshed.releaseID, release.ID)
 	}
 	assertOffers(t, refreshed, later, "offer-a", "offer-b")
+}
+
+func TestOfferListChecksGraceAfterAColdStartLoad(t *testing.T) {
+	// A's grace ends a moment from now, while the first release is loading.
+	start := time.Now().UTC()
+	release := twoSourceRelease(t, start.Add(-time.Hour+50*time.Millisecond), start)
+	graceA := release.Sources[0].StaleUntil
+	registry := &blockingRuntimeRegistry{
+		runtimeRegistryFake: &runtimeRegistryFake{active: release.ID, releases: map[string]onboarding.SourceRelease{release.ID: release}},
+		started:             make(chan struct{}), release: make(chan struct{}),
+	}
+	mux := newSourceReleaseRuntimeMux(context.Background(), config{}, http.DefaultClient, registry, nil)
+	recorder := httptest.NewRecorder()
+	served := make(chan struct{})
+	go func() {
+		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/eudi-offers.json", nil))
+		close(served)
+	}()
+	select {
+	case <-registry.started:
+	case <-time.After(time.Second):
+		t.Fatal("cold start did not load the release")
+	}
+	time.Sleep(time.Until(graceA) + 10*time.Millisecond)
+	close(registry.release)
+	select {
+	case <-served:
+	case <-time.After(time.Second):
+		t.Fatal("offer list did not answer")
+	}
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+	var offers []publicIssuanceOffer
+	if err := json.Unmarshal(recorder.Body.Bytes(), &offers); err != nil {
+		t.Fatal(err)
+	}
+	if len(offers) != 1 || offers[0].Key != "offer-b" {
+		t.Fatalf("offers = %s, want only offer-b", recorder.Body.String())
+	}
 }
 
 // twoSourceRelease builds one release with source a, checked at checkedA,
