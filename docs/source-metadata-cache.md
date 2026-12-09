@@ -39,6 +39,9 @@ representatie in het registry-model.
   nooit langer dan `expires_at` van de bron.
 - De actieve issuance-route toont de toestand als
   `X-GBO-Metadata-Cache: fresh|stale` en antwoordt buiten stale grace met `503`.
+- `/eudi-offers.json` laat per bron de offers weg van een bron buiten stale
+  grace; de andere bronnen blijven in de lijst. Pas als geen enkele bron meer
+  binnen grace valt, antwoordt het met `503` (#606).
 
 ## Type Metadata
 
