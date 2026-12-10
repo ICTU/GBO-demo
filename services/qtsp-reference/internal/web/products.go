@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"gbo-demo/qtsp-reference/internal/issuance"
 	"gbo-demo/qtsp-reference/internal/login"
 	"gbo-demo/qtsp-reference/internal/qtsp"
 )
@@ -21,6 +22,7 @@ type Product struct {
 	// Identifier is the attribute the product verifies; empty when the
 	// product is not available yet.
 	Identifier   string
+	VCT          string
 	Fields       []Field
 	Endpoint     string
 	PersonalData bool
@@ -56,6 +58,7 @@ const (
 )
 
 type productVerification struct {
+	VCT        string
 	Attributes []qtsp.Attribute
 	Endpoint   string
 }
@@ -70,7 +73,7 @@ type productVerification struct {
 var DemoProducts = []Product{
 	{
 		ID: "address", Label: "Adres", Description: "We laten bij de bron controleren of dit adres klopt.",
-		Identifier: addressAttribute,
+		Identifier: addressAttribute, VCT: issuance.AddressVCT,
 		Fields: []Field{
 			{Name: "street", Label: "Straat", Default: "Coolsingel", Required: true},
 			{Name: "house_number", Label: "Huisnummer", Hint: "met toevoeging", Default: "12 B", Required: true},
@@ -82,7 +85,7 @@ var DemoProducts = []Product{
 	{
 		ID: "standplaatsvergunning", Label: "Standplaatsvergunning",
 		Description: "We laten bij de gemeente controleren of u een geldige standplaatsvergunning heeft.",
-		Identifier:  marketStallPermitAttribute,
+		Identifier:  marketStallPermitAttribute, VCT: issuance.PermitVCT,
 		Fields: []Field{
 			{Name: "permit_number", Label: "Zaaknummer", Required: true},
 			{Name: "holder_name", Label: "Vergunninghouder", Required: true},
@@ -226,7 +229,7 @@ func readProduct(products []Product, form url.Values, uploaded map[string]bool) 
 			f.Summary = append(f.Summary, formError{Message: "Gebruik JJJJ-MM-DD voor de geboortedatum en tweeletterige landcodes voor nationaliteiten."})
 			return productVerification{}, f, false
 		}
-		return productVerification{Endpoint: chosen.Endpoint, Attributes: []qtsp.Attribute{
+		return productVerification{Endpoint: chosen.Endpoint, VCT: chosen.VCT, Attributes: []qtsp.Attribute{
 			personalAttribute(familyNameAttribute, "family_name", identity.FamilyName),
 			personalAttribute(givenNameAttribute, "given_name", identity.GivenName),
 			personalAttribute(birthDateAttribute, "birth_date", identity.Birthdate),
@@ -236,6 +239,7 @@ func readProduct(products []Product, form url.Values, uploaded map[string]bool) 
 
 	raw, _ := json.Marshal(value)
 	return productVerification{
+		VCT:        chosen.VCT,
 		Attributes: []qtsp.Attribute{{Identifier: chosen.Identifier, Value: raw}},
 		Endpoint:   chosen.Endpoint,
 	}, f, true

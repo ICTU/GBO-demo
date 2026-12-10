@@ -35,12 +35,12 @@ type Attribute struct {
 }
 
 const (
-	familyNameAttribute        = "https://gbo.example/attributes/family_name/1"
-	givenNameAttribute         = "https://gbo.example/attributes/given_name/1"
-	birthDateAttribute         = "https://gbo.example/attributes/birth_date/1"
-	nationalityAttribute       = "https://gbo.example/attributes/nationality/1"
-	addressAttribute           = "https://gbo.example/attributes/address/1"
-	marketStallPermitAttribute = "https://gbo.example/attributes/market_stall_permit/1"
+	familyNameAttribute        = issuance.FamilyNameAttribute
+	givenNameAttribute         = issuance.GivenNameAttribute
+	birthDateAttribute         = issuance.BirthDateAttribute
+	nationalityAttribute       = issuance.NationalityAttribute
+	addressAttribute           = issuance.AddressAttribute
+	marketStallPermitAttribute = issuance.MarketStallPermitAttribute
 )
 
 // DemoAttributes are the attributes of the demo's ASIP: the BRP's, and the
@@ -78,6 +78,7 @@ type session struct {
 // authorization server the QTSP is registered.
 type prepared struct {
 	operation  string
+	vct        string
 	attributes []qtsp.Attribute
 	plan       qtsp.Plan
 	reg        qtsp.Registration
@@ -217,7 +218,7 @@ func WithVerificationEndpoints(brp, enableU string) Option {
 		h.products = append(products, address, Product{
 			ID: enableUPersonalProduct, Label: "Persoonsgegevens verifiëren (Enable-U)",
 			Description: "U kunt de ingevulde gegevens aanpassen. Bij de mock-login is het voorbeeld voor fictief test-BSN 999991772 ingevuld.",
-			Endpoint:    enableU, PersonalData: true,
+			Endpoint:    enableU, PersonalData: true, VCT: issuance.PersonalDataVCT,
 			Fields: []Field{
 				{Name: "family_name", Label: "Familienaam", Default: "Jansen", Required: true},
 				{Name: "given_name", Label: "Voornamen", Default: "Frouke", Required: true},
@@ -338,6 +339,7 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 	}
 	// The verification starts: a document read for it is used up.
 	h.setUploaded(loginID, f.Selected, false)
+	p.vct = request.VCT
 	h.begin(w, r, p, "", *s.identity)
 }
 
@@ -345,7 +347,15 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 // attributes, and registers at its authorization server when needed. Every
 // error is a refusal.
 func (h *Handler) prepare(ctx context.Context, operation string, attrs []qtsp.Attribute) (prepared, error) {
-	return h.prepareForEndpoint(ctx, operation, attrs, "")
+	p, err := h.prepareForEndpoint(ctx, operation, attrs, "")
+	if err == nil && operation == "verify" {
+		ids := make([]string, 0, len(attrs))
+		for _, attribute := range attrs {
+			ids = append(ids, attribute.Identifier)
+		}
+		p.vct = issuance.VCTForAttributes(ids)
+	}
+	return p, err
 }
 
 func (h *Handler) prepareForEndpoint(ctx context.Context, operation string, attrs []qtsp.Attribute, endpoint string) (prepared, error) {
@@ -447,7 +457,7 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 	o := h.result(s.prepared, resp)
 	h.finish(s.request, o)
 	view := resultView{outcome: o, Who: h.loggedIn(r)}
-	view.WalletQR, view.OfferRef = h.offerIssuance(s.identity, s.attributes, o)
+	view.WalletQR, view.OfferRef = h.offerIssuance(s.identity, s.prepared, o)
 	render(w, http.StatusOK, resultPage, view)
 }
 
@@ -518,12 +528,13 @@ type resultView struct {
 	OfferRef string
 }
 
-// offerIssuance stores no result unless every requested verification
-// succeeded (or every retrieval returned a value). It returns the static QR
-// and the offer reference only after the pending result exists, so the
-// page never offers a dead action.
-func (h *Handler) offerIssuance(identity login.Identity, requested []qtsp.Attribute, out outcome) (template.URL, string) {
-	if h.issuance == nil || (h.issuanceLink == "" && h.issuer == nil) || out.Status != statusDone || out.Seal == nil || !out.Seal.Valid || !completeEvidence(requested, out.Results) {
+// offerIssuance only shows a wallet action after a complete, successful
+// verification of a product has become a pending result.
+func (h *Handler) offerIssuance(identity login.Identity, request prepared, out outcome) (template.URL, string) {
+	if h.issuance == nil || (h.issuanceLink == "" && h.issuer == nil) || request.vct == "" || out.Operation != "verify" {
+		return "", ""
+	}
+	if out.Status != statusDone || out.Seal == nil || !out.Seal.Valid || !completeEvidence(request.attributes, out.Results) {
 		return "", ""
 	}
 	var image template.URL
@@ -535,8 +546,8 @@ func (h *Handler) offerIssuance(identity login.Identity, requested []qtsp.Attrib
 		image = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
 	}
 	ref := h.issuance.Add(issuance.Request{
-		Identity: identity, Operation: out.Operation, Source: out.Source,
-		VerifiedAt: h.now().UTC(), Evidence: out.Evidence, ExpectedAttributes: len(requested),
+		Identity: identity, Operation: out.Operation, VCT: request.vct, Source: out.Source,
+		VerifiedAt: h.now().UTC(), Evidence: out.Evidence,
 	})
 	if ref == "" {
 		return "", ""
@@ -632,11 +643,10 @@ func (h *Handler) result(p prepared, resp qtsp.Response) outcome {
 		out.Results = append(out.Results, row{
 			Identifier: v.Identifier, Label: h.label(v.Identifier), Result: v.Result[strings.LastIndex(v.Result, "/")+1:], Submitted: value,
 		})
-		out.Evidence = append(out.Evidence, issuance.Evidence{Name: h.label(v.Identifier), Outcome: v.Result[strings.LastIndex(v.Result, "/")+1:], Value: value})
+		out.Evidence = append(out.Evidence, issuance.Evidence{Identifier: v.Identifier, Outcome: v.Result[strings.LastIndex(v.Result, "/")+1:], Value: value})
 	}
 	for _, v := range res.Retrieve {
 		out.Results = append(out.Results, row{Identifier: v.Identifier, Label: h.label(v.Identifier), Value: v.Value})
-		out.Evidence = append(out.Evidence, issuance.Evidence{Name: h.label(v.Identifier), Value: v.Value})
 	}
 	return out
 }

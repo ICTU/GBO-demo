@@ -53,10 +53,11 @@ func TestQTSPWalletRegistration(t *testing.T) {
 	registerQTSP(t, f)
 	dir := filepath.Join(f.options.secretsDir, qtspCertificateSetID)
 	rc := jwtPayload(t, readFile(t, filepath.Join(dir, "wrprc.jwt")))
-	provides, _ := rc["provides_attestations"].([]any)
-	if rc["sub"] != "NTRNL-"+qtspKvKNumber || rc["entitlements"].([]any)[0] != wrprcQEAAEntitlement || rc["public_body"] != false ||
-		len(provides) != 1 || provides[0].(map[string]any)["meta"].(map[string]any)["vct_values"].([]any)[0] != testLegacyQTSPVCT {
+	if rc["sub"] != "NTRNL-"+qtspKvKNumber || rc["entitlements"].([]any)[0] != wrprcQEAAEntitlement || rc["public_body"] != false {
 		t.Fatalf("WRPRC %v", rc)
+	}
+	if got, want := registeredQTSPVCTs(rc), []string{testAddressVCT, testPermitVCT, testPersonalDataVCT}; !slices.Equal(got, want) {
+		t.Fatalf("registered VCTs %q, want %q", got, want)
 	}
 	if fileExists(filepath.Join(dir, verifierRegistrationFile)) {
 		t.Fatal("the QTSP asks for no PID")
@@ -87,12 +88,12 @@ func TestMaterializeQTSP(t *testing.T) {
 			qtsp = &out.Providers[i]
 		}
 	}
-	if qtsp == nil || len(qtsp.CredentialConfigurations) != 1 || qtsp.VerifierRegistrationCertificateFile != "" {
+	if qtsp == nil || len(qtsp.CredentialConfigurations) != 3 || qtsp.VerifierRegistrationCertificateFile != "" {
 		t.Fatalf("QTSP provider %+v", qtsp)
 	}
 	c := qtsp.CredentialConfigurations[0]
 	token := strings.TrimSpace(string(readFile(t, filepath.Join(f.options.secretsDir, qtspCertificateSetID, qtspCallbackPathFile))))
-	if c.ID != "qtsp-reference-attestation" || c.VCT != testLegacyQTSPVCT || c.ValidDays != qtspValidDays ||
+	if c.ID != "qtsp-reference-address-verification" || c.VCT != testAddressVCT || c.ValidDays != qtspValidDays ||
 		c.SourceURL != "https://qtsp-reference:4443/attestations/"+token || c.SourceCAFile != qtspCertificateSetID+"/callback-ca.pem" {
 		t.Fatalf("configuration %+v", c)
 	}
@@ -100,8 +101,20 @@ func TestMaterializeQTSP(t *testing.T) {
 		string(readFile(t, filepath.Join(f.options.secretsDir, "development-ca", "issuer-ca-cert.pem"))) {
 		t.Fatal("the callback CA is not the development issuer CA")
 	}
-	if len(c.Claims) != 8 || !c.Claims[0].Mandatory || c.Display[0].Name == "" {
+	if len(c.Claims) != 9 || c.Display[0].Name != "Adresverificatie" {
 		t.Fatalf("claims %+v display %+v", c.Claims, c.Display)
+	}
+	for _, configuration := range qtsp.CredentialConfigurations {
+		if configuration.StatusList != "attestation" {
+			t.Errorf("%s must use the existing QTSP status list, got %q", configuration.ID, configuration.StatusList)
+		}
+		for _, claim := range configuration.Claims {
+			container := len(claim.Path) == 1 && (claim.Path[0] == "address" || claim.Path[0] == "market_stall_permit" ||
+				claim.Path[0] == "personal_data" || claim.Path[0] == "verification_outcomes")
+			if claim.Mandatory == container {
+				t.Errorf("%s: claim %v mandatory = %t, want %t", configuration.ID, claim.Path, claim.Mandatory, !container)
+			}
+		}
 	}
 	// Registered, but its certificate set is partial.
 	if err := os.Remove(filepath.Join(f.options.secretsDir, qtspCertificateSetID, "tls-cert.der.b64")); err != nil {
@@ -164,13 +177,7 @@ func TestMaterializeMultipleQTSPConfigurations(t *testing.T) {
 	provisionQTSPMaterial(t, f)
 	registerQTSP(t, f)
 	reg := jwtPayload(t, readFile(t, filepath.Join(f.options.secretsDir, qtspCertificateSetID, "wrprc.jwt")))
-	var vcts []string
-	for _, p := range reg["provides_attestations"].([]any) {
-		for _, vct := range p.(map[string]any)["meta"].(map[string]any)["vct_values"].([]any) {
-			vcts = append(vcts, vct.(string))
-		}
-	}
-	if !slices.Equal(vcts, []string{testLegacyQTSPVCT, testOtherQTSPVCT}) {
+	if vcts := registeredQTSPVCTs(reg); !slices.Equal(vcts, []string{testAddressVCT, testOtherQTSPVCT}) {
 		t.Fatalf("registered VCTs %q", vcts)
 	}
 
@@ -182,7 +189,7 @@ func TestMaterializeMultipleQTSPConfigurations(t *testing.T) {
 			}
 		}
 	}
-	if len(configs) != 2 || configs["qtsp-reference-attestation"].VCT != testLegacyQTSPVCT {
+	if len(configs) != 2 || configs["qtsp-reference-address-verification"].VCT != testAddressVCT {
 		t.Fatalf("QTSP configurations: %+v", configs)
 	}
 	c := configs["qtsp-reference-fixture"]
@@ -196,4 +203,14 @@ func TestMaterializeMultipleQTSPConfigurations(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "activated for released-source") {
 		t.Fatalf("QTSP VCT collision with Source Release = %v", err)
 	}
+}
+
+func registeredQTSPVCTs(reg map[string]any) []string {
+	var vcts []string
+	for _, p := range reg["provides_attestations"].([]any) {
+		for _, vct := range p.(map[string]any)["meta"].(map[string]any)["vct_values"].([]any) {
+			vcts = append(vcts, vct.(string))
+		}
+	}
+	return vcts
 }

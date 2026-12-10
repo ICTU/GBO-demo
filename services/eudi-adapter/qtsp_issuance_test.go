@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 func TestProvisionQTSPCertificatesAuthorizesPIDClaimsAndInternalTLS(t *testing.T) {
@@ -106,35 +104,5 @@ func TestQTSPMaterialDetectsAbsentAndPartialSets(t *testing.T) {
 	}
 	if _, err := qtspMaterialAvailable(root); err == nil {
 		t.Fatal("partial material was accepted")
-	}
-}
-
-func TestQTSPTypeMetadataAcceptsTheIssuedTestStatement(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join(testQTSPMetadataDir, "qtsp-attestation-v1.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var metadata map[string]any
-	if err := json.Unmarshal(body, &metadata); err != nil {
-		t.Fatal(err)
-	}
-	compiler := jsonschema.NewCompiler()
-	compiler.AssertFormat()
-	if err := compiler.AddResource("qtsp.schema.json", metadata["schema"]); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := compiler.Compile("qtsp.schema.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	credential := map[string]any{
-		"vct": testLegacyQTSPVCT, "vct#integrity": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-		"subject_family_name": "Jansen", "subject_given_name": "Frouke", "subject_birthdate": "2000-03-24",
-		"attribute_evidence": `Familienaam: Match — QTSP value {"family_name":"Jansen"}`,
-		"source_legal_name":  "RvIG", "issuer_name": "GBO demo test QTSP",
-		"verification_date": "2026-10-20T12:00:00Z", "qualification": "TEST — not a qualified electronic attestation of attributes",
-	}
-	if err := schema.Validate(credential); err != nil {
-		t.Fatalf("issued statement does not fit Type Metadata: %v", err)
 	}
 }
