@@ -81,6 +81,8 @@ type store interface {
 	issuance.Sessions
 	issuance.OneTime
 	issuance.StatusLists
+	// Demo: the reset of the test clock.
+	democontrol.TimerStore
 }
 
 func serve(ctx context.Context, log *slog.Logger) error {
@@ -90,6 +92,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	}
 	cfg := loaded.Issuer
 	var st store
+	var pgStore *postgres.Store
 	if os.Getenv("ISSUER_STORE") == "memory" {
 		// Demo shortcut for a local run: state is lost on restart and not
 		// shared between replicas.
@@ -101,7 +104,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 			return err
 		}
 		defer pg.Close()
-		go purge(ctx, log, pg, cfg.TokenTTL)
+		pgStore = pg
 		st = pg
 	}
 	src := &source.Client{HTTP: &http.Client{Timeout: 10 * time.Second}, Endpoints: loaded.SourceEndpoints, Clients: map[string]*http.Client{}}
@@ -118,7 +121,11 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	// real deployment keeps the configured settings, records no timeline
 	// and leaves democontrol out.
 	overrides := democontrol.NewOverrides(cfg, issuance.ConfiguredSettings(cfg))
-	cfg.Settings = overrides
+	cfg.Settings, cfg.TimerClock = overrides, overrides
+	overrides.Timers = st
+	if pgStore != nil {
+		go purge(ctx, log, pgStore, cfg.TokenTTL, overrides)
+	}
 	var timelineStore democontrol.EventStore = &democontrol.MemoryEvents{}
 	if os.Getenv("ISSUER_STORE") != "memory" {
 		pe, err := democontrol.OpenPostgresEvents(ctx, os.Getenv("ISSUER_DATABASE_URL"), env("ISSUER_DEMO_DATABASE_SCHEMA", defaultSchema+"_demo"))
@@ -236,7 +243,7 @@ func pidStatusFetcher(base *http.Client) oid4vp.StatusFetcher {
 
 // purge removes expired state every minute. Every replica may run it; the
 // deletes are idempotent.
-func purge(ctx context.Context, log *slog.Logger, pg *postgres.Store, tokenTTL time.Duration) {
+func purge(ctx context.Context, log *slog.Logger, pg *postgres.Store, tokenTTL time.Duration, clock issuance.TimerClock) {
 	if tokenTTL == 0 {
 		tokenTTL = issuance.DefaultTokenTTL
 	}
@@ -247,7 +254,7 @@ func purge(ctx context.Context, log *slog.Logger, pg *postgres.Store, tokenTTL t
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			if err := pg.Purge(ctx, now, tokenTTL); err != nil {
+			if err := pg.Purge(ctx, now, now.Add(clock.Offset()), tokenTTL); err != nil {
 				log.Warn("purge failed", "error", err)
 			}
 		}

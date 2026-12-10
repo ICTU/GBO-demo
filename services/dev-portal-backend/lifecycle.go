@@ -18,6 +18,12 @@ import (
 //	DELETE /credential-lifecycle/settings/providers/{p}
 //	PUT    /credential-lifecycle/settings/configurations/{id}    {reuse_policy}
 //	DELETE /credential-lifecycle/settings/configurations/{id}
+//	PUT    /credential-lifecycle/settings/configurations/{id}/validity  {kind, days | minutes}
+//	DELETE /credential-lifecycle/settings/configurations/{id}/validity
+//	PUT    /credential-lifecycle/settings/configurations/{id}/refresh   {enabled, lifetime_seconds}
+//	DELETE /credential-lifecycle/settings/configurations/{id}/refresh
+//	PUT    /credential-lifecycle/clock                          {offset_seconds}: the test clock
+//	DELETE /credential-lifecycle/clock                          → back to the real time
 //	GET    /credential-lifecycle/events                         → the events of the last 50 minutes
 //
 // The portal passes these on to the issuer's demo API (/demo/ on its
@@ -52,6 +58,13 @@ func registerLifecycle(mux *http.ServeMux, issuerInternalURL string) {
 	mux.HandleFunc("DELETE /credential-lifecycle/settings/providers/{provider}", forward(provider))
 	mux.HandleFunc("PUT /credential-lifecycle/settings/configurations/{configuration}", forward(configuration))
 	mux.HandleFunc("DELETE /credential-lifecycle/settings/configurations/{configuration}", forward(configuration))
+	for _, setting := range []string{"validity", "refresh"} {
+		sub := func(r *http.Request) string { return configuration(r) + "/" + setting }
+		mux.HandleFunc("PUT /credential-lifecycle/settings/configurations/{configuration}/"+setting, forward(sub))
+		mux.HandleFunc("DELETE /credential-lifecycle/settings/configurations/{configuration}/"+setting, forward(sub))
+	}
+	mux.HandleFunc("PUT /credential-lifecycle/clock", forward(fixed("/demo/clock")))
+	mux.HandleFunc("DELETE /credential-lifecycle/clock", forward(fixed("/demo/clock")))
 	mux.HandleFunc("GET /credential-lifecycle/events", forward(fixed("/demo/events")))
 }
 

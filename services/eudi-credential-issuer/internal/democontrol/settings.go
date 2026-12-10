@@ -1,15 +1,18 @@
-// Package democontrol holds the demo's controls over the issuer: batch
-// settings that the developer portal changes at runtime. It is not part of
-// the issuer itself. The core only knows the issuance.Settings port; a
-// real deployment uses issuance.ConfiguredSettings and leaves this package
-// out.
+// Package democontrol holds the demo's controls over the issuer: batch,
+// validity and refresh settings and a test clock that the developer portal
+// changes at runtime. It is not part of the issuer itself. The core only
+// knows the issuance.Settings and issuance.TimerClock ports; a real
+// deployment uses issuance.ConfiguredSettings, no test clock, and leaves
+// this package out.
 package democontrol
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 )
@@ -24,19 +27,32 @@ var (
 // Overrides are settings laid over those of the configuration, in memory:
 // a restart brings back the configuration's.
 type Overrides struct {
+	// Timers is shifted back when the test clock is reset; without it a
+	// reset only sets the clock.
+	Timers TimerStore
+
 	base      issuance.Settings
 	providers []string
 	configs   []issuance.CredentialConfiguration
+	// refreshTTL is the configured refresh lifetime, for the view.
+	refreshTTL time.Duration
 
 	mu       sync.RWMutex
 	batch    map[string]int
 	policies map[string]issuance.ReusePolicy
+	validity map[string]issuance.Validity
+	refresh  map[string]issuance.Refresh
+	offset   time.Duration
 }
 
 // NewOverrides returns overrides over base for the providers and
 // credential configurations of cfg, with none set.
 func NewOverrides(cfg issuance.Config, base issuance.Settings) *Overrides {
-	o := &Overrides{base: base, batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{}}
+	o := &Overrides{base: base, batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{},
+		validity: map[string]issuance.Validity{}, refresh: map[string]issuance.Refresh{}, refreshTTL: cfg.RefreshTTL}
+	if o.refreshTTL == 0 {
+		o.refreshTTL = issuance.DefaultRefreshTTL
+	}
 	for _, p := range cfg.Providers {
 		o.providers = append(o.providers, p.Name)
 	}
@@ -66,6 +82,130 @@ func (o *Overrides) ReusePolicy(configurationID string) (issuance.ReusePolicy, b
 		return p, true
 	}
 	return o.base.ReusePolicy(configurationID)
+}
+
+// Validity implements issuance.Settings.
+func (o *Overrides) Validity(configurationID string) (issuance.Validity, bool) {
+	o.mu.RLock()
+	v, ok := o.validity[configurationID]
+	o.mu.RUnlock()
+	if ok {
+		return v, true
+	}
+	return o.base.Validity(configurationID)
+}
+
+// Refresh implements issuance.Settings.
+func (o *Overrides) Refresh(configurationID string) (issuance.Refresh, bool) {
+	o.mu.RLock()
+	r, ok := o.refresh[configurationID]
+	o.mu.RUnlock()
+	if ok {
+		return r, true
+	}
+	return o.base.Refresh(configurationID)
+}
+
+// Offset implements issuance.TimerClock: the test clock.
+func (o *Overrides) Offset() time.Duration {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.offset
+}
+
+// SetValidity sets the validity of a credential configuration; the issuer
+// decides what is valid.
+func (o *Overrides) SetValidity(configurationID string, v issuance.Validity) error {
+	if _, ok := o.config(configurationID); !ok {
+		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
+	}
+	if err := v.Validate(); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.validity[configurationID] = v
+	return nil
+}
+
+// ResetValidity gives a credential configuration its configured validity
+// back.
+func (o *Overrides) ResetValidity(configurationID string) error {
+	if _, ok := o.config(configurationID); !ok {
+		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.validity, configurationID)
+	return nil
+}
+
+// SetRefresh sets the refresh of a credential configuration; the issuer
+// decides what is valid.
+func (o *Overrides) SetRefresh(configurationID string, r issuance.Refresh) error {
+	if _, ok := o.config(configurationID); !ok {
+		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
+	}
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.refresh[configurationID] = r
+	return nil
+}
+
+// ResetRefresh gives a credential configuration its configured refresh
+// back.
+func (o *Overrides) ResetRefresh(configurationID string) error {
+	if _, ok := o.config(configurationID); !ok {
+		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.refresh, configurationID)
+	return nil
+}
+
+// ErrClockBack refuses a test clock that would go back: tokens and sessions
+// that expired would come back to life. Only a reset goes back, to 0.
+var ErrClockBack = errors.New("the test clock only moves ahead; reset it to go back to the real time")
+
+// SetOffset moves the test clock to d ahead of the real time.
+func (o *Overrides) SetOffset(d time.Duration) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if d < o.offset {
+		return ErrClockBack
+	}
+	o.offset = d
+	return nil
+}
+
+// TimerStore is the store of the timers the issuer stamps by the test
+// clock: sessions, access tokens and refresh tokens.
+type TimerStore interface {
+	// ShiftTimers moves those expiries by by.
+	ShiftTimers(ctx context.Context, by time.Duration) error
+}
+
+// ResetOffset sets the test clock back to the real time. The timers the
+// issuer stamped while it was ahead are shifted back first, so each keeps
+// what was left of it: nothing lives longer than it was issued for. If the
+// shift fails the clock stays where it was. Requests wait for the reset.
+func (o *Overrides) ResetOffset(ctx context.Context) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.offset == 0 {
+		return nil
+	}
+	if o.Timers != nil {
+		if err := o.Timers.ShiftTimers(ctx, -o.offset); err != nil {
+			return fmt.Errorf("the test clock was not reset: %w", err)
+		}
+	}
+	o.offset = 0
+	return nil
 }
 
 // SetBatchSize sets the batch size of a provider; the issuer decides what
@@ -179,19 +319,32 @@ type ConfigurationSettings struct {
 	// policy's, or the provider's.
 	BatchSize  int  `json:"batch_size"`
 	Overridden bool `json:"overridden"`
+	// Validity and Refresh are in force for the configuration; each
+	// ...Overridden tells that it is set here, not configured.
+	Validity           validity `json:"validity"`
+	ValidityOverridden bool     `json:"validity_overridden"`
+	Refresh            refresh  `json:"refresh"`
+	RefreshOverridden  bool     `json:"refresh_overridden"`
+}
+
+// ClockSettings is the test clock.
+type ClockSettings struct {
+	OffsetSeconds int64 `json:"offset_seconds"`
 }
 
 // View is every setting in force.
 type View struct {
 	Providers      []ProviderSettings      `json:"providers"`
 	Configurations []ConfigurationSettings `json:"configurations"`
+	Clock          ClockSettings           `json:"clock"`
 }
 
 // View returns the settings in force.
 func (o *Overrides) View() View {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
-	v := View{Providers: []ProviderSettings{}, Configurations: []ConfigurationSettings{}}
+	v := View{Providers: []ProviderSettings{}, Configurations: []ConfigurationSettings{},
+		Clock: ClockSettings{OffsetSeconds: int64(o.offset / time.Second)}}
 	for _, name := range o.providers {
 		n, overridden := o.batch[name]
 		if !overridden {
@@ -218,6 +371,22 @@ func (o *Overrides) View() View {
 		} else {
 			cs.BatchSize = o.base.BatchSize(c.Provider)
 		}
+		val, set := o.validity[c.ID]
+		cs.ValidityOverridden = set
+		if !set {
+			if val, set = o.base.Validity(c.ID); !set {
+				val = issuance.Validity{Kind: issuance.ValidityDays, Days: c.ValidDays}
+			}
+		}
+		cs.Validity = fromValidity(val)
+		r, set := o.refresh[c.ID]
+		cs.RefreshOverridden = set
+		if !set {
+			if r, set = o.base.Refresh(c.ID); !set {
+				r = issuance.Refresh{Enabled: true, Lifetime: o.refreshTTL}
+			}
+		}
+		cs.Refresh = fromRefresh(r)
 		v.Configurations = append(v.Configurations, cs)
 	}
 	return v

@@ -84,7 +84,7 @@ func TestPurge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Purge(ctx, now, tokenTTL); err != nil {
+	if err := s.Purge(ctx, now, now, tokenTTL); err != nil {
 		t.Fatal(err)
 	}
 	count := func(table, where string) int {
@@ -107,6 +107,66 @@ func TestPurge(t *testing.T) {
 		{"pending_authorizations", "id = 'p-new'", 1},
 		{"seen_identifiers", "id = 'o-old'", 0},
 		{"seen_identifiers", "id = 'o-new'", 1},
+	} {
+		if got := count(c.table, c.where); got != c.want {
+			t.Errorf("%s where %s: %d rows, want %d", c.table, c.where, got, c.want)
+		}
+	}
+}
+
+// T4: with the test clock ahead, what the issuer stamps in the time of its
+// timers is purged by that time: sessions, access tokens and refresh tokens
+// (these a day after they expired). The rest keeps the real time.
+func TestPurgeByTheTestClock(t *testing.T) {
+	s, admin, schema := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	timers := now.Add(2 * time.Hour)
+	tokenTTL := 10 * time.Minute
+	inAnHour := now.Add(time.Hour)
+	if err := s.CreateSession(ctx, issuance.Session{ID: "by-the-clock", Provider: "tax", Profile: "eudi", CodeHash: "c1", ExpiresAt: inAnHour}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateSession(ctx, issuance.Session{ID: "live", Provider: "tax", Profile: "eudi", CodeHash: "c2", ExpiresAt: timers.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t-clock", SessionID: "live", ExpiresAt: inAnHour}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []issuance.PendingAuthorization{
+		{Kind: "par", ID: "par-real", Payload: []byte(`{}`), ExpiresAt: inAnHour},
+		{Kind: issuance.PendingRefresh, ID: "refresh-recent", Payload: []byte(`{}`), ExpiresAt: inAnHour},
+		{Kind: issuance.PendingRefresh, ID: "refresh-old", Payload: []byte(`{}`), ExpiresAt: timers.Add(-issuance.ExpiredRefreshKept - time.Minute)},
+	} {
+		if err := s.PutPending(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.FirstUse(ctx, "nonce", "o-real", inAnHour, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Purge(ctx, now, timers, tokenTTL); err != nil {
+		t.Fatal(err)
+	}
+	count := func(table, where string) int {
+		var n int
+		q := `SELECT count(*) FROM ` + pgx.Identifier{schema, table}.Sanitize() + ` WHERE ` + where
+		if err := admin.QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, c := range []struct {
+		table, where string
+		want         int
+	}{
+		{"sessions", "id = 'by-the-clock'", 0},
+		{"sessions", "id = 'live'", 1},
+		{"access_tokens", "hash = 't-clock'", 0},
+		{"pending_authorizations", "id = 'par-real'", 1},
+		{"pending_authorizations", "id = 'refresh-recent'", 1},
+		{"pending_authorizations", "id = 'refresh-old'", 0},
+		{"seen_identifiers", "id = 'o-real'", 1},
 	} {
 		if got := count(c.table, c.where); got != c.want {
 			t.Errorf("%s where %s: %d rows, want %d", c.table, c.where, got, c.want)

@@ -118,6 +118,11 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	} else if revoked {
 		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the offer has been revoked")
 	}
+	// A credential is not issued once its validity has passed: between the
+	// token and the credential request, or after a refresh.
+	if !doc.Expires.IsZero() && !now.Before(doc.Expires) {
+		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the credential's validity has passed; ask for a new offer")
+	}
 	// After a configuration change the configuration may belong to another
 	// provider; this provider then no longer offers it.
 	c, ok := s.configs[doc.ConfigurationID]
@@ -264,16 +269,21 @@ func credentialContent(prov *provider, id string, c CredentialConfiguration, doc
 }
 
 // issue signs one credential per holder key, each with its own status list
-// entry, with the iss and claims of credentialContent.
+// entry unless the document goes without, with the iss and claims of
+// credentialContent.
 func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims map[string]any, c CredentialConfiguration, doc Document, reference string, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, error) {
 	// iat is rounded to the day, so the copies of a batch cannot be linked
 	// by it (RFC 9901 section 10.1).
 	issuedAt := now.UTC().Truncate(24 * time.Hour)
 	out := oid4vci.CredentialResponse{}
 	for _, k := range keys {
-		idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)
-		if err != nil {
-			return oid4vci.CredentialResponse{}, err
+		var status *sdjwtvc.StatusReference
+		if !doc.WithoutStatus {
+			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)
+			if err != nil {
+				return oid4vci.CredentialResponse{}, err
+			}
+			status = &sdjwtvc.StatusReference{Index: idx, URI: s.StatusListURI(prov.Name, c.StatusList)}
 		}
 		cred, err := prov.signer.Issue(sdjwtvc.Credential{
 			VCT:       c.VCT,
@@ -282,7 +292,7 @@ func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims 
 			NotBefore: doc.NotBefore,
 			Expires:   doc.Expires,
 			HolderKey: &k,
-			Status:    &sdjwtvc.StatusReference{Index: idx, URI: s.StatusListURI(prov.Name, c.StatusList)},
+			Status:    status,
 			Claims:    claims,
 		})
 		if err != nil {
@@ -309,7 +319,7 @@ func (s *Service) authorize(ctx context.Context, t Target, header, scheme string
 	if len(parts) != 2 || !strings.EqualFold(parts[0], scheme) || strings.TrimSpace(parts[1]) == "" {
 		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "a "+scheme+" access token is required")
 	}
-	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])), s.now())
+	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])), s.timers(s.now()))
 	if errors.Is(err, ErrNotFound) || (err == nil && (session.Provider != t.Provider || session.Profile != t.Profile)) {
 		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "the access token is unknown or expired")
 	}

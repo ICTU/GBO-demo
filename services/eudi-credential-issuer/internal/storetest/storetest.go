@@ -20,6 +20,8 @@ type Store interface {
 	issuance.Sessions
 	issuance.OneTime
 	issuance.StatusLists
+	// ShiftTimers is the reset of the demo's test clock.
+	ShiftTimers(ctx context.Context, by time.Duration) error
 }
 
 // Run runs the contract against a fresh store from newStore per subtest.
@@ -46,6 +48,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"a session is read back and kept longer", sessionExtend},
 		{"a pending session is completed per document", pendingSession},
 		{"a pending authorization is read without taking it", readPending},
+		{"a reset of the test clock keeps what is left of each timer", shiftTimers},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.test(t, newStore(t)) })
 	}
@@ -593,5 +596,65 @@ func readPending(t *testing.T, s Store) {
 	}
 	if got, err := s.TakePending(ctx, "refresh", "r1", now); err != nil || string(got.Payload) != `{"a":1}` {
 		t.Fatalf("take after reading: %+v, %v", got, err)
+	}
+}
+
+// K1-K4: the issuer stamps the expiry of sessions, access tokens and
+// refresh tokens by its test clock. A reset of a clock that was ahead by o
+// shifts them back by o, so each keeps what was left of it just before the
+// reset: nothing lives longer than it was issued for, and what had expired
+// stays expired. Other timers keep the real time and are not shifted.
+func shiftTimers(t *testing.T, s Store) {
+	const o = 2 * time.Hour
+	put := func(p issuance.PendingAuthorization) {
+		t.Helper()
+		if err := s.PutPending(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateSession(ctx, issuance.Session{ID: "clock", Provider: "tax", Profile: "eudi", CodeHash: "c-clock", ExpiresAt: now.Add(o + time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	// K1: issued under the clock for 10 minutes.
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "under", SessionID: "clock", ExpiresAt: now.Add(o + 10*time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	// K2: issued before the clock moved, with an hour left at the reset.
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "before", SessionID: "clock", ExpiresAt: now.Add(o + time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	put(issuance.PendingAuthorization{Kind: issuance.PendingRefresh, ID: "live", Payload: []byte(`{}`), ExpiresAt: now.Add(o + time.Hour)})
+	// K3: expired under the clock.
+	put(issuance.PendingAuthorization{Kind: issuance.PendingRefresh, ID: "gone", Payload: []byte(`{}`), ExpiresAt: now.Add(o - time.Minute)})
+	// Real time: not shifted.
+	put(issuance.PendingAuthorization{Kind: "par", ID: "real", Payload: []byte(`{}`), ExpiresAt: now.Add(time.Minute)})
+
+	if err := s.ShiftTimers(ctx, -o); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := s.Token(ctx, "under", now.Add(9*time.Minute)); err != nil {
+		t.Errorf("K1 a token with 10 minutes left: %v", err)
+	}
+	if _, _, err := s.Token(ctx, "under", now.Add(10*time.Minute)); !errors.Is(err, issuance.ErrNotFound) {
+		t.Errorf("K1 the token lives no longer than it was issued for: %v", err)
+	}
+	if _, _, err := s.Token(ctx, "before", now.Add(59*time.Minute)); err != nil {
+		t.Errorf("K2 a token with an hour left: %v", err)
+	}
+	if _, _, err := s.Token(ctx, "before", now.Add(time.Hour)); !errors.Is(err, issuance.ErrNotFound) {
+		t.Errorf("K2 the token keeps the hour it had left: %v", err)
+	}
+	if got, err := s.Session(ctx, "clock"); err != nil || !got.ExpiresAt.Equal(now.Add(time.Minute)) {
+		t.Errorf("session expires at %v, %v; want %v", got.ExpiresAt, err, now.Add(time.Minute))
+	}
+	if got, err := s.Pending(ctx, issuance.PendingRefresh, "live", now); err != nil || !got.ExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Errorf("refresh token expires at %v, %v; want %v", got.ExpiresAt, err, now.Add(time.Hour))
+	}
+	if got, err := s.Pending(ctx, issuance.PendingRefresh, "gone", now.Add(-2*time.Hour)); err != nil || !got.ExpiresAt.Equal(now.Add(-time.Minute)) {
+		t.Errorf("K3 an expired refresh token stays expired: %v, %v; want %v", got.ExpiresAt, err, now.Add(-time.Minute))
+	}
+	if got, err := s.Pending(ctx, "par", "real", now); err != nil || !got.ExpiresAt.Equal(now.Add(time.Minute)) {
+		t.Errorf("a timer in real time moved: %v, %v", got.ExpiresAt, err)
 	}
 }

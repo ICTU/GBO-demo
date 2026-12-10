@@ -81,6 +81,9 @@ type Event struct {
 	ErrorDescription string `json:"error_description,omitempty"`
 	// Notification is the event a wallet notified.
 	Notification string `json:"notification,omitempty"`
+	// ClockOffsetSeconds is how far the test clock of the issuer's timers
+	// was ahead of At, the real time.
+	ClockOffsetSeconds int64 `json:"clock_offset_seconds,omitempty"`
 }
 
 // Events takes the events of the wallet sessions. Recording must not fail
@@ -113,6 +116,7 @@ func KeyFingerprint(k jose.JSONWebKey) string {
 
 func (s *Service) record(ctx context.Context, e Event) {
 	e.At = s.now()
+	e.ClockOffsetSeconds = int64(s.cfg.TimerClock.Offset() / time.Second)
 	s.cfg.Events.Record(ctx, e)
 }
 

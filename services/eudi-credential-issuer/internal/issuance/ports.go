@@ -253,6 +253,9 @@ type Document struct {
 	Claims          map[string]any
 	NotBefore       time.Time
 	Expires         time.Time
+	// WithoutStatus: the credentials carry no status reference, as they are
+	// valid for 24 hours or less (ValidityShort, ValidityMinutes).
+	WithoutStatus bool `json:",omitempty"`
 }
 
 // AccessToken binds a token to a session, a DPoP key and a client.

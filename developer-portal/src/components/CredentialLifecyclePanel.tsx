@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents } from '../api/devClient'
 import {
-  byTime, copyOrigin, describe, describeRP, kindLabel, nextRPEvents, originChain, pollOrder, sessionChains, wholeNumber,
+  byTime, clockNote, copyOrigin, describe, describeRP, durationText, hasLifetimeSettings, kindLabel, nextRPEvents, originChain, pollOrder, sessionChains, wholeNumber,
   type ConfigurationSettings, type LifecycleEvent, type LifecycleSettings, type ProviderSettings, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
+import { LifetimeTable, TestClockBar } from './LifetimeSettings'
 import TestRelyingPartyForm from './TestRelyingPartyForm'
 
 // The inputs as the revocation block styles them.
@@ -154,11 +155,17 @@ export default function CredentialLifecyclePanel() {
   return (
     <div className="panel">
       <div className="panel-h">
-        <span className="t">Credential lifecycle{issuerOn ? ' · batch size' : ' · presentaties'}</span>
+        <span className="t">
+          Credential lifecycle{issuerOn ? (hasLifetimeSettings(settings.configurations) ? ' · batch size, geldigheid, refresh' : ' · batch size') : ' · presentaties'}
+          {settings.enabled && (settings.clock?.offset_seconds ?? 0) > 0 && (
+            <span style={{ color: 'var(--warn, #c80)', marginLeft: 8 }}>· testklok +{durationText(settings.clock!.offset_seconds)}</span>
+          )}
+        </span>
         <button className="mini" onClick={() => void reloadSettings().then(() => reloadEvents())} style={{ marginLeft: 'auto' }}>vernieuwen</button>
       </div>
       <div className="panel-b" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {settings.enabled && (<>
+        {settings.clock && <TestClockBar offset={settings.clock.offset_seconds} onChanged={reloadSettings} />}
         <div className="hint" style={{ fontSize: 12, color: 'var(--mute)' }}>
           Hoeveel exemplaren de eigen credential issuer per uitgifte geeft. Per bron publiceert de issuer
           <span className="mono"> batch_credential_issuance</span>; een attestatietype kan een eigen hergebruikbeleid krijgen
@@ -241,6 +248,8 @@ export default function CredentialLifecyclePanel() {
             })}
           </tbody>
         </table>
+
+        {hasLifetimeSettings(settings.configurations) && <LifetimeTable configurations={settings.configurations} onChanged={reloadSettings} />}
         </>)}
 
         {rpCatalog.enabled && <TestRelyingPartyForm catalog={rpCatalog} events={rpEvents} />}
@@ -274,6 +283,9 @@ export default function CredentialLifecyclePanel() {
                       <td style={{ whiteSpace: 'nowrap', width: 1, color: kindColour(row.issuer.kind), fontWeight: 600 }}>{kindLabel(row.issuer.kind)}</td>
                       <td style={{ fontSize: 12 }}>
                         {describe(row.issuer)}
+                        {clockNote(row.issuer) && (
+                          <span style={{ marginLeft: 6, color: 'var(--warn, #c80)' }}>· {clockNote(row.issuer)}</span>
+                        )}
                         {(row.issuer.key_fingerprints ?? []).length > 0 && (
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
                             {row.issuer.key_fingerprints!.map((fp) => <FingerprintChip key={fp} fp={fp} />)}

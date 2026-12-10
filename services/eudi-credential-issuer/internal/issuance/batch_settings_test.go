@@ -27,10 +27,39 @@ type fakeSettings struct {
 	mu       sync.Mutex
 	batch    map[string]int
 	policies map[string]issuance.ReusePolicy
+	validity map[string]issuance.Validity
+	refresh  map[string]issuance.Refresh
 }
 
 func newFakeSettings() *fakeSettings {
-	return &fakeSettings{batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{}}
+	return &fakeSettings{batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{},
+		validity: map[string]issuance.Validity{}, refresh: map[string]issuance.Refresh{}}
+}
+
+func (s *fakeSettings) Validity(configurationID string) (issuance.Validity, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.validity[configurationID]
+	return v, ok
+}
+
+func (s *fakeSettings) Refresh(configurationID string) (issuance.Refresh, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.refresh[configurationID]
+	return r, ok
+}
+
+func (s *fakeSettings) setValidity(configurationID string, v issuance.Validity) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.validity[configurationID] = v
+}
+
+func (s *fakeSettings) setRefresh(configurationID string, r issuance.Refresh) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh[configurationID] = r
 }
 
 func (s *fakeSettings) BatchSize(provider string) int {

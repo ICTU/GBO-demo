@@ -1,6 +1,7 @@
-/* The credential lifecycle block: the batch settings of the own credential
-   issuer, per source (provider) and per attestation type (credential
-   configuration), and a timeline of what the wallets did with them. The
+/* The credential lifecycle block: the batch, validity and refresh settings
+   of the own credential issuer, per source (provider) and per attestation
+   type (credential configuration), its test clock, and a timeline of what
+   the wallets did with them. The
    portal only passes the settings on; the issuer decides what is valid.
    The backend has no lifecycle routes unless the deployment turns them on;
    then the block is not shown. */
@@ -8,6 +9,14 @@
 export type ReusePolicy = { method: string; batch_size: number; reissue_trigger_unused: number }
 
 export type ProviderSettings = { name: string; batch_size: number; overridden: boolean }
+
+export type ValidityKind = 'days' | 'short' | 'minutes'
+
+/** How long a credential is valid: days with a status reference, 24 hours
+    or minutes (demo) without one. */
+export type Validity = { kind: ValidityKind; days?: number; minutes?: number }
+
+export type Refresh = { enabled: boolean; lifetime_seconds?: number }
 
 export type ConfigurationSettings = {
   id: string
@@ -17,11 +26,19 @@ export type ConfigurationSettings = {
   /** The batch size an EUDI wallet is held to: the policy's or the provider's. */
   batch_size: number
   overridden: boolean
+  validity: Validity
+  validity_overridden: boolean
+  refresh: Refresh
+  refresh_overridden: boolean
 }
+
+/** The test clock of the issuer's timers: how far it is ahead. */
+export type ClockSettings = { offset_seconds: number }
 
 export type LifecycleSettings =
   | { enabled: false }
-  | { enabled: true; providers: ProviderSettings[]; configurations: ConfigurationSettings[]; error: string }
+  /** clock is null for an issuer without a test clock. */
+  | { enabled: true; providers: ProviderSettings[]; configurations: ConfigurationSettings[]; clock: ClockSettings | null; error: string }
 
 export type LifecycleEvent = {
   at: string
@@ -44,6 +61,8 @@ export type LifecycleEvent = {
   error?: string
   error_description?: string
   notification?: string
+  /** How far the test clock was ahead of the real time in at. */
+  clock_offset_seconds?: number
 }
 
 /** A wallet session and the sessions its refreshes started, newest event last. */
@@ -78,21 +97,81 @@ export function lifecycleMessage(status: number | null, body: unknown): string {
 /** The settings answer; status null is a request that got no answer. */
 export function lifecycleSettingsFrom(status: number | null, body: unknown): LifecycleSettings {
   if (status === 404) return { enabled: false }
-  const answer = (body ?? {}) as { providers?: unknown; configurations?: unknown }
+  const answer = (body ?? {}) as { providers?: unknown; configurations?: unknown; clock?: { offset_seconds?: unknown } }
   if (status === 200 && Array.isArray(answer.providers) && Array.isArray(answer.configurations)) {
+    const offset = answer.clock?.offset_seconds
     return {
       enabled: true, error: '',
       providers: answer.providers as ProviderSettings[],
       configurations: answer.configurations as ConfigurationSettings[],
+      clock: typeof offset === 'number' ? { offset_seconds: offset } : null,
     }
   }
-  return { enabled: true, providers: [], configurations: [], error: lifecycleMessage(status, body) }
+  return { enabled: true, providers: [], configurations: [], clock: null, error: lifecycleMessage(status, body) }
 }
 
 export function lifecycleEventsFrom(status: number | null, body: unknown): LifecycleEvent[] | { error: string } {
   const events = (body as { events?: unknown } | undefined)?.events
   if (status === 200 && Array.isArray(events)) return events as LifecycleEvent[]
   return { error: lifecycleMessage(status, body) }
+}
+
+function plural(n: number, one: string, more: string): string {
+  return `${n} ${n === 1 ? one : more}`
+}
+
+/** A number of seconds as days, hours and minutes; under a minute as seconds. */
+export function durationText(seconds: number): string {
+  if (seconds > 0 && seconds < 60) return plural(seconds, 'seconde', 'seconden')
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const parts = [days && plural(days, 'dag', 'dagen'), hours && `${hours} uur`, minutes && plural(minutes, 'minuut', 'minuten')]
+    .filter(Boolean)
+  return parts.length ? parts.join(' ') : '0 minuten'
+}
+
+export function validityText(v: Validity): string {
+  switch (v.kind) {
+    case 'short': return '24 uur · zonder status'
+    case 'minutes': return `${plural(v.minutes ?? 0, 'minuut', 'minuten')} · zonder status (demo)`
+    default: return `${plural(v.days ?? 0, 'dag', 'dagen')} · met status`
+  }
+}
+
+export function refreshText(r: Refresh): string {
+  return r.enabled ? `aan · ${durationText(r.lifetime_seconds ?? 0)}` : 'uit'
+}
+
+/** The validity the form asks for; null when the number is not whole. The
+    issuer decides the bounds. */
+export function validityBody(kind: ValidityKind, amount: string): Validity | null {
+  if (kind === 'short') return { kind }
+  const n = wholeNumber(amount, 0)
+  if (n === null) return null
+  return kind === 'days' ? { kind, days: n } : { kind, minutes: n }
+}
+
+export const DURATION_UNITS = { minuten: 60, uren: 3600, dagen: 86400 } as const
+export type DurationUnit = keyof typeof DURATION_UNITS
+
+/** The refresh the form asks for; null when on without a whole number. */
+export function refreshBody(enabled: boolean, amount: string, unit: DurationUnit): Refresh | null {
+  if (!enabled) return { enabled }
+  const n = wholeNumber(amount, 0)
+  return n === null ? null : { enabled, lifetime_seconds: n * DURATION_UNITS[unit] }
+}
+
+/** Whether the issuer sends validity and refresh for every attestation
+    type; an older issuer does not, and then the portal does not show them. */
+export function hasLifetimeSettings(configurations: ConfigurationSettings[]): boolean {
+  const c = configurations as Partial<ConfigurationSettings>[]
+  return c.length > 0 && c.every((x) => typeof x.validity?.kind === 'string' && typeof x.refresh?.enabled === 'boolean')
+}
+
+/** The note on an event that happened while the test clock was ahead. */
+export function clockNote(e: LifecycleEvent): string {
+  return e.clock_offset_seconds ? `testklok +${durationText(e.clock_offset_seconds)}` : ''
 }
 
 /** Parses a whole number of at least min from a form field. */
@@ -305,7 +384,9 @@ export function originChain(origin: CopyOrigin | null): SessionChain | null {
   return origin && 'chain' in origin ? origin.chain : null
 }
 
-const STATUS_LABELS: Record<string, string> = { valid: 'geldig', revoked: 'ingetrokken', expired: 'verlopen' }
+const STATUS_LABELS: Record<string, string> = {
+  valid: 'geldig', revoked: 'ingetrokken', expired: 'verlopen', short_lived: 'geldig · zonder status (kortlevend)',
+}
 
 /** What a presentation event says, in one line. */
 export function describeRP(e: RPEvent, origin: CopyOrigin | null): string {
