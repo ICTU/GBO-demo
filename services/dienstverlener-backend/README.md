@@ -28,11 +28,11 @@ ID), `service`, `scope`, `redirect_uri` (`CONSENT_REDIRECT_URI`), a random
 answer is
 `{"redirect_to": "<portal>/toestemming/start?client_id=…&request_uri=…"}`, and
 the response sets the session cookie. A refusal by the portal keeps its OAuth
-`error` and `reason`: `400` when the request is at fault (an unknown data set,
-an unregistered service, a missing field), `502` when the provider's own
-registration or configuration is (`unauthorized_client`, `invalid_client`,
-`RETURN_URL_NOT_REGISTERED`), `503` for `temporarily_unavailable`. An
-unreachable portal is `502`.
+`error` and `reason`: `400` when the request is at fault (an unknown data set, a
+data set that is not registered for the service, an unregistered service, a
+missing field), `502` when the provider's own registration or configuration is
+(`unauthorized_client`, `invalid_client`, `RETURN_URL_NOT_REGISTERED`), `503`
+for `temporarily_unavailable`. An unreachable portal is `502`.
 
 `POST /api/consent/complete` with `{"code": "…", "state": "…"}` or
 `{"error": "…", "state": "…"}` ends the request pending in the session. The

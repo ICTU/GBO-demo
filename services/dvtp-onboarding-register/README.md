@@ -19,32 +19,63 @@ included in the internal OpenFTV feed but are neither persisted nor editable
 through the UI.
 
 Integrations are deployment configuration as well (`integrations`): an
-integrator's Peer ID, the service provider it may act for, and the policy rules
-(use cases) that covers, such as `DVT0001`. The OpenFTV feed carries them as
-`acts_for` on the integrator's entry. Contract autosign admits a delegated
-connection only for a registered pair, and the request policy checks the mandate
-on every delegated call; see [docs/integrator.md](../../docs/integrator.md). An
-integration admits no one by itself: the integrator and the service provider
-each still need an active participant entry. Every entry carries `acts_for`,
-empty when it acts for nobody.
+integrator's Peer ID and the service provider it may act for. The mandate names
+only the provider: what the integrator may ask for follows from the consents
+given to that provider, and a narrower limit belongs in the processing agreement
+between the two. The OpenFTV feed carries the mandates as `acts_for` on the
+integrator's entry, a list of `{"peer_id": "…"}`. Contract autosign admits a
+delegated connection only for a registered pair, and the request policy checks
+the mandate on every delegated call; see
+[docs/integrator.md](../../docs/integrator.md). An integration admits no one by
+itself: the integrator and the service provider each still need an active
+participant entry. Every entry carries `acts_for`, empty when it acts for
+nobody. An integration that still lists `rules` is an unknown field, so startup
+fails.
 
 Service providers are deployment configuration too (`service_providers`), keyed
 by Peer ID and separate from the seeds, so a party added through the UI can be
 registered as well. Each entry lists the services the provider asks consent for,
-each with the purpose the citizen is shown, and the return locations the consent
-portal may send the citizen back to. `${VAR}` in a return location is replaced
-by that environment variable, without a trailing slash, so a deployment sets its
-own host names; startup fails when the variable is unset or empty, when a return
-location is empty, or when a provider lacks a Peer ID, a service or a purpose.
-Like an integration, a registration admits no one by itself.
+each with the purpose the citizen is shown and the data sets (`scopes`) that
+service may ask consent for, and the return locations the consent portal may
+send the citizen back to. A consent flow can only be started for the data sets
+of the requested service; the consent portal refuses any other with
+`SCOPE_NOT_REGISTERED`. `${VAR}` in a return location is replaced by that
+environment variable, without a trailing slash, so a deployment sets its own
+host names; startup fails when the variable is unset or empty, when a return
+location is empty, when a provider lacks a Peer ID, a service or a purpose, or
+when a service has no data sets, an empty one or the same one twice. Like an
+integration, a registration admits no one by itself.
+
+```json
+{
+  "peer_id": "99999999900000000300",
+  "return_locations": ["${DIENSTVERLENER_PUBLIC_URL}/return"],
+  "services": [
+    {
+      "service": "aangiftegegevens",
+      "purpose": "Hypotheek-aanvraag",
+      "scopes": ["bd:ib:2025", "bd:ib:2024"]
+    }
+  ]
+}
+```
 
 The consent portal reads `GET /internal/consent-portal/participants/{peer_id}`:
-the participant's name, whether it is active, its services and its return
-locations, which are empty for a participant without a registration. An unknown
-Peer ID returns 404. Demo shortcut: the register keeps these registrations in
+the participant's name, whether it is active, its services, each with its
+purpose and data sets, and its return locations. Services and return locations
+are empty for a participant without a registration. An unknown Peer ID
+returns 404. Demo shortcut: the register keeps these registrations in
 configuration rather than in its database, and does not check the shape of a
 return location; a real deployment would manage them through the onboarding
 process.
+
+Demo shortcuts for the data sets: they are listed per year (`bd:ib:2025`,
+`bd:ib:2024`), and the register does not check that a registered data set
+exists, because the list of known data sets is the consent portal's
+(`CONSENT_KNOWN_SCOPES`). A misspelled data set is registered and can then never
+be asked for. The service catalogue
+([#382](https://github.com/ICTU/GBO-demo/issues/382)) will derive the data sets
+from the legal ceiling per use case and take this registration over.
 
 Kubernetes examples are provided in
 [`deploy/helm/gbo-app/examples/dvtp-onboarding-configmap.yaml`](../../deploy/helm/gbo-app/examples/dvtp-onboarding-configmap.yaml)

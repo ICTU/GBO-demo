@@ -7,7 +7,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { formatDay, loadAanvraag, updateAanvraag, type Aanvraag } from '../lib/aanvraag'
 import { checkOwnership, type Outcome } from '../lib/ownership'
-import { CONSENT_ENDED_MESSAGE, completeConsent, readPortalReturn, restartConsent } from '../lib/consentFlow'
+import {
+  CONSENT_ENDED_MESSAGE,
+  completeConsent,
+  readPortalReturn,
+  restartConsent,
+  startFailure,
+  type StartFailure,
+  type StartFailureDetails,
+} from '../lib/consentFlow'
 import { ownershipConsentRequest } from '../lib/portal'
 import { ApprovalShell } from '../components/gir'
 import { ArrowRight, CheckIcon, HouseMark, InfoIcon, ShieldIcon } from '../components/icons'
@@ -15,7 +23,8 @@ import { ArrowRight, CheckIcon, HouseMark, InfoIcon, ShieldIcon } from '../compo
 // usePortalStart has IR's backend push the consent request and sends the
 // browser to the portal address it gets back.
 function usePortalStart() {
-  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
+  const [state, setState] = useState<'idle' | 'busy'>('idle')
+  const [failure, setFailure] = useState<StartFailure | null>(null)
   // Back from the portal with the browser's back button, the page may come
   // from the back-forward cache, still busy.
   useEffect(() => {
@@ -27,23 +36,66 @@ function usePortalStart() {
   }, [])
   const start = async () => {
     setState('busy')
+    setFailure(null)
     try {
       await restartConsent(ownershipConsentRequest())
-    } catch {
-      setState('failed')
+    } catch (err) {
+      setFailure(startFailure(err))
+      setState('idle')
     }
   }
-  return { busy: state === 'busy', failed: state === 'failed', start }
+  return { busy: state === 'busy', failure, start }
 }
 
 // StartFailed covers every failed start: an unreachable portal, but also a
 // request the portal refused (for instance an inactive provider), so it does
-// not claim MijnOverheid is unreachable.
-function StartFailed() {
+// not claim MijnOverheid is unreachable. "Probeer het later opnieuw" is only
+// there when trying again can help: a refused request is refused again.
+function StartFailed({ failure }: { failure: StartFailure }) {
   return (
-    <p role="alert" style={{ fontSize: '13px', color: 'var(--g-red-tx)', marginTop: '10px', textAlign: 'center' }}>
-      De controle via MijnOverheid kan nu niet worden gestart. Probeer het later opnieuw.
-    </p>
+    <>
+      <p role="alert" style={{ fontSize: '13px', color: 'var(--g-red-tx)', marginTop: '10px', textAlign: 'center' }}>
+        De controle via MijnOverheid kan nu niet worden gestart.
+        {failure.retry && ' Probeer het later opnieuw.'}
+      </p>
+      {failure.details && <DemoRefusalDetails details={failure.details} />}
+    </>
+  )
+}
+
+// DemoRefusalDetails shows the refusal as IR's backend passed it on, closed
+// until someone opens it. Demo shortcut: it is here so the reason is visible
+// without the browser's developer tools, and it looks unlike the rest of the
+// page to say so. A real provider chooses its own message for the citizen and
+// keeps the reason in its own log. The values are the consent portal's own,
+// untranslated, and are rendered as text.
+function DemoRefusalDetails({ details }: { details: StartFailureDetails }) {
+  const rows = [
+    ['HTTP-status', String(details.status)],
+    ['error', details.error],
+    ['reason', details.reason],
+    ['error_description', details.description],
+  ].filter(([, value]) => value)
+  return (
+    <details className="g-demo-details">
+      <summary>
+        <span className="g-demo-tag">Alleen voor de demo</span>
+        Technische details
+      </summary>
+      <p>
+        Dit is het antwoord van het toestemmingsportaal op het verzoek van de dienstverlener. Een echte
+        dienstverlener toont dit niet aan de burger: hij kiest zelf zijn melding en legt de reden vast in
+        zijn eigen log.
+      </p>
+      <dl>
+        {rows.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   )
 }
 
@@ -195,7 +247,7 @@ export function Verzoek() {
             <img src="/Logo_of_DigiD.png" alt="" />
             <span>{portal.busy ? 'Bezig…' : 'Bevestig eigendom via MijnOverheid'}</span>
           </button>
-          {portal.failed && <StartFailed />}
+          {portal.failure && <StartFailed failure={portal.failure} />}
           <div style={{ textAlign: 'center', marginTop: '13px' }}>
             <button
               onClick={reject}
@@ -272,7 +324,7 @@ export function PortalTerug() {
         >
           Opnieuw via MijnOverheid
         </button>
-        {portal.failed && <StartFailed />}
+        {portal.failure && <StartFailed failure={portal.failure} />}
       </OutcomeCard>
     </ApprovalShell>
   )
@@ -337,7 +389,7 @@ export function Goedkeuren() {
           >
             Opnieuw via MijnOverheid
           </button>
-          {portal.failed && <StartFailed />}
+          {portal.failure && <StartFailed failure={portal.failure} />}
         </OutcomeCard>
       </ApprovalShell>
     )
@@ -365,7 +417,7 @@ export function Goedkeuren() {
             >
               Opnieuw via MijnOverheid
             </button>
-            {portal.failed && <StartFailed />}
+            {portal.failure && <StartFailed failure={portal.failure} />}
           </OutcomeCard>
         )}
       </ApprovalShell>

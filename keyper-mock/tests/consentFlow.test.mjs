@@ -11,6 +11,7 @@ import {
   readPortalReturn,
   restartConsent,
   startConsent,
+  startFailure,
 } from '../src/lib/consentFlow.ts'
 
 const portal = 'https://toestemmingsportaal.example/toestemming/start?client_id=99999999900000001000&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Aabc'
@@ -49,6 +50,82 @@ test('a refused start or a portal address that is not http(s) is an error, not a
     await assert.rejects(startConsent({ service: 's', scopes: ['x'] }, broken.fetchImpl), ConsentFlowError)
   }
   assert.equal(portalAddress('http://localhost:9002/toestemming/start'), 'http://localhost:9002/toestemming/start')
+})
+
+test('a refused start carries the reason and the description of the consent portal, as they came', async () => {
+  const body = {
+    error: 'invalid_scope',
+    reason: 'SCOPE_NOT_REGISTERED',
+    error_description: 'data set "bd:ib:2024" is not registered for service "aangiftegegevens" of 99999999900000000300',
+  }
+  const refused = fakeFetch([{ status: 400, body }])
+  const err = await startConsent({ service: 's', scopes: ['x'] }, refused.fetchImpl).catch((e) => e)
+  assert.ok(err instanceof ConsentFlowError)
+  assert.equal(err.reason, body.reason)
+  assert.equal(err.description, body.error_description)
+  assert.deepEqual(startFailure(err), {
+    retry: false,
+    details: { status: 400, error: body.error, reason: body.reason, description: body.error_description },
+  })
+})
+
+test('a refusal has details whatever its status, and only an unavailable portal asks to try again', async () => {
+  const cases = [
+    { status: 502, body: { error: 'unauthorized_client', reason: 'PARTY_NOT_ACTIVE', error_description: 'not active' }, retry: false },
+    { status: 502, body: { error: 'invalid_request', reason: 'RETURN_URL_NOT_REGISTERED' }, retry: false },
+    { status: 400, body: { error: 'invalid_request', error_description: 'only a description' }, retry: false },
+    { status: 503, body: { error: 'temporarily_unavailable', reason: 'ADMISSION_REGISTER_UNAVAILABLE' }, retry: true },
+  ]
+  for (const { status, body, retry } of cases) {
+    const refused = fakeFetch([{ status, body }])
+    const err = await startConsent({ service: 's', scopes: ['x'] }, refused.fetchImpl).catch((e) => e)
+    assert.deepEqual(startFailure(err), {
+      retry,
+      details: { status, error: body.error, reason: body.reason ?? '', description: body.error_description ?? '' },
+    })
+  }
+})
+
+test('a failure without a reason or a description has no details and asks to try again', async () => {
+  const cases = [
+    { status: 502, body: { error: 'consent_portal_unavailable' } },
+    { status: 500, body: { error: 'server_error' } },
+    { status: 400, body: { reason: 42, error_description: ['not', 'text'] } },
+    { status: 200, body: { redirect_to: 'javascript:alert(1)' } },
+  ]
+  for (const answer of cases) {
+    const failed = fakeFetch([answer])
+    const err = await startConsent({ service: 's', scopes: ['x'] }, failed.fetchImpl).catch((e) => e)
+    assert.deepEqual(startFailure(err), { retry: true, details: null })
+  }
+  const offline = async () => {
+    throw new TypeError('Failed to fetch')
+  }
+  const err = await startConsent({ service: 's', scopes: ['x'] }, offline).catch((e) => e)
+  assert.deepEqual(startFailure(err), { retry: true, details: null })
+  assert.deepEqual(startFailure(undefined), { retry: true, details: null })
+})
+
+test('every start shows the refusal in a closed block marked as demo-only, as text', async () => {
+  const src = new URL('../src/', import.meta.url)
+  const screen = await readFile(new URL('screens/eigenaar.tsx', src), 'utf8')
+  assert.match(screen, /role="alert"/)
+  assert.match(screen, /\{failure\.retry && ' Probeer het later opnieuw\.'\}/)
+  assert.match(screen, /\{failure\.details && <DemoRefusalDetails details=\{failure\.details\} \/>\}/)
+  assert.match(screen, /<details className="g-demo-details">\s*<summary>\s*<span className="g-demo-tag">Alleen voor de demo<\/span>/)
+  assert.doesNotMatch(screen, /<details[^>]*\bopen\b/)
+  assert.match(screen, /Een echte\s+dienstverlener toont dit niet aan de burger/)
+  for (const field of ['error', 'reason', 'error_description']) assert.match(screen, new RegExp(`\\['${field}', details\\.`))
+  assert.match(screen, /setFailure\(startFailure\(err\)\)/)
+  // Every button that starts the request shows the failure next to it.
+  assert.equal([...screen.matchAll(/onClick=\{portal\.start\}/g)].length, 4)
+  assert.equal([...screen.matchAll(/\{portal\.failure && <StartFailed failure=\{portal\.failure\} \/>\}/g)].length, 4)
+
+  const files = await readdir(src, { recursive: true })
+  for (const file of files.filter((f) => /\.tsx?$/.test(f))) {
+    const source = await readFile(new URL(file, src), 'utf8')
+    assert.doesNotMatch(source, /dangerouslySetInnerHTML|innerHTML/, `${file} renders a value as HTML`)
+  }
 })
 
 test('the return carries a code or an error, with the state; nothing else counts', () => {

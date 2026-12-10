@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { startConsent } from '../lib/consentFlow'
+import { startConsent, startFailure, type StartFailure } from '../lib/consentFlow'
 import { hypotheekConsentRequest } from '../lib/consentRequest'
 import { ChecklistItem, CompletedDossierItems, DossierUser, HeaderBar } from '../components/dossier'
+import { StartFailed } from '../components/startFailed'
 
 export default function Start() {
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<StartFailure | null>(null)
 
   // Back from the portal with the browser's back button, the page may come
   // from the back-forward cache, still busy.
@@ -17,11 +18,11 @@ export default function Start() {
 
   const onLogin = async () => {
     setBusy(true)
-    setFailed(false)
+    setFailure(null)
     try {
       window.location.assign(await startConsent(hypotheekConsentRequest()))
-    } catch {
-      setFailed(true)
+    } catch (err) {
+      setFailure(startFailure(err))
       setBusy(false)
     }
   }
@@ -58,11 +59,7 @@ export default function Start() {
             <img src="/Logo_of_DigiD.png" alt="" width={36} height={36} />
             <span className="label">{busy ? 'Bezig…' : 'Inloggen met DigiD'}</span>
           </button>
-          {failed && (
-            <p className="hb-status-denied" role="alert">
-              Het ophalen via MijnOverheid kan nu niet worden gestart. Probeer het later opnieuw.
-            </p>
-          )}
+          {failure && <StartFailed what="Het ophalen" failure={failure} />}
         </section>
 
       </main>

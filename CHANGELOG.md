@@ -765,6 +765,49 @@ and this project adheres to
 
 ### Changed
 
+- **The admission register records the data sets per service** (#701). Each
+  entry of `service_providers[].services[]` in the DvTP onboarding register now
+  has `scopes`: the data sets that service of the provider may ask consent for.
+  Startup fails on a service without data sets, with an empty one or with the
+  same one twice. `GET /internal/consent-portal/participants/{peer_id}` returns
+  the data sets with each service. The consent portal refuses a pushed request
+  for a data set that is known but not registered for the requested service of
+  the provider with `SCOPE_NOT_REGISTERED` (`400 invalid_scope`), after
+  `UNKNOWN_SCOPE` and before `RETURN_URL_NOT_REGISTERED`. A data set registered
+  for another service of the same provider, or for another provider, does not
+  count, and the request is refused as a whole, not narrowed. The provider
+  backends pass the refusal on as `400`. The demo configuration registers
+  `bd:ib:2025` and `bd:ib:2024` for `aangiftegegevens` of the mortgage provider
+  and `lvg:vbo:eigendom` for `installatieregister`. Demo shortcuts: the data
+  sets are listed per year, and the register does not check that a registered
+  data set exists (the consent portal knows them, `CONSENT_KNOWN_SCOPES`); the
+  service catalogue (#382) takes both over. The data sets are checked when the
+  request is pushed, not again when the citizen decides, and not by the direct
+  developer API. A deployment with its own register configuration has to add
+  `scopes` to every service: without them the register does not start.
+
+- **An integrator's mandate names only the provider** (#701). `integrations[]`
+  in the DvTP onboarding register no longer has `rules`, and `acts_for` in the
+  OpenFTV feed is a list of `{"peer_id": "…"}`. The request policy still refuses
+  a delegated call from an integrator that is not active or not registered for
+  the represented provider with `INTEGRATOR_NOT_REGISTERED`, now whatever rule
+  grants: what the integrator may ask for follows from the provider's consents,
+  and a narrower limit belongs in the processing agreement between the two.
+  Contract autosign already read only the provider. A deployment with its own
+  register configuration has to remove `rules` from every integration: the
+  register refuses the unknown field at startup.
+
+- **The demo providers show why a start was refused** (#701). When the consent
+  portal refuses a consent request, the dienstverlener-mock and the keyper-mock
+  no longer say "Probeer het later opnieuw": the same request is refused again.
+  That sentence stays for a failure without a reason and for a `503`. Demo
+  shortcut: under the message, a closed block marked "Alleen voor de demo" shows
+  the HTTP status, `error`, `reason` and `error_description` as the provider's
+  backend passed them on, untranslated, so the cause is visible without the
+  browser's developer tools. A real provider chooses its own message for the
+  citizen and keeps the reason in its own log. The backends are unchanged: they
+  already passed these fields on.
+
 - **Logbooks take their activities from the central register** (#790). A logbook
   keeps only the activities of its own organisation, named in
   `REGISTER_VERANTWOORDELIJKE`, and refuses a file with unknown fields or data

@@ -183,6 +183,24 @@ Het portaal controleert het verzoek bij PAR tegen de registratie van de provider
 in het toelatingsregister, in deze volgorde. Een geweigerd verzoek bereikt de
 burger niet.
 
+De data sets worden in twee stappen gecontroleerd. Eerst moet elke data set
+bekend zijn bij het portaal (`UNKNOWN_SCOPE`); daarna moet elke data set
+geregistreerd zijn voor de gevraagde service van deze provider
+(`SCOPE_NOT_REGISTERED`). Een data set die bij een andere service van dezelfde
+provider of bij een andere provider is geregistreerd, telt niet. Het portaal
+weigert het hele verzoek en versmalt het niet tot de geregistreerde data sets.
+
+De provider krijgt de weigering als antwoord op zijn eigen PAR-verzoek: de
+HTTP-status, `error`, `reason` en een `error_description` die zegt wat er aan
+het verzoek mankeert. Zijn backend geeft die velden door aan zijn eigen
+frontend. Wat de provider daarvan aan de burger toont, bepaalt hij zelf. De twee
+demo-providers tonen de burger één zin, dat het ophalen (of de controle) via
+MijnOverheid niet gestart kan worden, met "Probeer het later opnieuw" alleen als
+opnieuw proberen kan helpen: bij een storing zonder reden en bij een `503`.
+Draagt het antwoord een `reason` of een `error_description`, dan staat daaronder
+een dichtgeklapt blok "Alleen voor de demo" met de status en de drie velden,
+onvertaald.
+
 | Moment              | HTTP | `error`                   | `reason`                         | Wanneer                                                                                                                                                                                                                                             |
 | ------------------- | ---- | ------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PAR                 | 401  | `invalid_client`          |                                  | Geen `Fsc-Authorization`                                                                                                                                                                                                                            |
@@ -193,6 +211,7 @@ burger niet.
 | PAR                 | 400  | `unauthorized_client`     | `PARTY_NOT_ACTIVE`               | De peer is niet toegelaten of niet actief                                                                                                                                                                                                           |
 | PAR                 | 400  | `invalid_request`         | `INITIATION_MISMATCH`            | `client_id` is niet de FSC peer die pusht, de service is niet bij de provider geregistreerd, of `client_name` of `purpose` wijkt af van de registratie                                                                                              |
 | PAR                 | 400  | `invalid_scope`           | `UNKNOWN_SCOPE`                  | Een onbekende data set                                                                                                                                                                                                                              |
+| PAR                 | 400  | `invalid_scope`           | `SCOPE_NOT_REGISTERED`           | Een bekende data set die niet voor de gevraagde service van deze provider is geregistreerd                                                                                                                                                          |
 | PAR                 | 400  | `invalid_request`         | `RETURN_URL_NOT_REGISTERED`      | `redirect_uri` is geen geregistreerde return location (exacte vergelijking)                                                                                                                                                                         |
 | PAR                 | 500  | `server_error`            |                                  | Interne fout: het verzoek kan niet worden bewaard                                                                                                                                                                                                   |
 | Resolve, beslissing | 401  |                           |                                  | Geen of ongeldig portaaltoken van de burger                                                                                                                                                                                                         |
@@ -228,9 +247,26 @@ location:
 
 ### Demo shortcuts
 
-- De registratie van providers (services, doel, return locations) staat in de
-  config van het toelatingsregister, niet in zijn database. Een echte uitrol
-  beheert die in het register of een dienstencatalogus.
+- De registratie van providers (services, doel, data sets per service, return
+  locations) staat in de config van het toelatingsregister, niet in zijn
+  database. Een echte uitrol beheert die in het register of een
+  dienstencatalogus.
+- De data sets staan per jaar uitgeschreven in de registratie (`bd:ib:2025`,
+  `bd:ib:2024`). De dienstencatalogus
+  ([#382](https://github.com/ICTU/GBO-demo/issues/382)) leidt ze af van het
+  wettelijke plafond per use case en neemt deze registratie over.
+- Het toelatingsregister controleert niet of een geregistreerde data set
+  bestaat: de lijst bekende data sets staat in het portaal
+  (`CONSENT_KNOWN_SCOPES`). Een data set met een tikfout wordt geregistreerd en
+  is dan nooit aan te vragen. De dienstencatalogus (#382) kent de data sets en
+  kan dat wel controleren.
+- De data sets worden alleen bij PAR tegen de registratie gecontroleerd, niet
+  opnieuw bij de beslissing van de burger.
+- De demo-providers tonen bij een geweigerde start de `reason` en de
+  `error_description` van het portaal in hun eigen scherm, in een blok dat als
+  demo-hulpmiddel is gemarkeerd, zodat de oorzaak zonder de ontwikkeltools van
+  de browser te zien is. Een echte provider kiest zelf zijn melding voor de
+  burger en legt de reden vast in zijn eigen log.
 - consent-portal-backend leest het toelatingsregister rechtstreeks over het
   Docker-netwerk `dvtp-onboarding`, zonder eigen read-listener of mTLS.
 - Request store en code store zijn in-memory, met één replica: een herstart laat
@@ -552,7 +588,7 @@ De policy geeft alleen `ALLOW` wanneer alle volgende relaties kloppen:
 geldige ondertekening en geregistreerde claims
 + consent bestaat, is ACTIVE en is nog geldig
 + FSC-delegator (anders subject.id) == dienstverlener_oin uit het token
-+ bij delegatie: integrator gemandateerd voor die dienstverlener en regel
++ bij delegatie: integrator actief en gemandateerd voor die dienstverlener
 + het subject in de GraphQL-query is een plaatshouder die de regel accepteert
 + de scope van de regel, gevraagde jaren en velden vallen binnen het consent
 = ALLOW

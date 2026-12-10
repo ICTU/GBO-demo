@@ -29,18 +29,17 @@ type Participant struct {
 
 // Integration registers an integrator as processor for a service provider:
 // it may connect to a source on that provider's behalf, over an FSC delegated
-// connection, for the named rules only. Rules are the policy's rule
-// IDs, such as DVT0001: the rule is the use case the source authorizes.
+// connection. The mandate names only the provider. What the integrator may
+// ask for follows from the consents given to that provider; a narrower limit
+// belongs in the processing agreement between the two.
 type Integration struct {
-	IntegratorPeerID      string   `json:"integrator_peer_id"`
-	ServiceProviderPeerID string   `json:"service_provider_peer_id"`
-	Rules                 []string `json:"rules"`
+	IntegratorPeerID      string `json:"integrator_peer_id"`
+	ServiceProviderPeerID string `json:"service_provider_peer_id"`
 }
 
 // Mandate is one integration as the policy reads it, on the integrator's entry.
 type Mandate struct {
-	PeerID string   `json:"peer_id"`
-	Rules  []string `json:"rules"`
+	PeerID string `json:"peer_id"`
 }
 
 // PolicyParticipant is a participant as the OpenFTV feed carries it: its
@@ -51,10 +50,18 @@ type PolicyParticipant struct {
 }
 
 // ProviderService is a service a provider asks citizens consent for, with
-// the purpose the citizen is shown.
+// the purpose the citizen is shown and the data sets the service may ask
+// consent for.
+//
+// Demo shortcut: the register does not check that a registered data set
+// exists. The list of known data sets is the consent portal's
+// (CONSENT_KNOWN_SCOPES), so a misspelled data set is registered and never
+// asked for. A real deployment derives the data sets from the service
+// catalogue (#382), which knows them.
 type ProviderService struct {
-	Service string `json:"service"`
-	Purpose string `json:"purpose"`
+	Service string   `json:"service"`
+	Purpose string   `json:"purpose"`
+	Scopes  []string `json:"scopes"`
 }
 
 // ServiceProvider registers, by peer ID, what a provider may ask consent for
@@ -190,6 +197,11 @@ func (s *Service) addServiceProviders(providers []ServiceProvider) error {
 				return fmt.Errorf("service provider %q: duplicate service %q", peerID, service.Service)
 			}
 			seen[service.Service] = true
+			scopes, err := normalizeScopes(service.Scopes)
+			if err != nil {
+				return fmt.Errorf("service provider %q: service %q: %w", peerID, service.Service, err)
+			}
+			service.Scopes = scopes
 			services = append(services, service)
 		}
 		s.serviceProviders[peerID] = ServiceProvider{
@@ -199,6 +211,29 @@ func (s *Service) addServiceProviders(providers []ServiceProvider) error {
 		}
 	}
 	return nil
+}
+
+// normalizeScopes returns the data sets of a service with surrounding
+// whitespace removed. A service asks consent for at least one data set, and
+// names each once.
+func normalizeScopes(scopes []string) ([]string, error) {
+	if len(scopes) == 0 {
+		return nil, errors.New("at least one data set is required")
+	}
+	normalized := make([]string, 0, len(scopes))
+	seen := make(map[string]bool, len(scopes))
+	for _, scope := range scopes {
+		scope = strings.TrimSpace(scope)
+		if scope == "" {
+			return nil, errors.New("data sets must not be empty")
+		}
+		if seen[scope] {
+			return nil, fmt.Errorf("duplicate data set %q", scope)
+		}
+		seen[scope] = true
+		normalized = append(normalized, scope)
+	}
+	return normalized, nil
 }
 
 // addIntegrations validates the configured integrations. An integration does
@@ -220,21 +255,7 @@ func (s *Service) addIntegrations(integrations []Integration) error {
 			return fmt.Errorf("duplicate integration %q for %q", integrator, provider)
 		}
 		registered[[2]string{integrator, provider}] = true
-		unique := make(map[string]bool, len(integration.Rules))
-		for _, rule := range integration.Rules {
-			if rule = strings.TrimSpace(rule); rule != "" {
-				unique[rule] = true
-			}
-		}
-		if len(unique) == 0 {
-			return fmt.Errorf("integration %q for %q requires at least one rule", integrator, provider)
-		}
-		rules := make([]string, 0, len(unique))
-		for rule := range unique {
-			rules = append(rules, rule)
-		}
-		sort.Strings(rules)
-		s.mandates[integrator] = append(s.mandates[integrator], Mandate{PeerID: provider, Rules: rules})
+		s.mandates[integrator] = append(s.mandates[integrator], Mandate{PeerID: provider})
 	}
 	return nil
 }
@@ -276,7 +297,7 @@ func (s *Service) ListForPolicy(ctx context.Context) ([]PolicyParticipant, error
 }
 
 // ConsentParticipant returns a participant's admission together with its
-// registered services and return locations. A participant without a service
+// registered services, each with its data sets, and return locations. A participant without a service
 // provider registration has none. found is false for an unknown peer ID.
 func (s *Service) ConsentParticipant(ctx context.Context, peerID string) (participant ConsentParticipant, found bool, err error) {
 	if !validPeerID.MatchString(peerID) {
@@ -295,11 +316,22 @@ func (s *Service) ConsentParticipant(ctx context.Context, peerID string) (partic
 			PeerID:          candidate.PeerID,
 			Name:            candidate.Name,
 			Active:          candidate.Active,
-			Services:        append([]ProviderService{}, provider.Services...),
+			Services:        copyServices(provider.Services),
 			ReturnLocations: append([]string{}, provider.ReturnLocations...),
 		}, true, nil
 	}
 	return ConsentParticipant{}, false, nil
+}
+
+// copyServices returns the services with data sets of their own, so that a
+// caller cannot change the registration.
+func copyServices(services []ProviderService) []ProviderService {
+	copied := make([]ProviderService, 0, len(services))
+	for _, service := range services {
+		service.Scopes = append([]string{}, service.Scopes...)
+		copied = append(copied, service)
+	}
+	return copied
 }
 
 func (s *Service) Save(ctx context.Context, participant Participant) error {

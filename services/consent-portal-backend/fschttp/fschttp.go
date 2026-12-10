@@ -169,9 +169,10 @@ func isForm(r *http.Request) bool {
 }
 
 // writeRefusal maps a refusal to its OAuth error: an unusable or mismatched
-// request is invalid_request, an inactive provider unauthorized_client, an
-// unknown data set invalid_scope, and an unreadable admission register
-// temporarily_unavailable (the request is refused, not let through).
+// request is invalid_request, an inactive provider unauthorized_client, a
+// data set that is unknown or not registered for the service invalid_scope,
+// and an unreadable admission register temporarily_unavailable (the request
+// is refused, not let through).
 func writeRefusal(r *http.Request, w http.ResponseWriter, provider consent.PeerID, err error) {
 	var refusal *consent.Refusal
 	if !errors.As(err, &refusal) {
@@ -183,7 +184,7 @@ func writeRefusal(r *http.Request, w http.ResponseWriter, provider consent.PeerI
 	switch refusal.Code {
 	case consent.ReasonPartyNotActive:
 		code = "unauthorized_client"
-	case consent.ReasonUnknownScope:
+	case consent.ReasonUnknownScope, consent.ReasonScopeNotRegistered:
 		code = "invalid_scope"
 	case consent.ReasonAdmissionRegisterUnavailable:
 		status, code = http.StatusServiceUnavailable, "temporarily_unavailable"

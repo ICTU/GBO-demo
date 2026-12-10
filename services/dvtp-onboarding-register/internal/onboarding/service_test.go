@@ -248,7 +248,7 @@ func TestListForPolicyAttachesMandatesToTheIntegrator(t *testing.T) {
 		PeerID: testIntegratorPeerID, Name: "Integrator BV", Active: true, AllowedSourcePeerIDs: []string{testBDPeerID},
 	})
 	configuration.Integrations = []Integration{{
-		IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID, Rules: []string{"DVT0001", " DVT0001 "},
+		IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID,
 	}}
 	repository := newMemoryRepository()
 	service, err := NewService(repository, configuration)
@@ -269,7 +269,7 @@ func TestListForPolicyAttachesMandatesToTheIntegrator(t *testing.T) {
 		}
 		actsFor[participant.PeerID] = participant.ActsFor
 	}
-	want := []Mandate{{PeerID: testPrivatePeerID, Rules: []string{"DVT0001"}}}
+	want := []Mandate{{PeerID: testPrivatePeerID}}
 	if !reflect.DeepEqual(actsFor[testIntegratorPeerID], want) {
 		t.Fatalf("integrator acts_for = %+v, want %+v", actsFor[testIntegratorPeerID], want)
 	}
@@ -278,14 +278,61 @@ func TestListForPolicyAttachesMandatesToTheIntegrator(t *testing.T) {
 	}
 }
 
+// Suspending an integrator leaves it in the feed, inactive and with its
+// mandate: the policy refuses it for not being active, and activating it
+// again needs no change to the configuration.
+func TestListForPolicyKeepsTheMandateOfASuspendedIntegrator(t *testing.T) {
+	configuration := testConfiguration()
+	configuration.SeedParticipants = append(configuration.SeedParticipants, Participant{
+		PeerID: testIntegratorPeerID, Name: "Integrator BV", Active: true, AllowedSourcePeerIDs: []string{testBDPeerID},
+	})
+	configuration.Integrations = []Integration{{
+		IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID,
+	}}
+	service, err := NewService(newMemoryRepository(), configuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SeedDemo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	integrator := func() PolicyParticipant {
+		t.Helper()
+		participants, err := service.ListForPolicy(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, participant := range participants {
+			if participant.PeerID == testIntegratorPeerID {
+				return participant
+			}
+		}
+		t.Fatal("the integrator is not in the feed")
+		return PolicyParticipant{}
+	}
+	want := []Mandate{{PeerID: testPrivatePeerID}}
+	for _, active := range []bool{false, true} {
+		if _, err := service.ToggleActive(t.Context(), testIntegratorPeerID); err != nil {
+			t.Fatal(err)
+		}
+		got := integrator()
+		if got.Active != active {
+			t.Fatalf("active = %v, want %v", got.Active, active)
+		}
+		if !reflect.DeepEqual(got.ActsFor, want) {
+			t.Fatalf("acts_for = %+v, want %+v (active = %v)", got.ActsFor, want, active)
+		}
+	}
+}
+
 func TestNewServiceRejectsInvalidIntegrations(t *testing.T) {
 	tests := map[string][]Integration{
-		"invalid integrator": {{IntegratorPeerID: "123", ServiceProviderPeerID: testPrivatePeerID, Rules: []string{"DVT0001"}}},
-		"acts for itself":    {{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testIntegratorPeerID, Rules: []string{"DVT0001"}}},
-		"no rules":           {{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID, Rules: []string{" "}}},
+		"invalid integrator": {{IntegratorPeerID: "123", ServiceProviderPeerID: testPrivatePeerID}},
+		"invalid provider":   {{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: "123"}},
+		"acts for itself":    {{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testIntegratorPeerID}},
 		"duplicate": {
-			{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID, Rules: []string{"DVT0001"}},
-			{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID, Rules: []string{"LVG0001"}},
+			{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID},
+			{IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID},
 		},
 	}
 	for name, integrations := range tests {
@@ -307,12 +354,12 @@ func serviceProviderConfiguration() Configuration {
 		{
 			PeerID:          testPrivatePeerID,
 			ReturnLocations: []string{"https://hypotheek.example/return"},
-			Services:        []ProviderService{{Service: " aangiftegegevens ", Purpose: " Hypotheek-aanvraag "}},
+			Services:        []ProviderService{{Service: " aangiftegegevens ", Purpose: " Hypotheek-aanvraag ", Scopes: []string{" bd:ib:2025 ", "bd:ib:2024"}}},
 		},
 		{
 			PeerID:          testUnseededPeerID,
 			ReturnLocations: []string{"https://admin-added.example/return"},
-			Services:        []ProviderService{{Service: "installatieregister", Purpose: "Goedkeuring installatiegegevens"}},
+			Services:        []ProviderService{{Service: "installatieregister", Purpose: "Goedkeuring installatiegegevens", Scopes: []string{"lvg:vbo:eigendom"}}},
 		},
 	}
 	return configuration
@@ -334,11 +381,68 @@ func TestConsentParticipantCombinesAdmissionAndRegistration(t *testing.T) {
 		PeerID:          testPrivatePeerID,
 		Name:            "Hypotheek BV",
 		Active:          true,
-		Services:        []ProviderService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag"}},
+		Services:        []ProviderService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025", "bd:ib:2024"}}},
 		ReturnLocations: []string{"https://hypotheek.example/return"},
 	}
 	if !reflect.DeepEqual(participant, want) {
 		t.Fatalf("ConsentParticipant = %+v, want %+v", participant, want)
+	}
+}
+
+// Each provider gets the data sets of its own services only, also when
+// another provider has registered other ones.
+func TestConsentParticipantKeepsDataSetsPerProviderAndService(t *testing.T) {
+	configuration := serviceProviderConfiguration()
+	configuration.ServiceProviders[0].Services = append(configuration.ServiceProviders[0].Services,
+		ProviderService{Service: "inkomenscheck", Purpose: "Inkomenstoets", Scopes: []string{"bd:ib:2025"}})
+	service, err := NewService(newMemoryRepository(), configuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SeedDemo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Save(t.Context(), Participant{PeerID: testUnseededPeerID, Name: "Installatie Register", AllowedSourcePeerIDs: []string{testBDPeerID}}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string][]string{
+		testPrivatePeerID:  {"aangiftegegevens": {"bd:ib:2025", "bd:ib:2024"}, "inkomenscheck": {"bd:ib:2025"}},
+		testUnseededPeerID: {"installatieregister": {"lvg:vbo:eigendom"}},
+	}
+	for peerID, services := range want {
+		participant, found, err := service.ConsentParticipant(t.Context(), peerID)
+		if err != nil || !found {
+			t.Fatalf("ConsentParticipant(%s) = %+v, %v, %v", peerID, participant, found, err)
+		}
+		got := map[string][]string{}
+		for _, registered := range participant.Services {
+			got[registered.Service] = registered.Scopes
+		}
+		if !reflect.DeepEqual(got, services) {
+			t.Fatalf("data sets of %s = %v, want %v", peerID, got, services)
+		}
+	}
+}
+
+func TestConsentParticipantDoesNotShareTheRegistration(t *testing.T) {
+	service, err := NewService(newMemoryRepository(), serviceProviderConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SeedDemo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := service.ConsentParticipant(t.Context(), testPrivatePeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Services[0].Scopes[0] = "lvg:vbo:eigendom"
+	second, _, err := service.ConsentParticipant(t.Context(), testPrivatePeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := second.Services[0].Scopes[0]; got != "bd:ib:2025" {
+		t.Fatalf("a caller changed the registered data set to %q", got)
 	}
 }
 
@@ -379,14 +483,21 @@ func TestConsentParticipantWithoutRegistrationHasNoServices(t *testing.T) {
 }
 
 func TestNewServiceRejectsInvalidServiceProviders(t *testing.T) {
-	valid := ProviderService{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag"}
+	valid := ProviderService{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025"}}
+	withScopes := func(scopes []string) []ServiceProvider {
+		return []ServiceProvider{{PeerID: testPrivatePeerID, Services: []ProviderService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: scopes}}}}
+	}
 	tests := map[string][]ServiceProvider{
 		"missing peer_id":       {{Services: []ProviderService{valid}}},
 		"invalid peer_id":       {{PeerID: "123", Services: []ProviderService{valid}}},
 		"no services":           {{PeerID: testPrivatePeerID}},
-		"missing service":       {{PeerID: testPrivatePeerID, Services: []ProviderService{{Purpose: "Hypotheek-aanvraag"}}}},
-		"missing purpose":       {{PeerID: testPrivatePeerID, Services: []ProviderService{{Service: "aangiftegegevens", Purpose: " "}}}},
+		"missing service":       {{PeerID: testPrivatePeerID, Services: []ProviderService{{Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025"}}}}},
+		"missing purpose":       {{PeerID: testPrivatePeerID, Services: []ProviderService{{Service: "aangiftegegevens", Purpose: " ", Scopes: []string{"bd:ib:2025"}}}}},
 		"duplicate service":     {{PeerID: testPrivatePeerID, Services: []ProviderService{valid, valid}}},
+		"no data sets":          withScopes(nil),
+		"empty data set list":   withScopes([]string{}),
+		"empty data set":        withScopes([]string{"bd:ib:2025", " "}),
+		"duplicate data set":    withScopes([]string{"bd:ib:2025", "bd:ib:2024", " bd:ib:2025"}),
 		"empty return location": {{PeerID: testPrivatePeerID, ReturnLocations: []string{"https://hypotheek.example/return", " "}, Services: []ProviderService{valid}}},
 		"duplicate peer_id": {
 			{PeerID: testPrivatePeerID, Services: []ProviderService{valid}},
@@ -401,5 +512,35 @@ func TestNewServiceRejectsInvalidServiceProviders(t *testing.T) {
 				t.Fatal("NewService accepted an invalid service provider")
 			}
 		})
+	}
+}
+
+// The same data set may be registered for two services, and for two
+// providers: only a repeat within one service is a mistake.
+func TestNewServiceAcceptsADataSetOnSeveralServices(t *testing.T) {
+	configuration := testConfiguration()
+	configuration.ServiceProviders = []ServiceProvider{
+		{PeerID: testPrivatePeerID, Services: []ProviderService{
+			{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025"}},
+			{Service: "inkomenscheck", Purpose: "Inkomenstoets", Scopes: []string{"bd:ib:2025"}},
+		}},
+		{PeerID: testUnseededPeerID, Services: []ProviderService{
+			{Service: "aangiftegegevens", Purpose: "Krediettoets", Scopes: []string{"bd:ib:2025"}},
+		}},
+	}
+	if _, err := NewService(newMemoryRepository(), configuration); err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+}
+
+// Demo shortcut: the register does not know which data sets exist (the
+// consent portal does), so it registers one nobody can ask for.
+func TestNewServiceDoesNotCheckThatADataSetExists(t *testing.T) {
+	configuration := testConfiguration()
+	configuration.ServiceProviders = []ServiceProvider{{PeerID: testPrivatePeerID, Services: []ProviderService{
+		{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:1999"}},
+	}}}
+	if _, err := NewService(newMemoryRepository(), configuration); err != nil {
+		t.Fatalf("NewService: %v", err)
 	}
 }
