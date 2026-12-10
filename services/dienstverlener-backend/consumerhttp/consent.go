@@ -150,7 +150,8 @@ func (f *ConsentFlow) handleComplete(w http.ResponseWriter, r *http.Request) {
 }
 
 // refusalStatus is 400 for a refusal the caller's request caused, such as an
-// unknown data set or an unregistered service, 503 when the portal could not
+// unknown data set, a data set that is not registered for the service or an
+// unregistered service, 503 when the portal could not
 // check the request, and 502 when the provider's own registration or
 // configuration is at fault (an inactive or unknown client, an unregistered
 // return location): the browser cannot fix those.

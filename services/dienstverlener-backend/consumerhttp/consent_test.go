@@ -268,6 +268,7 @@ func TestStartRefusals(t *testing.T) {
 		reason  string
 	}{
 		"refused":              {pushErr: &consentrequest.Refusal{Code: "invalid_scope", Reason: "UNKNOWN_SCOPE"}, status: 400, error: "invalid_scope", reason: "UNKNOWN_SCOPE"},
+		"unregistered scope":   {pushErr: &consentrequest.Refusal{Code: "invalid_scope", Reason: "SCOPE_NOT_REGISTERED"}, status: 400, error: "invalid_scope", reason: "SCOPE_NOT_REGISTERED"},
 		"unregistered service": {pushErr: &consentrequest.Refusal{Code: "invalid_request", Reason: "INITIATION_MISMATCH"}, status: 400, error: "invalid_request", reason: "INITIATION_MISMATCH"},
 		"inactive provider":    {pushErr: &consentrequest.Refusal{Code: "unauthorized_client", Reason: "PARTY_NOT_ACTIVE"}, status: 502, error: "unauthorized_client", reason: "PARTY_NOT_ACTIVE"},
 		"unknown client":       {pushErr: &consentrequest.Refusal{Code: "invalid_client"}, status: 502, error: "invalid_client"},

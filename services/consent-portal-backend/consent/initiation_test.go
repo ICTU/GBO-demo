@@ -42,10 +42,36 @@ func demoRegistrations() *fakeRegistrations {
 		hypotheekPeer: {
 			Name:            "Demo Hypotheekverlener BV",
 			Active:          true,
-			Services:        []RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag"}},
+			Services:        []RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025", "bd:ib:2024"}}},
 			ReturnLocations: []string{"http://localhost:9001/return"},
 		},
 		incassoPeer: {Name: "Demo Incassobureau BV", Active: false},
+	}}
+}
+
+const installatiePeer PeerID = "99999999900000001000"
+
+// scopedRegistrations is a register in which every known data set is
+// registered somewhere: the Hypotheekverlener asks for the tax returns on
+// one service and for ownership on another, and the Installatie Register
+// asks for ownership on a service of its own.
+func scopedRegistrations() *fakeRegistrations {
+	return &fakeRegistrations{participants: map[PeerID]Registration{
+		hypotheekPeer: {
+			Name:   "Demo Hypotheekverlener BV",
+			Active: true,
+			Services: []RegisteredService{
+				{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025", "bd:ib:2024"}},
+				{Service: "woningcheck", Purpose: "Taxatie", Scopes: []string{"lvg:vbo:eigendom"}},
+			},
+			ReturnLocations: []string{"http://localhost:9001/return"},
+		},
+		installatiePeer: {
+			Name:            "Demo Installatie Register",
+			Active:          true,
+			Services:        []RegisteredService{{Service: "installatieregister", Purpose: "Goedkeuring installatiegegevens", Scopes: []string{"lvg:vbo:eigendom"}}},
+			ReturnLocations: []string{"http://localhost:9004/verzoek/terug"},
+		},
 	}}
 }
 
@@ -142,6 +168,95 @@ func TestVerifyRequestRefusals(t *testing.T) {
 	}
 }
 
+// A data set is registered per service of a provider. Being known, or
+// registered somewhere else, is not enough.
+func TestVerifyRequestChecksTheDataSetsOfTheRequestedService(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider PeerID
+		edit     func(*ClaimedRequest)
+		want     ReasonCode // "" means the request passes
+	}{
+		{"every data set registered for the service", hypotheekPeer, func(*ClaimedRequest) {}, ""},
+		{"one of the registered data sets", hypotheekPeer, func(c *ClaimedRequest) { c.Scopes = []string{"bd:ib:2024"} }, ""},
+		{"the other service with its own data set", hypotheekPeer, func(c *ClaimedRequest) {
+			c.Service, c.Scopes = "woningcheck", []string{"lvg:vbo:eigendom"}
+		}, ""},
+		{"registered for another service of the same provider", hypotheekPeer, func(c *ClaimedRequest) {
+			c.Scopes = []string{"lvg:vbo:eigendom"}
+		}, ReasonScopeNotRegistered},
+		{"registered for another provider only", installatiePeer, func(c *ClaimedRequest) {
+			c.ClientID, c.Service, c.ReturnURL = string(installatiePeer), "installatieregister", "http://localhost:9004/verzoek/terug"
+			c.Scopes = []string{"bd:ib:2025"}
+		}, ReasonScopeNotRegistered},
+		{"one of several not registered", hypotheekPeer, func(c *ClaimedRequest) {
+			c.Scopes = []string{"bd:ib:2025", "bd:ib:2024", "lvg:vbo:eigendom"}
+		}, ReasonScopeNotRegistered},
+		{"one unknown after one not registered", hypotheekPeer, func(c *ClaimedRequest) {
+			c.Scopes = []string{"lvg:vbo:eigendom", "brp:alles"}
+		}, ReasonUnknownScope},
+		{"one unknown before one not registered", hypotheekPeer, func(c *ClaimedRequest) {
+			c.Scopes = []string{"brp:alles", "lvg:vbo:eigendom"}
+		}, ReasonUnknownScope},
+		{"not registered and an unregistered return URL", hypotheekPeer, func(c *ClaimedRequest) {
+			c.Scopes, c.ReturnURL = []string{"lvg:vbo:eigendom"}, unregisteredURL
+		}, ReasonScopeNotRegistered},
+		{"a service of another provider with that provider's data set", hypotheekPeer, func(c *ClaimedRequest) {
+			c.Service, c.Scopes = "installatieregister", []string{"lvg:vbo:eigendom"}
+		}, ReasonInitiationMismatch},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			claim := validClaim()
+			tc.edit(&claim)
+			verified, err := checksPortal(scopedRegistrations()).VerifyRequest(context.Background(), tc.provider, claim)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("VerifyRequest: %v", err)
+				}
+				if !slices.Equal(verified.Scopes, claim.Scopes) {
+					t.Fatalf("verified scopes = %v, want %v", verified.Scopes, claim.Scopes)
+				}
+				return
+			}
+			if got := refusalCode(t, err); got != tc.want {
+				t.Fatalf("code = %s, want %s (%v)", got, tc.want, err)
+			}
+			// A refused request is refused as a whole: it is not narrowed
+			// to the data sets that are registered.
+			if len(verified.Scopes) != 0 {
+				t.Fatalf("a refused request kept the data sets %v", verified.Scopes)
+			}
+		})
+	}
+}
+
+// A data set the register names but the portal does not know stays unknown:
+// the register does not check that a registered data set exists.
+func TestVerifyRequestRefusesARegisteredDataSetThePortalDoesNotKnow(t *testing.T) {
+	registrations := scopedRegistrations()
+	registration := registrations.participants[hypotheekPeer]
+	registration.Services[0].Scopes = append(registration.Services[0].Scopes, "bd:ib:1999")
+	claim := validClaim()
+	claim.Scopes = []string{"bd:ib:1999"}
+	_, err := checksPortal(registrations).VerifyRequest(context.Background(), hypotheekPeer, claim)
+	if got := refusalCode(t, err); got != ReasonUnknownScope {
+		t.Fatalf("code = %s, want %s (%v)", got, ReasonUnknownScope, err)
+	}
+}
+
+// A service without registered data sets may ask consent for nothing, as
+// when the register answers without them.
+func TestVerifyRequestRefusesAServiceWithoutRegisteredDataSets(t *testing.T) {
+	registrations := scopedRegistrations()
+	registration := registrations.participants[hypotheekPeer]
+	registration.Services[0].Scopes = nil
+	_, err := checksPortal(registrations).VerifyRequest(context.Background(), hypotheekPeer, validClaim())
+	if got := refusalCode(t, err); got != ReasonScopeNotRegistered {
+		t.Fatalf("code = %s, want %s (%v)", got, ReasonScopeNotRegistered, err)
+	}
+}
+
 func TestVerifyRequestMatchesTheReturnURLExactly(t *testing.T) {
 	// No normalisation and no prefix match: context belongs in state.
 	for _, returnURL := range []string{
@@ -171,7 +286,7 @@ func TestVerifyRequestChecksInOrder(t *testing.T) {
 	registrations := demoRegistrations()
 	registrations.participants[incassoPeer] = Registration{
 		Name:            "Demo Incassobureau BV",
-		Services:        []RegisteredService{{Service: "aangiftegegevens", Purpose: "Incasso"}},
+		Services:        []RegisteredService{{Service: "aangiftegegevens", Purpose: "Incasso", Scopes: []string{"bd:ib:2025"}}},
 		ReturnLocations: []string{"http://localhost:9001/return"},
 	}
 	portal := checksPortal(registrations)
@@ -188,7 +303,8 @@ func TestVerifyRequestChecksInOrder(t *testing.T) {
 		}},
 		{ReasonInitiationMismatch, func() { claim.ClientID = string(incassoPeer) }},
 		{ReasonInitiationMismatch, func() { claim.Name = "" }},
-		{ReasonUnknownScope, func() { claim.Scopes = []string{"bd:ib:2025"} }},
+		{ReasonUnknownScope, func() { claim.Scopes = []string{"bd:ib:2025", "lvg:vbo:eigendom"} }},
+		{ReasonScopeNotRegistered, func() { claim.Scopes = []string{"bd:ib:2025"} }},
 		{ReasonReturnURLNotRegistered, func() { claim.ReturnURL = "http://localhost:9001/return" }},
 	}
 	for i, step := range steps {

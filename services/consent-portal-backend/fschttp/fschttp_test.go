@@ -33,7 +33,7 @@ func (f fakeRegistrations) Registration(_ context.Context, peer consent.PeerID) 
 		return consent.Registration{
 			Name:            "Demo Hypotheekverlener BV",
 			Active:          true,
-			Services:        []consent.RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag"}},
+			Services:        []consent.RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025", "bd:ib:2024"}}},
 			ReturnLocations: []string{returnURL},
 		}, nil
 	case incassoPeer:
@@ -46,7 +46,7 @@ func newServer(t *testing.T, registrations consent.Registrations, now time.Time)
 	t.Helper()
 	portal := &consent.Portal{
 		Registrations: registrations,
-		KnownScopes:   []string{"bd:ib:2025", "bd:ib:2024"},
+		KnownScopes:   []string{"bd:ib:2025", "bd:ib:2024", "lvg:vbo:eigendom"},
 		Requests:      consent.NewRequestStore(10 * time.Minute),
 		Now:           func() time.Time { return now },
 	}
@@ -152,6 +152,13 @@ func TestPARRefusesWithTheReasonCode(t *testing.T) {
 		{"unregistered service", hypotheekPeer, func(f url.Values) { f.Set("service", "andere-dienst") }, nil, 400, "invalid_request", consent.ReasonInitiationMismatch},
 		{"other purpose", hypotheekPeer, func(f url.Values) { f.Set("purpose", "Iets anders") }, nil, 400, "invalid_request", consent.ReasonInitiationMismatch},
 		{"unknown data set", hypotheekPeer, func(f url.Values) { f.Set("scope", "bd:ib:2025 bd:ib:1999") }, nil, 400, "invalid_scope", consent.ReasonUnknownScope},
+		{"data set not registered for the service", hypotheekPeer, func(f url.Values) { f.Set("scope", "lvg:vbo:eigendom") }, nil, 400, "invalid_scope", consent.ReasonScopeNotRegistered},
+		{"one of several data sets not registered", hypotheekPeer, func(f url.Values) { f.Set("scope", "bd:ib:2025 lvg:vbo:eigendom") }, nil, 400, "invalid_scope", consent.ReasonScopeNotRegistered},
+		{"unknown and unregistered data sets", hypotheekPeer, func(f url.Values) { f.Set("scope", "lvg:vbo:eigendom bd:ib:1999") }, nil, 400, "invalid_scope", consent.ReasonUnknownScope},
+		{"unregistered data set and return URL", hypotheekPeer, func(f url.Values) {
+			f.Set("scope", "lvg:vbo:eigendom")
+			f.Set("redirect_uri", returnURL+"?x=1")
+		}, nil, 400, "invalid_scope", consent.ReasonScopeNotRegistered},
 		{"unregistered return URL", hypotheekPeer, func(f url.Values) { f.Set("redirect_uri", returnURL+"?x=1") }, nil, 400, "invalid_request", consent.ReasonReturnURLNotRegistered},
 		{"register unavailable", hypotheekPeer, func(url.Values) {}, fakeRegistrations{err: errors.New("connection refused")}, 503, "temporarily_unavailable", consent.ReasonAdmissionRegisterUnavailable},
 	}
@@ -247,7 +254,7 @@ func TestPARRefusesAnOversizedBody(t *testing.T) {
 func TestPARWithoutARequestStoreIsAServerError(t *testing.T) {
 	portal := &consent.Portal{
 		Registrations: fakeRegistrations{},
-		KnownScopes:   []string{"bd:ib:2025", "bd:ib:2024"},
+		KnownScopes:   []string{"bd:ib:2025", "bd:ib:2024", "lvg:vbo:eigendom"},
 	}
 	server := httptest.NewServer(NewMux(portal))
 	t.Cleanup(server.Close)
