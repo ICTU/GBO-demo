@@ -99,9 +99,9 @@ at the provider and profile that handed it out.
 - The batch, validity and refresh settings can be changed at runtime through
   `/demo/settings` on the internal port (`internal/democontrol`), so the
   developer portal can show what a wallet does with them. The changes live in
-  memory; a restart brings back the configured settings. The core only knows
-  the `issuance.Settings` port; a real deployment uses the configured settings
-  and leaves `democontrol` out.
+  memory; a restart brings back the configured settings. The core only knows the
+  `issuance.Settings` port; a real deployment uses the configured settings and
+  leaves `democontrol` out.
 - A validity in minutes is a demo setting for scenario runs: its start is
   rounded to the minute, so the copies of a batch are set apart from those
   issued in other minutes. A real deployment keeps to days or 24 hours.
@@ -155,14 +155,14 @@ Internal port (`ISSUER_INTERNAL_ADDR`, default `:8081`):
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /offers`                                                                     | `{profile, credential_configuration_ids, subject, parameters, reference?}` → `201 {credential_offer, links}`. The issuer fetches the data from the bronpoort now; `404 no_data`, `503 source_unavailable` or `502 bad_source_data` when that fails, and nothing is stored. `reference` is the caller's own reference for revocation; without one the credentials are valid for 24 hours. The provider follows from the configurations: an offer with configurations of two providers is a `400 mixed_providers` |
 | `POST /revocations`                                                                | `{reference}` revokes every credential issued for offers with that reference → `200 {revoked}`, and from then on nothing more is issued for it: an offer not yet redeemed gets `invalid_grant`, a token not yet used and a deferred transaction still waiting for the source get `credential_request_denied`. `{provider, list, index}` revokes one entry → 204. Anything else is a 400: a revocation cannot be undone, so nothing is guessed                                                                   |
-| `GET /demo/settings` | demo: the settings in force, `{providers: [{name, batch_size, overridden}], configurations: [{id, provider, name, reuse_policy, batch_size, overridden, validity: {kind, days?, minutes?}, validity_overridden, refresh: {enabled, lifetime_seconds?}, refresh_overridden}], clock: {offset_seconds}}`; `batch_size` of a configuration is the one an EUDI wallet is held to |
+| `GET /demo/settings`                                                               | demo: the settings in force, `{providers: [{name, batch_size, overridden}], configurations: [{id, provider, name, reuse_policy, batch_size, overridden, validity: {kind, days?, minutes?}, validity_overridden, refresh: {enabled, lifetime_seconds?}, refresh_overridden}], clock: {offset_seconds}}`; `batch_size` of a configuration is the one an EUDI wallet is held to                                                                                                                                    |
 | `PUT /demo/settings/providers/{v}`                                                 | demo: `{batch_size}` (1 or more, and not below a reuse policy of its configurations; 1 publishes no `batch_credential_issuance`) → `200` with the settings in force; `400 invalid_setting` with the reason, `404 unknown_provider`                                                                                                                                                                                                                                                                              |
 | `PUT /demo/settings/configurations/{id}`                                           | demo: `{reuse_policy: {method: "once_only", batch_size, reissue_trigger_unused}}`; the issuer checks it (batch size 2 or more and not above the provider's, trigger 0 or more and below the batch size) → `200`, `400 invalid_setting`, `404 unknown_configuration`                                                                                                                                                                                                                                             |
 | `DELETE /demo/settings/providers/{v}`, `DELETE /demo/settings/configurations/{id}` | demo: back to the configured setting → `200`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `PUT /demo/settings/configurations/{id}/validity` | demo: `{kind: "days", days}` (1 to 3650, with a status reference), `{kind: "short"}` (24 hours, without) or `{kind: "minutes", minutes}` (1 to 1439, without) → `200`, `400 invalid_setting`, `404 unknown_configuration` |
-| `PUT /demo/settings/configurations/{id}/refresh` | demo: `{enabled: true, lifetime_seconds}` (whole seconds, a minute to 90 days) or `{enabled: false}` → `200`, `400 invalid_setting`, `404 unknown_configuration` |
-| `DELETE /demo/settings/configurations/{id}/validity`, `.../refresh` | demo: back to the configured `valid_days` or refresh → `200` |
-| `PUT /demo/clock`, `DELETE /demo/clock` | demo: `{offset_seconds}` moves the test clock ahead (0 to 10 years, not below the current offset; `400 invalid_setting` otherwise); `DELETE` resets it to the real time → `200` with the settings in force |
+| `PUT /demo/settings/configurations/{id}/validity`                                  | demo: `{kind: "days", days}` (1 to 3650, with a status reference), `{kind: "short"}` (24 hours, without) or `{kind: "minutes", minutes}` (1 to 1439, without) → `200`, `400 invalid_setting`, `404 unknown_configuration`                                                                                                                                                                                                                                                                                       |
+| `PUT /demo/settings/configurations/{id}/refresh`                                   | demo: `{enabled: true, lifetime_seconds}` (whole seconds, a minute to 90 days) or `{enabled: false}` → `200`, `400 invalid_setting`, `404 unknown_configuration`                                                                                                                                                                                                                                                                                                                                                |
+| `DELETE /demo/settings/configurations/{id}/validity`, `.../refresh`                | demo: back to the configured `valid_days` or refresh → `200`                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `PUT /demo/clock`, `DELETE /demo/clock`                                            | demo: `{offset_seconds}` moves the test clock ahead (0 to 10 years, not below the current offset; `400 invalid_setting` otherwise); `DELETE` resets it to the real time → `200` with the settings in force                                                                                                                                                                                                                                                                                                      |
 | `GET /demo/events`                                                                 | demo: the timeline, `{events: [...]}`, the events of the last 50 minutes, oldest first, at most 1000; `503 events_unavailable` when its store fails                                                                                                                                                                                                                                                                                                                                                             |
 | `GET /healthz`                                                                     | health                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -502,29 +502,29 @@ issuer does not check its own certificates.
   hours or minutes. One valid for 24 hours or minutes carries no status
   reference: nobody needs to revoke it (ARF VCR_01b). A session keeps the
   validity in force when it was made; a re-issuance with a refresh token gets
-  the validity in force at the refresh, counted from then, not that of the
-  first issuance.
-- Refresh is on for every credential configuration with the configured
-  lifetime, unless the demo sets another per type. A session holds one refresh
-  token for all its configurations, so the strictest holds: a refresh token
-  only when each has refresh on, with the shortest lifetime. A refresh token
-  keeps the lifetime it was issued with; it is not rotated. After it expired
-  the issuer keeps it a day, without claims, so a wallet that still uses it is
-  refused in the timeline of its session.
+  the validity in force at the refresh, counted from then, not that of the first
+  issuance.
+- Refresh is on for every credential configuration with the configured lifetime,
+  unless the demo sets another per type. A session holds one refresh token for
+  all its configurations, so the strictest holds: a refresh token only when each
+  has refresh on, with the shortest lifetime. A refresh token keeps the lifetime
+  it was issued with; it is not rotated. After it expired the issuer keeps it a
+  day, without claims, so a wallet that still uses it is refused in the timeline
+  of its session.
 - A credential with a revocation reference and a validity in days has `nbf` at
   the start of the day (UTC) the offer was made and `exp` at `nbf` plus the
-  days. One without a
-  reference cannot be revoked by anyone, so it is short-lived (ARF VCR_01b):
-  `nbf` is the start of the hour (UTC) and `exp` is `nbf` plus 24 hours. That
-  holds for login, disclosure-based issuance and offers without `reference`; a
-  deferred credential counts from when it is issued. This is a deliberate
-  trade-off: the copies of a batch share an `nbf` and `exp` on the hour, so a
-  Verifier shown two copies can link them within the set of credentials issued
-  that hour, where a day-rounded credential hides among a whole day (RFC 9901
-  section 10.1). The interop tests check batch unlinkability on offers with a
-  reference. Both are fixed when the offer is made, so the NL preview equals the
-  issued credential. `iat` is the start of the day of issuance, so the copies of
-  a batch cannot be linked by it (RFC 9901 section 10.1).
+  days. One without a reference cannot be revoked by anyone, so it is
+  short-lived (ARF VCR_01b): `nbf` is the start of the hour (UTC) and `exp` is
+  `nbf` plus 24 hours. That holds for login, disclosure-based issuance and
+  offers without `reference`; a deferred credential counts from when it is
+  issued. This is a deliberate trade-off: the copies of a batch share an `nbf`
+  and `exp` on the hour, so a Verifier shown two copies can link them within the
+  set of credentials issued that hour, where a day-rounded credential hides
+  among a whole day (RFC 9901 section 10.1). The interop tests check batch
+  unlinkability on offers with a reference. Both are fixed when the offer is
+  made, so the NL preview equals the issued credential. `iat` is the start of
+  the day of issuance, so the copies of a batch cannot be linked by it (RFC 9901
+  section 10.1).
 - All proofs of one request must carry the same `c_nonce`, which is used up by
   the request. A proof without `c_nonce` is `invalid_proof`; an unknown or used
   one is `invalid_nonce`.
