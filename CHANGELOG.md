@@ -10,6 +10,27 @@ and this project adheres to
 
 ### Added
 
+- **Why a consent was used, in MijnOverheid** (#790). Each use of a consent has
+  a "Details" section: what the citizen gave consent for, and per source
+  organisation the processing activity of the delivery, with its purpose, legal
+  ground, whose data and which data. The consent register's
+  `GET /consents/{id}/uses` returns the activities per use, described from the
+  register of processing activities; a use whose activity is not in the register
+  is still listed, with the notice `activity_unavailable`. Panel 3.7 of the
+  developer portal shows the same activities with every field.
+
+- **One central register of processing activities** (#790).
+  `registers/verwerkingsactiviteiten.json` is one read-only file with every
+  activity of the demo under one fictitious base address,
+  `https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten`; an
+  activity's URI is the base plus `/{activiteitcode}/{versie}`. Each activity
+  names its `verantwoordelijke` and has a `grondslag` with a `soort`, one of the
+  six grounds of AVG article 6(1), and a `toelichting`. The `soort` is a demo
+  fill-in and has not been legally assessed. The logbooks, the consent register
+  (`CONSENT_ACTIVITY_REGISTER_PATH`) and the developer portal backend
+  (`LDV_ACTIVITY_REGISTER_PATH`) read the file once at start; there is no
+  service, fetch or cache.
+
 - **Market stall permit in the reference QTSP** (#797). "Standplaatsvergunning"
   is no longer coming soon: the citizen uploads the permit, the QTSP fills in
   permit number, holder and valid-until, editable, and has them verified at the
@@ -744,6 +765,17 @@ and this project adheres to
 
 ### Changed
 
+- **Logbooks take their activities from the central register** (#790). A logbook
+  keeps only the activities of its own organisation, named in
+  `REGISTER_VERANTWOORDELIJKE`, and refuses a file with unknown fields or data
+  after the document. `REGISTER_PATH` defaults to
+  `/config/verwerkingsactiviteiten.json`; the files per organisation,
+  `services/ldv-logboek/config/verwerkingsactiviteiten-*.json`, are gone.
+  `LDV_LOGBOOK_ID` is now required. Every activity URI moved under the central
+  base address, so each variable that holds one changes with it. A deployment
+  outside compose has to make these changes at the upgrade, or its logbooks
+  stop; the PR lists them under Risk and rollback.
+
 - **The offer list leaves out only a source past its grace** (#606).
   `/eudi-offers.json` used to answer 503 for every source once one source's
   metadata passed its grace. It now leaves out the offers of that source and
@@ -1455,6 +1487,14 @@ and this project adheres to
 
 ### Fixed
 
+- **MijnOverheid: "Toestemmingen" leads back to the overview again.** On a
+  consent's detail page the breadcrumb link and the sidebar item did nothing:
+  the layout cancelled every click on them. Both now navigate to
+  `/mijnoverheid/toestemmingen` within the app, and so does "← Terug naar
+  overzicht" (it reloaded the whole page). Only the consent-management pages
+  enable the sidebar link; the consent-request flow, and its error page above
+  all, still offer no way out to the overview. The other sidebar items stay
+  inert, since the demo has no pages behind them.
 - **An expired or revoked consent can no longer be revoked** (#600). The detail
   page only offered "Toestemming intrekken" for an active consent, but a revoke
   request sent directly set an expired consent to `REVOKED` and the register

@@ -379,6 +379,47 @@ a:focus-visible, button:focus-visible, input:focus-visible {
 .usage-body { color: var(--ink-900); flex: 1; min-width: 0; }
 .usage-afnemer, .usage-source { font-weight: 700; }
 .usage-notice { margin-bottom: 10px; }
+.usage-purpose { color: var(--ink-900); margin-top: 2px; }
+.usage-reason-notice { color: var(--warn-ink); margin-top: 4px; }
+.usage-why-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; }
+.usage-why {
+  margin-top: 10px;
+  padding: 12px 16px;
+  background: #F3F7FA;
+  border-left: 3px solid var(--lint);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.usage-org-name {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-900);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.usage-org-role { font-weight: 400; font-size: 13px; color: var(--mute); }
+.usage-activities { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.usage-activity { padding-left: 12px; border-left: 1px solid var(--rule); }
+.usage-activity-toggle { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 700; text-align: left; }
+.usage-activity-fields {
+  display: grid;
+  grid-template-columns: minmax(7.5em, max-content) 1fr;
+  gap: 2px 14px;
+  margin: 6px 0 0;
+}
+.usage-activity-fields dt { color: var(--mute); }
+.usage-activity-fields dd { margin: 0; color: var(--ink-900); }
+.usage-activity-fields dd ul { margin: 0; padding-left: 18px; }
+.usage-grondslag-soort { font-weight: 600; }
+.usage-grondslag-toelichting { color: var(--mute); }
+.usage-consent-purpose { margin: 0; padding-left: 12px; border-left: 1px solid var(--rule); }
+@media (max-width: 560px) {
+  .usage-activity-fields { grid-template-columns: 1fr; }
+  .usage-activity-fields dd { margin-bottom: 4px; }
+}
 
 .detail-actions {
   margin-top: 20px;

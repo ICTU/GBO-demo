@@ -23,16 +23,16 @@ import (
 // service is not a generic image, and its processings are the operations its
 // own API offers.
 const (
-	consentGrantActivity  = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-verlenen/v1"
-	consentRevokeActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-intrekken/v1"
-	consentStatusActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-status/v1"
-	consentListActivity   = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-inzage/v1"
+	consentGrantActivity  = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-verlenen/v1"
+	consentRevokeActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-intrekken/v1"
+	consentStatusActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-status/v1"
+	consentListActivity   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-inzage/v1"
 	// Reading the logbooks of the sources to show a consent's uses (#687):
 	// an activity of its own, apart from viewing the consent.
-	consentUsageReadActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1"
+	consentUsageReadActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1"
 	// Signing a new proof for a running consent on a refresh (#647), for the
 	// client peer that refreshed, over values the portal had made for it.
-	consentProofRefreshActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemmingsbewijs-vernieuwen/v1"
+	consentProofRefreshActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemmingsbewijs-vernieuwen/v1"
 
 	// The portal-scoped subject reference. The register holds nothing else:
 	// no BSN, and deliberately no encrypted value either — those travel only

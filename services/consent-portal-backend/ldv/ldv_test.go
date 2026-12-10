@@ -11,7 +11,7 @@ import (
 	"gbo-demo/consent-portal-backend/consent"
 )
 
-const activity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-bsn-pseudonimisering/v1"
+const activity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-pseudonimisering/v1"
 
 func record(t *testing.T, processing consent.Processing) map[string]any {
 	t.Helper()

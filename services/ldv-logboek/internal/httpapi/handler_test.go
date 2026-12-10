@@ -23,7 +23,7 @@ const (
 
 func newTestHandler(t *testing.T) (*Handler, *sqlite.Repository) {
 	t.Helper()
-	register, err := ldv.LoadRegister("../../config/verwerkingsactiviteiten-bd.json")
+	register, err := ldv.LoadRegister("../../../../registers/verwerkingsactiviteiten.json", "Belastingdienst")
 	if err != nil {
 		t.Fatalf("load register: %v", err)
 	}
@@ -52,7 +52,7 @@ func validBody() map[string]any {
 		"end_time":   start.Add(time.Millisecond).UnixMilli(),
 		"resource":   map[string]any{"attributes": map[string]any{"service.name": "bron-sidecar"}},
 		"attributes": map[string]any{
-			ldv.AttrProcessingActivityID: "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
+			ldv.AttrProcessingActivityID: "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
 			ldv.AttrDataSubjectID:        "LP-abc123",
 			ldv.AttrDataSubjectIDType:    "logboek-pseudoniem",
 		},
@@ -142,7 +142,7 @@ func TestWriteRecordRejectsAnUnlawfulRecordWith422(t *testing.T) {
 	handler, _ := newTestHandler(t)
 
 	body := validBody()
-	body["attributes"].(map[string]any)[ldv.AttrProcessingActivityID] = "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-1999/v1"
+	body["attributes"].(map[string]any)[ldv.AttrProcessingActivityID] = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-1999/v1"
 	response := post(t, handler, writeToken, body)
 	if response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422", response.Code)
@@ -321,7 +321,7 @@ func TestReadExtensionSelectors(t *testing.T) {
 		// at the top level of the request body — not under an `attributes`
 		// wrapper, which is where a *response* puts it.
 		"by activity, as the schema defines it": map[string]any{"dpl": map[string]any{"core": map[string]any{
-			"processingActivityId": "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
+			"processingActivityId": "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
 		}}},
 		"by subject, as the schema defines it": map[string]any{"dpl": map[string]any{"core": map[string]any{
 			"dataSubjectId": "LP-abc123", "dataSubjectIdType": "logboek-pseudoniem",
@@ -329,7 +329,7 @@ func TestReadExtensionSelectors(t *testing.T) {
 		// Tolerated: a caller holding a record's own attributes should not
 		// have to reshape them to ask about it.
 		"by activity, flat attributes": map[string]any{"attributes": map[string]any{
-			ldv.AttrProcessingActivityID: "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
+			ldv.AttrProcessingActivityID: "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
 		}},
 		"by subject, flat attributes": map[string]any{"attributes": map[string]any{
 			ldv.AttrDataSubjectID: "LP-abc123", ldv.AttrDataSubjectIDType: "logboek-pseudoniem",
@@ -395,7 +395,7 @@ func TestReadExtensionRequiresItsOwnToken(t *testing.T) {
 // equal — so a logbook started without LDV_READ_TOKEN served every record to
 // anyone, while logging that it would refuse every request.
 func TestAnUnconfiguredTokenAuthorizesNobody(t *testing.T) {
-	register, err := ldv.LoadRegister("../../config/verwerkingsactiviteiten-bd.json")
+	register, err := ldv.LoadRegister("../../../../registers/verwerkingsactiviteiten.json", "Belastingdienst")
 	if err != nil {
 		t.Fatalf("load register: %v", err)
 	}

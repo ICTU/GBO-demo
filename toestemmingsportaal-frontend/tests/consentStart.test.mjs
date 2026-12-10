@@ -176,6 +176,14 @@ test('the error page has no link, no button and no redirect', async () => {
   assert.match(source, /breadcrumb=\{\[\{ label: 'Home' \}\]\}/)
 })
 
+test('the consent-request flow offers no sidebar link to the overview', async () => {
+  const layout = await read('components/MijnOverheidLayout.tsx')
+  assert.match(layout, /sidebarLinks = false/)
+  for (const page of ['ToestemmingStart', 'ToestemmingConsent', 'ToestemmingBevestiging', 'ToestemmingFout']) {
+    assert.doesNotMatch(await read(`pages/${page}.tsx`), /sidebarLinks/, page)
+  }
+})
+
 test('resolve and decision call the backend with the request_uri as one path segment', async (t) => {
   const calls = []
   const answers = [

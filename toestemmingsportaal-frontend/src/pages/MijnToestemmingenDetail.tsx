@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import MijnOverheidLayout from '../components/MijnOverheidLayout'
 import StatusChip from '../components/consent-detail/StatusChip'
 import DetailGrid from '../components/consent-detail/DetailGrid'
@@ -80,6 +80,7 @@ export default function MijnToestemmingenDetail() {
   return (
     <MijnOverheidLayout
       activeNav="toestemmingen"
+      sidebarLinks
       breadcrumb={[
         { label: 'Home', href: '#' },
         { label: 'Toestemmingen', href: '/mijnoverheid/toestemmingen' },
@@ -97,9 +98,9 @@ export default function MijnToestemmingenDetail() {
         <div className="content-card">
           <h1 className="page-title">Toestemming niet gevonden</h1>
           <p>Deze toestemming bestaat niet of hoort niet bij uw account.</p>
-          <a className="btn-link-inline" href="/mijnoverheid/toestemmingen">
+          <Link className="btn-link-inline" to="/mijnoverheid/toestemmingen">
             ← Terug naar overzicht
-          </a>
+          </Link>
         </div>
       )}
       {consent && (
@@ -128,7 +129,11 @@ export default function MijnToestemmingenDetail() {
           {token && (
             <div className="content-card">
               <h2 className="content-card-h2">Gebruik</h2>
-              <UsageSection token={token} consentId={consent.consent_id} />
+              <UsageSection
+                token={token}
+                consentId={consent.consent_id}
+                purpose={deriveDoel(consent.use_case)}
+              />
             </div>
           )}
 
@@ -152,9 +157,9 @@ export default function MijnToestemmingenDetail() {
                 Toestemming intrekken
               </button>
             )}
-            <a className="btn-link-inline" href="/mijnoverheid/toestemmingen">
+            <Link className="btn-link-inline" to="/mijnoverheid/toestemmingen">
               ← Terug naar overzicht
-            </a>
+            </Link>
           </div>
 
           {modalOpen && (
