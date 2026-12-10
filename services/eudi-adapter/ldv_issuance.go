@@ -18,10 +18,10 @@ import (
 // Constants rather than configuration: this service is not a generic image,
 // and its processings are the two steps of an issuance it actually performs.
 const (
-	pidExtractionActivity    = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1"
-	subjectReceiptActivity   = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-bsn-ontvangst-aanvrager/v1"
-	loginSubjectActivity     = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-bsn-uit-inloggen/v1"
-	attestationBuildActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-attestatie-samenstellen/v1"
+	pidExtractionActivity    = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1"
+	subjectReceiptActivity   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-ontvangst-aanvrager/v1"
+	loginSubjectActivity     = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-uit-inloggen/v1"
+	attestationBuildActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-attestatie-samenstellen/v1"
 )
 
 // issuanceLogbook is the adapter's view of GBO's logbook: the shared client,

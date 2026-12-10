@@ -19,15 +19,22 @@ what to log, through [`../ldv-client`](../ldv-client/AGENTS.md).
 - `API_LISTEN_HOST` binds the own API (write and read, `PORT`). A delivery
   logbook names its alias on its organisation's source network, because it
   shares its Inway's network with other organisations.
-- A register belongs to a Verantwoordelijke, not to a logbook: the delivery
-  logbooks (`logboek-levering-*`) load their source's whole register, so they
-  accept any of its activities, not only the delivery activity.
+- The register is one file for the whole chain,
+  [`registers/verwerkingsactiviteiten.json`](../../registers/verwerkingsactiviteiten.json),
+  also read by `consent-register` and `dev-portal-backend` (mounted read-only at
+  `/registers`). A format change touches all three readers.
+- A logbook accepts the activities of its Verantwoordelijke
+  (`REGISTER_VERANTWOORDELIJKE`), not of its own system: the delivery logbooks
+  (`logboek-levering-*`) accept any of their source's activities, not only the
+  delivery activity.
 
 ## Patterns
 
-New instance: register file in `config/`, compose service with its own volume
-and `LDV_LOGBOOK_ID`, an `LDV_LOGBOOKS` entry. New activity: register entry,
-then its URI in the producer's environment.
+New instance: the organisation's activities in the register, compose service
+with `REGISTER_PATH`, `REGISTER_VERANTWOORDELIJKE`, the read-only `registers/`
+mount, its own volume and `LDV_LOGBOOK_ID` (required), an `LDV_LOGBOOKS` entry.
+New activity: register entry with its `verantwoordelijke`, then its URI in the
+producer's environment.
 
 ## Pitfalls
 

@@ -53,6 +53,36 @@ export async function revokeConsent(token: string, consentId: string): Promise<v
 /** The reason the portal gives for a consent that is already revoked or expired. */
 export const CONSENT_NOT_REVOCABLE = 'CONSENT_NOT_REVOCABLE'
 
+// The verwerkingsactiviteit under which the source delivered, as the
+// register of its Verantwoordelijke describes it. Everything after `version`
+// is empty when the register could not describe it; the use then carries the
+// notice activity_unavailable.
+export type UseActivity = {
+  // bron: the source that delivered. The register reads no other logbook.
+  role: 'bron'
+  organisation: string
+  uri: string
+  id: string
+  version: string
+  name: string
+  verantwoordelijke: string
+  doel: string
+  // The toelichting of the lawful basis: the law and article it rests on.
+  grondslag: string
+  // The AVG article 6(1) ground: toestemming, overeenkomst,
+  // wettelijke_verplichting, vitaal_belang, algemeen_belang_of_openbaar_gezag
+  // or gerechtvaardigd_belang. Empty when not described.
+  grondslag_soort: string
+  categorieen_betrokkenen: string[]
+  categorieen_persoonsgegevens: string[]
+  ontvangers: string[]
+}
+
+// What could not be shown of why a consent was used. activity_unavailable:
+// the source's activity could not be described. The use itself is always
+// shown.
+export type UseNotice = 'activity_unavailable'
+
 // One moment a consent was used: a source delivered data under it to the
 // service provider it was given to.
 export type ConsentUse = {
@@ -61,6 +91,10 @@ export type ConsentUse = {
   // Ready to show: the register names the service provider and the source.
   service_provider: string
   source: string
+  // Why the source delivered. Why the service provider asked is the
+  // consent's own purpose (use_case), which the portal already has.
+  activities: UseActivity[]
+  notices: UseNotice[]
 }
 
 // What the citizen is told when the uses cannot all be shown. index_unavailable:

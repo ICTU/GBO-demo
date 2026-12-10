@@ -64,16 +64,18 @@ func (f *fakeRepository) Append(_ context.Context, stored Stored) error {
 func testRegister(t *testing.T) *Register {
 	t.Helper()
 	register := &Register{
-		Verantwoordelijke: "Belastingdienst",
-		BaseURI:           "https://logboek.belastingdienst.nl/verwerkingsactiviteiten",
-		Disclaimer:        "demo",
+		BaseURI:    "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten",
+		Disclaimer: "demo",
 		Activities: []Activity{
-			{ID: "bd-ib-2025", Version: "v1", Name: "Verstrekken IB 2025", Doel: "demo"},
-			{ID: "bd-ib-2024", Version: "v1", Name: "Verstrekken IB 2024", Doel: "demo"},
+			{Verantwoordelijke: "Belastingdienst", ID: "bd-ib-2025", Version: "v1", Name: "Verstrekken IB 2025", Doel: "demo", Grondslag: Grondslag{Soort: "toestemming"}},
+			{Verantwoordelijke: "Belastingdienst", ID: "bd-ib-2024", Version: "v1", Name: "Verstrekken IB 2024", Doel: "demo", Grondslag: Grondslag{Soort: "toestemming"}},
 		},
 	}
-	if err := register.index(); err != nil {
-		t.Fatalf("index test register: %v", err)
+	if err := register.check(); err != nil {
+		t.Fatalf("check test register: %v", err)
+	}
+	if err := register.selectOwn("Belastingdienst"); err != nil {
+		t.Fatalf("select test register: %v", err)
 	}
 	return register
 }
@@ -138,7 +140,7 @@ func TestWriteRejectsAnUnknownProcessingActivity(t *testing.T) {
 	logbook := newTestLogbook(t, repository)
 
 	record := validRecord()
-	record.Attributes[AttrProcessingActivityID] = "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-2019/v1"
+	record.Attributes[AttrProcessingActivityID] = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2019/v1"
 	if _, err := logbook.Write(context.Background(), record); !errors.Is(err, ErrInvalidRecord) {
 		t.Fatalf("expected ErrInvalidRecord, got %v", err)
 	}
@@ -263,7 +265,7 @@ func TestWriteRefusesAConflictingRecordUnderATakenIdentity(t *testing.T) {
 		"different status":  func(r *Record) { r.Status = StatusError },
 		"different subject": func(r *Record) { r.Attributes[AttrDataSubjectID] = "PI-someone-else" },
 		"different activity": func(r *Record) {
-			r.Attributes[AttrProcessingActivityID] = "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-2024/v1"
+			r.Attributes[AttrProcessingActivityID] = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2024/v1"
 		},
 		"different parent": func(r *Record) { r.ParentSpanID = "00f067aa0ba902b7" },
 		"different times":  func(r *Record) { r.StartTime = r.StartTime.Add(time.Second); r.EndTime = r.EndTime.Add(time.Second) },
