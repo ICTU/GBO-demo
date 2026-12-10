@@ -245,26 +245,27 @@ _data_fields := [df |
 ]
 
 # ── The integrator's mandate ────────────────────────────────────────────────
-# Every delegated call needs a mandate for the represented provider and the
-# rule that grants, whatever the rule says: it is about who may act for
-# whom, like the FSC delegation itself, so no rule can leave it out. The
-# admission register is read live (register.rego); a direct call has no
-# integrator to check, so it never asks the register.
+# Every delegated call needs a mandate for the represented provider, whatever
+# the rule says: it is about who may act for whom, like the FSC delegation
+# itself, so no rule can leave it out. The mandate names only the provider.
+# What the integrator may ask for follows from the consents given to that
+# provider, which the rules check. The admission register is read live
+# (register.rego); a direct call has no integrator to check, so it never asks
+# the register.
 
-_mandate_reasons(rid) := {"INTEGRATOR_REGISTER_UNAVAILABLE"} if {
+_mandate_reasons := {"INTEGRATOR_REGISTER_UNAVAILABLE"} if {
 	lib.delegated
 	register.participants == null
 } else := {"INTEGRATOR_NOT_REGISTERED"} if {
 	lib.delegated
-	not _mandated(rid)
+	not _mandated
 } else := set()
 
-_mandated(rid) if {
+_mandated if {
 	integrator := register.participants[lib.acting_party]
 	integrator.active == true
 	some mandate in object.get(integrator, "acts_for", [])
 	mandate.peer_id == lib.represented_party
-	rid in mandate.rules
 }
 
 # ── Per field: the first bound rule without reasons grants ─────────────────
@@ -277,7 +278,7 @@ _reasons[i][rid] := reasons if {
 	i := f.index
 	some rid in f.policy_ids
 	m := _rule_meta[rid]
-	reasons := (m.deny | object.get(m.deny_field, i, set())) | _mandate_reasons(rid)
+	reasons := (m.deny | object.get(m.deny_field, i, set())) | _mandate_reasons
 }
 
 _decide(f) := {"decision": false, "context": {"reason_admin": {"code": "NO_APPLICABLE_RULE", "evaluated": []}}} if {

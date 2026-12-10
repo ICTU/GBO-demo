@@ -155,7 +155,7 @@ with_integrator := object.union(participants, {integrator: {
 	"name": "Demo Integrator BV",
 	"active": true,
 	"allowed_source_peer_ids": [bd],
-	"acts_for": [{"peer_id": hv, "rules": ["DVT0001"]}],
+	"acts_for": [{"peer_id": hv}],
 }})
 
 delegated_for(peer_ids) := contract_input(sort(peer_ids), [3])
@@ -189,7 +189,7 @@ test_delegated_connection_by_unknown_integrator_denied if {
 
 # A mandate does not stand in for the provider's own admission.
 test_delegated_connection_for_suspended_provider_denied if {
-	for_suspended := object.union(with_integrator, {integrator: object.union(with_integrator[integrator], {"acts_for": [{"peer_id": suspended, "rules": ["DVT0001"]}]})})
+	for_suspended := object.union(with_integrator, {integrator: object.union(with_integrator[integrator], {"acts_for": [{"peer_id": suspended}]})})
 	deny_reason_with(delegated_for([bd, suspended, integrator]), for_suspended) == "PARTY_NOT_ACTIVE"
 }
 

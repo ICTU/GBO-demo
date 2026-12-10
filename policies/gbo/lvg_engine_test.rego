@@ -60,12 +60,27 @@ test_engine_denies_an_lvg_consent_on_bd_fields if {
 	fx.refused_for(result, "SCOPE_NOT_ALLOWED")
 }
 
-# The mandate holds for LVG0001 too, although the rule does not name it.
-test_engine_denies_a_delegated_ownership_check_without_mandate if {
-	req := object.union(_lvg_input("99999999900000001100"), {"subject": {"attributes": {"outway_delegator_peer_id": _lvg_ir}}})
-	result := gbo.response with input as req
+# The mandate holds for LVG0001 too, although the rule does not name it: an
+# integrator registered for the provider may ask what the provider's consent
+# covers, and one registered for another provider may not.
+_lvg_integrator := "99999999900000001100"
+
+_lvg_delegated := object.union(_lvg_input(_lvg_integrator), {"subject": {"attributes": {"outway_delegator_peer_id": _lvg_ir}}})
+
+test_engine_allows_a_delegated_ownership_check_for_the_registered_provider if {
+	result := gbo.response with input as _lvg_delegated
 		with data.gbo.consent.resolved as _lvg_consent
-		with data.gbo.register.participants as {"99999999900000001100": {"active": true, "acts_for": [{"peer_id": _lvg_ir, "rules": ["DVT0001"]}]}}
+		with data.gbo.register.participants as {_lvg_integrator: {"active": true, "acts_for": [{"peer_id": _lvg_ir}]}}
+	result.decision == true
+	every g in result.context.granted {
+		g.rule == "LVG0001"
+	}
+}
+
+test_engine_denies_a_delegated_ownership_check_without_mandate if {
+	result := gbo.response with input as _lvg_delegated
+		with data.gbo.consent.resolved as _lvg_consent
+		with data.gbo.register.participants as {_lvg_integrator: {"active": true, "acts_for": [{"peer_id": _lvg_hv}]}}
 	result.decision == false
 	fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
 }
