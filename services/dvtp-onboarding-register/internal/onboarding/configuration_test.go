@@ -3,6 +3,7 @@ package onboarding
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -72,7 +73,7 @@ const serviceProviderConfigurationJSON = `{
   "service_providers": [{
     "peer_id":"0000009950HYPBV00000",
     "return_locations":["${TEST_PROVIDER_URL}/return", "https://fixed.example/${TEST_PROVIDER_PATH}"],
-    "services":[{"service":"aangiftegegevens","purpose":"Hypotheek-aanvraag"}]
+    "services":[{"service":"aangiftegegevens","purpose":"Hypotheek-aanvraag","scopes":["bd:ib:2025"]}]
   }]
 }`
 
@@ -130,6 +131,51 @@ func TestLoadConfigurationExpandsOnlyReturnLocations(t *testing.T) {
 	}
 }
 
+func TestLoadConfigurationReadsTheDataSetsOfAService(t *testing.T) {
+	t.Setenv("TEST_PROVIDER_URL", "https://hypotheek.example")
+	t.Setenv("TEST_PROVIDER_PATH", "terug")
+	configuration, err := LoadConfiguration(writeConfiguration(t, serviceProviderConfigurationJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := configuration.ServiceProviders[0].Services[0].Scopes; len(got) != 1 || got[0] != "bd:ib:2025" {
+		t.Fatalf("scopes = %q", got)
+	}
+}
+
+// A mandate names only the provider. A configuration that still lists the
+// policy rules of an integration is refused, so that an operator notices
+// that the rules no longer limit anything.
+func TestLoadConfigurationRejectsRulesOnAnIntegration(t *testing.T) {
+	body := `{
+  "source_holders": [{"peer_id":"0000009958MINBZK0000","name":"MinBZK"}],
+  "integrations": [{
+    "integrator_peer_id":"0000009950INTEGR0000",
+    "service_provider_peer_id":"0000009950HYPBV00000",
+    "rules":["DVT0001"]
+  }]
+}`
+	_, err := LoadConfiguration(writeConfiguration(t, body))
+	if err == nil || !strings.Contains(err.Error(), `unknown field "rules"`) {
+		t.Fatalf("LoadConfiguration error = %v", err)
+	}
+}
+
+// A service registered before data sets were recorded loads, and is then
+// refused by the service: it may ask consent for nothing.
+func TestServiceWithoutDataSetsFailsStartup(t *testing.T) {
+	t.Setenv("TEST_PROVIDER_URL", "https://hypotheek.example")
+	t.Setenv("TEST_PROVIDER_PATH", "terug")
+	body := strings.Replace(serviceProviderConfigurationJSON, `,"scopes":["bd:ib:2025"]`, "", 1)
+	configuration, err := LoadConfiguration(writeConfiguration(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewService(newMemoryRepository(), configuration); err == nil || !strings.Contains(err.Error(), "at least one data set") {
+		t.Fatalf("NewService error = %v", err)
+	}
+}
+
 func loadAndValidate(t *testing.T, path string) Configuration {
 	t.Helper()
 	configuration, err := LoadConfiguration(path)
@@ -146,8 +192,18 @@ func TestDemoConfigurationLoads(t *testing.T) {
 	t.Setenv("DIENSTVERLENER_PUBLIC_URL", "http://localhost:9001")
 	t.Setenv("KEYPER_PUBLIC_URL", "http://localhost:9004")
 	configuration := loadAndValidate(t, filepath.Join("..", "..", "config", "demo.json"))
-	if len(configuration.ServiceProviders) == 0 {
-		t.Fatal("demo configuration registers no service providers")
+	got := map[string][]string{}
+	for _, provider := range configuration.ServiceProviders {
+		for _, service := range provider.Services {
+			got[provider.PeerID+" "+service.Service] = service.Scopes
+		}
+	}
+	want := map[string][]string{
+		"99999999900000000300 aangiftegegevens":    {"bd:ib:2025", "bd:ib:2024"},
+		"99999999900000001000 installatieregister": {"lvg:vbo:eigendom"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("registered data sets = %v, want %v", got, want)
 	}
 }
 

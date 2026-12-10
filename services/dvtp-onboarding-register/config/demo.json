@@ -71,20 +71,23 @@
   "integrations": [
     {
       "integrator_peer_id": "99999999900000001100",
-      "service_provider_peer_id": "99999999900000000300",
-      "rules": ["DVT0001"]
+      "service_provider_peer_id": "99999999900000000300"
     }
   ],
   "service_providers": [
     {
       "peer_id": "99999999900000000300",
       "return_locations": ["${DIENSTVERLENER_PUBLIC_URL}/return"],
-      "services": [{"service": "aangiftegegevens", "purpose": "Hypotheek-aanvraag"}]
+      "services": [
+        {"service": "aangiftegegevens", "purpose": "Hypotheek-aanvraag", "scopes": ["bd:ib:2025", "bd:ib:2024"]}
+      ]
     },
     {
       "peer_id": "99999999900000001000",
       "return_locations": ["${KEYPER_PUBLIC_URL}/verzoek/terug"],
-      "services": [{"service": "installatieregister", "purpose": "Goedkeuring installatiegegevens"}]
+      "services": [
+        {"service": "installatieregister", "purpose": "Goedkeuring installatiegegevens", "scopes": ["lvg:vbo:eigendom"]}
+      ]
     }
   ]
 }
