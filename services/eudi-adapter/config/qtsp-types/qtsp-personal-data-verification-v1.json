@@ -1,0 +1,196 @@
+{
+  "vct": "https://gbo.ictu.nl/credentials/qtsp-personal-data-verification/v1",
+  "name": "Persoonsgegevensverificatie",
+  "description": "Uitkomst van een controle van persoonsgegevens bij de bron.",
+  "display": [
+    {
+      "lang": "nl-NL",
+      "name": "Persoonsgegevensverificatie",
+      "description": "Uitkomst van een controle van persoonsgegevens bij de bron.",
+      "summary": "Gecontroleerd bij {{source_legal_name}}"
+    },
+    {
+      "lang": "en-US",
+      "name": "Personal data verification",
+      "description": "Outcome of a personal data check with the source.",
+      "summary": "Verified with {{source_legal_name}}"
+    }
+  ],
+  "claims": [
+    {
+      "path": ["personal_data"],
+      "display": [
+        {"lang": "nl-NL", "label": "Persoonsgegevens"},
+        {"lang": "en-US", "label": "Personal data"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["personal_data", "family_name"],
+      "display": [
+        {"lang": "nl-NL", "label": "Familienaam"},
+        {"lang": "en-US", "label": "Family name"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["personal_data", "given_name"],
+      "display": [
+        {"lang": "nl-NL", "label": "Voornamen"},
+        {"lang": "en-US", "label": "Given names"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["personal_data", "birth_date"],
+      "display": [
+        {"lang": "nl-NL", "label": "Geboortedatum"},
+        {"lang": "en-US", "label": "Date of birth"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["personal_data", "nationalities"],
+      "display": [
+        {"lang": "nl-NL", "label": "Nationaliteiten"},
+        {"lang": "en-US", "label": "Nationalities"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_outcomes"],
+      "display": [
+        {"lang": "nl-NL", "label": "Uitkomsten"},
+        {"lang": "en-US", "label": "Outcomes"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_outcomes", "family_name"],
+      "display": [
+        {"lang": "nl-NL", "label": "Uitkomst familienaam"},
+        {"lang": "en-US", "label": "Family name outcome"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_outcomes", "given_name"],
+      "display": [
+        {"lang": "nl-NL", "label": "Uitkomst voornamen"},
+        {"lang": "en-US", "label": "Given names outcome"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_outcomes", "birth_date"],
+      "display": [
+        {"lang": "nl-NL", "label": "Uitkomst geboortedatum"},
+        {"lang": "en-US", "label": "Date of birth outcome"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_outcomes", "nationalities"],
+      "display": [
+        {"lang": "nl-NL", "label": "Uitkomst nationaliteiten"},
+        {"lang": "en-US", "label": "Nationalities outcome"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["source_legal_name"],
+      "svg_id": "source_legal_name",
+      "display": [
+        {"lang": "nl-NL", "label": "Bron"},
+        {"lang": "en-US", "label": "Source"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_date"],
+      "display": [
+        {"lang": "nl-NL", "label": "Datum van verificatie"},
+        {"lang": "en-US", "label": "Verification date"}
+      ],
+      "sd": "always"
+    }
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Persoonsgegevensverificatie",
+    "type": "object",
+    "properties": {
+      "vct": {
+        "type": "string",
+        "const": "https://gbo.ictu.nl/credentials/qtsp-personal-data-verification/v1"
+      },
+      "vct#integrity": {
+        "type": "string",
+        "pattern": "^sha256-[A-Za-z0-9+/]+={0,2}$"
+      },
+      "personal_data": {
+        "type": "object",
+        "properties": {
+          "family_name": {"type": "string", "minLength": 1},
+          "given_name": {"type": "string", "minLength": 1},
+          "birth_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "nationalities": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "required": [
+          "family_name",
+          "given_name",
+          "birth_date",
+          "nationalities"
+        ],
+        "additionalProperties": false
+      },
+      "verification_outcomes": {
+        "type": "object",
+        "properties": {
+          "family_name": {
+            "type": "string",
+            "enum": ["Komt overeen", "Komt overeen met afwijking"]
+          },
+          "given_name": {
+            "type": "string",
+            "enum": ["Komt overeen", "Komt overeen met afwijking"]
+          },
+          "birth_date": {
+            "type": "string",
+            "enum": ["Komt overeen", "Komt overeen met afwijking"]
+          },
+          "nationalities": {
+            "type": "string",
+            "enum": ["Komt overeen", "Komt overeen met afwijking"]
+          }
+        },
+        "required": [
+          "family_name",
+          "given_name",
+          "birth_date",
+          "nationalities"
+        ],
+        "additionalProperties": false
+      },
+      "source_legal_name": {"type": "string", "minLength": 1},
+      "verification_date": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "vct",
+      "personal_data",
+      "verification_outcomes",
+      "source_legal_name",
+      "verification_date"
+    ]
+  }
+}

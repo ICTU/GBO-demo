@@ -1,0 +1,123 @@
+{
+  "vct": "https://gbo.ictu.nl/credentials/qtsp-market-stall-permit-verification/v1",
+  "name": "Standplaatsvergunningverificatie",
+  "description": "Uitkomst van een controle van een standplaatsvergunning bij de bron.",
+  "display": [
+    {
+      "lang": "nl-NL",
+      "name": "Standplaatsvergunningverificatie",
+      "description": "Uitkomst van een controle van een standplaatsvergunning bij de bron.",
+      "summary": "Gecontroleerd bij {{source_legal_name}}"
+    },
+    {
+      "lang": "en-US",
+      "name": "Market stall permit verification",
+      "description": "Outcome of a market stall permit check with the source.",
+      "summary": "Verified with {{source_legal_name}}"
+    }
+  ],
+  "claims": [
+    {
+      "path": ["market_stall_permit"],
+      "display": [
+        {"lang": "nl-NL", "label": "Standplaatsvergunning"},
+        {"lang": "en-US", "label": "Market stall permit"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["market_stall_permit", "permit_number"],
+      "display": [
+        {"lang": "nl-NL", "label": "Zaaknummer"},
+        {"lang": "en-US", "label": "Permit reference"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["market_stall_permit", "holder_name"],
+      "display": [
+        {"lang": "nl-NL", "label": "Vergunninghouder"},
+        {"lang": "en-US", "label": "Permit holder"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["market_stall_permit", "valid_until"],
+      "display": [
+        {"lang": "nl-NL", "label": "Geldig tot"},
+        {"lang": "en-US", "label": "Valid until"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_outcome"],
+      "display": [
+        {"lang": "nl-NL", "label": "Uitkomst"},
+        {"lang": "en-US", "label": "Outcome"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["source_legal_name"],
+      "svg_id": "source_legal_name",
+      "display": [
+        {"lang": "nl-NL", "label": "Bron"},
+        {"lang": "en-US", "label": "Source"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_date"],
+      "display": [
+        {"lang": "nl-NL", "label": "Datum van verificatie"},
+        {"lang": "en-US", "label": "Verification date"}
+      ],
+      "sd": "always"
+    }
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Standplaatsvergunningverificatie",
+    "type": "object",
+    "properties": {
+      "vct": {
+        "type": "string",
+        "const": "https://gbo.ictu.nl/credentials/qtsp-market-stall-permit-verification/v1"
+      },
+      "vct#integrity": {
+        "type": "string",
+        "pattern": "^sha256-[A-Za-z0-9+/]+={0,2}$"
+      },
+      "market_stall_permit": {
+        "type": "object",
+        "properties": {
+          "permit_number": {"type": "string", "minLength": 1},
+          "holder_name": {"type": "string", "minLength": 1},
+          "valid_until": {"type": "string", "minLength": 1}
+        },
+        "required": [
+          "permit_number",
+          "holder_name",
+          "valid_until"
+        ],
+        "additionalProperties": false
+      },
+      "verification_outcome": {
+        "type": "string",
+        "enum": ["Komt overeen", "Komt overeen met afwijking"]
+      },
+      "source_legal_name": {"type": "string", "minLength": 1},
+      "verification_date": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "vct",
+      "market_stall_permit",
+      "verification_outcome",
+      "source_legal_name",
+      "verification_date"
+    ]
+  }
+}

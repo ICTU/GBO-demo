@@ -22,8 +22,12 @@ the infrastructure. Static, no backend of its own; its one proxied path is
   that URL the page shows why there is no QR.
 - The offers come from the active source release (`eudi-adapter`'s
   `/eudi-offers.json`); an offer's `key` is a disclosure usecase of the issuance
-  server. In the image `15-configure-eudi-offers.sh` writes that location at
-  start from `EUDI_API_TARGET` (an origin, no path); unset, it answers `503`.
+  server. `walletOfferOrder` in `src/eudi.ts` sets the display order by source
+  and optional offer key. Offers in the same group and unlisted offers sort
+  alphabetically in Dutch, with numbers compared numerically. Source suffixes
+  are presentation-only. In the image `15-configure-eudi-offers.sh` writes that
+  location at start from `EUDI_API_TARGET` (an origin, no path); unset, it
+  answers `503`.
 - `/healthz` answers the Helm chart's default probe
   (`deploy/helm/gbo-app/values.yaml`).
 - The test BSNs in `TryItOut`'s Installatie Register hint must match

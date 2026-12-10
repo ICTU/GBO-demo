@@ -1,4 +1,5 @@
 import { ReactNode } from 'react'
+import { Link } from 'react-router'
 
 type NavKey =
   | 'home'
@@ -87,11 +88,15 @@ const I = {
   ),
 }
 
-const NAV_ITEMS: { key: NavKey; label: string; icon: ReactNode }[] = [
+// Only the Toestemmingen section exists in this demo; the other items are
+// decoration and stay inert. Even that item only links when a page opts in
+// with `sidebarLinks`: the consent-request flow (and above all its error
+// page) must not offer a way out to the overview.
+const NAV_ITEMS: { key: NavKey; label: string; icon: ReactNode; to?: string }[] = [
   { key: 'home', label: 'Home', icon: I.home },
   { key: 'berichtenbox', label: 'Berichtenbox', icon: I.mail },
   { key: 'lopende-zaken', label: 'Lopende zaken', icon: I.list },
-  { key: 'toestemmingen', label: 'Toestemmingen', icon: I.check },
+  { key: 'toestemmingen', label: 'Toestemmingen', icon: I.check, to: '/mijnoverheid/toestemmingen' },
   { key: 'identiteit', label: 'Identiteit', icon: I.user },
   { key: 'financien', label: 'Financiën', icon: I.money },
   { key: 'werk', label: 'Werk', icon: I.briefcase },
@@ -105,10 +110,17 @@ const NAV_ITEMS: { key: NavKey; label: string; icon: ReactNode }[] = [
 type Props = {
   activeNav: NavKey
   breadcrumb: { label: string; href?: string }[]
+  /** Let the sidebar's Toestemmingen item link to the overview. Off by default. */
+  sidebarLinks?: boolean
   children: ReactNode
 }
 
-export default function MijnOverheidLayout({ activeNav, breadcrumb, children }: Props) {
+export default function MijnOverheidLayout({
+  activeNav,
+  breadcrumb,
+  sidebarLinks = false,
+  children,
+}: Props) {
   return (
     <div className="mo-shell">
       <header className="mo-topbar">
@@ -121,24 +133,37 @@ export default function MijnOverheidLayout({ activeNav, breadcrumb, children }: 
       <div className="mo-container">
         <div className="mo-body">
           <nav className="mo-nav" aria-label="Hoofdnavigatie">
-            {NAV_ITEMS.map((item) => (
-              <a
-                key={item.key}
-                href="#"
-                className={`mo-nav-item${activeNav === item.key ? ' active' : ''}`}
-                onClick={(e) => e.preventDefault()}
-              >
-                <span className="mo-nav-icon" aria-hidden>{item.icon}</span>
-                <span>{item.label}</span>
-              </a>
-            ))}
+            {NAV_ITEMS.map((item) => {
+              const className = `mo-nav-item${activeNav === item.key ? ' active' : ''}`
+              const content = (
+                <>
+                  <span className="mo-nav-icon" aria-hidden>{item.icon}</span>
+                  <span>{item.label}</span>
+                </>
+              )
+              return sidebarLinks && item.to ? (
+                <Link key={item.key} to={item.to} className={className}>
+                  {content}
+                </Link>
+              ) : (
+                <a key={item.key} href="#" className={className} onClick={(e) => e.preventDefault()}>
+                  {content}
+                </a>
+              )
+            })}
           </nav>
           <main className="mo-content">
             <nav className="mo-breadcrumb" aria-label="Kruimelpad">
               {breadcrumb.map((b, i) => (
                 <span key={i}>
                   {i > 0 && <span className="sep">›</span>}
-                  {b.href ? <a href={b.href} onClick={(e) => e.preventDefault()}>{b.label}</a> : b.label}
+                  {b.href?.startsWith('/') ? (
+                    <Link to={b.href}>{b.label}</Link>
+                  ) : b.href ? (
+                    <a href={b.href} onClick={(e) => e.preventDefault()}>{b.label}</a>
+                  ) : (
+                    b.label
+                  )}
                 </span>
               ))}
             </nav>

@@ -15,30 +15,45 @@ import (
 	"gbo-demo/qtsp-reference/internal/seal"
 )
 
+const addressExample = `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`
+
 func TestResultOffersWalletIssuanceOnlyForSuccessfulEvidence(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	store := issuance.NewStore(func() time.Time { return now })
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 	h.now, h.issuance, h.issuanceLink = func() time.Time { return now }, store, "https://wallet.example/issue"
 	identity := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
-	requested := []qtsp.Attribute{{Identifier: DemoAttributes[0].Identifier}}
+	request := prepared{operation: "verify", vct: issuance.AddressVCT, attributes: []qtsp.Attribute{{Identifier: addressAttribute}}}
 
 	success := outcome{
 		Status: statusDone, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: true},
-		Results:  []row{{Identifier: DemoAttributes[0].Identifier, Label: "Familienaam", Result: "Match"}},
-		Evidence: []issuance.Evidence{{Name: "Familienaam", Outcome: "Match", Value: []byte(`{"family_name":"Jansen"}`)}},
+		Results:  []row{{Identifier: addressAttribute, Label: "Adres", Result: "Match"}},
+		Evidence: []issuance.Evidence{{Identifier: addressAttribute, Outcome: "Match", Value: []byte(addressExample)}},
 	}
-	if image, ref := h.offerIssuance(identity, requested, success); !strings.HasPrefix(string(image), "data:image/png;base64,") || ref != "" {
+	if image, ref := h.offerIssuance(identity, request, success); !strings.HasPrefix(string(image), "data:image/png;base64,") || ref != "" {
 		t.Fatalf("successful result image = %q ref %q, want PNG data URL and no offer without issuer", image, ref)
 	}
 
+	retrieve := success
+	retrieve.Operation = "retrieve"
+	noProduct := request
+	noProduct.vct = ""
+	for _, pair := range []struct {
+		request prepared
+		result  outcome
+	}{{request, retrieve}, {noProduct, success}} {
+		if image, ref := h.offerIssuance(identity, pair.request, pair.result); image != "" || ref != "" {
+			t.Error("retrieve or non-product result offered a wallet action")
+		}
+	}
+
 	for _, failed := range []outcome{
-		{Status: statusDone, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: true}, Results: []row{{Identifier: DemoAttributes[0].Identifier, Label: "Familienaam", Result: "NoMatch", Value: []byte(`"Jansen"`)}}},
-		{Status: statusDone, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: false}, Results: []row{{Identifier: DemoAttributes[0].Identifier, Label: "Familienaam", Result: "Match", Value: []byte(`"Jansen"`)}}},
-		{Status: statusFailed, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: true}, Results: []row{{Identifier: DemoAttributes[0].Identifier, Label: "Familienaam", Result: "Match", Value: []byte(`"Jansen"`)}}},
+		{Status: statusDone, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: true}, Results: []row{{Identifier: addressAttribute, Label: "Adres", Result: "NoMatch", Value: []byte(`"Jansen"`)}}},
+		{Status: statusDone, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: false}, Results: []row{{Identifier: addressAttribute, Label: "Adres", Result: "Match", Value: []byte(`"Jansen"`)}}},
+		{Status: statusFailed, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: true}, Results: []row{{Identifier: addressAttribute, Label: "Adres", Result: "Match", Value: []byte(`"Jansen"`)}}},
 		{Status: statusDone, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: true}},
 	} {
-		if image, ref := h.offerIssuance(identity, requested, failed); image != "" || ref != "" {
+		if image, ref := h.offerIssuance(identity, request, failed); image != "" || ref != "" {
 			t.Errorf("failed result image = %q ref %q, want empty", image, ref)
 		}
 	}
@@ -50,15 +65,15 @@ func TestAcceptedResultFlowsFromResultPageToIssuanceCallback(t *testing.T) {
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 	h.now, h.issuance, h.issuanceLink = func() time.Time { return now }, store, "https://wallet.example/issue"
 	identity := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
-	requested := []qtsp.Attribute{{Identifier: DemoAttributes[0].Identifier, Value: json.RawMessage(`{"family_name":"Jansen"}`)}}
-	prepared := prepared{operation: "verify", attributes: requested}
+	requested := []qtsp.Attribute{{Identifier: addressAttribute, Value: json.RawMessage(addressExample)}}
+	request := prepared{operation: "verify", attributes: requested, vct: issuance.AddressVCT}
 	response := qtsp.Response{
 		Status: http.StatusOK,
-		Body:   []byte(`{"attributeVerificationResults":[{"attributeIdentifier":"https://gbo.example/attributes/family_name/1","attributeVerificationResult":"http://uri.etsi.org/19478/VerificationResult/Match"}],"authenticSource":{"legalName":"RvIG"}}`),
+		Body:   []byte(`{"attributeVerificationResults":[{"attributeIdentifier":"https://gbo.example/attributes/address/1","attributeVerificationResult":"http://uri.etsi.org/19478/VerificationResult/Match"}],"authenticSource":{"legalName":"RvIG"}}`),
 		Seal:   &seal.Check{Signer: "test source"},
 	}
 
-	result := h.result(prepared, response)
+	result := h.result(request, response)
 	if len(result.Results) != 1 || len(result.Results[0].Value) != 0 || len(result.Evidence) != 1 {
 		t.Fatalf("result rows/evidence = %+v / %+v", result.Results, result.Evidence)
 	}
@@ -69,7 +84,7 @@ func TestAcceptedResultFlowsFromResultPageToIssuanceCallback(t *testing.T) {
 	if strings.Contains(string(apiJSON), `"value"`) {
 		t.Fatalf("verify API leaked QTSP evidence value: %s", apiJSON)
 	}
-	image, _ := h.offerIssuance(identity, requested, result)
+	image, _ := h.offerIssuance(identity, request, result)
 	if !strings.HasPrefix(string(image), "data:image/png;base64,") {
 		t.Fatalf("wallet image = %q", image)
 	}
@@ -85,7 +100,7 @@ func TestAcceptedResultFlowsFromResultPageToIssuanceCallback(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	issuancecallback.Handler(store, callbackToken).ServeHTTP(recorder, req)
 	var documents []issuance.Document
-	if recorder.Code != http.StatusOK || json.Unmarshal(recorder.Body.Bytes(), &documents) != nil || len(documents) != 1 {
+	if recorder.Code != http.StatusOK || json.Unmarshal(recorder.Body.Bytes(), &documents) != nil || len(documents) != 1 || documents[0].AttestationType != issuance.AddressVCT {
 		t.Fatalf("callback response = %d %s", recorder.Code, recorder.Body.String())
 	}
 }

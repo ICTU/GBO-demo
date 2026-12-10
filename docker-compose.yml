@@ -440,7 +440,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-bd
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-bd.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=Belastingdienst
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -453,6 +456,9 @@ services:
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-bd-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     networks:
       - backend
       - bd-source
@@ -474,7 +480,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-brp
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-brp.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=RvIG
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -483,6 +492,9 @@ services:
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-brp-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     networks:
       - backend
       - brp-source
@@ -509,7 +521,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-toestemming
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-toestemming.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=GBO
       # The URI of this logbook's read API — what a record's
       # dpl.read.nextLogbookId points at, and what the read response names
       # itself by.
@@ -518,6 +533,9 @@ services:
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-toestemming-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     networks:
       - backend
     healthcheck:
@@ -535,12 +553,18 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-eudi-adapter
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-eudi-adapter.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=GBO
       - LDV_LOGBOOK_ID=https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-eudi-adapter-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     networks:
       - backend
     healthcheck:
@@ -562,12 +586,18 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-afnemer
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-afnemer.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=Hypotheek-BV
       - LDV_LOGBOOK_ID=https://logboek.hypotheek-bv.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-afnemer-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     networks:
       - backend
     healthcheck:
@@ -588,12 +618,18 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-lvg
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-lvg.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=Landelijke Voorziening Gebouwen (LVG)
       - LDV_LOGBOOK_ID=https://logboek.lvg.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-lvg-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     networks:
       - backend
       - lvg-source
@@ -612,12 +648,18 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-ir
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-ir.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=Installatie Register
       - LDV_LOGBOOK_ID=https://logboek.installatieregister.test/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
     volumes:
       - logboek-ir-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     networks:
       - backend
     healthcheck:
@@ -644,7 +686,7 @@ services:
       - LDV_LOGBOOK_URL=http://logboek-bd:4016
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY:-local-demo-pseudonym-key}
-      - LDV_YEAR_ACTIVITY_TEMPLATE=https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-%d/v1
+      - LDV_YEAR_ACTIVITY_TEMPLATE=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-%d/v1
       # The FSC service gbo-metadata-bd: a listener that serves only the
       # source-metadata document, bound to this container's address on the
       # network it shares with bd-inway (#700). The source's own API (4000)
@@ -800,6 +842,14 @@ services:
       - CONSENT_USAGE_READ_SERVICES=99999999900000000200/ldv-lezen-bd=http://cr-outway:8080/ldv-lezen-bd;99999999900000000200/ldv-lezen-lvg=http://cr-outway:8080/ldv-lezen-lvg;99999999900000000400/ldv-lezen-brp=http://cr-outway:8080/ldv-lezen-brp
       - CONSENT_USAGE_SOURCES=99999999900000000200/ldv-lezen-bd=Belastingdienst;99999999900000000200/ldv-lezen-lvg=Landelijke Voorziening Gebouwen;99999999900000000400/ldv-lezen-brp=Basisregistratie Personen
       - CONSENT_USAGE_SERVICE_PROVIDERS=99999999900000000300=Hypotheek-BV;99999999900000001000=Installatie Register
+      # Why a consent was used: each use shows the verwerkingsactiviteit the
+      # source logged for the delivery, described by full URI from the
+      # register the logbooks validate against, read once at start. Unset,
+      # every use carries the notice activity_unavailable.
+      - CONSENT_ACTIVITY_REGISTER_PATH=/registers/verwerkingsactiviteiten.json
+    volumes:
+      # A directory, read-only: see the logbooks.
+      - ./registers:/registers:ro
     networks:
       backend:
       # cr-outway, for the data usage index and the delivery logbooks.
@@ -938,8 +988,8 @@ services:
       - LDV_LOGBOOK_URL=http://logboek-bd:4016
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY:-local-demo-pseudonym-key}
-      - LDV_DECRYPTION_ACTIVITY=https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-identiteit-ontsleuteling/v1
-      - LDV_FORWARD_ACTIVITY=https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1
+      - LDV_DECRYPTION_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-identiteit-ontsleuteling/v1
+      - LDV_FORWARD_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1
       # Deliveries under a consent (#687, #689): after a 200 on a request with
       # a consent token the sidecar registers the trace at the data usage
       # index through its peer's Outway, then writes a delivery record in a
@@ -949,7 +999,7 @@ services:
       - DATA_USAGE_INDEX_URL=http://bd-outway:8080/data-usage-index
       - DATA_USAGE_LOGBOOK_ID=99999999900000000200/ldv-lezen-bd
       - DELIVERY_LOGBOOK_URL=http://logboek-levering-bd.bd-source:4016
-      - DELIVERY_ACTIVITY=https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1
+      - DELIVERY_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1
     volumes:
       # The LDV spool must survive a restart; that is what makes a
       # record durable before it reaches the logbook.
@@ -1008,8 +1058,8 @@ services:
       - LDV_LOGBOOK_URL=http://logboek-brp:4016
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY_BRP:-local-demo-pseudonym-key-brp}
-      - LDV_DECRYPTION_ACTIVITY=https://logboek.rvig.nl/verwerkingsactiviteiten/brp-identiteit-ontsleuteling/v1
-      - LDV_FORWARD_ACTIVITY=https://logboek.rvig.nl/verwerkingsactiviteiten/brp-bronquery-doorgifte/v1
+      - LDV_DECRYPTION_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-identiteit-ontsleuteling/v1
+      - LDV_FORWARD_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-bronquery-doorgifte/v1
       # Deliveries under a consent (#687, #689): after a 200 on a request with
       # a consent token the sidecar registers the trace at the data usage
       # index through its peer's Outway, then writes a delivery record in a
@@ -1019,7 +1069,7 @@ services:
       - DATA_USAGE_INDEX_URL=http://brp-outway:8080/data-usage-index
       - DATA_USAGE_LOGBOOK_ID=99999999900000000400/ldv-lezen-brp
       - DELIVERY_LOGBOOK_URL=http://logboek-levering-brp.brp-source:4016
-      - DELIVERY_ACTIVITY=https://logboek.rvig.nl/verwerkingsactiviteiten/brp-levering-onder-toestemming/v1
+      - DELIVERY_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-levering-onder-toestemming/v1
     volumes:
       # The LDV spool must survive a restart; that is what makes a
       # record durable before it reaches the logbook.
@@ -1071,7 +1121,7 @@ services:
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY_LVG:-local-demo-pseudonym-key-lvg}
       # lvg:vbo:eigendom becomes .../lvg-vbo-eigendom/v1 in LVG's register.
-      - LDV_ACTIVITY_BASE=https://logboek.lvg.test/verwerkingsactiviteiten
+      - LDV_ACTIVITY_BASE=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten
     volumes:
       - ldv-outbox-lvg-graphql-server:/data
     # Not an FSC endpoint: lvg-sidecar reaches it on lvg-source, its only
@@ -1112,8 +1162,8 @@ services:
       - LDV_LOGBOOK_URL=http://logboek-lvg:4016
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY_LVG:-local-demo-pseudonym-key-lvg}
-      - LDV_DECRYPTION_ACTIVITY=https://logboek.lvg.test/verwerkingsactiviteiten/lvg-identiteit-ontsleuteling/v1
-      - LDV_FORWARD_ACTIVITY=https://logboek.lvg.test/verwerkingsactiviteiten/lvg-bronquery-doorgifte/v1
+      - LDV_DECRYPTION_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/lvg-identiteit-ontsleuteling/v1
+      - LDV_FORWARD_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/lvg-bronquery-doorgifte/v1
       # Deliveries under a consent (#687, #689): after a 200 on a request with
       # a consent token the sidecar registers the trace at the data usage
       # index through its peer's Outway, then writes a delivery record in a
@@ -1123,7 +1173,7 @@ services:
       - DATA_USAGE_INDEX_URL=http://bd-outway:8080/data-usage-index
       - DATA_USAGE_LOGBOOK_ID=99999999900000000200/ldv-lezen-lvg
       - DELIVERY_LOGBOOK_URL=http://logboek-levering-lvg.lvg-source:4016
-      - DELIVERY_ACTIVITY=https://logboek.lvg.test/verwerkingsactiviteiten/lvg-levering-onder-toestemming/v1
+      - DELIVERY_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/lvg-levering-onder-toestemming/v1
     volumes:
       - ldv-outbox-lvg-sidecar:/data
     # The sidecar acts on a consent token after the PDP's allow; a caller
@@ -1164,7 +1214,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-bd
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-bd.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=Belastingdienst
       - LDV_LOGBOOK_ID=https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -1174,6 +1227,9 @@ services:
       - API_LISTEN_HOST=logboek-levering-bd.bd-source
     volumes:
       - logboek-levering-bd-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     # bd-source: the sidecar writes (4016) and the developer portal reads.
     # bd-inway-services: the Inway reaches the read API (4018), which
     # binds only there (FSC_LISTEN_HOST, #700). Not on backend, where the
@@ -1202,7 +1258,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-brp
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-brp.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=RvIG
       - LDV_LOGBOOK_ID=https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -1212,6 +1271,9 @@ services:
       - API_LISTEN_HOST=logboek-levering-brp.brp-source
     volumes:
       - logboek-levering-brp-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     # brp-source: the sidecar writes (4016) and the developer portal reads.
     # brp-inway-services: the Inway reaches the read API (4018), which
     # binds only there (FSC_LISTEN_HOST, #700). Not on backend, where the
@@ -1241,7 +1303,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=logboek-levering-lvg
       - DATABASE_PATH=/data/logboek.db
-      - REGISTER_PATH=/config/verwerkingsactiviteiten-lvg.json
+      # The chain's one register of verwerkingsactiviteiten (registers/,
+      # read-only). The logbook accepts its own organisation's activities.
+      - REGISTER_PATH=/config/verwerkingsactiviteiten.json
+      - REGISTER_VERANTWOORDELIJKE=Landelijke Voorziening Gebouwen (LVG)
       - LDV_LOGBOOK_ID=https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
@@ -1251,6 +1316,9 @@ services:
       - API_LISTEN_HOST=logboek-levering-lvg.lvg-source
     volumes:
       - logboek-levering-lvg-data:/data
+      # A directory, not single files: a git checkout replaces files, which a
+      # single-file bind mount would not follow. Changes apply after a restart.
+      - ./registers:/config:ro
     # lvg-source: the sidecar writes (4016) and the developer portal reads.
     # bd-inway-services: the Inway reaches the read API (4018), which
     # binds only there (FSC_LISTEN_HOST, #700). Not on backend, where the
@@ -1716,7 +1784,6 @@ services:
       # Empty, the default: the static link above only.
       - QTSP_ISSUER_OFFERS_URL=${QTSP_ISSUER_OFFERS_URL:-}
       - QTSP_ISSUER_PROFILE=${QTSP_ISSUER_PROFILE:-wallet}
-      - QTSP_ISSUER_CONFIGURATION=${QTSP_ISSUER_CONFIGURATION:-qtsp-reference-attestation}
     volumes:
       - ${ONBOARDING_SECRETS_DIR:-./.local/secrets}/asi-qtsp:/qtsp:ro
       - ${ONBOARDING_SECRETS_DIR:-./.local/secrets}/development-ca:/anchors:ro
@@ -1901,6 +1968,9 @@ services:
       # address; "start" marks the logbooks of applications that start a
       # processing, where a reader begins.
       - LDV_LOGBOOKS=https://logboek.hypotheek-bv.test/data-processing-operations=Hypotheek-BV=http://logboek-afnemer:4016=start,https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations=GBO EUDI-adapter=http://logboek-eudi-adapter:4016=start,https://logboek.belastingdienst.nl/data-processing-operations=Belastingdienst=http://logboek-bd:4016,https://logboek.rvig.nl/data-processing-operations=RvIG=http://logboek-brp:4016,https://logboek.gbo.overheid.nl/toestemming/data-processing-operations=GBO toestemming=http://logboek-toestemming:4016,https://logboek.installatieregister.test/data-processing-operations=Installatie Register=http://logboek-ir:4016=start,https://logboek.lvg.test/data-processing-operations=LVG=http://logboek-lvg:4016,https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations=BD leveringen=http://logboek-levering-bd:4016=start,https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations=BRP leveringen=http://logboek-levering-brp:4016=start,https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations=LVG leveringen=http://logboek-levering-lvg:4016=start
+      # The register that describes the activity URIs in the chain view,
+      # read once at start; unset, the view shows URIs alone.
+      - LDV_ACTIVITY_REGISTER_PATH=/registers/verwerkingsactiviteiten.json
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - FSC_TXLOG_EDI_URL=https://edi-txlog-api:9443
       - FSC_TXLOG_EDI_CERT=/certs/edi/internal-cert.pem
@@ -1965,6 +2035,8 @@ services:
       # read with a SELECT-only role (postgres-ftv-init creates it).
       - ADL_DATABASE_URL=postgres://adl_reader:${FTV_ADL_READER_PASSWORD}@postgres-ftv:5432/ftv_adl?sslmode=disable
     volumes:
+      # The register for the chain view, read-only: see the logbooks.
+      - ./registers:/registers:ro
       - dev-portal-var:/var
       - ./services/graphql-server/mockdata:/citizens:ro
       # The persons test-pid-source maps to PIDs. A directory, not the file:
@@ -2174,7 +2246,7 @@ services:
       - --template=/app/issuance_server.toml.example
       - --adapter-base-url=${EUDI_BRI_URL:?set EUDI_BRI_URL before compose up}
       - --qtsp-attestation-url=https://qtsp-reference:4443/attestations
-      - --qtsp-type-metadata=/app/qtsp_attestation_metadata.json
+      - --qtsp-type-metadata-dir=/app/qtsp-types
       - --output=/runtime/issuance_server.toml
     environment:
       SOURCE_REGISTRY_DATABASE_URL: postgres://source_registry_reader:${SOURCE_REGISTRY_READER_PASSWORD}@postgres-eudi:5432/source_registry

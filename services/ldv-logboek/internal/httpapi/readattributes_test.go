@@ -13,7 +13,7 @@ import (
 // chose.
 func TestStoredAttributesRenderInTheExtensionsNestedShape(t *testing.T) {
 	rendered := toReadAttributes(map[string]any{
-		ldv.AttrProcessingActivityID:      "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-2025/v1",
+		ldv.AttrProcessingActivityID:      "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2025/v1",
 		ldv.AttrDataSubjectID:             "LP-abc123",
 		ldv.AttrDataSubjectIDType:         "logboek-pseudoniem",
 		ldv.AttrForeignOperationProcessor: "https://fsc.gbo.overheid.nl/peers/AAAABBBBCCCCDDDDEEEE",
@@ -70,7 +70,7 @@ func TestUnknownAttributesTravelUnchanged(t *testing.T) {
 func TestSelectorsAreReadFromEitherSpelling(t *testing.T) {
 	nested := map[string]any{
 		"dpl": map[string]any{"core": map[string]any{
-			"processingActivityId": "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-2025/v1",
+			"processingActivityId": "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2025/v1",
 			"dataSubjectId":        "LP-abc123",
 		}},
 	}

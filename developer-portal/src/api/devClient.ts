@@ -363,9 +363,29 @@ export type LdvLogbookResult = {
   from?: string
 }
 
+// One verwerkingsactiviteit as the register describes it.
+export type LdvActivity = {
+  uri: string
+  id: string
+  version: string
+  name: string
+  verantwoordelijke: string
+  doel: string
+  // The toelichting of the lawful basis.
+  grondslag: string
+  // The AVG article 6(1) ground, as the register names it.
+  grondslag_soort: string
+  categorieen_betrokkenen: string[]
+  categorieen_persoonsgegevens: string[]
+  ontvangers: string[]
+}
+
 export type LdvChainResponse = {
   trace_id: string
   logbooks: LdvLogbookResult[]
+  // Each activity the records name, by full URI. A URI the register does
+  // not describe is absent; the panel then shows the URI alone.
+  activities?: Record<string, LdvActivity>
 }
 
 export async function fetchLdvChain(traceID: string): Promise<LdvChainResponse | null> {
