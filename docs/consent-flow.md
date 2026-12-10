@@ -190,6 +190,17 @@ geregistreerd zijn voor de gevraagde service van deze provider
 provider of bij een andere provider is geregistreerd, telt niet. Het portaal
 weigert het hele verzoek en versmalt het niet tot de geregistreerde data sets.
 
+De provider krijgt de weigering als antwoord op zijn eigen PAR-verzoek: de
+HTTP-status, `error`, `reason` en een `error_description` die zegt wat er aan
+het verzoek mankeert. Zijn backend geeft die velden door aan zijn eigen
+frontend. Wat de provider daarvan aan de burger toont, bepaalt hij zelf. De twee
+demo-providers tonen de burger één zin, dat het ophalen (of de controle) via
+MijnOverheid niet gestart kan worden, met "Probeer het later opnieuw" alleen als
+opnieuw proberen kan helpen: bij een storing zonder reden en bij een `503`.
+Draagt het antwoord een `reason` of een `error_description`, dan staat daaronder
+een dichtgeklapt blok "Alleen voor de demo" met de status en de drie velden,
+onvertaald.
+
 | Moment              | HTTP | `error`                   | `reason`                         | Wanneer                                                                                                                                                                                                                                             |
 | ------------------- | ---- | ------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PAR                 | 401  | `invalid_client`          |                                  | Geen `Fsc-Authorization`                                                                                                                                                                                                                            |
@@ -251,6 +262,11 @@ location:
   kan dat wel controleren.
 - De data sets worden alleen bij PAR tegen de registratie gecontroleerd, niet
   opnieuw bij de beslissing van de burger.
+- De demo-providers tonen bij een geweigerde start de `reason` en de
+  `error_description` van het portaal in hun eigen scherm, in een blok dat als
+  demo-hulpmiddel is gemarkeerd, zodat de oorzaak zonder de ontwikkeltools van
+  de browser te zien is. Een echte provider kiest zelf zijn melding voor de
+  burger en legt de reden vast in zijn eigen log.
 - consent-portal-backend leest het toelatingsregister rechtstreeks over het
   Docker-netwerk `dvtp-onboarding`, zonder eigen read-listener of mTLS.
 - Request store en code store zijn in-memory, met één replica: een herstart laat

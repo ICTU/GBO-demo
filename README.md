@@ -555,6 +555,13 @@ stays technical text for logs and the developer portal. A code the frontend does
 not know falls through to the generic message rather than being shown, so a code
 added to the policy later cannot surface on a citizen's screen by default.
 
+A refused start is a different answer: the consent portal tells the provider
+itself what is wrong with its request. Demo shortcut: both demo providers show
+that `reason` and `error_description` under their own message, in a closed block
+marked "Alleen voor de demo", so the cause is visible without the browser's
+developer tools. A real provider chooses its own message and keeps the reason in
+its own log.
+
 The citizen screen shows the trace-id, which is something to quote to a
 helpdesk, and not the reason code, which is operator detail. The developer
 portal is where the full decision, its reason and the policy path are shown.

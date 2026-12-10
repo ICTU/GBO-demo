@@ -517,3 +517,53 @@ a:focus-visible, button:focus-visible {
   margin: 16px 0;
   border-radius: 4px;
 }
+
+/* ---------- Demo-only details of a refused start ----------
+   Not part of the provider's page: the striped label and the dashed border
+   set it apart from the house style on purpose. */
+.hb-demo-details {
+  margin: -6px 0 16px;
+  border: 1px dashed var(--hb-demo-border);
+  border-radius: 4px;
+  background: var(--hb-demo-bg);
+  color: var(--hb-demo-ink);
+  font-size: 13px;
+}
+.hb-demo-details summary {
+  cursor: pointer;
+  padding: 9px 14px;
+  font-weight: 600;
+}
+.hb-demo-tag {
+  display: inline-block;
+  margin: 0 8px 0 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--hb-demo-border);
+  border-radius: 999px;
+  background:
+    repeating-linear-gradient(135deg, var(--hb-demo-bg) 0, var(--hb-demo-bg) 6px,
+      #FBEAB8 6px, #FBEAB8 12px);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hb-demo-details p {
+  margin: 0;
+  padding: 2px 14px 10px;
+}
+.hb-demo-details dl {
+  margin: 0;
+  padding: 10px 14px 12px;
+  border-top: 1px dashed var(--hb-demo-border);
+  font-family: ui-monospace, "JetBrains Mono", Menlo, monospace;
+  font-size: 12.5px;
+}
+.hb-demo-details dl > div {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 12px;
+  padding: 2px 0;
+}
+.hb-demo-details dt { font-weight: 700; }
+.hb-demo-details dd { margin: 0; overflow-wrap: anywhere; }

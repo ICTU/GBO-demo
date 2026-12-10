@@ -797,6 +797,17 @@ and this project adheres to
   register configuration has to remove `rules` from every integration: the
   register refuses the unknown field at startup.
 
+- **The demo providers show why a start was refused** (#701). When the consent
+  portal refuses a consent request, the dienstverlener-mock and the keyper-mock
+  no longer say "Probeer het later opnieuw": the same request is refused again.
+  That sentence stays for a failure without a reason and for a `503`. Demo
+  shortcut: under the message, a closed block marked "Alleen voor de demo" shows
+  the HTTP status, `error`, `reason` and `error_description` as the provider's
+  backend passed them on, untranslated, so the cause is visible without the
+  browser's developer tools. A real provider chooses its own message for the
+  citizen and keeps the reason in its own log. The backends are unchanged: they
+  already passed these fields on.
+
 - **Logbooks take their activities from the central register** (#790). A logbook
   keeps only the activities of its own organisation, named in
   `REGISTER_VERANTWOORDELIJKE`, and refuses a file with unknown fields or data

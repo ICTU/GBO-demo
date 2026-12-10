@@ -22,6 +22,13 @@ installer), which is not GBO's. The ownership check is the real chain, through
   `services/dvtp-onboarding-register/config/demo.json`. `PortalTerug` clears the
   code and completes once, as in the dienstverlener-mock;
   `src/lib/consentFlow.ts` is a copy of that app's; change both.
+- A start that fails shows `StartFailed` next to each of the four buttons that
+  start the request: one sentence, with "Probeer het later opnieuw" only when
+  `startFailure` says trying again can help. Demo shortcut: when the backend's
+  answer carries the consent portal's `reason` or `error_description`, a closed
+  `<details>` marked "Alleen voor de demo" shows the status and those fields,
+  untranslated and as text. A real provider chooses its own message and keeps
+  the reason in its own log.
 - `ownershipConsentRequest` asks `lvg:vbo:eigendom`, the scope rule LVG0001
   pins.
 - `outcomeOf`: only the requested VBO-id is "owner", only `null` without errors
