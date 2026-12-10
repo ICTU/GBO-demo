@@ -99,6 +99,7 @@
     },
     {
       "path": ["source_legal_name"],
+      "svg_id": "source_legal_name",
       "display": [
         {"lang": "nl-NL", "label": "Bron"},
         {"lang": "en-US", "label": "Source"}
