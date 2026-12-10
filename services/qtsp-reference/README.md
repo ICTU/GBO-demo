@@ -8,12 +8,20 @@ clearly marked, non-qualified test statement. Part of epic #336.
 
 ## What it does
 
-It discovers its way rather than being configured with URLs:
+It discovers attributes, the data-service contract and the authorization server.
+The web demo can pin a product to a specific data service:
 
 1. **Discover** (clause 5.3): the Discover Interface (`QTSP_DIP_URL`, the demo's
    `asi-discovery-stub`) gives the `dataService` record of each requested
    attribute. All attributes of one request must belong to one data service,
-   because a token is for one data service.
+   because a token is for one data service. If both QTSP_BRP_ENDPOINT and
+   QTSP_ENABLE_U_ENDPOINT are set, the existing BRP products use the BRP
+   endpoint, the market stall permit keeps discovery by attribute, and the
+   Enable-U address and personal-data products use the Enable-U endpoint. The
+   selected endpoint must advertise all requested attributes; there is no
+   fallback to another source. The personal-data product compares the name,
+   birth date and nationalities submitted in the form. The values used to
+   prefill the editable fields are not used in place of submitted inputs.
 2. The record's `endpointDescription` is the data service's **contract**. Its
    server must be the record's `endpointURI`. Its `x-oauth-authorization-server`
    names the **authorization server's metadata** (RFC 8414), and the issuer must
@@ -88,29 +96,57 @@ fonts.
 is for one data service). **Adres** verifies the BRP address attribute; its
 fields (street, house number, postal code, city, country) are filled in one by
 one, prefilled with the address of test person Frouke Jansen, and the QTSP
-composes the attribute value from them. **Standplaatsvergunning** is shown as
-coming soon: no source of market stall permits exists yet. Name, given names,
-birth date and nationality are no products: the QTSP has them from the citizen's
-PID. The page only verifies; retrieval, and every attribute, stay available
-through the request API below. Without a product, with a product that is not
-available, or with an empty field (all address fields are required: the ASIP
-compares the whole address), the page comes back with the message and the typed
-values. `POST /start` (with a login; otherwise back to the login page) plans,
-registers if needed, and sends the browser to the authorization server. It keeps
-`state` and the PKCE verifier in a session behind an HttpOnly, SameSite=Lax
-cookie (in memory, 10 minutes). `GET /callback` checks the session and `state`,
-takes the token, asks the ASIP, and shows the result per attribute. The seal
-check is a technical detail, folded away under "Technische details" when the
-seal is valid; an invalid seal stays in view, and the result is not accepted. A
-denial shows "Geweigerd"; a callback without a matching session or `state` is
-refused before any token request.
+composes the attribute value from them. When Enable-U is configured, its address
+product prefills that source's example for fictional BSN `999991772`, and its
+personal-data product prefills the example identity for that BSN on mock login.
+On wallet login, the personal-data product prefills the identity from the
+wallet. All verification fields can be edited. **Standplaatsvergunning**
+verifies the municipality's market stall permit (#797). Its fields (permit
+number, holder, valid until) appear only after the citizen uploads the permit.
+"Uitlezen" posts the file to `POST /upload/standplaatsvergunning`, a form of its
+own beside the request form, so a request never carries a file; the page comes
+back with the fields filled in and editable, and "Aanvragen" starts the
+verification. The demo does not read the file: it fills in the values of Frouke
+Jansen's permit at the source, its date as the source writes it (`dd-mm-jjjj`),
+and the file is removed when the upload ends. That the permit was read is kept
+in the citizen's login on the server, not in the page, and is used up when the
+verification starts. Without an upload the page comes back with "Upload uw
+vergunning."; a file over 10 MB is refused with the permit still chosen. The
+page only verifies; retrieval stays available through the request API below.
+Without a product, with a product that is not available, or with an empty field
+(all address fields are required: the ASIP compares the whole address), the page
+comes back with the message and the typed values. `POST /start` (with a login;
+otherwise back to the login page) plans, registers if needed, and sends the
+browser to the authorization server. It keeps `state` and the PKCE verifier in a
+session behind an HttpOnly, SameSite=Lax cookie (in memory, 10 minutes).
+`GET /callback` checks the session and `state`, takes the token, asks the ASIP,
+and shows the result per attribute. The seal check is a technical detail, folded
+away under "Technische details" when the seal is valid; an invalid seal stays in
+view, and the result is not accepted. A denial shows "Geweigerd"; a callback
+without a matching session or `state` is refused before any token request.
+
+### Product availability
+
+Set `QTSP_PRODUCT_STATES` to a comma-separated list of `product=enabled` or
+`product=disabled` entries. Omitted products keep their default availability.
+The current IDs are `address`, `standplaatsvergunning`, `address-enable-u` and
+`person-enable-u`. Enable-U products still require their discovery endpoints to
+be configured.
+
+For example, `QTSP_PRODUCT_STATES=standplaatsvergunning=disabled` keeps the
+permit card visible as "Binnenkort" and rejects its uploads and requests.
+Single-attribute products also stop offering their attribute in the request API
+unless another enabled product shares it. API-only attributes remain available,
+so disabling the Enable-U personal-data card does not disable BRP personal data
+in the API.
 
 ### Request API
 
 The developer portal lays a request down here and follows it, while the user
 still goes through the QTSP:
 
-- `GET /api/attributes`: the attributes the form offers, with an example value.
+- `GET /api/attributes`: the attributes available to the QTSP, with example
+  values.
 - `POST /api/requests` with
   `{"operation":"verify","attributes":[{"identifier":"…","value":{…}}]}` (for
   `retrieve`, without values), and optionally `login_hint` with test data for

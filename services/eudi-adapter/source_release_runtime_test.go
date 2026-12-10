@@ -175,7 +175,7 @@ func TestSourceReleaseRuntimeRefreshesLifecycleWithoutRebuildingRelease(t *testi
 	runtime.mu.Lock()
 	updated := runtime.snapshot
 	runtime.mu.Unlock()
-	if updated == first || !updated.staleUntil.Equal(refreshed.Sources[0].StaleUntil) {
+	if updated == first || !updated.sourceStaleUntil["belastingdienst"].Equal(refreshed.Sources[0].StaleUntil) {
 		t.Fatalf("runtime lifecycle was not atomically refreshed: %+v", updated)
 	}
 	binding := updated.bindings["belastingdienst\x00example"]
@@ -395,5 +395,153 @@ func TestSourceReleaseRuntimeAnswersUnknownSourceOrTypeAsUnavailable(t *testing.
 		if recorder.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s: status = %d, want 503", path, recorder.Code)
 		}
+	}
+}
+
+// The offer list leaves out only the offers of a source past its grace
+// (REQ-66 in the GBO Technisch Ontwerp); the other sources stay listed.
+func TestOfferListLeavesOutOnlySourcesPastGrace(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	// A was checked earlier than B, so A's grace ends first.
+	release := twoSourceRelease(t, now.Add(-30*time.Minute), now)
+	graceA := release.Sources[0].StaleUntil
+	graceB := release.Sources[1].StaleUntil
+	snapshot, err := buildReleaseRuntimeSnapshot(config{}, release)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("every source in grace lists every offer", func(t *testing.T) {
+		assertOffers(t, snapshot, now, "offer-a", "offer-b")
+	})
+	t.Run("a stale source within grace stays listed", func(t *testing.T) {
+		// Past A's freshness, before its grace ends.
+		assertOffers(t, snapshot, release.Sources[0].FreshUntil.Add(time.Minute), "offer-a", "offer-b")
+	})
+	t.Run("a source past grace leaves the list", func(t *testing.T) {
+		assertOffers(t, snapshot, graceA.Add(time.Minute), "offer-b")
+	})
+	t.Run("every source past grace answers unavailable", func(t *testing.T) {
+		if body, ok := snapshot.offersAt(graceB.Add(time.Minute)); ok {
+			t.Fatalf("offersAt() = %s, want unavailable", body)
+		}
+	})
+}
+
+func TestOfferListTakesBackASourceWhoseLifecycleIsExtendedInPlace(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	release := twoSourceRelease(t, now.Add(-30*time.Minute), now)
+	registry := &runtimeRegistryFake{active: release.ID, releases: map[string]onboarding.SourceRelease{release.ID: release}}
+	runtime := &sourceReleaseRuntime{registry: registry, baseConfig: config{}, refreshInterval: time.Second}
+	first, err := runtime.current(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := release.Sources[0].StaleUntil.Add(time.Minute)
+	assertOffers(t, first, later, "offer-b")
+
+	// The registry extends A's lifecycle in place: same release, no rebuild.
+	// This covers the runtime's lifecycle path only; whether a 304 at the
+	// source reaches it, or creates a new release, is up to the registry.
+	extended := release
+	extended.Sources = append([]onboarding.ReleaseSource(nil), release.Sources...)
+	extended.Sources[0].CheckedAt = later
+	extended.Sources[0].ExpiresAt = later.Add(2 * time.Hour)
+	extended.Sources[0].FreshUntil = later.Add(15 * time.Minute)
+	extended.Sources[0].StaleUntil = later.Add(time.Hour)
+	registry.mu.Lock()
+	registry.releases[release.ID] = extended
+	registry.mu.Unlock()
+	if _, err := runtime.current(context.Background(), now.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	waitForRuntimeRefresh(t, runtime)
+	runtime.mu.Lock()
+	refreshed := runtime.snapshot
+	runtime.mu.Unlock()
+	if refreshed.releaseID != release.ID {
+		t.Fatalf("release = %s, want %s", refreshed.releaseID, release.ID)
+	}
+	assertOffers(t, refreshed, later, "offer-a", "offer-b")
+}
+
+func TestOfferListChecksGraceAfterAColdStartLoad(t *testing.T) {
+	// A's grace ends a moment from now, while the first release is loading.
+	start := time.Now().UTC()
+	release := twoSourceRelease(t, start.Add(-time.Hour+50*time.Millisecond), start)
+	graceA := release.Sources[0].StaleUntil
+	registry := &blockingRuntimeRegistry{
+		runtimeRegistryFake: &runtimeRegistryFake{active: release.ID, releases: map[string]onboarding.SourceRelease{release.ID: release}},
+		started:             make(chan struct{}), release: make(chan struct{}),
+	}
+	mux := newSourceReleaseRuntimeMux(context.Background(), config{}, http.DefaultClient, registry, nil)
+	recorder := httptest.NewRecorder()
+	served := make(chan struct{})
+	go func() {
+		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/eudi-offers.json", nil))
+		close(served)
+	}()
+	select {
+	case <-registry.started:
+	case <-time.After(time.Second):
+		t.Fatal("cold start did not load the release")
+	}
+	time.Sleep(time.Until(graceA) + 10*time.Millisecond)
+	close(registry.release)
+	select {
+	case <-served:
+	case <-time.After(time.Second):
+		t.Fatal("offer list did not answer")
+	}
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+	var offers []publicIssuanceOffer
+	if err := json.Unmarshal(recorder.Body.Bytes(), &offers); err != nil {
+		t.Fatal(err)
+	}
+	if len(offers) != 1 || offers[0].Key != "offer-b" {
+		t.Fatalf("offers = %s, want only offer-b", recorder.Body.String())
+	}
+}
+
+// twoSourceRelease builds one release with source a, checked at checkedA,
+// and source b, checked at checkedB.
+func twoSourceRelease(t *testing.T, checkedA, checkedB time.Time) onboarding.SourceRelease {
+	t.Helper()
+	a := runtimeTestRelease(t, "release-ab", "a", "offer-a", checkedA)
+	b := runtimeTestRelease(t, "release-ab", "b", "offer-b", checkedB)
+	var offersA, offersB []json.RawMessage
+	if err := json.Unmarshal(a.Offers, &offersA); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b.Offers, &offersB); err != nil {
+		t.Fatal(err)
+	}
+	offers, err := json.Marshal(append(offersA, offersB...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Offers = offers
+	a.Sources = append(a.Sources, b.Sources...)
+	return a
+}
+
+func assertOffers(t *testing.T, snapshot *releaseRuntimeSnapshot, at time.Time, want ...string) {
+	t.Helper()
+	body, ok := snapshot.offersAt(at)
+	if !ok {
+		t.Fatalf("offersAt(%s) unavailable, want %v", at, want)
+	}
+	var offers []publicIssuanceOffer
+	if err := json.Unmarshal(body, &offers); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(offers))
+	for _, offer := range offers {
+		got = append(got, offer.Key)
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("offersAt(%s) = %v, want %v", at, got, want)
 	}
 }

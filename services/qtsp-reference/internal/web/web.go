@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -33,14 +34,25 @@ type Attribute struct {
 	Example    string
 }
 
-// DemoAttributes are the BRP attributes of the demo's ASIP, with the values
+const (
+	familyNameAttribute        = "https://gbo.example/attributes/family_name/1"
+	givenNameAttribute         = "https://gbo.example/attributes/given_name/1"
+	birthDateAttribute         = "https://gbo.example/attributes/birth_date/1"
+	nationalityAttribute       = "https://gbo.example/attributes/nationality/1"
+	addressAttribute           = "https://gbo.example/attributes/address/1"
+	marketStallPermitAttribute = "https://gbo.example/attributes/market_stall_permit/1"
+)
+
+// DemoAttributes are the attributes of the demo's ASIP: the BRP's, and the
+// municipality's market stall permit; with the values
 // of test person Frouke Jansen as examples.
 var DemoAttributes = []Attribute{
-	{"https://gbo.example/attributes/family_name/1", "Familienaam", `{"family_name":"Jansen"}`},
-	{"https://gbo.example/attributes/given_name/1", "Voornamen", `{"given_name":"Frouke"}`},
-	{"https://gbo.example/attributes/birth_date/1", "Geboortedatum", `{"birth_date":"2000-03-24"}`},
-	{"https://gbo.example/attributes/nationality/1", "Nationaliteit", `{"nationalities":["NL","BE"]}`},
-	{"https://gbo.example/attributes/address/1", "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
+	{familyNameAttribute, "Familienaam", `{"family_name":"Jansen"}`},
+	{givenNameAttribute, "Voornamen", `{"given_name":"Frouke"}`},
+	{birthDateAttribute, "Geboortedatum", `{"birth_date":"2000-03-24"}`},
+	{nationalityAttribute, "Nationaliteit", `{"nationalities":["NL","BE"]}`},
+	{addressAttribute, "Adres", `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`},
+	{marketStallPermitAttribute, "Standplaatsvergunning", `{"permit_number":"CLZ-00002340","holder_name":"Frouke Jansen","valid_until":"02-08-2027"}`},
 }
 
 const (
@@ -82,8 +94,8 @@ func (r *refusal) Error() string { return r.message }
 type Handler struct {
 	client     *qtsp.Client
 	attributes []Attribute
-	// products are what the request page offers; the request API keeps
-	// offering every attribute.
+	// products are the choices on the request page. The request API
+	// also offers attributes that have no product on the page.
 	products []Product
 	// secure marks the session cookie Secure: the QTSP is served over https.
 	secure bool
@@ -138,6 +150,84 @@ func WithEUDIWallet(w login.Wallet) Option {
 	return func(h *Handler) { h.eudi = w }
 }
 
+// WithProductStates overrides the availability of the named products. Apply
+// after WithVerificationEndpoints so the Enable-U products are present when
+// configured. A disabled web product removes its API attribute only when no
+// other available product exposes that same attribute.
+func WithProductStates(states map[string]bool) (Option, error) {
+	for id := range states {
+		if id != enableUAddressProduct && id != enableUPersonalProduct &&
+			!slices.ContainsFunc(DemoProducts, func(p Product) bool { return p.ID == id }) {
+			return nil, fmt.Errorf("unknown product %q", id)
+		}
+	}
+	return func(h *Handler) {
+		h.products = slices.Clone(h.products)
+		disabledAttrs, availableAttrs := map[string]bool{}, map[string]bool{}
+		for i := range h.products {
+			p := &h.products[i]
+			if enabled, configured := states[p.ID]; configured {
+				p.Disabled = !enabled
+			}
+			if p.Identifier == "" {
+				continue
+			}
+			if p.Disabled {
+				disabledAttrs[p.Identifier] = true
+			}
+			if p.Available() {
+				availableAttrs[p.Identifier] = true
+			}
+		}
+		h.attributes = slices.DeleteFunc(slices.Clone(h.attributes), func(a Attribute) bool {
+			return disabledAttrs[a.Identifier] && !availableAttrs[a.Identifier]
+		})
+	}, nil
+}
+
+// brpAttributes are the attributes the BRP provides; the market stall permit
+// comes from the municipality's source (ICTU/GBO-demo#797).
+var brpAttributes = []string{familyNameAttribute, givenNameAttribute, birthDateAttribute, nationalityAttribute, addressAttribute}
+
+// WithVerificationEndpoints adds the Enable-U choices while pinning the
+// existing BRP products to the original discovery endpoint. Other products,
+// such as the market stall permit, keep discovery by attribute.
+func WithVerificationEndpoints(brp, enableU string) Option {
+	return func(h *Handler) {
+		products := slices.Clone(h.products)
+		for i := range products {
+			if slices.Contains(brpAttributes, products[i].Identifier) {
+				products[i].Endpoint = brp
+			}
+		}
+		address := products[0]
+		address.ID = enableUAddressProduct
+		address.Label = "Adres verifiëren (Enable-U)"
+		address.Description = "We controleren het ingevulde adres. Het voorbeeld is voor fictief test-BSN 999991772."
+		address.Endpoint = enableU
+		// Copy the input definitions so these mock defaults do not replace the BRP example.
+		address.Fields = slices.Clone(address.Fields)
+		defaults := map[string]string{
+			"street": "Groenewoudsedijk", "house_number": "51", "postal_code": "3528BG",
+			"city": "Utrecht", "country": "NL",
+		}
+		for i := range address.Fields {
+			address.Fields[i].Default = defaults[address.Fields[i].Name]
+		}
+		h.products = append(products, address, Product{
+			ID: enableUPersonalProduct, Label: "Persoonsgegevens verifiëren (Enable-U)",
+			Description: "U kunt de ingevulde gegevens aanpassen. Bij de mock-login is het voorbeeld voor fictief test-BSN 999991772 ingevuld.",
+			Endpoint:    enableU, PersonalData: true,
+			Fields: []Field{
+				{Name: "family_name", Label: "Familienaam", Default: "Jansen", Required: true},
+				{Name: "given_name", Label: "Voornamen", Default: "Frouke", Required: true},
+				{Name: "birth_date", Label: "Geboortedatum", Hint: "JJJJ-MM-DD", Default: "2000-03-24", Required: true},
+				{Name: "nationalities", Label: "Nationaliteiten", Hint: "landcodes gescheiden door komma's", Default: "NL", Required: true},
+			},
+		})
+	}
+}
+
 func newHandler(client *qtsp.Client, attributes []Attribute, publicURL string, wallet login.Wallet) *Handler {
 	return &Handler{
 		client: client, attributes: attributes, products: DemoProducts, secure: strings.HasPrefix(publicURL, "https://"), publicURL: strings.TrimRight(publicURL, "/"),
@@ -149,6 +239,7 @@ func (h *Handler) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.form)
 	mux.HandleFunc("POST /start", h.start)
+	mux.HandleFunc("POST /upload/{product}", h.upload)
 	mux.HandleFunc("GET /callback", h.callback)
 	mux.HandleFunc("GET /api/attributes", h.listAttributes)
 	mux.HandleFunc("POST /api/requests", h.createRequest)
@@ -168,19 +259,63 @@ func (h *Handler) routes() http.Handler {
 // form is the request form for a logged-in citizen, and otherwise the login
 // page: no request without a login.
 func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
-	id := h.loggedIn(r)
-	if id == nil {
+	_, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
 		h.loginPage(w, http.StatusOK, "", "", loginHint{})
 		return
 	}
-	h.renderForm(w, http.StatusOK, defaultForm(h.products), id)
+	h.renderForm(w, http.StatusOK, defaultForm(h.products, *s.identity, s.uploads), s.identity)
+}
+
+// upload reads the document of a product: the request page again, with the
+// fields the document holds. The demo does not open the file; it is removed
+// when the request ends. That the document was read is kept in the login,
+// not in the page.
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
+	loginID, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	product := uploadable(h.products, r.PathValue("product"))
+	if product == nil {
+		errorPage(w, http.StatusNotFound, "Voor dit product kunt u geen document uploaden.")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	err := r.ParseMultipartForm(1 << 20)
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	f := defaultForm(h.products, *s.identity, s.uploads)
+	f.Selected = product.ID
+	target := fileField(product.ID)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		f.fail(target, msgUploadTooLarge)
+		h.renderForm(w, http.StatusRequestEntityTooLarge, f, s.identity)
+		return
+	case err != nil:
+		errorPage(w, http.StatusBadRequest, "Het formulier kon niet worden gelezen.")
+		return
+	}
+	if files := r.MultipartForm.File["document"]; len(files) == 0 || files[0].Size == 0 {
+		f.fail(target, msgNoUpload)
+		h.renderForm(w, http.StatusBadRequest, f, s.identity)
+		return
+	}
+	h.setUploaded(loginID, product.ID, true)
+	f.read(*product)
+	f.Notice = noticeRead
+	h.renderForm(w, http.StatusOK, f, s.identity)
 }
 
 // start reads the chosen product, plans the verification, registers when
 // needed, and sends the browser to the authorization server.
 func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
-	id := h.loggedIn(r)
-	if id == nil {
+	loginID, s, ok := h.loginOf(r)
+	if !ok || s.identity == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -190,24 +325,30 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page offers products to verify; retrieval stays with the request
 	// API.
-	attr, f, ok := readProduct(h.products, r.PostForm)
+	request, f, ok := readProduct(h.products, r.PostForm, s.uploads)
 	if !ok {
-		h.renderForm(w, http.StatusBadRequest, f, id)
+		h.renderForm(w, http.StatusBadRequest, f, s.identity)
 		return
 	}
-	p, err := h.prepare(r.Context(), "verify", []qtsp.Attribute{attr})
+	p, err := h.prepareForEndpoint(r.Context(), "verify", request.Attributes, request.Endpoint)
 	var refused *refusal
 	if errors.As(err, &refused) {
 		errorPage(w, refused.status, refused.message)
 		return
 	}
-	h.begin(w, r, p, "", *id)
+	// The verification starts: a document read for it is used up.
+	h.setUploaded(loginID, f.Selected, false)
+	h.begin(w, r, p, "", *s.identity)
 }
 
 // prepare checks a request, finds the data service that provides all its
 // attributes, and registers at its authorization server when needed. Every
 // error is a refusal.
 func (h *Handler) prepare(ctx context.Context, operation string, attrs []qtsp.Attribute) (prepared, error) {
+	return h.prepareForEndpoint(ctx, operation, attrs, "")
+}
+
+func (h *Handler) prepareForEndpoint(ctx context.Context, operation string, attrs []qtsp.Attribute, endpoint string) (prepared, error) {
 	if operation != "verify" && operation != "retrieve" {
 		return prepared{}, &refusal{http.StatusBadRequest, "Kies verifiëren of ophalen."}
 	}
@@ -231,9 +372,11 @@ func (h *Handler) prepare(ctx context.Context, operation string, attrs []qtsp.At
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	plan, err := h.client.Plan(ctx, ids)
+	plan, err := h.client.PlanForEndpoint(ctx, ids, endpoint)
 	var none *qtsp.NoDataServiceError
 	switch {
+	case errors.Is(err, qtsp.ErrSelectedDataServiceUnavailable):
+		return prepared{}, &refusal{http.StatusUnprocessableEntity, "De gekozen bron biedt niet alle gevraagde attributen aan."}
 	case errors.Is(err, qtsp.ErrNoCommonDataService):
 		return prepared{}, &refusal{http.StatusUnprocessableEntity, "Geen enkele bron levert al deze attributen. Vraag ze apart aan: een toestemming geldt voor één bron."}
 	case errors.As(err, &none):

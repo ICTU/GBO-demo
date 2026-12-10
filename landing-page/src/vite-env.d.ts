@@ -6,6 +6,7 @@ interface Window {
     toestemmingsportaalUrl?: string
     dienstverlenerUrl?: string
     installatieRegisterUrl?: string
+    qtspUrl?: string
     eudiPublicUrl?: string
     eudiUlBase?: string
     jaegerUrl?: string

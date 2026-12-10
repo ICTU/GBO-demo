@@ -262,3 +262,27 @@ func TestCallSendsItsTrace(t *testing.T) {
 		t.Error("two calls share a trace")
 	}
 }
+
+func TestPlanForEndpointKeepsSelectedSource(t *testing.T) {
+	w := newWorld(t)
+	brp, enableU := "/brp/authsrc-api", "/enable-u/authsrc-api"
+	w.endpoints[idFamilyName] = []string{brp, enableU}
+	w.endpoints[idDiploma] = []string{brp}
+	c := w.client(t)
+	ctx := context.Background()
+	p, err := c.PlanForEndpoint(ctx, []string{idFamilyName}, w.srv.URL+enableU)
+	if err != nil || p.EndpointURI != w.srv.URL+enableU {
+		t.Fatalf("explicit Enable-U plan = %+v, %v", p, err)
+	}
+	auth, err := url.Parse(c.AuthorizationURL(p, Registration{ClientID: "test"}, "verify", "state", "challenge"))
+	if err != nil || auth.Query().Get("resource") != w.srv.URL+enableU {
+		t.Fatalf("authorization resource = %v, %v", auth, err)
+	}
+	p, err = c.PlanForEndpoint(ctx, []string{idFamilyName}, w.srv.URL+brp)
+	if err != nil || p.EndpointURI != w.srv.URL+brp {
+		t.Fatalf("explicit BRP plan = %+v, %v", p, err)
+	}
+	if _, err := c.PlanForEndpoint(ctx, []string{idFamilyName, idDiploma}, w.srv.URL+enableU); !errors.Is(err, ErrSelectedDataServiceUnavailable) {
+		t.Fatalf("Enable-U missing one attribute should refuse, got %v", err)
+	}
+}

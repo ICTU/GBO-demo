@@ -45,3 +45,11 @@ and at most one external dependency. They should still keep business logic
 independent from handlers where practical. Crossing a threshold does not require
 a big-bang rewrite: establish the boundary around the next use case that
 changes, and migrate adjacent behaviour incrementally.
+
+# FSC endpoints
+
+A listener that is published as an FSC service must be reachable only through
+its Inway: it binds to `FSC_LISTEN_HOST`, the service's alias on the network of
+that Inway. Read
+[docs/fsc-service-isolation.md](../docs/fsc-service-isolation.md) before you
+publish a listener over FSC or change a service's compose networks.

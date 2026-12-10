@@ -28,6 +28,9 @@ versions what it produced.
 - Snapshot `schema_version` is `3.0` without `asi` and `4.0` with it.
   `eudi-adapter` writes it and `asisnapshot.Read` refuses any other, so a new
   version changes both.
+- `PromoteUsableSources` takes `Report.Usable()`: active, rollout_required and
+  stale sources, by the last result of each. A blocked source stays out, also
+  with a candidate in grace. A stale source keeps its status after promotion.
 - No private key enters the registry: `rejectSecretJSON` refuses fields named
   like `private_key` or `*key_reference` and PEM private keys in snapshots and
   offers.

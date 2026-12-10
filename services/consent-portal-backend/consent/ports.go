@@ -20,9 +20,12 @@ import (
 //
 // Transform has BSNk make a value of one form for each party, from the
 // portal's polymorphic values, and returns them by OIN: a value for every
-// party, or an error. BSNk allows it only while the citizen is present, so
-// the portal calls it when a consent is given. A party BSNk refuses makes the
-// whole call fail.
+// party, or an error. The portal calls it when a consent is given, and again
+// at each refresh of the consent's proof, when the citizen is not present.
+// BSNk's specification asks that the requester authenticated the user before
+// a transformation; whether that allows the refresh is an open question of
+// the technical design (Q-91), and the demo assumes it does. A party BSNk
+// refuses makes the whole call fail.
 type Identities interface {
 	Activate(ctx context.Context, bsn BSN) (Polymorphic, error)
 	AuthorisedForBSN(ctx context.Context) ([]string, error)
@@ -37,6 +40,14 @@ type Identities interface {
 // The register also keeps the polymorphic values of a citizen's first
 // activation, under the portal's reference to them. PolymorphicFor returns
 // an error wrapping ErrNotFound for a citizen who has none yet.
+//
+// A refresh asks the register twice, for client, the FSC peer asking.
+// CheckRefresh returns the consent a refresh token stands for, without any
+// encrypted value; SignRefresh has the register check the token again and
+// sign a new proof over the values it is given, which it does not keep. A
+// refusal returns an error wrapping ErrInvalidGrant (unknown token, another
+// client, a revoked or ended consent) or ErrInvalidScope (a scope that is not
+// the whole consent); any other error means the register did not answer.
 type Store interface {
 	Create(ctx context.Context, d Draft) (Record, error)
 	ListBySubject(ctx context.Context, subject SubjectRef) ([]Record, error)
@@ -48,6 +59,28 @@ type Store interface {
 	// the uses, and the notices the citizen must see instead of or next to
 	// them. An error means the register itself did not answer.
 	Uses(ctx context.Context, consentID string) (Usage, error)
+	CheckRefresh(ctx context.Context, refreshToken string, client PeerID, scopes []string) (RefreshGrant, error)
+	SignRefresh(ctx context.Context, refreshToken string, client PeerID, scopes []string, subjects []EncryptedSubject) (Proof, error)
+}
+
+// RefreshGrant is the consent a refresh token stands for, as the register
+// answers a check: no encrypted value, and the subject only by the portal's
+// reference, under which the polymorphic values are kept.
+type RefreshGrant struct {
+	ConsentID         string
+	SubjectRef        SubjectRef
+	DienstverlenerOIN string
+	Scopes            []string
+	ScopeEntries      []ScopeEntry
+}
+
+// Proof is a consent proof the register signed on a refresh: the consent's
+// ID and data sets, the token, and its exp.
+type Proof struct {
+	ConsentID    string
+	ConsentToken string
+	ExpiresAt    time.Time
+	Scopes       []string
 }
 
 // Registrations is the DvTP admission register seen from the core.

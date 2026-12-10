@@ -16,7 +16,10 @@ services:
       - ./otel/collector-config.yaml:/etc/otelcol-contrib/config.yaml
     networks:
       - backend
-      - sources
+      # Demo shortcut: one collector for every source organisation.
+      - bd-source
+      - brp-source
+      - lvg-source
 
   jaeger:
     image: jaegertracing/all-in-one:1.54
@@ -458,7 +461,7 @@ services:
       - ./registers:/config:ro
     networks:
       - backend
-      - sources
+      - bd-source
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -494,7 +497,7 @@ services:
       - ./registers:/config:ro
     networks:
       - backend
-      - sources
+      - brp-source
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -629,7 +632,7 @@ services:
       - ./registers:/config:ro
     networks:
       - backend
-      - sources
+      - lvg-source
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
       <<: *healthcheck-timing
@@ -671,8 +674,8 @@ services:
       # module, which a context scoped to its own directory cannot see.
       context: .
       dockerfile: services/graphql-server/Dockerfile
-    ports:
-      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_GRAPHQL:-9400}:4000"
+    # No published port: the source API has no login, and a consumer may
+    # reach it only through the Inway (#700, docs/fsc-service-isolation.md).
     environment:
       - OTEL_SERVICE_NAME=graphql-server
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
@@ -684,24 +687,37 @@ services:
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY:-local-demo-pseudonym-key}
       - LDV_YEAR_ACTIVITY_TEMPLATE=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-%d/v1
+      # The FSC service gbo-metadata-bd: a listener that serves only the
+      # source-metadata document, bound to this container's address on the
+      # network it shares with bd-inway (#700). The source's own API (4000)
+      # is not published over FSC: bron-sidecar reaches it on bd-source, and
+      # so does the developer portal's playground (demo shortcut: a real
+      # source does not expose its API to a GBO tool).
+      - FSC_METADATA_PORT=4100
+      - FSC_LISTEN_HOST=graphql-server.bd-inway
+      # The API binds only to this container on bd-source, so the
+      # organisations on bd-inway-services do not reach it (#700).
+      - API_LISTEN_HOST=graphql-server.bd-source
     volumes:
       # The LDV spool must survive a restart; that is what makes a
       # record durable before it reaches the logbook.
       - ldv-outbox-graphql-server:/data
       - ./services/graphql-server/config:/config:ro
+    # Not on backend, where the service providers are: a consumer reaches
+    # the source only through the Inway, the PDP and the sidecar (REQ-81,
+    # GBO-TO R25).
     networks:
-      - backend
-      - sources
-      # bd-Inway forwards bri requests to graphql-server; must therefore
-      # be reachable inside fsc-infra_default.
-      - fsc-infra
+      bd-source:
+        aliases: [graphql-server.bd-source]
+      bd-inway-services:
+        aliases: [graphql-server.bd-inway]
     depends_on:
       otel-collector:
         condition: service_started
       logboek-bd:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4000/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://graphql-server.bd-source:4000/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -714,8 +730,7 @@ services:
       # module, which a context scoped to its own directory cannot see.
       context: .
       dockerfile: services/brp-graphql-server/Dockerfile
-    ports:
-      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_BRP_GRAPHQL:-9401}:4001"
+    # No published port; see graphql-server.
     environment:
       - OTEL_SERVICE_NAME=brp-graphql-server
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
@@ -724,22 +739,33 @@ services:
       - LDV_LOGBOOK_URL=http://logboek-brp:4016
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY_BRP:-local-demo-pseudonym-key-brp}
+      # The FSC service gbo-metadata-rvig, published by bd-inway like the
+      # source itself: a listener that serves only the source-metadata
+      # document, on the network shared with that Inway (#700). See
+      # graphql-server.
+      - FSC_METADATA_PORT=4101
+      - FSC_LISTEN_HOST=brp-graphql-server.bd-inway
+      # The API binds only to this container on brp-source; bd-inway's
+      # network holds the Belastingdienst's containers too (#700).
+      - API_LISTEN_HOST=brp-graphql-server.brp-source
     volumes:
       # The LDV spool must survive a restart; that is what makes a
       # record durable before it reaches the logbook.
       - ldv-outbox-brp-graphql-server:/data
       - ./services/brp-graphql-server/config:/config:ro
+    # Not on backend; see graphql-server.
     networks:
-      - backend
-      - fsc-infra
-      - sources
+      brp-source:
+        aliases: [brp-graphql-server.brp-source]
+      bd-inway-services:
+        aliases: [brp-graphql-server.bd-inway]
     depends_on:
       otel-collector:
         condition: service_started
       logboek-brp:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4001/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://brp-graphql-server.brp-source:4001/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -787,12 +813,16 @@ services:
       - CONSENT_STORE=memory
       - CONSENT_TOKEN_ISSUER=https://consent-register.gbo.test
       - CONSENT_TOKEN_AUDIENCE=gbo:dvtp:pdp
+      # How long one consent token is valid, as a duration (default 5m).
+      # 0: until its consent ends. The client refreshes a shorter one.
+      - CONSENT_PROOF_LIFETIME=${CONSENT_PROOF_LIFETIME:-5m}
       # The status lookup's own listener, published as the FSC service
       # consent-status through cr-inway (#383). It serves nothing else, and
-      # it trusts the Fsc-Authorization header the Inway forwards — in the
-      # demo it is also reachable on the compose networks, which is accepted
-      # here and not in production.
+      # it trusts the Fsc-Authorization header the Inway forwards, so it
+      # binds only to this container's address on cr-inway-services, which
+      # nothing but cr-inway shares (#700).
       - STATUS_PORT=4012
+      - FSC_LISTEN_HOST=consent-register.cr-inway
       # LDV: recording, revoking and status-confirming a consent are GBO's own
       # Dataverwerkingen. No pseudonym key: this service never sees a BSN, it
       # names the Betrokkene by the portal-scoped reference it is given.
@@ -821,9 +851,12 @@ services:
       # A directory, read-only: see the logbooks.
       - ./registers:/registers:ro
     networks:
-      - backend
+      backend:
+      # cr-outway, for the data usage index and the delivery logbooks.
+      fsc-infra:
       # cr-inway forwards consent-status here (STATUS_PORT).
-      - fsc-infra
+      cr-inway-services:
+        aliases: [consent-register.cr-inway]
     depends_on:
       otel-collector:
         condition: service_started
@@ -843,9 +876,9 @@ services:
   # delivery; 4020 is data-usage-lookup, with a connection for the register
   # only.
   #
-  # Demo shortcut: like the register's status listener, both trust the
-  # Fsc-Authorization header the Inway forwards and are also reachable on
-  # the compose networks. A real deployment lets only the Inway reach them.
+  # Like the register's status listener, both trust the Fsc-Authorization
+  # header the Inway forwards, so both bind only to this container's address
+  # on cr-inway-services, which nothing but cr-inway shares (#700).
   #
   # Every delivery under a consent waits for this service (the sidecar
   # withholds the data when the registration fails), hence the restart
@@ -858,18 +891,22 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
       # Next to the FSC contract: only the register's peer may look up.
       - LOOKUP_PEERS=99999999900000000700
+      - FSC_LISTEN_HOST=data-usage-index.cr-inway
     volumes:
       - data-usage-index-data:/data
     networks:
-      - backend
+      # otel-collector.
+      backend:
       # cr-inway forwards data-usage-index (4019) and data-usage-lookup
       # (4020) here.
-      - fsc-infra
+      cr-inway-services:
+        aliases: [data-usage-index.cr-inway]
     depends_on:
       otel-collector:
         condition: service_started
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4020/health"]
+      # The listeners are bound to the cr-inway-services address only.
+      test: ["CMD", "wget", "--spider", "-q", "http://data-usage-index.cr-inway:4020/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -899,7 +936,8 @@ services:
   # made for the source, with the source's own keys, and calls nobody. The
   # bsnk-mock image stands in for it, started so that it serves that component
   # and nothing of BSNk. Every source would run its own; the demo's sources
-  # share this one, as they share one OIN.
+  # share this one, as they share one OIN, so it is on the source network of
+  # each organisation (demo shortcut).
   decryption-component:
     build: ./services/bsnk-mock
     environment:
@@ -907,7 +945,9 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
       - DECRYPTION_COMPONENT_ONLY=true
     networks:
-      - sources
+      - bd-source
+      - brp-source
+      - lvg-source
     depends_on:
       otel-collector:
         condition: service_started
@@ -922,8 +962,8 @@ services:
   # placeholder: the sidecar takes the encrypted identity made for this source
   # out of the token, has the decryption component read it, and puts the BSN
   # in the placeholder's place. A request without a consent token (the EUDI
-  # flow) passes through. Runs in fsc-infra_default so bd-inway can reach it;
-  # reaches graphql-server over the main stack backend network.
+  # flow) passes through. bd-inway reaches it on bd-inway-services; it
+  # reaches graphql-server on bd-source.
   bron-sidecar:
     build:
       # Root context: this service depends on the sibling services/ldv-client
@@ -933,7 +973,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=bron-sidecar
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
-      - UPSTREAM_URL=http://graphql-server:4000
+      - FSC_LISTEN_HOST=bron-sidecar.bd-inway
+      # The alias: the sidecar shares bd-inway-services with the server too,
+      # where the API does not listen.
+      - UPSTREAM_URL=http://graphql-server.bd-source:4000
       - DECRYPTION_URL=http://decryption-component:4003
       # The source's decryption keys and BSNk's scheme keys. Demo keys for the
       # sources' OIN are in the image; a deployment mounts its own.
@@ -955,20 +998,22 @@ services:
       # peer ID plus the name of that logbook's read service.
       - DATA_USAGE_INDEX_URL=http://bd-outway:8080/data-usage-index
       - DATA_USAGE_LOGBOOK_ID=99999999900000000200/ldv-lezen-bd
-      - DELIVERY_LOGBOOK_URL=http://logboek-levering-bd:4016
+      - DELIVERY_LOGBOOK_URL=http://logboek-levering-bd.bd-source:4016
       - DELIVERY_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1
     volumes:
       # The LDV spool must survive a restart; that is what makes a
       # record durable before it reaches the logbook.
       - ldv-outbox-bron-sidecar:/data
-    # Only the Inways of the source reach the sidecar (source-gateways), and
-    # the sidecar reaches only what serves the source (sources): it is not on
-    # the networks the service providers use, and it publishes no port. The
-    # sidecar acts on a consent token after the PDP's allow; a caller that
-    # could reach it directly would skip that decision.
+    # The sidecar acts on a consent token after the PDP's allow; a caller
+    # that could reach it directly would skip that decision. So it listens
+    # only on the network it shares with the Inway that publishes it
+    # (FSC_LISTEN_HOST), reaches what serves the source on bd-source and its
+    # peer's Outway on bd-outway-clients, and publishes no port (#700).
     networks:
-      - sources
-      - source-gateways
+      bd-source:
+      bd-inway-services:
+        aliases: [bron-sidecar.bd-inway]
+      bd-outway-clients:
     depends_on:
       graphql-server:
         condition: service_healthy
@@ -979,7 +1024,7 @@ services:
       logboek-levering-bd:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4011/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://bron-sidecar.bd-inway:4011/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -998,7 +1043,10 @@ services:
     environment:
       - OTEL_SERVICE_NAME=brp-sidecar
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
-      - UPSTREAM_URL=http://brp-graphql-server:4001
+      - FSC_LISTEN_HOST=brp-sidecar.bd-inway,brp-sidecar.brp-inway
+      # The alias: the sidecar shares bd-inway-services with the server too,
+      # where the API does not listen.
+      - UPSTREAM_URL=http://brp-graphql-server.brp-source:4001
       - DECRYPTION_URL=http://decryption-component:4003
       # The source's decryption keys and BSNk's scheme keys. Demo keys for the
       # sources' OIN are in the image; a deployment mounts its own.
@@ -1020,20 +1068,24 @@ services:
       # peer ID plus the name of that logbook's read service.
       - DATA_USAGE_INDEX_URL=http://brp-outway:8080/data-usage-index
       - DATA_USAGE_LOGBOOK_ID=99999999900000000400/ldv-lezen-brp
-      - DELIVERY_LOGBOOK_URL=http://logboek-levering-brp:4016
+      - DELIVERY_LOGBOOK_URL=http://logboek-levering-brp.brp-source:4016
       - DELIVERY_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-levering-onder-toestemming/v1
     volumes:
       # The LDV spool must survive a restart; that is what makes a
       # record durable before it reaches the logbook.
       - ldv-outbox-brp-sidecar:/data
-    # Only the Inways of the source reach the sidecar (source-gateways), and
-    # the sidecar reaches only what serves the source (sources): it is not on
-    # the networks the service providers use, and it publishes no port. The
-    # sidecar acts on a consent token after the PDP's allow; a caller that
-    # could reach it directly would skip that decision.
+    # The sidecar acts on a consent token after the PDP's allow; a caller
+    # that could reach it directly would skip that decision. So it listens
+    # only on the network it shares with the Inway that publishes it
+    # (FSC_LISTEN_HOST), reaches what serves the source on brp-source and
+    # its peer's Outway on brp-outway-clients, and publishes no port (#700).
     networks:
-      - sources
-      - source-gateways
+      brp-source:
+      bd-inway-services:
+        aliases: [brp-sidecar.bd-inway]
+      brp-inway-services:
+        aliases: [brp-sidecar.brp-inway]
+      brp-outway-clients:
     depends_on:
       brp-graphql-server:
         condition: service_healthy
@@ -1044,7 +1096,7 @@ services:
       logboek-levering-brp:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4011/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://brp-sidecar.bd-inway:4011/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -1061,8 +1113,7 @@ services:
       context: .
       dockerfile: services/lvg-graphql-server/Dockerfile
     profiles: [dvtp, full]
-    ports:
-      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_LVG_GRAPHQL:-9408}:4008"
+    # No published port; see graphql-server.
     environment:
       - OTEL_SERVICE_NAME=lvg-graphql-server
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
@@ -1073,10 +1124,11 @@ services:
       - LDV_ACTIVITY_BASE=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten
     volumes:
       - ldv-outbox-lvg-graphql-server:/data
+    # Not an FSC endpoint: lvg-sidecar reaches it on lvg-source, its only
+    # network, so the API needs no bind host. Not on backend; see
+    # graphql-server.
     networks:
-      - backend
-      - fsc-infra
-      - sources
+      - lvg-source
     depends_on:
       otel-collector:
         condition: service_started
@@ -1099,6 +1151,7 @@ services:
     environment:
       - OTEL_SERVICE_NAME=lvg-sidecar
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
+      - FSC_LISTEN_HOST=lvg-sidecar.bd-inway
       - UPSTREAM_URL=http://lvg-graphql-server:4008
       - DECRYPTION_URL=http://decryption-component:4003
       # The source's decryption keys and BSNk's scheme keys. Demo keys for the
@@ -1119,18 +1172,20 @@ services:
       # peer ID plus the name of that logbook's read service.
       - DATA_USAGE_INDEX_URL=http://bd-outway:8080/data-usage-index
       - DATA_USAGE_LOGBOOK_ID=99999999900000000200/ldv-lezen-lvg
-      - DELIVERY_LOGBOOK_URL=http://logboek-levering-lvg:4016
+      - DELIVERY_LOGBOOK_URL=http://logboek-levering-lvg.lvg-source:4016
       - DELIVERY_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/lvg-levering-onder-toestemming/v1
     volumes:
       - ldv-outbox-lvg-sidecar:/data
-    # Only the Inways of the source reach the sidecar (source-gateways), and
-    # the sidecar reaches only what serves the source (sources): it is not on
-    # the networks the service providers use, and it publishes no port. The
-    # sidecar acts on a consent token after the PDP's allow; a caller that
-    # could reach it directly would skip that decision.
+    # The sidecar acts on a consent token after the PDP's allow; a caller
+    # that could reach it directly would skip that decision. So it listens
+    # only on the network it shares with the Inway that publishes it
+    # (FSC_LISTEN_HOST), reaches what serves the source on lvg-source and its
+    # peer's Outway on bd-outway-clients, and publishes no port (#700).
     networks:
-      - sources
-      - source-gateways
+      lvg-source:
+      bd-inway-services:
+        aliases: [lvg-sidecar.bd-inway]
+      bd-outway-clients:
     depends_on:
       lvg-graphql-server:
         condition: service_healthy
@@ -1141,7 +1196,7 @@ services:
       logboek-levering-lvg:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4011/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://lvg-sidecar.bd-inway:4011/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -1167,19 +1222,25 @@ services:
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - LDV_FSC_READ_PORT=4018
+      - FSC_LISTEN_HOST=logboek-levering-bd.bd-inway
+      # The write API (4016) binds only to this container on bd-source.
+      - API_LISTEN_HOST=logboek-levering-bd.bd-source
     volumes:
       - logboek-levering-bd-data:/data
       # A directory, not single files: a git checkout replaces files, which a
       # single-file bind mount would not follow. Changes apply after a restart.
       - ./registers:/config:ro
-    # sources: the sidecar writes (4016) and the developer portal reads.
-    # source-gateways: the Inway reaches the read API (4018). Not on
-    # backend, where the service providers are.
+    # bd-source: the sidecar writes (4016) and the developer portal reads.
+    # bd-inway-services: the Inway reaches the read API (4018), which
+    # binds only there (FSC_LISTEN_HOST, #700). Not on backend, where the
+    # service providers are.
     networks:
-      - sources
-      - source-gateways
+      bd-source:
+        aliases: [logboek-levering-bd.bd-source]
+      bd-inway-services:
+        aliases: [logboek-levering-bd.bd-inway]
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://logboek-levering-bd.bd-source:4016/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -1205,19 +1266,25 @@ services:
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - LDV_FSC_READ_PORT=4018
+      - FSC_LISTEN_HOST=logboek-levering-brp.brp-inway
+      # The write API (4016) binds only to this container on brp-source.
+      - API_LISTEN_HOST=logboek-levering-brp.brp-source
     volumes:
       - logboek-levering-brp-data:/data
       # A directory, not single files: a git checkout replaces files, which a
       # single-file bind mount would not follow. Changes apply after a restart.
       - ./registers:/config:ro
-    # sources: the sidecar writes (4016) and the developer portal reads.
-    # source-gateways: the Inway reaches the read API (4018). Not on
-    # backend, where the service providers are.
+    # brp-source: the sidecar writes (4016) and the developer portal reads.
+    # brp-inway-services: the Inway reaches the read API (4018), which
+    # binds only there (FSC_LISTEN_HOST, #700). Not on backend, where the
+    # service providers are.
     networks:
-      - sources
-      - source-gateways
+      brp-source:
+        aliases: [logboek-levering-brp.brp-source]
+      brp-inway-services:
+        aliases: [logboek-levering-brp.brp-inway]
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://logboek-levering-brp.brp-source:4016/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -1244,19 +1311,25 @@ services:
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_READ_TOKEN=${LDV_READ_TOKEN:-local-demo-logboek-read-token}
       - LDV_FSC_READ_PORT=4018
+      - FSC_LISTEN_HOST=logboek-levering-lvg.bd-inway
+      # The write API (4016) binds only to this container on lvg-source.
+      - API_LISTEN_HOST=logboek-levering-lvg.lvg-source
     volumes:
       - logboek-levering-lvg-data:/data
       # A directory, not single files: a git checkout replaces files, which a
       # single-file bind mount would not follow. Changes apply after a restart.
       - ./registers:/config:ro
-    # sources: the sidecar writes (4016) and the developer portal reads.
-    # source-gateways: the Inway reaches the read API (4018). Not on
-    # backend, where the service providers are.
+    # lvg-source: the sidecar writes (4016) and the developer portal reads.
+    # bd-inway-services: the Inway reaches the read API (4018), which
+    # binds only there (FSC_LISTEN_HOST, #700). Not on backend, where the
+    # service providers are.
     networks:
-      - sources
-      - source-gateways
+      lvg-source:
+        aliases: [logboek-levering-lvg.lvg-source]
+      bd-inway-services:
+        aliases: [logboek-levering-lvg.bd-inway]
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4016/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://logboek-levering-lvg.lvg-source:4016/health"]
       <<: *healthcheck-timing
       timeout: 3s
       retries: 5
@@ -1311,14 +1384,13 @@ services:
       # this listener, published as the FSC service consent-authorization of
       # the consent register's peer through cr-inway
       # (make fsc-seed-consent-authorization). It trusts the
-      # Fsc-Authorization header the Inway forwards. Demo shortcut: like
-      # consent-status it listens on all interfaces, so it is reachable on
-      # fsc-infra and on backend, where the provider backends run; any of
-      # them can call it directly and claim another peer. A separate network
-      # alone does not fix that while one process listens everywhere: a real
-      # deployment binds this listener to an address only the Inway reaches,
-      # or runs it as a separate process.
+      # Fsc-Authorization header the Inway forwards, so it binds only to this
+      # container's address on cr-inway-services, which nothing but cr-inway
+      # shares: the provider backends on backend cannot call it directly and
+      # claim another peer (#700). The citizen-facing listener (PORT) stays
+      # on every interface.
       - FSC_PORT=4013
+      - FSC_LISTEN_HOST=consent-portal-backend.cr-inway
       # How long a pushed request waits for the citizen (expires_in).
       # Demo shortcut: open requests live in memory and are lost on a restart.
       - PAR_REQUEST_LIFETIME=${PAR_REQUEST_LIFETIME:-10m}
@@ -1327,10 +1399,11 @@ services:
       # durable before it reaches the logbook.
       - ldv-outbox-consent-portal-backend:/data
     networks:
-      - backend
-      - dvtp-onboarding
+      backend:
+      dvtp-onboarding:
       # cr-inway forwards consent-authorization here (FSC_PORT).
-      - fsc-infra
+      cr-inway-services:
+        aliases: [consent-portal-backend.cr-inway]
     depends_on:
       bsnk-mock:
         condition: service_healthy
@@ -1755,6 +1828,8 @@ services:
       # de bezoeker.
       - VITE_DIENSTVERLENER_URL=${DIENSTVERLENER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_DV_MOCK:-9001}}
       - VITE_INSTALLATIE_REGISTER_URL=${KEYPER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_KEYPER_MOCK:-9004}}
+      # The QTSP runs only after `make demo-asi`; without it the link is dead.
+      - VITE_QTSP_URL=${QTSP_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_QTSP:-9427}}
       - VITE_TOESTEMMINGSPORTAAL_URL=${TOESTEMMINGSPORTAAL_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_TOESTEMMINGSPORTAAL:-9002}}
       - VITE_DEVELOPER_PORTAL_URL=${DEVELOPER_PORTAL_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_DEVELOPER_PORTAL:-9003}}
       # De wallet-QR wordt client-side samengesteld, net als in de
@@ -1979,8 +2054,11 @@ services:
     networks:
       - backend
       # The delivery logbooks of the sources (#689) are off backend, where
-      # the service providers are; the chain view reads them here.
-      - sources
+      # the service providers are; the chain view reads them on the source
+      # network of each organisation (demo shortcut: a GBO debugging tool).
+      - bd-source
+      - brp-source
+      - lvg-source
       # Join fsc-infra_default so {edi,bd,hv}-txlog-api:9443 can be
       # reached directly over their internal DNS names.
       - fsc-infra
@@ -2040,6 +2118,13 @@ services:
     networks:
       - frontend
       - backend
+      # The playground's proxy to the source APIs, which are on their
+      # organisation's source network only. Demo shortcut: a GBO debugging
+      # tool that is not deployed reaches the sources directly, without the
+      # PDP, and joins the network of every source organisation (#700).
+      - bd-source
+      - brp-source
+      - lvg-source
     depends_on:
       dev-portal-backend:
         condition: service_healthy
@@ -2566,16 +2651,35 @@ networks:
   backend:
   dvtp-onboarding:
   eudi:
-  # What serves the sources: the sidecars, the source services, the
-  # decryption component and the logbooks they write to. No service provider
-  # is on it.
-  sources:
-  # The network between the Inways of the sources and what sits behind them:
-  # the sidecars and the read API of the delivery logbooks. The fsc-infra
-  # project owns it; a worktree running its own fsc-infra sets
-  # FSC_SOURCE_GATEWAY_NETWORK=<that project>_source-gateways in .env.
-  source-gateways:
-    name: ${FSC_SOURCE_GATEWAY_NETWORK:-fsc-infra_source-gateways}
+  # What serves a source, one network per source organisation: its
+  # sidecar, its source API and the logbooks they write to. No service
+  # provider is on them, and no organisation is on another's (#700). The
+  # shared decryption component, the OTel collector and the developer
+  # portal's tools join all three (demo shortcuts).
+  bd-source:
+  brp-source:
+  lvg-source:
+  # One network per Inway between it and the services it publishes, and one
+  # per source Outway for the sidecars that call it. The fsc-infra project
+  # owns them (fsc-infra/docker-compose.yml); a worktree running its own
+  # fsc-infra sets FSC_PROJECT_NAME=<that project> in .env. A service joins
+  # an Inway network under an alias <service>.<inway> and binds its FSC
+  # listener to that alias (FSC_LISTEN_HOST), so nothing but the Inway
+  # reaches the listener (#700, docs/fsc-service-isolation.md).
+  bd-inway-services:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_bd-inway-services
+    external: true
+  brp-inway-services:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_brp-inway-services
+    external: true
+  cr-inway-services:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_cr-inway-services
+    external: true
+  bd-outway-clients:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_bd-outway-clients
+    external: true
+  brp-outway-clients:
+    name: ${FSC_PROJECT_NAME:-fsc-infra}_brp-outway-clients
     external: true
   fsc-infra:
     # Which fsc-infra compose project to join. Defaults to the shared

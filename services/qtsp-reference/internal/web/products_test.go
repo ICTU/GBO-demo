@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"gbo-demo/qtsp-reference/internal/login"
 )
 
 // address is the address product's form, filled with Frouke Jansen's address.
@@ -21,9 +23,9 @@ func address() url.Values {
 	}
 }
 
-func loggedInEnv(t *testing.T) (loginEnv, *http.Client) {
+func loggedInEnv(t *testing.T, opts ...Option) (loginEnv, *http.Client) {
 	t.Helper()
-	e := newLoginEnv(t, nil)
+	e := newLoginEnv(t, nil, opts...)
 	c := browser()
 	e.do(t, c, http.MethodPost, "/login/mock", url.Values{"family_name": {"Jansen"}, "given_name": {"Frouke"}, "birthdate": {"2000-03-24"}, "nationalities": {"NL, BE"}})
 	return e, c
@@ -37,7 +39,10 @@ func TestRequestPageOffersProducts(t *testing.T) {
 	for _, want := range []string{
 		"Wat wilt u laten verifiëren?",
 		`<input type="radio" name="product" value="address" checked>`,
-		`<input type="radio" name="product" value="standplaatsvergunning" disabled>`, "Binnenkort",
+		`<input type="radio" name="product" value="standplaatsvergunning">`,
+		`<input type="file" id="file-standplaatsvergunning" name="document" form="upload-standplaatsvergunning"`,
+		`<form method="post" action="/start" novalidate>`,
+		`<form id="upload-standplaatsvergunning" method="post" action="/upload/standplaatsvergunning" enctype="multipart/form-data"`,
 		`name="f-address-street" value="Coolsingel"`, `name="f-address-house_number" value="12 B"`, `name="f-address-postal_code" value="3011 AD"`,
 		`name="f-address-city" value="Rotterdam"`, `name="f-address-country" value="NL"`,
 	} {
@@ -45,7 +50,8 @@ func TestRequestPageOffersProducts(t *testing.T) {
 			t.Errorf("request page lacks %q", want)
 		}
 	}
-	for _, unwanted := range []string{`name="operation"`, "Ophalen", "<textarea", "Familienaam"} {
+	// The permit's fields appear only after its document is read.
+	for _, unwanted := range []string{`name="operation"`, "Ophalen", "<textarea", "Familienaam", `name="f-standplaatsvergunning-permit_number"`, "Binnenkort"} {
 		if strings.Contains(page, unwanted) {
 			t.Errorf("request page still has %q", unwanted)
 		}
@@ -55,10 +61,11 @@ func TestRequestPageOffersProducts(t *testing.T) {
 // P2: the address product becomes a verification of the address attribute,
 // its value composed from the fields.
 func TestAddressProductComposesTheValue(t *testing.T) {
-	attr, _, ok := readProduct(DemoProducts, address())
-	if !ok || attr.Identifier != "https://gbo.example/attributes/address/1" {
-		t.Fatalf("readProduct = %+v, %v", attr, ok)
+	request, _, ok := readProduct(DemoProducts, address(), nil)
+	if !ok || len(request.Attributes) != 1 || request.Attributes[0].Identifier != "https://gbo.example/attributes/address/1" {
+		t.Fatalf("readProduct = %+v, %v", request, ok)
 	}
+	attr := request.Attributes[0]
 	var got map[string]string
 	if err := json.Unmarshal(attr.Value, &got); err != nil {
 		t.Fatal(err)
@@ -104,7 +111,6 @@ func TestProductRefusals(t *testing.T) {
 		product, want string
 	}{
 		"P4 no product":      {"", msgNoProduct},
-		"P5 not available":   {"standplaatsvergunning", msgProductUnavailable},
 		"P5 unknown product": {"shoe_size", msgUnknownProduct},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -119,6 +125,15 @@ func TestProductRefusals(t *testing.T) {
 				t.Errorf("redirected to %s", resp.Header.Get("Location"))
 			}
 		})
+	}
+}
+
+// P5: a product without an attribute is shown but cannot be requested.
+func TestUnavailableProduct(t *testing.T) {
+	products := append(DemoProducts, Product{ID: "visvergunning", Label: "Visvergunning"})
+	_, f, ok := readProduct(products, url.Values{"product": {"visvergunning"}}, nil)
+	if ok || len(f.Summary) != 1 || f.Summary[0].Message != msgProductUnavailable {
+		t.Fatalf("readProduct = %v, %+v; want %q", ok, f.Summary, msgProductUnavailable)
 	}
 }
 
@@ -159,4 +174,149 @@ func TestSealCheckIsATechnicalDetail(t *testing.T) {
 	if strings.Contains(invalid, "<details") || !strings.Contains(invalid, "Zegel ongeldig") {
 		t.Errorf("invalid seal not in view:\n%s", invalid)
 	}
+}
+
+func TestEnableUVerificationProducts(t *testing.T) {
+	h := newHandler(nil, DemoAttributes, "https://qtsp.test", nil)
+	const brp = "https://asip.test/brp/authsrc-api"
+	const enableU = "https://asip.test/enable-u/authsrc-api"
+	WithVerificationEndpoints(brp, enableU)(h)
+	original, _, ok := readProduct(h.products, address(), nil)
+	if !ok || original.Endpoint != brp {
+		t.Fatalf("default verification = %+v, %v; want BRP", original, ok)
+	}
+	// The permit is no BRP product: it keeps discovery by attribute
+	// (ICTU/GBO-demo#797).
+	permit, _, ok := readProduct(h.products, permitForm(nil), map[string]bool{"standplaatsvergunning": true})
+	if !ok || permit.Endpoint != "" {
+		t.Fatalf("permit verification = %+v, %v; want no pinned endpoint", permit, ok)
+	}
+	form := url.Values{"product": {"address-enable-u"}}
+	for k, v := range address() {
+		if strings.HasPrefix(k, "f-address-") {
+			form["f-address-enable-u-"+strings.TrimPrefix(k, "f-address-")] = v
+		}
+	}
+	request, _, ok := readProduct(h.products, form, nil)
+	if !ok || request.Endpoint != enableU || len(request.Attributes) != 1 || request.Attributes[0].Identifier != DemoAttributes[4].Identifier {
+		t.Fatalf("Enable-U address = %+v, %v", request, ok)
+	}
+
+	who := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
+	prefilled := defaultForm(h.products, who, nil)
+	rec := httptest.NewRecorder()
+	h.renderForm(rec, http.StatusOK, prefilled, &who)
+	page := rec.Body.String()
+	for _, want := range []string{
+		"Adres verifiëren (Enable-U)", "Persoonsgegevens verifiëren (Enable-U)",
+		"f-person-enable-u-family_name", "f-person-enable-u-given_name",
+		"f-person-enable-u-birth_date", "f-person-enable-u-nationalities",
+		"value=\x22Jansen\x22", "value=\x22Frouke\x22", "value=\x222000-03-24\x22", "value=\x22NL\x22",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	form = url.Values{
+		"product":                         {"person-enable-u"},
+		"f-person-enable-u-family_name":   {"Andere naam"},
+		"f-person-enable-u-given_name":    {"Eva"},
+		"f-person-enable-u-birth_date":    {"2002-04-04"},
+		"f-person-enable-u-nationalities": {"be, nl"},
+	}
+	request, _, ok = readProduct(h.products, form, nil)
+	if !ok || request.Endpoint != enableU || len(request.Attributes) != 4 {
+		t.Fatalf("Enable-U personal data = %+v, %v", request, ok)
+	}
+	want := map[string]string{
+		familyNameAttribute:  "{\"family_name\":\"Andere naam\"}",
+		givenNameAttribute:   "{\"given_name\":\"Eva\"}",
+		birthDateAttribute:   "{\"birth_date\":\"2002-04-04\"}",
+		nationalityAttribute: "{\"nationalities\":[\"BE\",\"NL\"]}",
+	}
+	for _, attr := range request.Attributes {
+		if string(attr.Value) != want[attr.Identifier] {
+			t.Errorf("%s = %s, want %s", attr.Identifier, attr.Value, want[attr.Identifier])
+		}
+	}
+	for _, bad := range []string{"", "3100-02-31"} {
+		form.Set("f-person-enable-u-birth_date", bad)
+		if _, f, ok := readProduct(h.products, form, nil); ok || len(f.Summary) == 0 {
+			t.Errorf("invalid posted date %q accepted", bad)
+		}
+	}
+}
+
+func TestEnableUMockPrefill(t *testing.T) {
+	h := newHandler(nil, DemoAttributes, "https://qtsp.test", nil)
+	WithVerificationEndpoints("https://asip.test/brp/authsrc-api", "https://asip.test/enable-u/authsrc-api")(h)
+
+	check := func(form productForm, product string, want map[string]string) {
+		t.Helper()
+		for field, value := range want {
+			if got := form.Values[fieldID(product, field)]; got != value {
+				t.Errorf("%s %s = %q, want %q", product, field, got, value)
+			}
+		}
+	}
+	who := login.Identity{
+		FamilyName: "Andere naam", GivenName: "Eva", Birthdate: "2002-04-04",
+		Nationalities: []string{"BE"}, Means: login.MeansMock,
+	}
+	form := defaultForm(h.products, who, nil)
+	check(form, "address", map[string]string{
+		"street": "Coolsingel", "house_number": "12 B", "postal_code": "3011 AD", "city": "Rotterdam", "country": "NL",
+	})
+	check(form, "address-enable-u", map[string]string{
+		"street": "Groenewoudsedijk", "house_number": "51", "postal_code": "3528BG", "city": "Utrecht", "country": "NL",
+	})
+	check(form, "person-enable-u", map[string]string{
+		"family_name": "Jansen", "given_name": "Frouke", "birth_date": "2000-03-24", "nationalities": "NL",
+	})
+	for _, means := range []string{login.MeansWallet, login.MeansEUDIWallet} {
+		who.Means = means
+		check(defaultForm(h.products, who, nil), "person-enable-u", map[string]string{
+			"family_name": "Andere naam", "given_name": "Eva", "birth_date": "2002-04-04", "nationalities": "BE",
+		})
+	}
+}
+
+func TestProductStates(t *testing.T) {
+	setup := func(t *testing.T, states map[string]bool) (loginEnv, *http.Client) {
+		t.Helper()
+		opt, err := WithProductStates(states)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loggedInEnv(t, WithVerificationEndpoints("https://asip.test/brp/authsrc-api",
+			"https://asip.test/enable-u/authsrc-api"), opt)
+	}
+	t.Run("disabling a source-specific product does not disable shared attributes", func(t *testing.T) {
+		e, c := setup(t, map[string]bool{"address": false, "address-enable-u": true, "person-enable-u": false})
+		resp, page := e.do(t, c, http.MethodGet, "/", nil)
+		lacks(t, resp, page, http.StatusOK, `value="address" disabled>`,
+			`value="address-enable-u">`, `value="person-enable-u" disabled>`)
+		resp, page = e.do(t, c, http.MethodPost, "/start", address())
+		lacks(t, resp, page, http.StatusBadRequest, msgProductUnavailable)
+
+		resp, page = e.do(t, c, http.MethodGet, "/api/attributes", nil)
+		lacks(t, resp, page, http.StatusOK, addressAttribute, familyNameAttribute)
+	})
+	t.Run("all web products can be disabled together", func(t *testing.T) {
+		e, c := setup(t, map[string]bool{
+			"address": false, "address-enable-u": false, "person-enable-u": false, "standplaatsvergunning": false,
+		})
+		resp, page := e.do(t, c, http.MethodGet, "/", nil)
+		lacks(t, resp, page, http.StatusOK, `value="address" disabled>`,
+			`value="address-enable-u" disabled>`, `value="person-enable-u" disabled>`, `value="standplaatsvergunning" disabled>`)
+		if strings.Contains(page, ">Aanvragen</button>") {
+			t.Error("page still offers to start a request without an enabled product")
+		}
+
+		resp, page = e.do(t, c, http.MethodGet, "/api/attributes", nil)
+		lacks(t, resp, page, http.StatusOK, familyNameAttribute)
+		if strings.Contains(page, addressAttribute) || strings.Contains(page, permitID) {
+			t.Error("attributes exclusively offered by disabled products are still listed")
+		}
+	})
 }

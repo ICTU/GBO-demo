@@ -87,7 +87,10 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	var opts []web.Option
+	opts, err := verificationOptions()
+	if err != nil {
+		return err
+	}
 	if eudi, err := eudiWalletLogin(); err != nil {
 		return err
 	} else if eudi != nil {
@@ -307,6 +310,59 @@ func registerAtStart(ctx context.Context, client *qtsp.Client) error {
 		}
 		wait = min(wait*2, 30*time.Second)
 	}
+}
+
+// verificationOptions configures product availability and the optional
+// dedicated discovery endpoints for BRP and Enable-U.
+func verificationOptions() ([]web.Option, error) {
+	var opts []web.Option
+	brp := strings.TrimRight(os.Getenv("QTSP_BRP_ENDPOINT"), "/")
+	enableU := strings.TrimRight(os.Getenv("QTSP_ENABLE_U_ENDPOINT"), "/")
+	if brp != "" || enableU != "" {
+		for _, endpoint := range []string{brp, enableU} {
+			u, err := url.Parse(endpoint)
+			if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+				return nil, errors.New("QTSP_BRP_ENDPOINT and QTSP_ENABLE_U_ENDPOINT must be absolute HTTP(S) endpoints")
+			}
+		}
+		if brp == enableU {
+			return nil, errors.New("QTSP_BRP_ENDPOINT and QTSP_ENABLE_U_ENDPOINT must be different")
+		}
+		opts = append(opts, web.WithVerificationEndpoints(brp, enableU))
+	}
+
+	const productStatesEnv = "QTSP_PRODUCT_STATES"
+	states, err := parseProductStates(os.Getenv(productStatesEnv))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", productStatesEnv, err)
+	}
+	if len(states) != 0 {
+		opt, err := web.WithProductStates(states)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", productStatesEnv, err)
+		}
+		opts = append(opts, opt)
+	}
+	return opts, nil
+}
+
+func parseProductStates(raw string) (map[string]bool, error) {
+	states := map[string]bool{}
+	if strings.TrimSpace(raw) == "" {
+		return states, nil
+	}
+	for _, entry := range strings.Split(raw, ",") {
+		id, state, ok := strings.Cut(entry, "=")
+		id, state = strings.TrimSpace(id), strings.TrimSpace(state)
+		if !ok || id == "" || (state != "enabled" && state != "disabled") {
+			return nil, fmt.Errorf("invalid product state %q: expected product=enabled or product=disabled", entry)
+		}
+		if _, exists := states[id]; exists {
+			return nil, fmt.Errorf("duplicate product %q", id)
+		}
+		states[id] = state == "enabled"
+	}
+	return states, nil
 }
 
 // newClient builds the client from the environment, and the HTTP client

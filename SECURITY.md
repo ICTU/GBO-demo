@@ -55,9 +55,10 @@ generated from active source registrations and are git-ignored:
 - `services/eudi-issuance-server/config/eudi-offers.json`
 
 Run `make onboard-demo-sources` and then `make eudi-config`; the latter
-validates every configured source, generates artifacts from the complete
-candidate set and promotes that set to active. Local development certificates
-are created only by the explicit `provision-development-certificates` step.
+validates every configured source, generates artifacts from the usable
+candidates and promotes that set to active; a source that fails stays out, or
+goes in on its previous version within grace. Local development certificates are
+created only by the explicit `provision-development-certificates` step.
 Production must supply pre-managed certificate references.
 
 The safety audit (`scripts/check-safety.sh`, `make check-safety`) fails on

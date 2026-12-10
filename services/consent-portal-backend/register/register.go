@@ -11,9 +11,12 @@ package register
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"gbo-demo/consent-portal-backend/consent"
@@ -28,13 +31,47 @@ type Client struct {
 
 func (c Client) Create(ctx context.Context, d consent.Draft) (consent.Record, error) {
 	var out struct {
-		ConsentID    string `json:"consent_id"`
-		ConsentToken string `json:"consent_token"`
+		ConsentID    string    `json:"consent_id"`
+		ConsentToken string    `json:"consent_token"`
+		ExpiresAt    time.Time `json:"expires_at"`
+		RefreshToken string    `json:"refresh_token"`
 	}
 	// The encrypted values are transient token material. subject_ref is the
 	// only subject value the consent register persists and returns.
-	encrypted := make(map[string]any, len(d.Subjects))
-	for _, subject := range d.Subjects {
+	encrypted := encryptedSubjects(d.Subjects)
+	body := map[string]any{
+		"encrypted_subject":  encrypted,
+		"subject_ref":        string(d.SubjectRef),
+		"dienstverlener_oin": d.DienstverlenerOIN,
+		"scopes":             d.Scopes,
+		"scope_entries":      d.ScopeEntries,
+		"use_case":           d.UseCase,
+		"validity_seconds":   d.ValiditySeconds,
+	}
+	if d.ClientPeer != "" {
+		body["client_peer"] = string(d.ClientPeer)
+	}
+	_, err := c.Caller.DoPrivate(ctx, "Create Consent", http.MethodPost, c.Base+"/consents", body, &out)
+	if err != nil {
+		return consent.Record{}, err
+	}
+	if out.ExpiresAt.IsZero() {
+		return consent.Record{}, errors.New("the register sent no expires_at for the consent token")
+	}
+	return consent.Record{
+		ID:             out.ConsentID,
+		SubjectRef:     d.SubjectRef,
+		Token:          out.ConsentToken,
+		TokenExpiresAt: out.ExpiresAt,
+		RefreshToken:   out.RefreshToken,
+	}, nil
+}
+
+// encryptedSubjects is the register's form of the values per party: an
+// object keyed by the OIN of the party each value is for.
+func encryptedSubjects(subjects []consent.EncryptedSubject) map[string]any {
+	encrypted := make(map[string]any, len(subjects))
+	for _, subject := range subjects {
 		values := map[string]any{
 			"pseudonym": map[string]any{"key_set_version": subject.Party.KeySetVersion, "value": subject.Pseudonym},
 		}
@@ -43,19 +80,90 @@ func (c Client) Create(ctx context.Context, d consent.Draft) (consent.Record, er
 		}
 		encrypted[subject.Party.OIN] = values
 	}
-	_, err := c.Caller.DoPrivate(ctx, "Create Consent", http.MethodPost, c.Base+"/consents", map[string]any{
-		"encrypted_subject":  encrypted,
-		"subject_ref":        string(d.SubjectRef),
-		"dienstverlener_oin": d.DienstverlenerOIN,
-		"scopes":             d.Scopes,
-		"scope_entries":      d.ScopeEntries,
-		"use_case":           d.UseCase,
-		"validity_seconds":   d.ValiditySeconds,
-	}, &out)
-	if err != nil {
-		return consent.Record{}, err
+	return encrypted
+}
+
+// CheckRefresh asks the register whether refreshToken may be used by client,
+// and for the consent it stands for, without any encrypted value. The
+// register's refusals become consent.ErrInvalidGrant and
+// consent.ErrInvalidScope (refusedRefresh).
+func (c Client) CheckRefresh(ctx context.Context, refreshToken string, client consent.PeerID, scopes []string) (consent.RefreshGrant, error) {
+	var out struct {
+		ConsentID         string               `json:"consent_id"`
+		SubjectRef        string               `json:"subject_ref"`
+		DienstverlenerOIN string               `json:"dienstverlener_oin"`
+		Scopes            []string             `json:"scopes"`
+		ScopeEntries      []consent.ScopeEntry `json:"scope_entries"`
 	}
-	return consent.Record{ID: out.ConsentID, SubjectRef: d.SubjectRef, Token: out.ConsentToken}, nil
+	_, err := c.Caller.DoPrivate(ctx, "Check Refresh Token", http.MethodPost, c.Base+"/proofs/refresh/check",
+		refreshBody(refreshToken, client, scopes), &out)
+	if err != nil {
+		return consent.RefreshGrant{}, refusedRefresh(err)
+	}
+	if out.ConsentID == "" || out.SubjectRef == "" {
+		return consent.RefreshGrant{}, errors.New("the register sent no consent_id or subject_ref for the refresh token")
+	}
+	return consent.RefreshGrant{
+		ConsentID:         out.ConsentID,
+		SubjectRef:        consent.SubjectRef(out.SubjectRef),
+		DienstverlenerOIN: out.DienstverlenerOIN,
+		Scopes:            out.Scopes,
+		ScopeEntries:      out.ScopeEntries,
+	}, nil
+}
+
+// SignRefresh asks the register to sign a new token of the consent
+// refreshToken belongs to, over subjects, the values BSNk made for this
+// refresh. The register checks the token again; its refusals become
+// consent.ErrInvalidGrant and consent.ErrInvalidScope (refusedRefresh).
+func (c Client) SignRefresh(ctx context.Context, refreshToken string, client consent.PeerID, scopes []string, subjects []consent.EncryptedSubject) (consent.Proof, error) {
+	body := refreshBody(refreshToken, client, scopes)
+	// Transient token material, as in Create.
+	body["encrypted_subject"] = encryptedSubjects(subjects)
+	var out struct {
+		ConsentID    string    `json:"consent_id"`
+		ConsentToken string    `json:"consent_token"`
+		ExpiresAt    time.Time `json:"expires_at"`
+		Scopes       []string  `json:"scopes"`
+	}
+	_, err := c.Caller.DoPrivate(ctx, "Refresh Consent Token", http.MethodPost, c.Base+"/proofs/refresh", body, &out)
+	if err != nil {
+		return consent.Proof{}, refusedRefresh(err)
+	}
+	if out.ConsentToken == "" || out.ExpiresAt.IsZero() {
+		return consent.Proof{}, errors.New("the register sent no consent token or no expires_at on a refresh")
+	}
+	return consent.Proof{ConsentID: out.ConsentID, ConsentToken: out.ConsentToken, ExpiresAt: out.ExpiresAt, Scopes: out.Scopes}, nil
+}
+
+func refreshBody(refreshToken string, client consent.PeerID, scopes []string) map[string]any {
+	body := map[string]any{"refresh_token": refreshToken, "client_peer": string(client)}
+	if len(scopes) > 0 {
+		body["scope"] = strings.Join(scopes, " ")
+	}
+	return body
+}
+
+// refusedRefresh translates the register's refusals of a refresh:
+// invalid_grant and invalid_scope become consent.ErrInvalidGrant and
+// consent.ErrInvalidScope. Anything else, invalid_request included (the
+// portal checks what that code stands for before it calls), is the
+// register's failure and stays as it is.
+func refusedRefresh(err error) error {
+	var refused *upstream.StatusError
+	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
+		var answer struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(refused.Body, &answer)
+		switch answer.Error {
+		case "invalid_grant":
+			return fmt.Errorf("%w: the register refused the refresh token", consent.ErrInvalidGrant)
+		case "invalid_scope":
+			return fmt.Errorf("%w: the scope is not the whole consent", consent.ErrInvalidScope)
+		}
+	}
+	return err
 }
 
 func (c Client) ListBySubject(ctx context.Context, subject consent.SubjectRef) ([]consent.Record, error) {

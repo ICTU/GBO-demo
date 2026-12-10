@@ -1,8 +1,13 @@
 package main
 
 import (
+	"errors"
 	"io"
+	"slices"
+	"strings"
 	"testing"
+
+	onboardingcore "gbo-demo/source-registry/onboarding"
 )
 
 func TestReconcileCommandRequiresExplicitOnceOrWatchMode(t *testing.T) {
@@ -94,5 +99,23 @@ func TestReconcileCommandAcceptsRegistryAutoPromote(t *testing.T) {
 	}
 	if !options.autoPromote {
 		t.Fatal("auto-promote option was not retained")
+	}
+}
+
+func TestFinishReconcilePromotesBeforeItReportsAFailingSource(t *testing.T) {
+	report := onboardingcore.Report{Results: []onboardingcore.Result{
+		{SourceID: "a", Status: onboardingcore.Status{SourceID: "a", State: onboardingcore.StateBlocked}, Err: errors.New("source a blocked (METADATA_INVALID)")},
+		{SourceID: "b", Status: onboardingcore.Status{SourceID: "b", State: onboardingcore.StateRolloutRequired}},
+	}}
+	var promoted []onboardingcore.UsableSource
+	err := finishReconcile(report, func(usable []onboardingcore.UsableSource) error {
+		promoted = usable
+		return nil
+	})
+	if !slices.Equal(promoted, []onboardingcore.UsableSource{{SourceID: "b"}}) {
+		t.Fatalf("promoted = %+v, want only b", promoted)
+	}
+	if err == nil || !strings.Contains(err.Error(), "source a blocked") {
+		t.Fatalf("finishReconcile() error = %v, want the failing source a", err)
 	}
 }

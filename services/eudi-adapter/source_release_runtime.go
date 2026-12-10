@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -25,7 +26,37 @@ type releaseRuntimeSnapshot struct {
 	bindings     map[string]sourceRuntimeBinding
 	typeMetadata map[string]*typeMetadataPublication
 	offers       []byte
-	staleUntil   time.Time
+	offerList    []runtimeOffer
+	// sourceStaleUntil holds the end of grace per source; the offer list
+	// leaves out a source once its grace has passed.
+	sourceStaleUntil map[string]time.Time
+}
+
+type runtimeOffer struct {
+	sourceID string
+	body     json.RawMessage
+}
+
+// offersAt returns the offer list without the sources past their grace at
+// now. It reports false when no source is left, so the caller answers 503
+// instead of an empty list. An offer of a source the release does not know is
+// left out.
+func (s *releaseRuntimeSnapshot) offersAt(now time.Time) ([]byte, bool) {
+	listed := make([]json.RawMessage, 0, len(s.offerList))
+	for _, offer := range s.offerList {
+		staleUntil, known := s.sourceStaleUntil[offer.sourceID]
+		if known && !now.After(staleUntil) {
+			listed = append(listed, offer.body)
+		}
+	}
+	if len(listed) == 0 {
+		return nil, false
+	}
+	body, err := json.Marshal(listed)
+	if err != nil {
+		return nil, false
+	}
+	return body, true
 }
 
 type sourceReleaseRuntime struct {
@@ -97,13 +128,20 @@ func newSourceReleaseRuntimeMux(ctx context.Context, cfg config, client *http.Cl
 	})
 	mux.HandleFunc("GET /eudi-offers.json", func(w http.ResponseWriter, request *http.Request) {
 		snapshot, err := runtime.current(request.Context(), time.Now())
-		if err != nil || time.Now().After(snapshot.staleUntil) {
+		if err != nil {
+			http.Error(w, "source release unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		// Read the clock after loading: a cold start waits for the first
+		// release, and a grace may end in the meantime.
+		offers, ok := snapshot.offersAt(time.Now())
+		if !ok {
 			http.Error(w, "source release unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(snapshot.offers)
+		_, _ = w.Write(offers)
 	})
 	return mux
 }
@@ -227,7 +265,8 @@ func refreshReleaseRuntimeLifecycle(current *releaseRuntimeSnapshot, state onboa
 	}
 	next := &releaseRuntimeSnapshot{
 		releaseID: current.releaseID, bindings: make(map[string]sourceRuntimeBinding, len(current.bindings)),
-		typeMetadata: current.typeMetadata, offers: current.offers,
+		typeMetadata: current.typeMetadata, offers: current.offers, offerList: current.offerList,
+		sourceStaleUntil: make(map[string]time.Time, len(lifecycleBySource)),
 	}
 	seenSources := make(map[string]struct{}, len(lifecycleBySource))
 	for key, binding := range current.bindings {
@@ -249,9 +288,7 @@ func refreshReleaseRuntimeLifecycle(current *releaseRuntimeSnapshot, state onboa
 		binding.runtime = &updatedRuntime
 		next.bindings[key] = binding
 		seenSources[lifecycle.SourceID] = struct{}{}
-		if next.staleUntil.IsZero() || lifecycle.StaleUntil.Before(next.staleUntil) {
-			next.staleUntil = lifecycle.StaleUntil
-		}
+		next.sourceStaleUntil[lifecycle.SourceID] = lifecycle.StaleUntil
 	}
 	if len(seenSources) != len(lifecycleBySource) {
 		return nil, fmt.Errorf("active release lifecycle contains an unknown source")
@@ -283,7 +320,13 @@ func buildReleaseRuntimeSnapshot(base config, release onboarding.SourceRelease) 
 	snapshot := &releaseRuntimeSnapshot{
 		releaseID: release.ID, bindings: make(map[string]sourceRuntimeBinding),
 		typeMetadata: make(map[string]*typeMetadataPublication), offers: append([]byte(nil), release.Offers...),
+		sourceStaleUntil: make(map[string]time.Time, len(release.Sources)),
 	}
+	offerList, err := runtimeOffers(release.Offers)
+	if err != nil {
+		return nil, err
+	}
+	snapshot.offerList = offerList
 	for _, source := range release.Sources {
 		candidate := onboarding.SourceCandidate{
 			SourceID: source.SourceID, MetadataVersion: source.MetadataVersion,
@@ -298,9 +341,7 @@ func buildReleaseRuntimeSnapshot(base config, release onboarding.SourceRelease) 
 		if err != nil {
 			return nil, fmt.Errorf("source %q: %w", source.SourceID, err)
 		}
-		if snapshot.staleUntil.IsZero() || source.StaleUntil.Before(snapshot.staleUntil) {
-			snapshot.staleUntil = source.StaleUntil
-		}
+		snapshot.sourceStaleUntil[source.SourceID] = source.StaleUntil
 		for _, activatedType := range activation.Types {
 			cfg := base
 			cfg.SourceMetadataSourceID = activation.Source.SourceID
@@ -343,6 +384,24 @@ func buildReleaseRuntimeSnapshot(base config, release onboarding.SourceRelease) 
 		}
 	}
 	return snapshot, nil
+}
+
+func runtimeOffers(body json.RawMessage) ([]runtimeOffer, error) {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("active source release offers: %w", err)
+	}
+	offers := make([]runtimeOffer, 0, len(raw))
+	for _, offer := range raw {
+		var identity struct {
+			SourceID string `json:"source_id"`
+		}
+		if err := json.Unmarshal(offer, &identity); err != nil {
+			return nil, fmt.Errorf("active source release offer: %w", err)
+		}
+		offers = append(offers, runtimeOffer{sourceID: identity.SourceID, body: offer})
+	}
+	return offers, nil
 }
 
 func (r *releaseSourceRuntime) current(now time.Time) (*activeSourceMetadata, error) {

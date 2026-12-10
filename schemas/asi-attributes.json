@@ -53,6 +53,18 @@
         },
         "required": ["street", "house_number", "postal_code", "city", "country"]
       }
+    },
+    {
+      "identifier": "https://gbo.example/attributes/market_stall_permit/1",
+      "value_schema": {
+        "type": "object",
+        "properties": {
+          "permit_number": { "type": "string" },
+          "holder_name": { "type": "string" },
+          "valid_until": { "type": "string" }
+        },
+        "required": ["permit_number", "holder_name", "valid_until"]
+      }
     }
   ]
 }

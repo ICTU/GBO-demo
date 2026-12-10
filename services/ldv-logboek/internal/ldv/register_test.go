@@ -170,6 +170,8 @@ func TestShippedRegistersLoad(t *testing.T) {
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-inzage/v1",
 				// The register reading the sources' logbooks back (#687).
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1",
+				// Signing a new proof on a refresh (#647).
+				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemmingsbewijs-vernieuwen/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-pseudonimisering/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-ontvangst-aanvrager/v1",
