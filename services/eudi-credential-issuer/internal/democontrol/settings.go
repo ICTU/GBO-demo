@@ -7,6 +7,7 @@
 package democontrol
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -26,6 +27,10 @@ var (
 // Overrides are settings laid over those of the configuration, in memory:
 // a restart brings back the configuration's.
 type Overrides struct {
+	// Timers is shifted back when the test clock is reset; without it a
+	// reset only sets the clock.
+	Timers TimerStore
+
 	base      issuance.Settings
 	providers []string
 	configs   []issuance.CredentialConfiguration
@@ -177,11 +182,30 @@ func (o *Overrides) SetOffset(d time.Duration) error {
 	return nil
 }
 
-// ResetOffset sets the test clock back to the real time.
-func (o *Overrides) ResetOffset() {
+// TimerStore is the store of the timers the issuer stamps by the test
+// clock: sessions, access tokens and refresh tokens.
+type TimerStore interface {
+	// ShiftTimers moves those expiries by by.
+	ShiftTimers(ctx context.Context, by time.Duration) error
+}
+
+// ResetOffset sets the test clock back to the real time. The timers the
+// issuer stamped while it was ahead are shifted back first, so each keeps
+// what was left of it: nothing lives longer than it was issued for. If the
+// shift fails the clock stays where it was. Requests wait for the reset.
+func (o *Overrides) ResetOffset(ctx context.Context) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.offset == 0 {
+		return nil
+	}
+	if o.Timers != nil {
+		if err := o.Timers.ShiftTimers(ctx, -o.offset); err != nil {
+			return fmt.Errorf("the test clock was not reset: %w", err)
+		}
+	}
 	o.offset = 0
+	return nil
 }
 
 // SetBatchSize sets the batch size of a provider; the issuer decides what

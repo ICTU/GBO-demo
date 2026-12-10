@@ -153,6 +153,27 @@ func (s *Store) Purge(ctx context.Context, now, timers time.Time, tokenTTL time.
 	return err
 }
 
+// ShiftTimers moves the expiry of sessions, access tokens and refresh
+// tokens by by, in one transaction: the reset of the demo's test clock,
+// whose time the issuer stamps them by. Other timers keep the real time.
+func (s *Store) ShiftTimers(ctx context.Context, by time.Duration) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, q := range []string{
+		`UPDATE sessions SET expires_at = expires_at + $1 * interval '1 microsecond'`,
+		`UPDATE access_tokens SET expires_at = expires_at + $1 * interval '1 microsecond'`,
+		`UPDATE pending_authorizations SET expires_at = expires_at + $1 * interval '1 microsecond' WHERE kind = '` + pendingRefresh + `'`,
+	} {
+		if _, err := tx.Exec(ctx, q, by.Microseconds()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // pendingRefresh is the kind of the refresh tokens among the pending
 // authorizations, as the issuer names it.
 const pendingRefresh = issuance.PendingRefresh

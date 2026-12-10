@@ -109,9 +109,10 @@ at the provider and profile that handed it out.
   of sessions, access tokens and refresh tokens, and the purge of them. The
   wallet's proofs and attestations, the challenges and nonces and the validity
   of credentials keep the real time, as wallets and verifiers do. It only moves
-  ahead; a reset brings it back to the real time. It holds for every wallet on
-  the issuer, and lives in memory per replica. A real deployment has none
-  (`issuance.TimerClock`).
+  ahead; a reset brings it back to the real time and first shifts those expiries
+  back by the offset, so each keeps what was left of it: nothing lives longer
+  than it was issued for. It holds for every wallet on the issuer, and lives in
+  memory per replica. A real deployment has none (`issuance.TimerClock`).
 - A timeline of the wallet sessions, for the developer portal: the core hands
   events to its `issuance.Events` port (session started, token issued, a refused
   refresh token, credential issued, deferred or refused, notification), and
@@ -160,9 +161,9 @@ Internal port (`ISSUER_INTERNAL_ADDR`, default `:8081`):
 | `PUT /demo/settings/configurations/{id}`                                           | demo: `{reuse_policy: {method: "once_only", batch_size, reissue_trigger_unused}}`; the issuer checks it (batch size 2 or more and not above the provider's, trigger 0 or more and below the batch size) → `200`, `400 invalid_setting`, `404 unknown_configuration`                                                                                                                                                                                                                                             |
 | `DELETE /demo/settings/providers/{v}`, `DELETE /demo/settings/configurations/{id}` | demo: back to the configured setting → `200`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUT /demo/settings/configurations/{id}/validity`                                  | demo: `{kind: "days", days}` (1 to 3650, with a status reference), `{kind: "short"}` (24 hours, without) or `{kind: "minutes", minutes}` (1 to 1439, without) → `200`, `400 invalid_setting`, `404 unknown_configuration`                                                                                                                                                                                                                                                                                       |
-| `PUT /demo/settings/configurations/{id}/refresh`                                   | demo: `{enabled: true, lifetime_seconds}` (whole seconds, a minute to 90 days) or `{enabled: false}` → `200`, `400 invalid_setting`, `404 unknown_configuration`                                                                                                                                                                                                                                                                                                                                                |
+| `PUT /demo/settings/configurations/{id}/refresh`                                   | demo: `{enabled: true, lifetime_seconds}` (whole seconds, a minute to 90 days) or `{enabled: false}`; `enabled` is required → `200`, `400 invalid_setting`, `404 unknown_configuration`                                                                                                                                                                                                                                                                                                                         |
 | `DELETE /demo/settings/configurations/{id}/validity`, `.../refresh`                | demo: back to the configured `valid_days` or refresh → `200`                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `PUT /demo/clock`, `DELETE /demo/clock`                                            | demo: `{offset_seconds}` moves the test clock ahead (0 to 10 years, not below the current offset; `400 invalid_setting` otherwise); `DELETE` resets it to the real time → `200` with the settings in force                                                                                                                                                                                                                                                                                                      |
+| `PUT /demo/clock`, `DELETE /demo/clock`                                            | demo: `{offset_seconds}` moves the test clock ahead (0 to 10 years, not below the current offset; `400 invalid_setting` otherwise); `DELETE` resets it to the real time, with the timers stamped by it shifted back → `200` with the settings in force; `500 server_error` when the store fails, and the clock stays                                                                                                                                                                                            |
 | `GET /demo/events`                                                                 | demo: the timeline, `{events: [...]}`, the events of the last 50 minutes, oldest first, at most 1000; `503 events_unavailable` when its store fails                                                                                                                                                                                                                                                                                                                                                             |
 | `GET /healthz`                                                                     | health                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -522,9 +523,12 @@ issuer does not check its own certificates.
   set of credentials issued that hour, where a day-rounded credential hides
   among a whole day (RFC 9901 section 10.1). The interop tests check batch
   unlinkability on offers with a reference. Both are fixed when the offer is
-  made, so the NL preview equals the issued credential. `iat` is the start of
-  the day of issuance, so the copies of a batch cannot be linked by it (RFC 9901
-  section 10.1).
+  made, so the NL preview equals the issued credential. A short one can pass
+  before the wallet gets the credential: an offer whose credentials have all
+  expired is refused at the token endpoint (`invalid_grant`), and a credential
+  past its `exp` at the credential endpoint (`credential_request_denied`), also
+  after a refresh. `iat` is the start of the day of issuance, so the copies of a
+  batch cannot be linked by it (RFC 9901 section 10.1).
 - All proofs of one request must carry the same `c_nonce`, which is used up by
   the request. A proof without `c_nonce` is `invalid_proof`; an unknown or used
   one is `invalid_nonce`.

@@ -120,6 +120,9 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	} else if revoked {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the offer has been revoked")
 	}
+	if allExpired(session, now) {
+		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the credentials of the offer have expired; ask for a new offer")
+	}
 
 	resp, err := s.grant(ctx, req.Target, p, session, att, proof.JKT, now, nil, "")
 	if err == nil {
@@ -405,6 +408,23 @@ func authorizationDetails(s Session) []oid4vci.AuthorizationDetail {
 
 // configurationIDs lists the credential configurations of a session, each
 // once.
+// allExpired reports whether every credential of the session is past its
+// exp, so there is nothing left to issue. The validity is fixed when the
+// offer is made, so the NL preview equals the credential; a short one can
+// pass before the wallet redeems the offer. A credential still waiting for
+// its source has no validity yet.
+func allExpired(s Session, now time.Time) bool {
+	if len(s.Documents) == 0 {
+		return false
+	}
+	for _, d := range s.Documents {
+		if d.Expires.IsZero() || now.Before(d.Expires) {
+			return false
+		}
+	}
+	return true
+}
+
 func configurationIDs(s Session) []string {
 	var out []string
 	seen := map[string]bool{}

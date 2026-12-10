@@ -1,9 +1,11 @@
 package democontrol_test
 
 // Validity, refresh and the test clock in the developer portal's settings
-// API (#733): cases G4, G5, R5, T5 and P1, P2.
+// API (#733): cases G4, G5, R5-R7, T5, K1-K3 and P1, P2.
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -132,6 +134,29 @@ func TestRefreshSetting(t *testing.T) {
 	}
 }
 
+// R6, R7: a refresh request states whether refresh is on, and a lifetime
+// is checked against its bounds before it becomes a duration.
+func TestRefreshRequestRefused(t *testing.T) {
+	o := lifecycleOverrides()
+	h := handler(o)
+	for _, body := range []string{
+		`{}`,
+		`{"lifetime_seconds":60}`,
+		`{"enabled":null,"lifetime_seconds":60}`,
+		`{"enabled":true,"lifetime_seconds":-60}`,
+		`{"enabled":true,"lifetime_seconds":18446744134}`,
+		`{"enabled":true,"lifetime_seconds":9223372036854775807}`,
+	} {
+		status, out := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024/refresh", body)
+		if status != http.StatusBadRequest || out["error"] != "invalid_setting" || out["error_description"] == "" {
+			t.Errorf("%s = %d %v, want 400 invalid_setting with a reason", body, status, out)
+		}
+	}
+	if _, ok := o.Refresh("income-2024"); ok {
+		t.Error("a refused request changed the refresh")
+	}
+}
+
 // P2, T5: the test clock moves ahead only, shows in the settings, and
 // resets to 0.
 func TestTestClockSetting(t *testing.T) {
@@ -160,5 +185,46 @@ func TestTestClockSetting(t *testing.T) {
 	}
 	if o.Offset() != 0 {
 		t.Errorf("after a reset the offset is %v", o.Offset())
+	}
+}
+
+// shifts records the shifts of a reset of the test clock.
+type shifts struct {
+	by   []time.Duration
+	fail bool
+}
+
+func (s *shifts) ShiftTimers(_ context.Context, by time.Duration) error {
+	if s.fail {
+		return errors.New("store down")
+	}
+	s.by = append(s.by, by)
+	return nil
+}
+
+// K1-K3: a reset shifts the timers the issuer stamped by the test clock back
+// by the offset, then sets the clock to the real time; when the store
+// fails, the clock stays where it was.
+func TestTestClockResetShiftsTimers(t *testing.T) {
+	o := lifecycleOverrides()
+	timers := &shifts{}
+	o.Timers = timers
+	h := handler(o)
+	if status, _ := call(t, h, http.MethodDelete, "/demo/clock", ""); status != http.StatusOK || len(timers.by) != 0 {
+		t.Errorf("a reset at the real time = %d, shifts %v; want 200 and no shift", status, timers.by)
+	}
+	if status, _ := call(t, h, http.MethodPut, "/demo/clock", `{"offset_seconds":7200}`); status != http.StatusOK {
+		t.Fatal("PUT clock failed")
+	}
+	timers.fail = true
+	if status, _ := call(t, h, http.MethodDelete, "/demo/clock", ""); status != http.StatusInternalServerError || o.Offset() != 2*time.Hour {
+		t.Errorf("a failed shift = %d, offset %v; want 500 and the clock kept", status, o.Offset())
+	}
+	timers.fail = false
+	if status, _ := call(t, h, http.MethodDelete, "/demo/clock", ""); status != http.StatusOK {
+		t.Fatal("DELETE clock failed")
+	}
+	if len(timers.by) != 1 || timers.by[0] != -2*time.Hour || o.Offset() != 0 {
+		t.Errorf("shifts %v, offset %v; want one shift of -2h and the real time", timers.by, o.Offset())
 	}
 }

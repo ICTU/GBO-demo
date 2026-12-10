@@ -1,17 +1,29 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  clockNote, durationText, lifecycleSettingsFrom, refreshBody, refreshText, validityBody, validityText,
+  clockNote, durationText, hasLifetimeSettings, lifecycleSettingsFrom, refreshBody, refreshText, validityBody, validityText,
 } from '../src/lib/lifecycle.ts'
 
 // #733: validity and refresh per attestation type, and the test clock.
 
-test('P1: the settings carry the test clock; without one it is the real time', () => {
+test('P1: the settings carry the test clock', () => {
   const body = { providers: [], configurations: [], clock: { offset_seconds: 7200 } }
   const loaded = lifecycleSettingsFrom(200, body)
-  assert.equal(loaded.enabled && loaded.clock.offset_seconds, 7200)
-  const older = lifecycleSettingsFrom(200, { providers: [], configurations: [] })
-  assert.equal(older.enabled && older.clock.offset_seconds, 0)
+  assert.equal(loaded.enabled && loaded.clock?.offset_seconds, 7200)
+})
+
+test('L1: an older issuer gives no clock and no validity or refresh, so the portal shows neither', () => {
+  const configuration = { id: 'income-2024', provider: 'bd', name: '', reuse_policy: null, batch_size: 4, overridden: false }
+  const older = lifecycleSettingsFrom(200, { providers: [], configurations: [configuration] })
+  assert.ok(older.enabled)
+  assert.equal(older.clock, null)
+  assert.equal(hasLifetimeSettings(older.configurations), false)
+  const newer = { ...configuration, validity: { kind: 'days', days: 365 }, validity_overridden: false, refresh: { enabled: true, lifetime_seconds: 60 }, refresh_overridden: false }
+  const loaded = lifecycleSettingsFrom(200, { providers: [], configurations: [newer], clock: { offset_seconds: 0 } })
+  assert.ok(loaded.enabled)
+  assert.equal(hasLifetimeSettings(loaded.configurations), true)
+  // One type without them is enough to leave the table out.
+  assert.equal(hasLifetimeSettings([...loaded.configurations, ...older.configurations]), false)
 })
 
 test('durations read as days, hours and minutes', () => {

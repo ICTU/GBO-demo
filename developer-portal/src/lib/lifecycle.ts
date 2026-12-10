@@ -37,7 +37,8 @@ export type ClockSettings = { offset_seconds: number }
 
 export type LifecycleSettings =
   | { enabled: false }
-  | { enabled: true; providers: ProviderSettings[]; configurations: ConfigurationSettings[]; clock: ClockSettings; error: string }
+  /** clock is null for an issuer without a test clock. */
+  | { enabled: true; providers: ProviderSettings[]; configurations: ConfigurationSettings[]; clock: ClockSettings | null; error: string }
 
 export type LifecycleEvent = {
   at: string
@@ -103,10 +104,10 @@ export function lifecycleSettingsFrom(status: number | null, body: unknown): Lif
       enabled: true, error: '',
       providers: answer.providers as ProviderSettings[],
       configurations: answer.configurations as ConfigurationSettings[],
-      clock: { offset_seconds: typeof offset === 'number' ? offset : 0 },
+      clock: typeof offset === 'number' ? { offset_seconds: offset } : null,
     }
   }
-  return { enabled: true, providers: [], configurations: [], clock: { offset_seconds: 0 }, error: lifecycleMessage(status, body) }
+  return { enabled: true, providers: [], configurations: [], clock: null, error: lifecycleMessage(status, body) }
 }
 
 export function lifecycleEventsFrom(status: number | null, body: unknown): LifecycleEvent[] | { error: string } {
@@ -159,6 +160,13 @@ export function refreshBody(enabled: boolean, amount: string, unit: DurationUnit
   if (!enabled) return { enabled }
   const n = wholeNumber(amount, 0)
   return n === null ? null : { enabled, lifetime_seconds: n * DURATION_UNITS[unit] }
+}
+
+/** Whether the issuer sends validity and refresh for every attestation
+    type; an older issuer does not, and then the portal does not show them. */
+export function hasLifetimeSettings(configurations: ConfigurationSettings[]): boolean {
+  const c = configurations as Partial<ConfigurationSettings>[]
+  return c.length > 0 && c.every((x) => typeof x.validity?.kind === 'string' && typeof x.refresh?.enabled === 'boolean')
 }
 
 /** The note on an event that happened while the test clock was ahead. */
@@ -376,7 +384,9 @@ export function originChain(origin: CopyOrigin | null): SessionChain | null {
   return origin && 'chain' in origin ? origin.chain : null
 }
 
-const STATUS_LABELS: Record<string, string> = { valid: 'geldig', revoked: 'ingetrokken', expired: 'verlopen' }
+const STATUS_LABELS: Record<string, string> = {
+  valid: 'geldig', revoked: 'ingetrokken', expired: 'verlopen', short_lived: 'geldig · zonder status (kortlevend)',
+}
 
 /** What a presentation event says, in one line. */
 export function describeRP(e: RPEvent, origin: CopyOrigin | null): string {

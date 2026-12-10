@@ -118,6 +118,11 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	} else if revoked {
 		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the offer has been revoked")
 	}
+	// A credential is not issued once its validity has passed: between the
+	// token and the credential request, or after a refresh.
+	if !doc.Expires.IsZero() && !now.Before(doc.Expires) {
+		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the credential's validity has passed; ask for a new offer")
+	}
 	// After a configuration change the configuration may belong to another
 	// provider; this provider then no longer offers it.
 	c, ok := s.configs[doc.ConfigurationID]

@@ -81,6 +81,8 @@ type store interface {
 	issuance.Sessions
 	issuance.OneTime
 	issuance.StatusLists
+	// Demo: the reset of the test clock.
+	democontrol.TimerStore
 }
 
 func serve(ctx context.Context, log *slog.Logger) error {
@@ -120,6 +122,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	// and leaves democontrol out.
 	overrides := democontrol.NewOverrides(cfg, issuance.ConfiguredSettings(cfg))
 	cfg.Settings, cfg.TimerClock = overrides, overrides
+	overrides.Timers = st
 	if pgStore != nil {
 		go purge(ctx, log, pgStore, cfg.TokenTTL, overrides)
 	}

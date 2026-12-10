@@ -3,6 +3,7 @@ package democontrol
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -111,11 +112,24 @@ func Handler(o *Overrides, events *EventLog) http.Handler {
 		answer(w, o, o.ResetValidity(r.PathValue("configuration")))
 	})
 	mux.HandleFunc("PUT /demo/settings/configurations/{configuration}/refresh", func(w http.ResponseWriter, r *http.Request) {
-		var body refresh
+		var body struct {
+			Enabled         *bool `json:"enabled"`
+			LifetimeSeconds int64 `json:"lifetime_seconds"`
+		}
 		if !decode(w, r, &body) {
 			return
 		}
-		answer(w, o, o.SetRefresh(r.PathValue("configuration"), issuance.Refresh{Enabled: body.Enabled, Lifetime: time.Duration(body.LifetimeSeconds) * time.Second}))
+		if body.Enabled == nil {
+			fail(w, http.StatusBadRequest, "invalid_setting", "enabled is required")
+			return
+		}
+		// Bounded before the conversion, so a large number cannot overflow
+		// into a valid duration.
+		if body.LifetimeSeconds < 0 || body.LifetimeSeconds > int64(issuance.MaxRefreshLifetime/time.Second) {
+			fail(w, http.StatusBadRequest, "invalid_setting", fmt.Sprintf("the refresh lifetime must be whole seconds from %v to %v", issuance.MinRefreshLifetime, issuance.MaxRefreshLifetime))
+			return
+		}
+		answer(w, o, o.SetRefresh(r.PathValue("configuration"), issuance.Refresh{Enabled: *body.Enabled, Lifetime: time.Duration(body.LifetimeSeconds) * time.Second}))
 	})
 	mux.HandleFunc("DELETE /demo/settings/configurations/{configuration}/refresh", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, o, o.ResetRefresh(r.PathValue("configuration")))
@@ -137,8 +151,11 @@ func Handler(o *Overrides, events *EventLog) http.Handler {
 		}
 		answer(w, o, o.SetOffset(time.Duration(*body.OffsetSeconds)*time.Second))
 	})
-	mux.HandleFunc("DELETE /demo/clock", func(w http.ResponseWriter, _ *http.Request) {
-		o.ResetOffset()
+	mux.HandleFunc("DELETE /demo/clock", func(w http.ResponseWriter, r *http.Request) {
+		if err := o.ResetOffset(r.Context()); err != nil {
+			fail(w, http.StatusInternalServerError, "server_error", err.Error())
+			return
+		}
 		answer(w, o, nil)
 	})
 	return mux

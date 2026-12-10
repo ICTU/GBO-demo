@@ -36,8 +36,39 @@ func (c *testClock) set(d time.Duration) {
 	c.offset = d
 }
 
+// serviceTime is the issuer's real time in a test: time.Now unless set. The
+// test wallet signs with time.Now, and the issuer accepts its proofs within
+// 60 seconds, so a set time stays that close to the real one.
+type serviceTime struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (s *serviceTime) now() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.at.IsZero() {
+		return time.Now()
+	}
+	return s.at
+}
+
+func (s *serviceTime) set(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.at = at
+}
+
 // lifecycleEnv is settingsEnv with recorded events and a test clock.
 func lifecycleEnv(t *testing.T) (env, *fakeSettings, *recordedEvents, *testClock) {
+	t.Helper()
+	e, settings, events, clock, _ := lifecycleEnvAt(t)
+	return e, settings, events, clock
+}
+
+// lifecycleEnvAt is lifecycleEnv with the issuer's real time in the test's
+// hands.
+func lifecycleEnvAt(t *testing.T) (env, *fakeSettings, *recordedEvents, *testClock, *serviceTime) {
 	t.Helper()
 	cfg, provider := validConfig(t)
 	second := cfg.Configurations[0]
@@ -47,11 +78,12 @@ func lifecycleEnv(t *testing.T) (env, *fakeSettings, *recordedEvents, *testClock
 	cfg.Settings, cfg.Events, cfg.TimerClock = settings, events, clock
 	store := &countingStore{Store: memstore.New()}
 	src := &fakeSource{}
-	svc, err := issuance.New(cfg, src, store, store, store, time.Now)
+	at := &serviceTime{}
+	svc, err := issuance.New(cfg, src, store, store, store, at.now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return env{svc: svc, store: store, source: src, provider: provider}, settings, events, clock
+	return env{svc: svc, store: store, source: src, provider: provider}, settings, events, clock, at
 }
 
 // payload returns the claims of the issuer-signed JWT of an SD-JWT VC,
@@ -396,6 +428,82 @@ func TestTestClock(t *testing.T) {
 			if ev.ClockOffsetSeconds != 0 {
 				t.Errorf("%s: clock offset %d without a moved clock", ev.Kind, ev.ClockOffsetSeconds)
 			}
+		}
+	})
+}
+
+// V1-V4: a credential whose validity has passed is not issued, whether the
+// time passed before the offer was redeemed, between token and credential
+// request, or after a refresh.
+func TestNoIssuanceAfterValidity(t *testing.T) {
+	// b is the minute boundary nearest to now, so each step lies within the
+	// wallet proofs' 60 seconds of the real time. A validity of one minute
+	// set at b-30s ends at b.
+	b := time.Now().Round(time.Minute)
+	minute := issuance.Validity{Kind: issuance.ValidityMinutes, Minutes: 1}
+
+	t.Run("V1 an offer redeemed after its credentials expired is refused", func(t *testing.T) {
+		e, settings, _, _, at := lifecycleEnvAt(t)
+		settings.setValidity("income", minute)
+		at.set(b.Add(-30 * time.Second))
+		_, c := code(t, e, "eudi", "case-v1", "income")
+		at.set(b.Add(20 * time.Second))
+		_, _, err := token(t, e, "eudi", c)
+		refusedWith(t, err, oid4vci.ErrInvalidGrant)
+	})
+	t.Run("V2 a credential asked for after its exp is refused, in the timeline", func(t *testing.T) {
+		e, settings, events, _, at := lifecycleEnvAt(t)
+		settings.setValidity("income", minute)
+		at.set(b.Add(-30 * time.Second))
+		_, c := code(t, e, "eudi", "case-v2", "income")
+		at.set(b.Add(-20 * time.Second))
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at.set(b.Add(20 * time.Second))
+		_, err = credentialAt(t, e, tax("eudi"), tok, dpopKey, attestedKeys(t, e, tax("eudi"), 1))
+		refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
+		refused := events.ofKind(issuance.EventCredentialRefused)
+		if len(refused) != 1 || refused[0].Error != oid4vci.ErrCredentialRequestDenied || refused[0].ErrorDescription == "" {
+			t.Errorf("timeline = %+v, want one refusal with its reason", refused)
+		}
+	})
+	t.Run("V3 a re-issuance asked for after its new exp is refused", func(t *testing.T) {
+		e, settings, _, _, at := lifecycleEnvAt(t)
+		at.set(b.Add(-30 * time.Second))
+		_, c := code(t, e, "eudi", "case-v3", "income")
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := credentialAt(t, e, tax("eudi"), tok, dpopKey, attestedKeys(t, e, tax("eudi"), 1)); err != nil {
+			t.Fatal(err)
+		}
+		settings.setValidity("income", minute)
+		at.set(b.Add(-20 * time.Second))
+		again := refresh(t, e, tax("eudi"), tok.RefreshToken, dpopKey)
+		at.set(b.Add(20 * time.Second))
+		_, err = credentialAt(t, e, tax("eudi"), again, dpopKey, attestedKeys(t, e, tax("eudi"), 1))
+		refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
+	})
+	t.Run("V4 a credential asked for before its exp is issued", func(t *testing.T) {
+		e, settings, _, _, at := lifecycleEnvAt(t)
+		settings.setValidity("income", minute)
+		at.set(b.Add(-30 * time.Second))
+		_, c := code(t, e, "eudi", "case-v4", "income")
+		at.set(b.Add(-20 * time.Second))
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at.set(b.Add(-10 * time.Second))
+		resp, err := credentialAt(t, e, tax("eudi"), tok, dpopKey, attestedKeys(t, e, tax("eudi"), 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, exp := window(t, resp.Credentials[0].Credential); !exp.Equal(b) {
+			t.Errorf("exp = %v, want %v", exp, b)
 		}
 	})
 }

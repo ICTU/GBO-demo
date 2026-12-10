@@ -345,3 +345,26 @@ func (s *Store) CompleteDocument(_ context.Context, id string, doc issuance.Docu
 	s.sessions[id] = sess
 	return nil
 }
+
+// ShiftTimers moves the expiry of sessions, access tokens and refresh
+// tokens by by: the reset of the demo's test clock, whose time the issuer
+// stamps them by. Other timers keep the real time.
+func (s *Store) ShiftTimers(_ context.Context, by time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, sess := range s.sessions {
+		sess.ExpiresAt = sess.ExpiresAt.Add(by)
+		s.sessions[id] = sess
+	}
+	for h, tok := range s.tokens {
+		tok.ExpiresAt = tok.ExpiresAt.Add(by)
+		s.tokens[h] = tok
+	}
+	for key, p := range s.pending {
+		if p.Kind == issuance.PendingRefresh {
+			p.ExpiresAt = p.ExpiresAt.Add(by)
+			s.pending[key] = p
+		}
+	}
+	return nil
+}

@@ -383,3 +383,34 @@ func TestReportStatus(t *testing.T) {
 	f.tokens[statusURI] = f.statusToken(t, f.status, nil)
 	f.mustRefuse(t, "expired without ReportStatus", "has expired", respond(expired))
 }
+
+// S1-S4: a verifier that accepts short-lived credentials takes one without
+// a status reference when it is valid for at most 24 hours (ARF VCR_01b),
+// and says so; a longer one without a status reference is still refused,
+// and without the option nothing changes.
+func TestShortLivedWithoutStatus(t *testing.T) {
+	f := newFixture(t)
+	respond := func(o pidOptions) string { return f.respond(t, f.body(f.present(t, f.pid(t, o), "bsn"))) }
+	day := pidOptions{noStatus: true, notBefore: f.now.Add(-time.Hour), expires: f.now.Add(23 * time.Hour)}
+	minutes := pidOptions{noStatus: true, notBefore: f.now.Add(-time.Minute), expires: f.now.Add(14 * time.Minute)}
+	long := pidOptions{noStatus: true, notBefore: f.now.Add(-time.Hour), expires: f.now.Add(23*time.Hour + time.Second)}
+
+	f.mustRefuse(t, "S3 24 hours without status, without the option", "no status list reference", respond(day))
+
+	f.verifier.AcceptShortLived = true
+	for name, o := range map[string]pidOptions{"24 hours": day, "15 minutes": minutes} {
+		if d, err := f.verify(respond(o)); err != nil || d.Status != oid4vp.StatusShortLived {
+			t.Errorf("S1 %s without status: %q, %v; want %s", name, d.Status, err, oid4vp.StatusShortLived)
+		}
+	}
+	f.mustRefuse(t, "S2 longer than 24 hours without status", "no status list reference", respond(long))
+	if d, err := f.verify(respond(pidOptions{})); err != nil || d.Status != oid4vp.StatusValid {
+		t.Errorf("a credential with a status reference: %q, %v; want valid", d.Status, err)
+	}
+
+	f.verifier.ReportStatus = true
+	expired := pidOptions{noStatus: true, notBefore: f.now.Add(-2 * time.Hour), expires: f.now.Add(-oid4vp.ClockSkew - time.Second)}
+	if d, err := f.verify(respond(expired)); err != nil || d.Status != oid4vp.StatusExpired {
+		t.Errorf("S4 an expired short-lived credential: %q, %v; want expired", d.Status, err)
+	}
+}

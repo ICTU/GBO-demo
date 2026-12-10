@@ -98,8 +98,8 @@ export function LifetimeTable({ configurations, onChanged }: {
   const set = (c: ConfigurationSettings, patch: Partial<Draft>) =>
     setDrafts({ ...drafts, [c.id]: { ...(drafts[c.id] ?? draftOf(c)), ...patch } })
 
-  const run = async (c: ConfigurationSettings, changes: (() => Promise<string>)[]) => {
-    setBusy(c.id)
+  const run = async (c: ConfigurationSettings, key: string, changes: (() => Promise<string>)[]) => {
+    setBusy(key)
     let error = ''
     for (const change of changes) {
       error = await change()
@@ -110,19 +110,34 @@ export function LifetimeTable({ configurations, onChanged }: {
     await onChanged()
   }
 
-  const save = (c: ConfigurationSettings) => {
+  // Validity and refresh are saved one at a time, so a refusal of one never
+  // leaves the other half changed.
+  const saveValidity = (c: ConfigurationSettings) => {
     const d = drafts[c.id] ?? draftOf(c)
     const validity = validityBody(d.kind, d.amount)
-    const refresh = refreshBody(d.refresh, d.lifetime, d.unit)
-    if (!validity || !refresh) {
-      setMessage(`${c.name || c.id}: vul gehele getallen in.`)
+    if (!validity) {
+      setMessage(`${c.name || c.id}: vul een geheel getal in voor de geldigheid.`)
       return
     }
-    void run(c, [() => changeLifetimeSetting(c.id, 'validity', validity), () => changeLifetimeSetting(c.id, 'refresh', refresh)])
+    void run(c, `${c.id}:validity`, [() => changeLifetimeSetting(c.id, 'validity', validity)])
+  }
+
+  const saveRefresh = (c: ConfigurationSettings) => {
+    const d = drafts[c.id] ?? draftOf(c)
+    const refresh = refreshBody(d.refresh, d.lifetime, d.unit)
+    if (!refresh) {
+      setMessage(`${c.name || c.id}: vul een geheel getal in voor de levensduur van refresh.`)
+      return
+    }
+    void run(c, `${c.id}:refresh`, [() => changeLifetimeSetting(c.id, 'refresh', refresh)])
   }
 
   const reset = (c: ConfigurationSettings) =>
-    void run(c, [() => changeLifetimeSetting(c.id, 'validity', null), () => changeLifetimeSetting(c.id, 'refresh', null)])
+    void run(c, `${c.id}:reset`, [() => changeLifetimeSetting(c.id, 'validity', null), () => changeLifetimeSetting(c.id, 'refresh', null)])
+
+  const saveButton = (key: string, onClick: () => void) => (
+    <button className="btn mini" disabled={busy !== ''} onClick={onClick}>{busy === key ? 'bezig…' : 'Opslaan'}</button>
+  )
 
   return (
     <>
@@ -158,6 +173,7 @@ export function LifetimeTable({ configurations, onChanged }: {
                       <input aria-label={`geldigheid aantal ${c.id}`} style={inputStyle} inputMode="numeric"
                         value={d.amount} onChange={(e) => set(c, { amount: e.target.value })} />
                     )}
+                    {saveButton(`${c.id}:validity`, () => saveValidity(c))}
                   </span>
                 </td>
                 <td>
@@ -174,18 +190,16 @@ export function LifetimeTable({ configurations, onChanged }: {
                         {Object.keys(DURATION_UNITS).map((u) => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </>)}
+                    {saveButton(`${c.id}:refresh`, () => saveRefresh(c))}
                   </span>
                 </td>
                 <td style={{ fontSize: 12 }}>
                   <div>{validityText(c.validity)} <span style={{ color: 'var(--mute)' }}>({c.validity_overridden ? 'ingesteld' : 'configuratie'})</span></div>
                   <div>refresh {refreshText(c.refresh)} <span style={{ color: 'var(--mute)' }}>({c.refresh_overridden ? 'ingesteld' : 'configuratie'})</span></div>
                 </td>
-                <td style={{ display: 'flex', gap: 6 }}>
-                  <button className="btn mini" disabled={busy !== ''} onClick={() => save(c)}>
-                    {busy === c.id ? 'bezig…' : 'Opslaan'}
-                  </button>
+                <td>
                   <button className="btn mini" disabled={busy !== '' || !(c.validity_overridden || c.refresh_overridden)} onClick={() => reset(c)}>
-                    Terug naar configuratie
+                    {busy === `${c.id}:reset` ? 'bezig…' : 'Terug naar configuratie'}
                   </button>
                 </td>
               </tr>
