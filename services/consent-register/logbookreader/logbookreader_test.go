@@ -20,7 +20,8 @@ func TestReadSendsOneTraceIDToTheGrantLink(t *testing.T) {
 		path = r.URL.Path
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		_, _ = w.Write([]byte(`{"metadata":{"logbookId":"x","organizationName":"Belastingdienst"},"dataProcessingOperations":[
-			{"traceId":"` + trace + `","spanId":"00f067aa0ba902b7","name":"n","status":"Ok","startTime":"2026-11-19T09:00:00.5Z","endTime":"2026-11-19T09:00:01Z"},
+			{"traceId":"` + trace + `","spanId":"00f067aa0ba902b7","name":"n","status":"Ok","startTime":"2026-11-19T09:00:00.5Z","endTime":"2026-11-19T09:00:01Z",
+			 "attributes":{"dpl":{"core":{"processingActivityId":"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1"}}}},
 			{"traceId":"00000000000000000000000000000001","spanId":"00f067aa0ba902b8","name":"n","status":"Ok","startTime":"2026-11-19T09:00:00Z","endTime":"2026-11-19T09:00:01Z"}]}`))
 	}))
 	defer server.Close()
@@ -38,6 +39,9 @@ func TestReadSendsOneTraceIDToTheGrantLink(t *testing.T) {
 	}
 	if len(records) != 1 || records[0].StartTime.Nanosecond() != 500000000 {
 		t.Errorf("records = %+v", records)
+	}
+	if records[0].ActivityURI != "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1" {
+		t.Errorf("activity = %q", records[0].ActivityURI)
 	}
 }
 

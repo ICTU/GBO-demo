@@ -114,6 +114,10 @@ type Draft struct {
 	ScopeEntries      []ScopeEntry
 	UseCase           string
 	ValiditySeconds   int
+	// ClientPeer is the FSC peer of the client that pushed the request and
+	// will exchange the code. When set, the register binds a refresh token
+	// to it. Empty for the direct developer API, which gets none.
+	ClientPeer PeerID
 }
 
 // Record is a register record as the core understands it: the few fields the
@@ -129,6 +133,32 @@ type Use struct {
 	ServiceProviderOIN string
 	ServiceProvider    string
 	Source             string
+	// Activities say why the source delivered: the verwerkingsactiviteit its
+	// delivery record names, as the register gives it.
+	Activities []Activity
+	// Notices are the register's per-use notices (activity_unavailable).
+	// The use is shown whatever they say.
+	Notices []string
+}
+
+// Activity is one verwerkingsactiviteit of a use. The portal passes it on
+// unchanged; the fields after Version are empty when the register could
+// not describe it.
+type Activity struct {
+	Role              string
+	Organisation      string
+	URI               string
+	ID                string
+	Version           string
+	Name              string
+	Verantwoordelijke string
+	Doel              string
+	Grondslag         string
+	// GrondslagSoort is the AVG article 6(1) ground, e.g. toestemming.
+	GrondslagSoort              string
+	CategorieenBetrokkenen      []string
+	CategorieenPersoonsgegevens []string
+	Ontvangers                  []string
 }
 
 // Notice is what the citizen is told when the uses cannot all be shown: the
@@ -149,10 +179,15 @@ type Record struct {
 	ID         string
 	SubjectRef SubjectRef
 	Token      string
-	Status     string    // as reported by the register, e.g. "ACTIVE"/"REVOKED"
-	ValidUntil time.Time // zero value means no expiry
-	Raw        map[string]any
-	Effective  Status
+	// TokenExpiresAt is the exp of Token, and RefreshToken the token a
+	// client refreshes it with. Only Create fills them, and RefreshToken
+	// only for a draft with a ClientPeer.
+	TokenExpiresAt time.Time
+	RefreshToken   string
+	Status         string    // as reported by the register, e.g. "ACTIVE"/"REVOKED"
+	ValidUntil     time.Time // zero value means no expiry
+	Raw            map[string]any
+	Effective      Status
 }
 
 // EffectiveStatus is the rule the citizen-facing UI depends on: a consent is

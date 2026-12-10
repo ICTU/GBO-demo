@@ -443,11 +443,22 @@ The key ID is `CONSENT_SIGNING_KEY_ID` when set, else the key's RFC 7638 JWK
 thumbprint, so a new key always gets a new key ID and the PDP fetches the JWKS
 again instead of verifying with a cached old key. The demo JWKS exposes only the
 current key; production rotation must retain old public keys until their tokens
-expire. Production hardening should also shorten the token lifetime and bind
-proof of possession to the FSC/mTLS identity (for example with a confirmation
-claim); the current explicit `dienstverlener_oin` check prevents cross-consumer
-use but does not make a stolen bearer token non-replayable by that same
-consumer.
+expire: at most one token lifetime for tokens issued with a lifetime, but until
+the consent ends with `CONSENT_PROOF_LIFETIME=0` and for tokens a PostgreSQL
+register issued before the lifetime was set. `CONSENT_PROOF_LIFETIME` (a
+duration, default `5m`) bounds how long one token is valid; `0` makes a token
+valid until its consent ends. A consent given for a named client peer also gets
+a refresh token, with which that client fetches a new token without the citizen;
+the register keeps only the token's hash and the peer, and the portal has BSNk
+make the encrypted values again for each new token (see
+[docs/consent-flow.md](docs/consent-flow.md)). The direct developer API gives no
+refresh token, so its token is valid for five minutes. That bound is about the
+register's signing key: the encrypted values in a token are made for one BSNk
+key version of each source, which a refresh renews. Production hardening should
+also bind proof of possession to the FSC/mTLS identity (for example with a
+confirmation claim); the current explicit `dienstverlener_oin` check prevents
+cross-consumer use but does not make a stolen bearer token non-replayable by
+that same consumer.
 
 The DvTP onboarding register also reads `DIENSTVERLENER_PUBLIC_URL` and
 `KEYPER_PUBLIC_URL` to build the registered return locations of both demo
@@ -474,8 +485,13 @@ purpose from the registration) and binds it to the citizen;
 answers with the return URL the browser goes to: with `code` and `state`, or
 with `error=access_denied` or `error=server_error` and `state`. The provider
 exchanges the code over FSC at `POST /token` on the same FSC service, with the
-PKCE `code_verifier`, for the consent token (`access_token`). A code works once
-and for 60 seconds.
+PKCE `code_verifier`, for the consent token (`access_token`), its `expires_in`
+and a `refresh_token`. A code works once and for 60 seconds. With
+`grant_type=refresh_token` on the same endpoint the provider gets a new consent
+token for the same consent, without the citizen, until the consent is revoked or
+ends: the portal has the register check the token, has BSNk make the encrypted
+values for the sources again, and has the register sign them. The refresh token
+is bound to the provider's FSC peer and is not rotated.
 
 The provider backends (`dienstverlener-backend`, `ir-backend`) do this on the
 provider's side: `POST /api/consent/start` pushes the request and answers with

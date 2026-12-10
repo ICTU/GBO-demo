@@ -66,13 +66,16 @@ type loginEnv struct {
 	wallet *fakeWallet
 }
 
-func newLoginEnv(t *testing.T, wallet *fakeWallet) loginEnv {
+func newLoginEnv(t *testing.T, wallet *fakeWallet, opts ...Option) loginEnv {
 	t.Helper()
 	var port login.Wallet
 	if wallet != nil {
 		port = wallet
 	}
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", port)
+	for _, opt := range opts {
+		opt(h)
+	}
 	srv := httptest.NewServer(h.routes())
 	t.Cleanup(srv.Close)
 	return loginEnv{h: h, srv: srv, wallet: wallet}

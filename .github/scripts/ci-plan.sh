@@ -91,6 +91,14 @@ if matches_any 'services/ldv-client/*'; then
   done
 fi
 
+# The register in registers/ is read by the logbooks, the consent register
+# and the developer portal; their tests load it.
+if matches_any 'registers/*'; then
+  for service in ldv-logboek consent-register dev-portal-backend; do
+    go="$(append_unique "${go}" "${service}")"
+  done
+fi
+
 if matches_any 'services/ftv-graphql-mapper/*'; then
   go="$(append_unique "${go}" 'bron-sidecar')"
 fi
@@ -211,6 +219,11 @@ fi
 
 if matches_any 'schemas/pdp-mirror/*' 'aspire/apphost.go'; then
   docker="$(append_unique "${docker}" 'openftv-pdp')"
+fi
+
+# The logbook image carries the register, for instances without a mount.
+if matches_any 'registers/verwerkingsactiviteiten.json'; then
+  docker="$(append_unique "${docker}" 'ldv-logboek')"
 fi
 
 # A root .dockerignore change affects each image built with the repository as

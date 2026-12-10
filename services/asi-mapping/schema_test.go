@@ -131,6 +131,16 @@ func TestMetadataSchemaAccepts(t *testing.T) {
 		}
 	})
 
+	t.Run("A4 pointers with a list index", func(t *testing.T) {
+		document := brpDocument(t)
+		fieldsOf(document, "address")["street"] = map[string]any{"pointer": "/woontOp/0/straatnaam"}
+		fieldsOf(document, "family_name")["family_name"] = map[string]any{"join": []any{"/namen/0/voorvoegsel", "/namen/0/geslachtsnaam"}, "separator": " "}
+		fieldsOf(document, "nationality")["nationalities"] = map[string]any{"each": "/historie/10/heeftNationaliteit", "pointer": "/nationaliteit"}
+		if err := validateDocument(schema, document); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("A3 asi only", func(t *testing.T) {
 		document := brpDocument(t)
 		delete(document["capabilities"].(map[string]any), "eudi")
@@ -165,8 +175,11 @@ func TestMetadataSchemaRejects(t *testing.T) {
 		{"W10 pointer without leading slash", func(d map[string]any) {
 			fieldsOf(d, "address")["street"] = map[string]any{"pointer": "woontOp/straatnaam"}
 		}},
-		{"W10 pointer with array index", func(d map[string]any) {
-			fieldsOf(d, "nationality")["nationalities"] = map[string]any{"each": "/heeftNationaliteit/0", "pointer": "/nationaliteit"}
+		{"W10 list index with a leading zero", func(d map[string]any) {
+			fieldsOf(d, "address")["street"] = map[string]any{"pointer": "/woontOp/01/straatnaam"}
+		}},
+		{"W10 negative list index", func(d map[string]any) {
+			fieldsOf(d, "address")["street"] = map[string]any{"pointer": "/woontOp/-1/straatnaam"}
 		}},
 		{"W10 pointer segment not a GraphQL name", func(d map[string]any) {
 			fieldsOf(d, "address")["street"] = map[string]any{"pointer": "/woont-op/straatnaam"}
@@ -176,9 +189,6 @@ func TestMetadataSchemaRejects(t *testing.T) {
 		}},
 		{"W10 join part not a pointer", func(d map[string]any) {
 			fieldsOf(d, "family_name")["family_name"] = map[string]any{"join": []any{"/voorvoegsel", "geslachtsnaam"}, "separator": " "}
-		}},
-		{"W10 each item pointer with array index", func(d map[string]any) {
-			fieldsOf(d, "nationality")["nationalities"] = map[string]any{"each": "/heeftNationaliteit", "pointer": "/0"}
 		}},
 		{"W11 join with one part", func(d map[string]any) {
 			fieldsOf(d, "family_name")["family_name"] = map[string]any{"join": []any{"/geslachtsnaam"}, "separator": " "}

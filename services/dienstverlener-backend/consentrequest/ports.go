@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // PushedRequest is the pushed authorization request. It carries no
@@ -27,11 +28,36 @@ type CodeExchange struct {
 	CodeVerifier string
 }
 
-// Consent is what the exchange gives: the consent token and what it covers.
+// RefreshRequest is the token request for a new consent token with the
+// refresh token (RFC 6749 §6).
+type RefreshRequest struct {
+	ClientID     string
+	RefreshToken string
+}
+
+// Grant is a token response of the portal: the consent token, how long it
+// holds, the consent it belongs to and what it covers. A code exchange also
+// carries the refresh token, when the portal issued one; a refresh does not,
+// because the refresh token is not rotated. ExpiresIn is zero when the portal
+// did not say.
+type Grant struct {
+	Token        string
+	ConsentID    string
+	Scopes       []string
+	RefreshToken string
+	ExpiresIn    time.Duration
+}
+
+// Consent is what a session holds of a granted consent: the consent token,
+// what it covers, the refresh token and when the consent token expires.
+// RefreshToken is empty and ExpiresAt zero when the portal gave neither;
+// then the token is used as it is.
 type Consent struct {
-	Token     string
-	ConsentID string
-	Scopes    []string
+	Token        string
+	ConsentID    string
+	Scopes       []string
+	RefreshToken string
+	ExpiresAt    time.Time
 }
 
 // Refusal is an OAuth error the portal answered with: Code is the error,
@@ -51,13 +77,18 @@ func (r *Refusal) Error() string {
 // not answer.
 type Portal interface {
 	Push(ctx context.Context, req PushedRequest) (string, error)
-	Exchange(ctx context.Context, req CodeExchange) (Consent, error)
+	Exchange(ctx context.Context, req CodeExchange) (Grant, error)
+	Refresh(ctx context.Context, req RefreshRequest) (Grant, error)
 }
 
-// Session is the server-side state of one browser.
+// Session is the server-side state of one browser. EndedConsent is the ID of
+// a consent the portal no longer refreshes (revoked or past its end), so
+// that the session can say so until a new consent replaces it. A Consent in
+// a session is never changed in place: a change puts a new one there.
 type Session struct {
-	Pending *Pending
-	Consent *Consent
+	Pending      *Pending
+	Consent      *Consent
+	EndedConsent string
 }
 
 // Pending is a pushed request waiting for the citizen.

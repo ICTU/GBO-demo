@@ -57,10 +57,11 @@ generated from active source registrations and are git-ignored:
 - `services/eudi-issuance-server/config/eudi-offers.json`
 
 Start the AppHost with the `eudi` profile; its `eudi-issuance-materialize` step
-validates every configured source, generates artifacts from the complete
-candidate set and promotes that set to active. Local development certificates
-are created only by the AppHost's explicit `provision-<source>-certificates`
-steps. Production must supply pre-managed certificate references.
+validates every configured source, generates artifacts from the usable
+candidates and promotes that set to active; a source that fails stays out, or
+goes in on its previous version within grace. Local development certificates are
+created only by the AppHost's explicit `provision-<source>-certificates` steps.
+Production must supply pre-managed certificate references.
 
 The safety audit (`scripts/check-safety.sh`) fails on inline `private_key = "…"`
 / `certificate = "…"` values, other secrets, real OINs

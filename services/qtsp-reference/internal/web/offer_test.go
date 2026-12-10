@@ -14,6 +14,7 @@ import (
 	"gbo-demo/qtsp-reference/internal/issuancecallback"
 	"gbo-demo/qtsp-reference/internal/login"
 	"gbo-demo/qtsp-reference/internal/qtsp"
+	"gbo-demo/qtsp-reference/internal/seal"
 )
 
 // fakeIssuer stands in for the own credential issuer: for an offer it
@@ -46,14 +47,14 @@ func fakeIssuer(t *testing.T, store *issuance.Store, requests *[]map[string]any)
 func acceptedResult(t *testing.T, h *Handler) (resultView, login.Identity) {
 	t.Helper()
 	identity := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
-	requested := []qtsp.Attribute{{Identifier: DemoAttributes[0].Identifier}}
+	request := prepared{operation: "verify", vct: issuance.AddressVCT, attributes: []qtsp.Attribute{{Identifier: addressAttribute}}}
 	out := outcome{
 		Status: statusDone, Operation: "verify", Source: "RvIG", Seal: &sealView{Valid: true},
-		Results:  []row{{Identifier: DemoAttributes[0].Identifier, Label: "Familienaam", Result: "Match"}},
-		Evidence: []issuance.Evidence{{Name: "Familienaam", Outcome: "Match", Value: []byte(`"Jansen"`)}},
+		Results:  []row{{Identifier: addressAttribute, Label: "Adres", Result: "Match"}},
+		Evidence: []issuance.Evidence{{Identifier: addressAttribute, Outcome: "Match", Value: []byte(addressExample)}},
 	}
 	view := resultView{outcome: out}
-	view.WalletQR, view.OfferRef = h.offerIssuance(identity, requested, out)
+	view.WalletQR, view.OfferRef = h.offerIssuance(identity, request, out)
 	return view, identity
 }
 
@@ -75,7 +76,7 @@ func TestAcceptedResultOffersOneQRAtTheIssuer(t *testing.T) {
 	defer server.Close()
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 	h.issuance, h.issuanceLink = store, "https://wallet.example/issue"
-	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", Configuration: "qtsp-reference-attestation", HTTP: server.Client()}
+	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", HTTP: server.Client()}
 
 	view, identity := acceptedResult(t, h)
 	if view.OfferRef == "" || view.WalletQR == "" {
@@ -95,7 +96,7 @@ func TestAcceptedResultOffersOneQRAtTheIssuer(t *testing.T) {
 	}
 	subject, _ := requests[0]["subject"].(map[string]any)
 	ids, _ := requests[0]["credential_configuration_ids"].([]any)
-	if requests[0]["profile"] != "wallet" || len(ids) != 1 || ids[0] != "qtsp-reference-attestation" || subject["qtsp_request"] != view.OfferRef {
+	if requests[0]["profile"] != "wallet" || len(ids) != 1 || ids[0] != "qtsp-reference-address-verification" || subject["qtsp_request"] != view.OfferRef {
 		t.Fatalf("offer request = %v", requests[0])
 	}
 	if store.Take(identity) != nil {
@@ -118,7 +119,7 @@ func TestUnreachableIssuerKeepsTheResult(t *testing.T) {
 	server.Close()
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 	h.issuance = store
-	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", Configuration: "qtsp-reference-attestation"}
+	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet"}
 
 	view, _ := acceptedResult(t, h)
 	if view.OfferRef == "" || view.WalletQR != "" {
@@ -157,7 +158,7 @@ func TestIssuerFailuresByWhatTheyMeanForTheResult(t *testing.T) {
 		}))
 		h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 		h.issuance = issuance.NewStore(time.Now)
-		h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", Configuration: "qtsp-reference-attestation", HTTP: server.Client()}
+		h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", HTTP: server.Client()}
 		view, _ := acceptedResult(t, h)
 		rec := postOffer(h, view.OfferRef)
 		server.Close()
@@ -183,5 +184,60 @@ func TestWithoutIssuerOnlyTheStaticLink(t *testing.T) {
 	}
 	if rec := postOffer(h, "anything"); rec.Code != http.StatusNotFound {
 		t.Fatalf("offer route without issuer = %d, want 404", rec.Code)
+	}
+}
+
+func TestEachVerificationProductOffersItsAttestation(t *testing.T) {
+	store := issuance.NewStore(time.Now)
+	var requests []map[string]any
+	server := fakeIssuer(t, store, &requests)
+	defer server.Close()
+	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
+	WithVerificationEndpoints("https://brp.example", "https://enable-u.example")(h)
+	h.issuance, h.issuanceLink = store, "https://wallet.example/issue"
+	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", HTTP: server.Client()}
+	identity := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
+	for _, product := range h.products {
+		t.Run(product.ID, func(t *testing.T) {
+			want := map[string]string{
+				"address":               "qtsp-reference-address-verification",
+				enableUAddressProduct:   "qtsp-reference-address-verification",
+				"standplaatsvergunning": "qtsp-reference-market-stall-permit-verification",
+				enableUPersonalProduct:  "qtsp-reference-personal-data-verification",
+			}[product.ID]
+			form := url.Values{"product": {product.ID}}
+			for _, field := range product.Fields {
+				value := field.Default
+				if product.Upload != nil {
+					value = product.Upload.Read[field.Name]
+				}
+				form.Set(fieldID(product.ID, field.Name), value)
+			}
+			selected, _, ok := readProduct(h.products, form, map[string]bool{product.ID: true})
+			if !ok {
+				t.Fatal("configured product could not be verified")
+			}
+			request := prepared{operation: "verify", attributes: selected.Attributes, vct: selected.VCT}
+			var verified []map[string]string
+			for _, attr := range request.attributes {
+				verified = append(verified, map[string]string{"attributeIdentifier": attr.Identifier, "attributeVerificationResult": "Match"})
+			}
+			body, err := json.Marshal(map[string]any{"attributeVerificationResults": verified, "authenticSource": map[string]string{"legalName": "Test source"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := h.result(request, qtsp.Response{Status: http.StatusOK, Body: body, Seal: &seal.Check{Signer: "Test source"}})
+			image, ref := h.offerIssuance(identity, request, result)
+			if image == "" || ref == "" {
+				t.Fatal("successful product verification has no wallet action")
+			}
+			if rec := postOffer(h, ref); rec.Code != http.StatusOK {
+				t.Fatalf("wallet offer failed: %d %s", rec.Code, rec.Body.String())
+			}
+			got, _ := requests[len(requests)-1]["credential_configuration_ids"].([]any)
+			if len(got) != 1 || got[0] != want {
+				t.Fatalf("credential configuration IDs = %v, want %q", got, want)
+			}
+		})
 	}
 }

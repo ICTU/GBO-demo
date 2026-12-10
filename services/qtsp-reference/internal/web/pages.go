@@ -42,6 +42,8 @@ p{margin:0 0 14px}.lead{font-size:15.5px}.sec{color:var(--mu);font-size:13.5px}
 .qp-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px}
 .qp-note{display:flex;gap:10px;border-radius:8px;padding:11px 14px;font-size:14px;line-height:1.5;margin:0 0 16px}
 .qp-note.warn{background:var(--wa-bg);border:1px solid var(--wa-ln);color:var(--wa-t)}
+.qp-note.ok{background:#EEF7F5;border:1px solid #B7DCD3;color:#0B5A50}
+input[type=file]{width:100%;font:inherit;font-size:15px;color:var(--h)}
 .qp-or{display:flex;align-items:center;gap:12px;color:var(--mu);font-size:13px;margin:24px 0}
 .qp-or::before,.qp-or::after{content:"";flex:1;height:1px;background:var(--ln)}
 fieldset{border:1px solid var(--ln);border-radius:10px;padding:18px 20px 20px;margin:0;min-width:0}
@@ -115,27 +117,33 @@ const foot = `<footer class="qp-ft">GBO demo test QTSP · fictieve vertrouwensdi
 </body></html>
 `
 
+// formPage is the request page. A product's document goes in a form of its
+// own, upload-<id>, outside the request form: a request never carries a
+// document, and an upload never starts a request.
 var formPage = template.Must(template.New("form").Parse(head + `
 <title>Attestatie aanvragen</title><style>` + style + `</style></head><body>
 ` + top + `
-<main class="qp-main"><form class="qp-card" method="post" action="/start" novalidate>
+<main class="qp-main"><div class="qp-card"><form method="post" action="/start" novalidate>
 <h1>Attestatie aanvragen</h1>
 <p class="lead">Kies welke gegevens u wilt laten controleren bij de bron. Daarna kunt u de verklaring in uw NL Wallet zetten.</p>
+{{with .Form.Notice}}<div class="qp-note ok" role="status"><span aria-hidden="true">✓</span><div>{{.}}</div></div>{{end}}
 {{with .Form.Summary}}<div class="qp-errsum" role="alert"><b>Controleer het formulier</b><ul>{{range .}}<li>{{if .Target}}<a href="#{{.Target}}">{{.Message}}</a>{{else}}{{.Message}}{{end}}</li>{{end}}</ul></div>{{end}}
 <fieldset class="qp-prods">
 <legend>Wat wilt u laten verifiëren?</legend>
 {{$form := .Form}}{{range .Products}}{{$p := .}}{{if .Available}}<div class="qp-prod">
 <label class="qp-prod-h"><input type="radio" name="product" value="{{.ID}}"{{if eq $form.Selected .ID}} checked{{end}}><div><b>{{.Label}}</b><span>{{.Description}}</span></div></label>
-<div class="qp-prod-f"><div class="qp-g-adr">
+{{if .Fields}}<div class="qp-prod-f">{{if and .Upload (not (index $form.Uploaded .ID))}}{{$fid := printf "file-%s" .ID}}{{$up := printf "upload-%s" .ID}}{{$err := index $form.Errors $fid}}<div class="qp-fld{{if $err}} err{{end}}"><p class="sec">{{.Upload.Prompt}}</p><label for="{{$fid}}">Uw vergunning <span class="hint">(scan, foto of pdf)</span></label><input type="file" id="{{$fid}}" name="document" form="{{$up}}" accept="image/*,application/pdf"{{if $err}} aria-invalid="true" aria-describedby="m-{{$fid}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$fid}}">{{$err}}</span>{{end}}</div>
+<div class="qp-fld"><button class="qp-btn sec" type="submit" form="{{$up}}">Uitlezen</button></div>
+{{else}}<div class="qp-g-adr">
 {{range .Fields}}{{$id := printf "f-%s-%s" $p.ID .Name}}{{$err := index $form.Errors $id}}<div class="qp-fld{{if .Wide}} w2{{end}}{{if $err}} err{{end}}"><label for="{{$id}}">{{.Label}}{{if .Hint}} <span class="hint">({{.Hint}})</span>{{end}}</label><input type="text" id="{{$id}}" name="{{$id}}" value="{{index $form.Values $id}}" autocomplete="off"{{if $err}} aria-invalid="true" aria-describedby="m-{{$id}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$id}}">{{$err}}</span>{{end}}</div>
-{{end}}</div></div>
+{{end}}</div>{{end}}</div>{{end}}
 </div>
 {{else}}<div class="qp-prod off">
 <label class="qp-prod-h"><input type="radio" name="product" value="{{.ID}}" disabled><div><b>{{.Label}}</b><span>{{.Description}}</span></div><em class="qp-soon">Binnenkort</em></label>
 </div>
 {{end}}{{end}}</fieldset>
-<div class="qp-actions"><button class="qp-btn" type="submit">Aanvragen</button><span class="sec">U wordt doorgestuurd naar de autorisatieserver van de bron om toestemming te geven.</span></div>
-</form></main>
+{{if .HasAvailableProduct}}<div class="qp-actions"><button class="qp-btn" type="submit">Aanvragen</button><span class="sec">U wordt doorgestuurd naar de autorisatieserver van de bron om toestemming te geven.</span></div>{{end}}
+</form>{{range .Products}}{{if and .Available .Upload}}<form id="upload-{{.ID}}" method="post" action="/upload/{{.ID}}" enctype="multipart/form-data" novalidate hidden></form>{{end}}{{end}}</div></main>
 ` + foot))
 
 var resultPage = template.Must(template.New("result").Funcs(template.FuncMap{"badge": badge, "shown": shown}).Parse(head + `

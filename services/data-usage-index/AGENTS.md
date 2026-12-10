@@ -9,8 +9,9 @@ PDP decided that before the delivery.
 ## Contracts
 
 - Both listeners trust `Fsc-Authorization` without checking its signature
-  (`CallingPeer`), a demo shortcut: only `cr-inway` may reach them in a real
-  deployment.
+  (`CallingPeer`), so only `cr-inway` may reach them: they bind to
+  `FSC_LISTEN_HOST`, this container's address on `cr-inway-services`
+  (`docs/fsc-service-isolation.md`).
 - Registration and lookup stay on separate listeners: an Inway forwards every
   path under a service, so one listener would let any registering source read
   every consent's uses.

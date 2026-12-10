@@ -17,9 +17,9 @@ from FSC contracts, content from the document. This node also covers
   and status leaves, which the AppHost's source onboarding makes for the demo
   sources).
 - The reconciler reads `*.yaml` here and one directory down, and refuses the
-  whole set when one file is invalid or two name the same metadata endpoint. A
-  complete release is promoted only when every configured source is usable, so
-  one broken source holds back every other source's changes.
+  whole set when one file is invalid or two name the same metadata endpoint.
+  Promotion takes the usable sources: a stale source goes in on its previous
+  version within grace, a blocked one stays out, and the run still fails.
 - `configured/` is what every deployment mounts; `local-demo/` (the unsecured
   demo source) is mounted only by local compose.
 - `provider_peer_id` goes on the leg that speaks FSC and on one leg only.

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"gbo-demo/dienstverlener-backend/consentrequest"
 	"go.opentelemetry.io/otel"
@@ -53,32 +54,54 @@ func (p *ConsentPortal) Push(ctx context.Context, req consentrequest.PushedReque
 	return pushed.RequestURI, nil
 }
 
-// Exchange redeems a code for the consent token (RFC 6749 §4.1.3, RFC 7636
-// §4.5).
-func (p *ConsentPortal) Exchange(ctx context.Context, req consentrequest.CodeExchange) (consentrequest.Consent, error) {
-	form := url.Values{
+// Exchange redeems a code for the consent token and its refresh token (RFC
+// 6749 §4.1.3, RFC 7636 §4.5).
+func (p *ConsentPortal) Exchange(ctx context.Context, req consentrequest.CodeExchange) (consentrequest.Grant, error) {
+	return p.token(ctx, url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {req.ClientID},
 		"code":          {req.Code},
 		"redirect_uri":  {req.RedirectURI},
 		"code_verifier": {req.CodeVerifier},
-	}
+	})
+}
+
+// Refresh gets a new consent token with the refresh token (RFC 6749 §6). It
+// sends no scope: the new token covers the whole consent. The portal knows
+// the client by its FSC peer; client_id only repeats it.
+func (p *ConsentPortal) Refresh(ctx context.Context, req consentrequest.RefreshRequest) (consentrequest.Grant, error) {
+	return p.token(ctx, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {req.ClientID},
+		"refresh_token": {req.RefreshToken},
+	})
+}
+
+// token posts a token request and reads the token response (RFC 6749 §5.1).
+func (p *ConsentPortal) token(ctx context.Context, form url.Values) (consentrequest.Grant, error) {
 	var token struct {
-		AccessToken string `json:"access_token"`
-		Scope       string `json:"scope"`
-		ConsentID   string `json:"consent_id"`
+		AccessToken  string `json:"access_token"`
+		ExpiresIn    int64  `json:"expires_in"`
+		RefreshToken string `json:"refresh_token"`
+		Scope        string `json:"scope"`
+		ConsentID    string `json:"consent_id"`
 	}
 	if err := p.post(ctx, "/token", form, http.StatusOK, &token); err != nil {
-		return consentrequest.Consent{}, err
+		return consentrequest.Grant{}, err
 	}
 	if token.AccessToken == "" {
-		return consentrequest.Consent{}, fmt.Errorf("consent portal: token response without access_token")
+		return consentrequest.Grant{}, fmt.Errorf("consent portal: token response without access_token")
 	}
-	return consentrequest.Consent{
-		Token:     token.AccessToken,
-		ConsentID: token.ConsentID,
-		Scopes:    strings.Fields(token.Scope),
-	}, nil
+	grant := consentrequest.Grant{
+		Token:        token.AccessToken,
+		ConsentID:    token.ConsentID,
+		Scopes:       strings.Fields(token.Scope),
+		RefreshToken: token.RefreshToken,
+	}
+	if token.ExpiresIn > 0 {
+		grant.ExpiresIn = time.Duration(token.ExpiresIn) * time.Second
+	}
+	return grant, nil
 }
 
 // post sends form to path and decodes an answer with status want into out.

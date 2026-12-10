@@ -116,9 +116,14 @@ func (s *selection) on(typeName string) *selection {
 	return s.fragments[typeName]
 }
 
+// add selects the fields on pointer's path. A list index selects no field:
+// GraphQL returns the whole list, and the pointer picks the element.
 func (s *selection) add(pointer string) {
 	at := s
 	for _, name := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
+		if isListIndex(name) {
+			continue
+		}
 		if at.fields[name] == nil {
 			at.fields[name] = newSelection()
 		}

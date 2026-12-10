@@ -24,6 +24,7 @@ import (
 	"fmt"
 	ldv "gbo-demo/ldv-client"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -157,11 +158,28 @@ type config struct {
 	Port               string
 	MockDataPath       string
 	SourceMetadataPath string
+	// MetadataPort, when set, serves only the source-metadata document, on
+	// a listener of its own: the endpoint of the FSC metadata service behind
+	// the Inway. FSCListenHost is the host it binds to; empty is every
+	// interface. In compose it names this container on the network it
+	// shares only with that Inway, so the source's own API (Port) is not an
+	// FSC endpoint and the metadata listener is reachable only through the
+	// Inway (#700, docs/fsc-service-isolation.md).
+	MetadataPort  string
+	FSCListenHost string
+	// APIListenHost is the host the source's own API (Port) binds to; empty
+	// is every interface. In compose it names this container on its
+	// organisation's source network, so the Inway network it shares for the
+	// metadata listener does not reach the API (#700).
+	APIListenHost string
 }
 
 func loadConfig() (config, error) {
 	return config{
 		Port:               getEnv("PORT", "4001"),
+		MetadataPort:       os.Getenv("FSC_METADATA_PORT"),
+		FSCListenHost:      os.Getenv("FSC_LISTEN_HOST"),
+		APIListenHost:      os.Getenv("API_LISTEN_HOST"),
 		MockDataPath:       getEnv("MOCKDATA_PATH", "mockdata/personen.json"),
 		SourceMetadataPath: os.Getenv("GBO_SOURCE_METADATA_PATH"),
 	}, nil
@@ -1020,23 +1038,36 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.APIListenHost, cfg.Port),
 		Handler:           otelhttp.NewHandler(withAccessLog(newMux(&schema, tracer, logbook, publisher)), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
-	serve(srv)
+	servers := []*http.Server{srv}
+	if cfg.MetadataPort != "" {
+		if publisher == nil {
+			fatal("FSC_METADATA_PORT is set", errors.New("there is no source metadata to serve (GBO_SOURCE_METADATA_PATH)"))
+		}
+		servers = append(servers, &http.Server{
+			Addr:              net.JoinHostPort(cfg.FSCListenHost, cfg.MetadataPort),
+			Handler:           otelhttp.NewHandler(withAccessLog(newMetadataMux(publisher)), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
+			ReadHeaderTimeout: readHeaderTimeout,
+		})
+	}
+	serve(servers...)
 }
 
-// serve runs the server until the process is asked to stop, then drains it.
-// Without this a SIGTERM (stopping the AppHost, a Kubernetes rollout) killed
-// in-flight requests outright.
-func serve(srv *http.Server) {
-	go func() {
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			fatal("listen and serve", err)
-		}
-	}()
-	slog.Info("listening", "addr", srv.Addr)
+// serve runs the servers until the process is asked to stop, then drains
+// them. Without this a SIGTERM (stopping the AppHost, a Kubernetes rollout)
+// killed in-flight requests outright.
+func serve(servers ...*http.Server) {
+	for _, srv := range servers {
+		go func() {
+			if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				fatal("listen and serve", err)
+			}
+		}()
+		slog.Info("listening", "addr", srv.Addr)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -1046,9 +1077,11 @@ func serve(srv *http.Server) {
 	slog.Info("shutting down")
 	drainCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(drainCtx); err != nil {
-		slog.Warn("drain did not finish; closing remaining connections", "err", err.Error())
-		_ = srv.Close()
+	for _, srv := range servers {
+		if err := srv.Shutdown(drainCtx); err != nil {
+			slog.Warn("drain did not finish; closing remaining connections", "addr", srv.Addr, "err", err.Error())
+			_ = srv.Close()
+		}
 	}
 }
 

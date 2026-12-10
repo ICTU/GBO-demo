@@ -23,6 +23,27 @@ export type WalletUsecase = {
   parameters: Record<string, string | number | boolean>
 }
 
+const walletSourceNames = new Map([
+  ['centric', 'Centric'],
+  ['enable-u', 'Enable-U'],
+])
+// Earlier entries come first. Omit the key to order all offers from a source together.
+const walletOfferOrder: ReadonlyArray<{ sourceId: string; key?: string }> = [
+  { sourceId: 'belastingdienst', key: 'inkomensverklaring_2024' },
+  { sourceId: 'belastingdienst', key: 'inkomensverklaring_2025' },
+  { sourceId: 'rvig', key: 'akte_van_overlijden' },
+  { sourceId: 'centric' },
+  { sourceId: 'enable-u' },
+]
+const walletOfferCollator = new Intl.Collator('nl', { numeric: true })
+
+function walletOfferRank(offer: WalletUsecase): number {
+  const index = walletOfferOrder.findIndex(
+    ({ sourceId, key }) => sourceId === offer.source_id && (key === undefined || key === offer.key),
+  )
+  return index < 0 ? walletOfferOrder.length : index
+}
+
 export async function loadWalletUsecases(): Promise<WalletUsecase[]> {
   const response = await fetch('/eudi-offers.json', { cache: 'no-store' })
   if (!response.ok) throw new Error(`issuance-aanbod is niet beschikbaar (HTTP ${response.status})`)
@@ -31,11 +52,17 @@ export async function loadWalletUsecases(): Promise<WalletUsecase[]> {
     throw new Error('issuance-aanbod bevat geen producten')
   }
 
-  const centricOffers = offers
-    .filter((offer) => offer.source_id === 'centric')
-    .map((offer) => ({ ...offer, label: `${offer.label} (Centric)` }))
+  return offers
+    .map((offer) => {
+      const sourceName = walletSourceNames.get(offer.source_id)
+      if (!sourceName) return offer
 
-  return [...offers.filter((offer) => offer.source_id !== 'centric'), ...centricOffers]
+      const suffix = ` (${sourceName})`
+      return offer.label.endsWith(suffix) ? offer : { ...offer, label: offer.label + suffix }
+    })
+    .sort(
+      (a, b) => walletOfferRank(a) - walletOfferRank(b) || walletOfferCollator.compare(a.label, b.label),
+    )
 }
 
 export type SessionType = 'same_device' | 'cross_device'

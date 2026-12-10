@@ -70,9 +70,12 @@ PDP's decision at the source's Inway, before the delivery happened.
 ## Demo shortcuts
 
 - Both listeners trust the `Fsc-Authorization` header the Inway forwards,
-  without checking its signature, and are also reachable on the AppHost's
-  container network. A real deployment lets only the Inway reach them, as for
-  the register's status listener.
+  without checking its signature. Under compose only the Inway reaches them:
+  they bind to this container's address on the network shared with `cr-inway`
+  (`FSC_LISTEN_HOST`, see `docs/fsc-service-isolation.md`). The AppHost runs one
+  container network and leaves `FSC_LISTEN_HOST` unset, so there they are also
+  reachable from the other containers (demo shortcut). A real deployment can
+  verify the token or use mTLS between the Inway and the service as well.
 
 ## Run and test
 

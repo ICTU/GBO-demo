@@ -184,6 +184,38 @@ func (r Report) Err() error {
 	return errors.Join(errs...)
 }
 
+// UsableSource is a source that a new release may carry after a reconcile
+// run. A stale source goes in on its previous version and keeps its status.
+type UsableSource struct {
+	SourceID string
+	Stale    bool
+}
+
+// Usable returns the sources whose run ended active, rollout_required or
+// stale, in the order of the run. A blocked source has no usable version,
+// even when its previous candidate is still in grace: a withdrawn contract or
+// certificate set must stop issuance at the next release.
+func (r Report) Usable() []UsableSource {
+	last := make(map[string]State, len(r.Results))
+	order := make([]string, 0, len(r.Results))
+	for _, result := range r.Results {
+		if _, seen := last[result.SourceID]; !seen {
+			order = append(order, result.SourceID)
+		}
+		last[result.SourceID] = result.Status.State
+	}
+	usable := make([]UsableSource, 0, len(order))
+	for _, sourceID := range order {
+		switch last[sourceID] {
+		case StateActive, StateRolloutRequired:
+			usable = append(usable, UsableSource{SourceID: sourceID})
+		case StateStale:
+			usable = append(usable, UsableSource{SourceID: sourceID, Stale: true})
+		}
+	}
+	return usable
+}
+
 // SourceCatalog is the operator-managed desired state as seen by onboarding.
 type SourceCatalog interface {
 	List(context.Context) ([]Source, error)

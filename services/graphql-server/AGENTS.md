@@ -23,14 +23,22 @@ or playground here; the developer portal's playground reads the introspection.
   `asi-mapping`, `eudi-adapter` and `asi-provider` read these files.
 - `/.well-known/gbo` is reached through its own FSC service (`gbo-metadata-bd`)
   pointing straight at this server, not through `bron-sidecar`, which forwards
-  `POST /graphql` only.
+  `POST /graphql` only. That endpoint is a listener of its own
+  (`FSC_METADATA_PORT`, `newMetadataMux`) that serves only the document, bound
+  to `FSC_LISTEN_HOST` on `bd-inway-services`. The API port is not an FSC
+  endpoint: it binds to `API_LISTEN_HOST`, the server's alias on `bd-source`, so
+  the other organisations on `bd-inway-services` do not reach it. It is never on
+  `backend` with the service providers and publishes no host port (REQ-81;
+  `docs/fsc-service-isolation.md`). The same holds for `brp-graphql-server` on
+  `brp-source`; `lvg-graphql-server` is on `lvg-source` only.
 - `LDV_LOGBOOK_URL` set: the answer is held until its records are spooled, and
   withheld (500) when spooling fails. Unset: no records, and `sourceLogbook` is
   nil, so its methods stay nil-safe. One record per requested year (no filter:
   every year served), under `LDV_YEAR_ACTIVITY_TEMPLATE`. An activity missing
-  from `services/ldv-logboek/config/verwerkingsactiviteiten-bd.json` does not
-  fail the request: the logbook refuses it at delivery, which blocks the outbox
-  (see [../ldv-client](../ldv-client/AGENTS.md)).
+  from
+  [`registers/verwerkingsactiviteiten.json`](../../registers/verwerkingsactiviteiten.json)
+  does not fail the request: the logbook refuses it at delivery, which blocks
+  the outbox (see [../ldv-client](../ldv-client/AGENTS.md)).
 - `mockdata/` is also mounted into `dev-portal-backend` (`/citizens`).
 
 ## Verify

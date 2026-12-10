@@ -298,24 +298,34 @@ func (m *model) build() {
 	}
 
 	// ── Logboek Dataverwerkingen: one per Verantwoordelijke ──────────────
+	// Every logbook reads the chain's one register of verwerkingsactiviteiten
+	// (registers/, read-only) and accepts its own organisation's activities
+	// (REGISTER_VERANTWOORDELIJKE). A directory, not the file: a git checkout
+	// replaces files, which a single-file bind mount would not follow. Changes
+	// apply after a restart.
+	const registerPath = "/config/verwerkingsactiviteiten.json"
+	// Every activity URI is this base plus /{activiteitcode}/{versie}.
+	const activityBase = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten"
 	logboeken := map[string]aspire.ContainerResource{}
 	for _, l := range [][3]string{
-		{"logboek-bd", "bd", "https://logboek.belastingdienst.nl/data-processing-operations"},
-		{"logboek-brp", "brp", "https://logboek.rvig.nl/data-processing-operations"},
-		{"logboek-toestemming", "toestemming", "https://logboek.gbo.overheid.nl/toestemming/data-processing-operations"},
-		{"logboek-eudi-adapter", "eudi-adapter", "https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations"},
-		{"logboek-afnemer", "afnemer", "https://logboek.hypotheek-bv.test/data-processing-operations"},
-		{"logboek-lvg", "lvg", "https://logboek.lvg.test/data-processing-operations"},
-		{"logboek-ir", "ir", "https://logboek.installatieregister.test/data-processing-operations"},
+		{"logboek-bd", "Belastingdienst", "https://logboek.belastingdienst.nl/data-processing-operations"},
+		{"logboek-brp", "RvIG", "https://logboek.rvig.nl/data-processing-operations"},
+		{"logboek-toestemming", "GBO", "https://logboek.gbo.overheid.nl/toestemming/data-processing-operations"},
+		{"logboek-eudi-adapter", "GBO", "https://logboek.gbo.overheid.nl/eudi-adapter/data-processing-operations"},
+		{"logboek-afnemer", "Hypotheek-BV", "https://logboek.hypotheek-bv.test/data-processing-operations"},
+		{"logboek-lvg", "Landelijke Voorziening Gebouwen (LVG)", "https://logboek.lvg.test/data-processing-operations"},
+		{"logboek-ir", "Installatie Register", "https://logboek.installatieregister.test/data-processing-operations"},
 	} {
-		name, register, logbookID := l[0], l[1], l[2]
+		name, verantwoordelijke, logbookID := l[0], l[1], l[2]
 		if name == "logboek-eudi-adapter" && !on("eudi") {
 			// Only the EUDI adapter writes to it.
 			continue
 		}
 		logboeken[name] = goService(name, "services/ldv-logboek/Dockerfile", 4016, "", 0).
 			WithEnvironment("DATABASE_PATH", "/data/logboek.db").
-			WithEnvironment("REGISTER_PATH", fmt.Sprintf("/config/verwerkingsactiviteiten-%s.json", register)).
+			WithEnvironment("REGISTER_PATH", registerPath).
+			WithEnvironment("REGISTER_VERANTWOORDELIJKE", verantwoordelijke).
+			WithBindMount(m.repo("registers"), "/config", aspire.BindMountIsReadOnly(true)).
 			WithEnvironment("LDV_LOGBOOK_ID", logbookID).
 			WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 			WithEnvironment("LDV_READ_TOKEN", ldvReadToken).
@@ -327,17 +337,19 @@ func (m *model) build() {
 	// Inway: no token, one traceId, a reduced answer (#686). The consent
 	// register reads each use back there.
 	for _, l := range [][3]string{
-		{"logboek-levering-bd", "bd", "https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations"},
-		{"logboek-levering-brp", "brp", "https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations"},
-		{"logboek-levering-lvg", "lvg", "https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations"},
+		{"logboek-levering-bd", "Belastingdienst", "https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations"},
+		{"logboek-levering-brp", "RvIG", "https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations"},
+		{"logboek-levering-lvg", "Landelijke Voorziening Gebouwen (LVG)", "https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations"},
 	} {
-		name, register, logbookID := l[0], l[1], l[2]
-		if register == "lvg" && !on("dvtp") {
+		name, verantwoordelijke, logbookID := l[0], l[1], l[2]
+		if name == "logboek-levering-lvg" && !on("dvtp") {
 			continue
 		}
 		logboeken[name] = goService(name, "services/ldv-logboek/Dockerfile", 4016, "", 0).
 			WithEnvironment("DATABASE_PATH", "/data/logboek.db").
-			WithEnvironment("REGISTER_PATH", fmt.Sprintf("/config/verwerkingsactiviteiten-%s.json", register)).
+			WithEnvironment("REGISTER_PATH", registerPath).
+			WithEnvironment("REGISTER_VERANTWOORDELIJKE", verantwoordelijke).
+			WithBindMount(m.repo("registers"), "/config", aspire.BindMountIsReadOnly(true)).
 			WithEnvironment("LDV_LOGBOOK_ID", logbookID).
 			WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 			WithEnvironment("LDV_READ_TOKEN", ldvReadToken).
@@ -384,6 +396,9 @@ func (m *model) build() {
 		WithEnvironment("CONSENT_STORE", "memory").
 		WithEnvironment("CONSENT_TOKEN_ISSUER", "https://consent-register.gbo.test").
 		WithEnvironment("CONSENT_TOKEN_AUDIENCE", "gbo:dvtp:pdp").
+		// How long one consent token is valid, as a duration (default 5m).
+		// 0: until its consent ends. The client refreshes a shorter one.
+		WithEnvironment("CONSENT_PROOF_LIFETIME", m.configOr("Gbo:ConsentProofLifetime", "5m")).
 		WithEnvironment("STATUS_PORT", "4012").
 		WithEnvironment("LDV_LOGBOOK_URL", "http://logboek-toestemming:4016").
 		WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
@@ -395,6 +410,11 @@ func (m *model) build() {
 		WithEnvironment("CONSENT_USAGE_READ_SERVICES", "99999999900000000200/ldv-lezen-bd=http://cr-outway:8080/ldv-lezen-bd;99999999900000000200/ldv-lezen-lvg=http://cr-outway:8080/ldv-lezen-lvg;99999999900000000400/ldv-lezen-brp=http://cr-outway:8080/ldv-lezen-brp").
 		WithEnvironment("CONSENT_USAGE_SOURCES", "99999999900000000200/ldv-lezen-bd=Belastingdienst;99999999900000000200/ldv-lezen-lvg=Landelijke Voorziening Gebouwen;99999999900000000400/ldv-lezen-brp=Basisregistratie Personen").
 		WithEnvironment("CONSENT_USAGE_SERVICE_PROVIDERS", "99999999900000000300=Hypotheek-BV;99999999900000001000=Installatie Register").
+		// Why a consent was used: each use shows the verwerkingsactiviteit the
+		// source logged for the delivery, described by full URI from the
+		// register the logbooks validate against, read once at start.
+		WithEnvironment("CONSENT_ACTIVITY_REGISTER_PATH", "/registers/verwerkingsactiviteiten.json").
+		WithBindMount(m.repo("registers"), "/registers", aspire.BindMountIsReadOnly(true)).
 		WaitFor(logboeken["logboek-toestemming"])
 
 	// The data usage index (#687): under a legal basis (today a consent), a
@@ -450,6 +470,14 @@ func (m *model) build() {
 	otlpViaCollector(openftvPdp)
 
 	// ── Sources: Belastingdienst, RvIG, LVG and an unsecured demo source ─
+	// Every container here is on the AppHost's one container network, so the
+	// FSC listeners and the source APIs listen on every interface: main's
+	// FSC_LISTEN_HOST and API_LISTEN_HOST (#700, docs/fsc-service-isolation.md)
+	// bind a listener to the container's alias on one of several networks,
+	// which on a single network would shut nobody out. Demo shortcut: any
+	// container can reach a sidecar, an FSC listener or a source API without
+	// the Inway and the PDP. The "network" trait of each resource says where
+	// it would run once the organisations have networks of their own.
 	bsnkMock := goService("bsnk-mock", "Dockerfile", 4003, "../services/bsnk-mock", 0).
 		WithEnvironment("BSN_AUTHORISED_OINS", bsnAuthorisedOins)
 
@@ -461,7 +489,11 @@ func (m *model) build() {
 		WithEnvironment("LDV_LOGBOOK_URL", "http://logboek-bd:4016").
 		WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 		WithEnvironment("LDV_SUBJECT_PSEUDONYM_KEY", pseudonymKeyBd).
-		WithEnvironment("LDV_YEAR_ACTIVITY_TEMPLATE", "https://logboek.belastingdienst.nl/verwerkingsactiviteiten/bd-ib-%d/v1").
+		WithEnvironment("LDV_YEAR_ACTIVITY_TEMPLATE", activityBase+"/bd-ib-%d/v1").
+		// The FSC service gbo-metadata-bd: a listener that serves only the
+		// source-metadata document (#700). The source's own API (4000) is not
+		// published over FSC.
+		WithEnvironment("FSC_METADATA_PORT", "4100").
 		WithBindMount(m.repo("services/graphql-server/config"), "/config", aspire.BindMountIsReadOnly(true)).
 		WithVolume("/data", aspire.VolumeName("gbo-ldv-outbox-graphql-server")).
 		WaitFor(logboeken["logboek-bd"])
@@ -471,6 +503,8 @@ func (m *model) build() {
 		WithEnvironment("LDV_LOGBOOK_URL", "http://logboek-brp:4016").
 		WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 		WithEnvironment("LDV_SUBJECT_PSEUDONYM_KEY", pseudonymKeyBrp).
+		// The FSC service gbo-metadata-rvig; see graphql-server.
+		WithEnvironment("FSC_METADATA_PORT", "4101").
 		WithBindMount(m.repo("services/brp-graphql-server/config"), "/config", aspire.BindMountIsReadOnly(true)).
 		WithVolume("/data", aspire.VolumeName("gbo-ldv-outbox-brp-graphql-server")).
 		WaitFor(logboeken["logboek-brp"])
@@ -491,7 +525,7 @@ func (m *model) build() {
 	// its peer's Outway, then writes a delivery record in its delivery
 	// logbook. If either fails the data is withheld. The logbook ID is the
 	// peer ID plus the name of that logbook's read service.
-	sidecar := func(name, upstream, logbook string, pseudonymKey aspire.ParameterResource, activityBase, activityPrefix string, source aspire.ContainerResource, outway, peerID string) aspire.ContainerResource {
+	sidecar := func(name, upstream, logbook string, pseudonymKey aspire.ParameterResource, activityPrefix string, source aspire.ContainerResource, outway, peerID string) aspire.ContainerResource {
 		return goService(name, "services/bron-sidecar/Dockerfile", 4011, "", 0).
 			WithEnvironment("DATA_USAGE_INDEX_URL", fmt.Sprintf("http://%s:8080/data-usage-index", outway)).
 			WithEnvironment("DATA_USAGE_LOGBOOK_ID", fmt.Sprintf("%s/ldv-lezen-%s", peerID, activityPrefix)).
@@ -515,9 +549,9 @@ func (m *model) build() {
 	}
 
 	sidecar("bron-sidecar", "http://graphql-server:4000", "logboek-bd", pseudonymKeyBd,
-		"https://logboek.belastingdienst.nl/verwerkingsactiviteiten", "bd", graphqlServer, "bd-outway", "99999999900000000200")
+		"bd", graphqlServer, "bd-outway", "99999999900000000200")
 	sidecar("brp-sidecar", "http://brp-graphql-server:4001", "logboek-brp", pseudonymKeyBrp,
-		"https://logboek.rvig.nl/verwerkingsactiviteiten", "brp", brpGraphqlServer, "brp-outway", "99999999900000000400")
+		"brp", brpGraphqlServer, "brp-outway", "99999999900000000400")
 
 	var lvgGraphqlServer aspire.ContainerResource
 	if on("dvtp") {
@@ -525,11 +559,12 @@ func (m *model) build() {
 			WithEnvironment("LDV_LOGBOOK_URL", "http://logboek-lvg:4016").
 			WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 			WithEnvironment("LDV_SUBJECT_PSEUDONYM_KEY", pseudonymKeyLvg).
-			WithEnvironment("LDV_ACTIVITY_BASE", "https://logboek.lvg.test/verwerkingsactiviteiten").
+			// lvg:vbo:eigendom becomes .../lvg-vbo-eigendom/v1 in the register.
+			WithEnvironment("LDV_ACTIVITY_BASE", activityBase).
 			WithVolume("/data", aspire.VolumeName("gbo-ldv-outbox-lvg-graphql-server")).
 			WaitFor(logboeken["logboek-lvg"])
 		sidecar("lvg-sidecar", "http://lvg-graphql-server:4008", "logboek-lvg", pseudonymKeyLvg,
-			"https://logboek.lvg.test/verwerkingsactiviteiten", "lvg", lvgGraphqlServer, "bd-outway", "99999999900000000200")
+			"lvg", lvgGraphqlServer, "bd-outway", "99999999900000000200")
 	}
 
 	// ── FSC network (OpenFSC v2.4.0) ─────────────────────────────────────
@@ -858,13 +893,14 @@ func (m *model) build() {
 			seed("fsc-seed-ldv-lezen", "scripts/seed-ldv-lezen.sh")
 		}
 		if on("onboarding") {
-			// The logical RvIG source and the two metadata services on the BD peer.
+			// The logical RvIG source and the two metadata services on the BD
+			// peer, each on its graphql-server's metadata-only listener.
 			seed("fsc-seed-rvig-source", "scripts/seed-bri-contract.sh",
 				[2]string{"SERVICE_NAME", "brp"}, [2]string{"SERVICE_ENDPOINT_URL", "http://brp-sidecar:4011"}, [2]string{"CREATE_GRANT_LINK", "false"})
 			seed("fsc-seed-metadata-bd", "scripts/seed-bri-contract.sh",
-				[2]string{"SERVICE_NAME", "gbo-metadata-bd"}, [2]string{"SERVICE_ENDPOINT_URL", "http://graphql-server:4000"}, [2]string{"CREATE_GRANT_LINK", "false"})
+				[2]string{"SERVICE_NAME", "gbo-metadata-bd"}, [2]string{"SERVICE_ENDPOINT_URL", "http://graphql-server:4100"}, [2]string{"CREATE_GRANT_LINK", "false"})
 			seed("fsc-seed-metadata-rvig", "scripts/seed-bri-contract.sh",
-				[2]string{"SERVICE_NAME", "gbo-metadata-rvig"}, [2]string{"SERVICE_ENDPOINT_URL", "http://brp-graphql-server:4001"}, [2]string{"CREATE_GRANT_LINK", "false"})
+				[2]string{"SERVICE_NAME", "gbo-metadata-rvig"}, [2]string{"SERVICE_ENDPOINT_URL", "http://brp-graphql-server:4101"}, [2]string{"CREATE_GRANT_LINK", "false"})
 		}
 		if on("integrator") {
 			// The integrator acts for Hypotheek-BV over a delegated connection.
@@ -926,6 +962,10 @@ func (m *model) build() {
 		WithEnvironment("CITIZENS_FILE", "/citizens/citizens.json").
 		WithEnvironment("ORGANIZATIONS_FILE", "/organizations.json").
 		WithEnvironment("LDV_LOGBOOKS", ldvLogbooks).
+		// The register that describes the activity URIs in the chain view,
+		// read once at start.
+		WithEnvironment("LDV_ACTIVITY_REGISTER_PATH", "/registers/verwerkingsactiviteiten.json").
+		WithBindMount(m.repo("registers"), "/registers", aspire.BindMountIsReadOnly(true)).
 		WithEnvironment("LDV_READ_TOKEN", ldvReadToken).
 		WithEnvironment("QTSP_URL", "http://qtsp-reference:4023").
 		WithEnvironment("TEST_PID_OFFERS_URL", "http://eudi-credential-issuer:8081/offers").
@@ -1199,7 +1239,7 @@ func (m *model) build() {
 				"--template=/app/issuance_server.toml.example",
 				aspire.RefExpr("--adapter-base-url=%v", eudiBriURL),
 				"--qtsp-attestation-url=https://qtsp-reference:4443/attestations",
-				"--qtsp-type-metadata=/app/qtsp_attestation_metadata.json",
+				"--qtsp-type-metadata-dir=/app/qtsp-types",
 				"--output=/runtime/issuance_server.toml").
 				WithEnvironment("SOURCE_REGISTRY_DATABASE_URL", sourceRegistryReaderURL).
 				WithEnvironment("EUDI_PUBLIC_URL", eudiPublicURL).
@@ -1430,7 +1470,6 @@ func (m *model) build() {
 			WithEnvironment("QTSP_ISSUANCE_CALLBACK_PATH_FILE", "/issuance/callback-path").
 			WithEnvironment("QTSP_ISSUER_OFFERS_URL", m.config("Gbo:QtspIssuerOffersUrl")).
 			WithEnvironment("QTSP_ISSUER_PROFILE", "wallet").
-			WithEnvironment("QTSP_ISSUER_CONFIGURATION", "qtsp-reference-attestation").
 			WithBindMount(filepath.Join(secretsDir, "asi-qtsp"), "/qtsp", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(developmentCaDir, "/anchors", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(secretsDir, "asi-authorization-server-wallet"), "/wallet-verifier", aspire.BindMountIsReadOnly(true)).
@@ -1624,6 +1663,8 @@ func (m *model) build() {
 	landingPage := frontend("landing-page", landingPort).
 		WithEnvironment("VITE_DIENSTVERLENER_URL", publicURL(dvMockPort)).
 		WithEnvironment("VITE_INSTALLATIE_REGISTER_URL", publicURL(keyperPort)).
+		// The QTSP runs with the asi profile only; without it the link is dead.
+		WithEnvironment("VITE_QTSP_URL", m.configOr("Gbo:QtspPublicUrl", publicURL(9427))).
 		WithEnvironment("VITE_TOESTEMMINGSPORTAAL_URL", publicURL(consentPortalPort)).
 		WithEnvironment("VITE_DEVELOPER_PORTAL_URL", publicURL(devPortalPort)).
 		WithEnvironment("VITE_EUDI_UL_BASE", "https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance").

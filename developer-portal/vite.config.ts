@@ -62,17 +62,17 @@ export default defineConfig({
       // no published bron-port and the servers need no CORS. One route per
       // bronprofiel — the paths match `graphqlPath` in src/data/bronnen.ts.
       '/bron-api/bd': {
-        target: process.env.BD_GRAPHQL_TARGET ?? 'http://localhost:9400',
+        target: process.env.BD_GRAPHQL_TARGET ?? 'http://graphql-server:4000',
         rewrite: (p) => p.replace(/^\/bron-api\/bd/, ''),
         changeOrigin: true,
       },
       '/bron-api/brp': {
-        target: process.env.BRP_GRAPHQL_TARGET ?? 'http://localhost:9401',
+        target: process.env.BRP_GRAPHQL_TARGET ?? 'http://brp-graphql-server:4001',
         rewrite: (p) => p.replace(/^\/bron-api\/brp/, ''),
         changeOrigin: true,
       },
       '/bron-api/lvg': {
-        target: process.env.LVG_GRAPHQL_TARGET ?? 'http://localhost:9408',
+        target: process.env.LVG_GRAPHQL_TARGET ?? 'http://lvg-graphql-server:4008',
         rewrite: (p) => p.replace(/^\/bron-api\/lvg/, ''),
         changeOrigin: true,
       },

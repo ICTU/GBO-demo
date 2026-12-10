@@ -54,7 +54,7 @@ CONSUMER_MANAGER_URL="${CONSUMER_MANAGER_URL:-https://edi-manager:9443}"        
 # Service endpoint. For the demo always via a bron-sidecar: with a consent
 # token on the request it puts the citizen in the place of the placeholder,
 # without one it passes the request through to the bron.
-SERVICE_ENDPOINT_URL="${SERVICE_ENDPOINT_URL:-http://bron-sidecar:4011}"
+SERVICE_ENDPOINT_URL="${SERVICE_ENDPOINT_URL:-http://bron-sidecar.bd-inway:4011}"
 SERVICE_INWAY_ADDRESS="${SERVICE_INWAY_ADDRESS:-https://bd-inway:443}"
 
 # Grant properties (fsc-core §Properties) on the service-connection grant.
@@ -126,15 +126,35 @@ existing_services=$(mtls_curl "$PROVIDER_CERT" "$PROVIDER_KEY" "$PROVIDER_CA" \
   "$PROVIDER_CONTROLLER_URL/v1/services") ||
   { echo "  ✗ could not list the provider's services" >&2; exit 1; }
 
+service_body=$(jq -n \
+  --arg name "$SERVICE_NAME" \
+  --arg endpoint "$SERVICE_ENDPOINT_URL" \
+  --arg inway "$SERVICE_INWAY_ADDRESS" \
+  '{name: $name, endpoint_url: $endpoint, inway_address: $inway}')
+
 if echo "$existing_services" | jq -e --arg n "$SERVICE_NAME" \
    '.services[]? | select(.name == $n)' >/dev/null 2>&1; then
-  echo "  → service '$SERVICE_NAME' already registered, skipping"
+  # A service registered before its endpoint moved (#700: the endpoint names
+  # the service's alias on its Inway's network) is updated in place; the
+  # contracts name the service, not the endpoint, so they stay valid.
+  if echo "$existing_services" | jq -e --arg n "$SERVICE_NAME" \
+     --arg endpoint "$SERVICE_ENDPOINT_URL" --arg inway "$SERVICE_INWAY_ADDRESS" \
+     '.services[]? | select(.name == $n and .endpoint_url == $endpoint and .inway_address == $inway)' >/dev/null 2>&1; then
+    echo "  → service '$SERVICE_NAME' already registered, skipping"
+  else
+    http_status=$(mtls_curl "$PROVIDER_CERT" "$PROVIDER_KEY" "$PROVIDER_CA" \
+      "$PROVIDER_CONTROLLER_URL/v1/services/$SERVICE_NAME" \
+      -X PUT -H "Content-Type: application/json" \
+      -d "$service_body" -o /tmp/seed-svc-out.txt -w "%{http_code}" --no-fail)
+    if [ "$http_status" != "204" ] && [ "$http_status" != "200" ]; then
+      echo "  ✗ service update failed (HTTP $http_status)"
+      cat /tmp/seed-svc-out.txt
+      exit 1
+    fi
+    echo "  ✓ service '$SERVICE_NAME' updated to $SERVICE_ENDPOINT_URL"
+  fi
 else
-  create_body=$(jq -n \
-    --arg name "$SERVICE_NAME" \
-    --arg endpoint "$SERVICE_ENDPOINT_URL" \
-    --arg inway "$SERVICE_INWAY_ADDRESS" \
-    '{name: $name, endpoint_url: $endpoint, inway_address: $inway}')
+  create_body="$service_body"
   http_status=$(mtls_curl "$PROVIDER_CERT" "$PROVIDER_KEY" "$PROVIDER_CA" \
     "$PROVIDER_CONTROLLER_URL/v1/services" \
     -X POST -H "Content-Type: application/json" \

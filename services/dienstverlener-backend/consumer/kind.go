@@ -40,14 +40,14 @@ var Kinds = map[string]Kind{
 	"bd": {
 		DefaultScope: "bd:ib:2025",
 		Placeholder:  IdentityPlaceholder,
-		Activity:     "https://logboek.hypotheek-bv.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1",
+		Activity:     "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/hbv-inkomensgegevens-opvragen/v1",
 		RecordName:   "dataverwerking.inkomensgegevens-opvragen",
 		build:        buildIncomeQuery,
 	},
 	"lvg": {
 		DefaultScope: "lvg:vbo:eigendom",
 		Placeholder:  IdentityPlaceholder,
-		Activity:     "https://logboek.installatieregister.test/verwerkingsactiviteiten/ir-eigendom-controleren/v1",
+		Activity:     "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/ir-eigendom-controleren/v1",
 		RecordName:   "dataverwerking.eigendom-controleren",
 		build:        buildOwnershipQuery,
 	},

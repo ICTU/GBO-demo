@@ -98,7 +98,12 @@ const streamGrace = 2 * time.Second
 type config struct {
 	Port string
 	// FSCPort is the listener for the endpoints providers reach over FSC.
-	FSCPort          string
+	FSCPort string
+	// FSCListenHost is the host the FSC listener binds to. Empty: every
+	// interface. In compose it names this container on the network it shares
+	// only with cr-inway, so nothing but the Inway reaches the listener
+	// (#700, docs/fsc-service-isolation.md).
+	FSCListenHost    string
 	BSNkURL          string
 	ConsentURL       string
 	DevPortalBackend string
@@ -165,6 +170,7 @@ func loadConfig() (config, error) {
 	return config{
 		Port:              getEnv("PORT", "4005"),
 		FSCPort:           getEnv("FSC_PORT", "4013"),
+		FSCListenHost:     os.Getenv("FSC_LISTEN_HOST"),
 		BSNkURL:           getEnv("BSNK_URL", "http://bsnk-mock:4003"),
 		ConsentURL:        getEnv("CONSENT_URL", "http://consent-register:4002"),
 		DevPortalBackend:  getEnv("DEV_PORTAL_BACKEND_URL", ""),
@@ -389,7 +395,7 @@ func main() {
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 	fscSrv := &http.Server{
-		Addr:              ":" + cfg.FSCPort,
+		Addr:              net.JoinHostPort(cfg.FSCListenHost, cfg.FSCPort),
 		Handler:           logctx.WithAccessLog(fschttp.NewMux(portal)),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}

@@ -3,6 +3,7 @@ window.__GBO_RUNTIME_CONFIG__ = {
   toestemmingsportaalUrl: "${TOESTEMMINGSPORTAAL_URL}",
   dienstverlenerUrl: "${DIENSTVERLENER_URL}",
   installatieRegisterUrl: "${INSTALLATIE_REGISTER_URL}",
+  qtspUrl: "${QTSP_URL}",
   eudiPublicUrl: "${EUDI_PUBLIC_URL}",
   eudiUlBase: "${EUDI_UL_BASE}",
   jaegerUrl: "${JAEGER_PUBLIC_URL}",

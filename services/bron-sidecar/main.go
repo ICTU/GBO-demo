@@ -45,6 +45,7 @@ import (
 	ldv "gbo-demo/ldv-client"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -79,7 +80,14 @@ const shutdownTimeout = 15 * time.Second
 const ldvDeliveryInterval = 2 * time.Second
 
 type config struct {
-	Port        string
+	Port string
+	// ListenHosts are the hosts the listener binds to, comma-separated.
+	// Empty: every interface. In compose each names this container on the
+	// network it shares only with an Inway that publishes it, so nothing but
+	// those Inways reaches the sidecar: not the source services, not the
+	// Outway (#700, docs/fsc-service-isolation.md). More than one when more
+	// than one Inway publishes the source.
+	ListenHosts string
 	UpstreamURL string // source service (e.g. http://graphql-server:4000)
 	// OwnPeerOIN is this source's OIN: the party an encrypted identity must
 	// be made for.
@@ -126,6 +134,7 @@ type config struct {
 func loadConfig() config {
 	return config{
 		Port:           getEnv("PORT", "4011"),
+		ListenHosts:    os.Getenv("FSC_LISTEN_HOST"),
 		UpstreamURL:    getEnv("UPSTREAM_URL", "http://graphql-server:4000"),
 		OwnPeerOIN:     getEnv("OWN_PEER_OIN", "99999999900000000200"),
 		PseudonymVars:  getEnv("PSEUDONYM_VARS", "bsn"),
@@ -722,29 +731,55 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
 		Handler:           otelhttp.NewHandler(mux, serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
+	listeners, err := listen(cfg.ListenHosts, cfg.Port)
+	if err != nil {
+		fatal("listen", err)
+	}
 	slog.Info("sidecar starting",
-		"addr", srv.Addr,
 		"upstream", cfg.UpstreamURL,
 		"decryption_component", cfg.DecryptionURL,
 		"subject_vars", cfg.PseudonymVars,
 	)
-	serve(srv)
+	serve(srv, listeners)
 }
 
-// serve runs the server until the process is asked to stop, then drains it.
-// Without this a SIGTERM (stopping the AppHost, a Kubernetes rollout) killed
-// in-flight requests outright.
-func serve(srv *http.Server) {
-	go func() {
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			fatal("listen and serve", err)
+// listen opens a listener on port for each of the comma-separated hosts, or
+// one on every interface when hosts is empty. A host that does not resolve
+// fails the start: listening everywhere instead would undo the isolation.
+func listen(hosts, port string) ([]net.Listener, error) {
+	names := strings.FieldsFunc(hosts, func(r rune) bool { return r == ',' || r == ' ' })
+	if len(names) == 0 {
+		names = []string{""}
+	}
+	var listeners []net.Listener
+	for _, host := range names {
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, port))
+		if err != nil {
+			for _, open := range listeners {
+				_ = open.Close()
+			}
+			return nil, err
 		}
-	}()
-	slog.Info("listening", "addr", srv.Addr)
+		listeners = append(listeners, ln)
+	}
+	return listeners, nil
+}
+
+// serve runs the server on the listeners until the process is asked to stop,
+// then drains it. Without this a SIGTERM (stopping the AppHost, a Kubernetes
+// rollout) killed in-flight requests outright.
+func serve(srv *http.Server, listeners []net.Listener) {
+	for _, ln := range listeners {
+		go func() {
+			if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+				fatal("serve", err)
+			}
+		}()
+		slog.Info("listening", "addr", ln.Addr().String())
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

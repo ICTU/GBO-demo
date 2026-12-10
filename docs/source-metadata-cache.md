@@ -39,6 +39,9 @@ representatie in het registry-model.
   nooit langer dan `expires_at` van de bron.
 - De actieve issuance-route toont de toestand als
   `X-GBO-Metadata-Cache: fresh|stale` en antwoordt buiten stale grace met `503`.
+- `/eudi-offers.json` laat per bron de offers weg van een bron buiten stale
+  grace; de andere bronnen blijven in de lijst. Pas als geen enkele bron meer
+  binnen grace valt, antwoordt het met `503` (#606).
 
 ## Type Metadata
 
@@ -64,14 +67,18 @@ attributes meegestuurd.
 ## Kandidaten, releases en rollout
 
 De reconciler schrijft complete kandidaten en de actuele status per bron naar
-PostgreSQL. `--auto-promote` bouwt alleen wanneer _iedere_ handmatig
-geconfigureerde bron bruikbaar is een `SourceRelease`. De release-inhoud en
-release-ID blijven gelijk wanneer een `304` alleen de observatietijden verlengt;
-de bestaande lifecycle-kolommen worden dan bijgewerkt zonder nieuwe release of
-Type Metadata-kopieën te maken. De release en de singleton `active_release_id`
-worden in één transactie geschreven. Een `pending`, `stale` of `blocked` bron
-verhindert promotie, zodat een bron niet stil uit het aanbod verdwijnt. Een
-mislukte promotie laat de vorige actieve release ongemoeid.
+PostgreSQL. `--auto-promote` bouwt na elke run een `SourceRelease` uit de
+bronnen die bruikbaar zijn. De release-inhoud en release-ID blijven gelijk
+wanneer een `304` alleen de observatietijden verlengt; de bestaande
+lifecycle-kolommen worden dan bijgewerkt zonder nieuwe release of Type
+Metadata-kopieën te maken. De release en de singleton `active_release_id` worden
+in één transactie geschreven. Een `stale` bron gaat mee op zijn vorige versie
+zolang die binnen de grace valt, en houdt de status `stale`. Een `blocked` bron
+blijft erbuiten, ook als zijn vorige versie nog binnen de grace valt. Zo houdt
+één kapotte bron de andere niet tegen (#606). Is geen enkele bron bruikbaar, dan
+volgt geen promotie. De run faalt wel en noemt elke bron die faalde, zodat een
+bron niet stil uit het aanbod verdwijnt. Een mislukte promotie laat de vorige
+actieve release ongemoeid.
 
 De adapter controleert de actieve pointer en bouwt een nieuwe release volledig
 in geheugen voordat hij die atomair wisselt. Bij hetzelfde release-ID worden

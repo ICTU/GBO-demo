@@ -733,13 +733,30 @@ a:hover {
   color: rgba(255, 255, 255, 0.85);
 }
 
-/* De twee live stromen zijn de enige acties op de pagina en staan als
-   witte kaarten op het blauw. De dev-portal eronder is een naslagwerk,
-   geen stroom, en blijft daarom vlak op de achtergrond staan. */
+/* De live stromen zijn de enige acties op de pagina en staan als witte
+   kaarten op het blauw. De dev-portal eronder is een naslagwerk, geen
+   stroom, en blijft daarom vlak op de achtergrond staan. Een kolom van
+   minstens 440px houdt het grid binnen de shell op twee kolommen, zodat
+   de brede kaart een eigen rij krijgt. */
 .tryout-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
   gap: clamp(20px, 2.5vw, 32px);
+}
+
+/* A full-width card: explanation on the left, steps on the right. On a
+   narrow screen the two columns stack. */
+.tryout--wide {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  column-gap: clamp(24px, 4vw, 56px);
+}
+
+.tryout-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .tryout {

@@ -1,0 +1,565 @@
+{
+  "disclaimer": "Demo-stand-in voor de Registers van Verwerkingsactiviteiten van de organisaties in de keten. Dit is GEEN RvVA: de inhoud is afgeleid van de scope-definities in de dienstencatalogus, van de infrastructurele verwerkingen in de keten en van de functies van de voorziening zelf, en heeft geen enkele juridische status. Het bestaat om de LDV-eis 'elk record verwijst naar een oplosbare, geversioneerde verwerkingsactiviteit' waar te kunnen maken en om het ontbreken van een echt register zichtbaar te houden. Eén fictief centraal register staat hier in voor het register dat elke Verantwoordelijke zelf publiceert. De base_uri is een fictieve hostnaam: hij maakt de verwijzing een geldige URI zoals de standaard eist (§3.2.2.9), maar er staat niets achter.",
+  "base_uri": "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten",
+  "verwerkingsactiviteiten": [
+    {
+      "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-identiteit-ontsleuteling",
+      "versie": "v1",
+      "naam": "Ontsleuteling van de versleutelde identiteit naar BSN",
+      "doel": "Een binnenkomende bronbevraging van een DvTP-afnemer koppelen aan de juiste ingeschreven persoon, zonder dat het BSN buiten de bronhouder komt.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Noodzakelijk voor de uitvoering van de wettelijke taak van de Belastingdienst; de verstrekking zelf berust op toestemming van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Belastingplichtigen met een aangifte inkomstenbelasting"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Versleutelde identiteit uit het toestemmingsbewijs",
+        "Burgerservicenummer"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-bronquery-doorgifte",
+      "versie": "v1",
+      "naam": "Ontvangen en doorgeven van een bronbevraging",
+      "doel": "Een geautoriseerde bevraging van een afnemer aannemen, geschikt maken voor de bron en doorzetten naar de bronservice.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene (DvTP) dan wel de attestatie-uitgifte waarvoor de betrokkene zelf de opdracht geeft (EUDI)."
+      },
+      "categorieen_betrokkenen": [
+        "Belastingplichtigen met een aangifte inkomstenbelasting"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Versleutelde identiteit uit het toestemmingsbewijs",
+        "Gevraagde belastingjaren"
+      ],
+      "ontvangers": [
+        "Bronservice Belastingdienst (bri)"
+      ]
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-ib-2025",
+      "versie": "v1",
+      "naam": "Verstrekken inkomensgegevens inkomstenbelasting 2025",
+      "doel": "Het verstrekken van de aangiftegegevens inkomstenbelasting over belastingjaar 2025 aan een door de betrokkene aangewezen afnemer.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister."
+      },
+      "scope_id": "bd:ib:2025",
+      "categorieen_betrokkenen": [
+        "Belastingplichtigen met een aangifte inkomstenbelasting 2025"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Verzamelinkomen",
+        "Box 1-, box 2- en box 3-inkomen",
+        "Aangiftestatus en indieningsdatum"
+      ],
+      "ontvangers": [
+        "De door de betrokkene aangewezen dienstverlener",
+        "EUDI-wallet van de betrokkene"
+      ]
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-ib-2024",
+      "versie": "v1",
+      "naam": "Verstrekken inkomensgegevens inkomstenbelasting 2024",
+      "doel": "Het verstrekken van de aangiftegegevens inkomstenbelasting over belastingjaar 2024 aan een door de betrokkene aangewezen afnemer.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister."
+      },
+      "scope_id": "bd:ib:2024",
+      "categorieen_betrokkenen": [
+        "Belastingplichtigen met een aangifte inkomstenbelasting 2024"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Verzamelinkomen",
+        "Box 1-, box 2- en box 3-inkomen",
+        "Aangiftestatus en indieningsdatum"
+      ],
+      "ontvangers": [
+        "De door de betrokkene aangewezen dienstverlener",
+        "EUDI-wallet van de betrokkene"
+      ]
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-levering-onder-toestemming",
+      "versie": "v1",
+      "naam": "Verstrekken van gegevens onder toestemming",
+      "doel": "Gegevens verstrekken aan de dienstverlener aan wie de betrokkene toestemming gaf, voor het doel van die toestemming.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister."
+      },
+      "categorieen_betrokkenen": [
+        "Betrokkenen met een toestemming voor deze bron"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Inkomensgegevens uit de inkomstenbelasting waarvoor de betrokkene toestemming gaf"
+      ],
+      "ontvangers": [
+        "De dienstverlener aan wie de betrokkene toestemming gaf"
+      ]
+    },
+    {
+      "verantwoordelijke": "RvIG",
+      "activiteitcode": "brp-identiteit-ontsleuteling",
+      "versie": "v1",
+      "naam": "Ontsleuteling van de versleutelde identiteit naar BSN",
+      "doel": "Een binnenkomende bronbevraging van een DvTP-afnemer koppelen aan de juiste ingeschreven persoon, zonder dat het BSN buiten de bronhouder komt. De BRP-keten is vooralsnog EUDI-only, dus deze activiteit staat klaar voor het moment dat er een afnemer met toestemming bijkomt.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Noodzakelijk voor de uitvoering van de wettelijke taak van RvIG."
+      },
+      "categorieen_betrokkenen": [
+        "Ingeschreven personen in de BRP"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Versleutelde identiteit uit het toestemmingsbewijs",
+        "Burgerservicenummer"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "RvIG",
+      "activiteitcode": "brp-bronquery-doorgifte",
+      "versie": "v1",
+      "naam": "Ontvangen en doorgeven van een bronbevraging",
+      "doel": "Een geautoriseerde bevraging van een afnemer aannemen, geschikt maken voor de bron en doorzetten naar de bronservice.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "De attestatie-uitgifte waarvoor de betrokkene zelf de opdracht geeft (EUDI), dan wel toestemming van de betrokkene (DvTP)."
+      },
+      "categorieen_betrokkenen": [
+        "Ingeschreven personen in de BRP"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Polymorfe identiteit (PI)"
+      ],
+      "ontvangers": [
+        "Bronservice RvIG (brp)"
+      ]
+    },
+    {
+      "verantwoordelijke": "RvIG",
+      "activiteitcode": "brp-akte-overlijden",
+      "versie": "v1",
+      "naam": "Verstrekken akte van overlijden aan de nabestaande partner",
+      "doel": "Het verstrekken van de overlijdensgegevens van de huwelijks- of geregistreerd partner aan de nabestaande, ten behoeve van de afwikkeling van de nalatenschap.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Verstrekking op verzoek van de betrokkene zelf, in het kader van de wettelijke taak van RvIG."
+      },
+      "scope_id": "brp:akte:overlijden",
+      "categorieen_betrokkenen": [
+        "De nabestaande partner die de akte opvraagt",
+        "De in de akte genoemde nog levende bloedverwanten van de overledene"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Naam, geboortedatum en geboorteplaats",
+        "Datum, plaats en land van overlijden",
+        "Soort verbintenis en gegevens van de partner",
+        "Namen van de ouders van de overledene"
+      ],
+      "ontvangers": [
+        "EUDI-wallet van de nabestaande"
+      ]
+    },
+    {
+      "verantwoordelijke": "RvIG",
+      "activiteitcode": "brp-persoonsgegevens-verstrekking",
+      "versie": "v1",
+      "naam": "Verstrekken persoonsgegevens van een ingeschreven persoon",
+      "doel": "Het verstrekken van de BRP-gegevens van een ingeschreven persoon aan een geautoriseerde afnemer.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Verstrekking in het kader van de wettelijke taak van RvIG."
+      },
+      "categorieen_betrokkenen": [
+        "Ingeschreven personen in de BRP"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Naam- en geboortegegevens",
+        "Adresgegevens",
+        "Nationaliteit, verblijfstitel en gezagsverhouding",
+        "Huwelijk of geregistreerd partnerschap"
+      ],
+      "ontvangers": [
+        "De geautoriseerde afnemer"
+      ]
+    },
+    {
+      "verantwoordelijke": "RvIG",
+      "activiteitcode": "brp-levering-onder-toestemming",
+      "versie": "v1",
+      "naam": "Verstrekken van gegevens onder toestemming",
+      "doel": "Gegevens verstrekken aan de dienstverlener aan wie de betrokkene toestemming gaf, voor het doel van die toestemming.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister."
+      },
+      "categorieen_betrokkenen": [
+        "Betrokkenen met een toestemming voor deze bron"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Persoonsgegevens uit de BRP waarvoor de betrokkene toestemming gaf"
+      ],
+      "ontvangers": [
+        "De dienstverlener aan wie de betrokkene toestemming gaf"
+      ]
+    },
+    {
+      "verantwoordelijke": "Landelijke Voorziening Gebouwen (LVG)",
+      "activiteitcode": "lvg-identiteit-ontsleuteling",
+      "versie": "v1",
+      "naam": "Ontsleuteling van de versleutelde identiteit naar BSN",
+      "doel": "Een binnenkomende eigendomsvraag van het Installatie Register koppelen aan de juiste persoon, zonder dat het BSN buiten de bron komt.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Eigenaren van een verblijfsobject"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Versleutelde identiteit uit het toestemmingsbewijs",
+        "Burgerservicenummer"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "Landelijke Voorziening Gebouwen (LVG)",
+      "activiteitcode": "lvg-bronquery-doorgifte",
+      "versie": "v1",
+      "naam": "Ontvangen en doorgeven van een bronbevraging",
+      "doel": "Een geautoriseerde bevraging van het Installatie Register aannemen, geschikt maken voor de bron en doorzetten naar de bronservice.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Eigenaren van een verblijfsobject"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Polymorfe identiteit (PI)"
+      ],
+      "ontvangers": [
+        "Bronservice LVG (lvg)"
+      ]
+    },
+    {
+      "verantwoordelijke": "Landelijke Voorziening Gebouwen (LVG)",
+      "activiteitcode": "lvg-vbo-eigendom",
+      "versie": "v1",
+      "naam": "Controleren eigendom van een verblijfsobject",
+      "doel": "Bevestigen of de betrokkene eigenaar is van één opgegeven verblijfsobject. Het antwoord is dat verblijfsobject of niets; andere panden van de betrokkene blijven buiten beeld.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene."
+      },
+      "scope_id": "lvg:vbo:eigendom",
+      "categorieen_betrokkenen": [
+        "Eigenaren van een verblijfsobject"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Burgerservicenummer",
+        "Eigendom van het opgegeven verblijfsobject (VBO-id)"
+      ],
+      "ontvangers": [
+        "Installatie Register"
+      ]
+    },
+    {
+      "verantwoordelijke": "Landelijke Voorziening Gebouwen (LVG)",
+      "activiteitcode": "lvg-levering-onder-toestemming",
+      "versie": "v1",
+      "naam": "Verstrekken van gegevens onder toestemming",
+      "doel": "Gegevens verstrekken aan de dienstverlener aan wie de betrokkene toestemming gaf, voor het doel van die toestemming.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister."
+      },
+      "categorieen_betrokkenen": [
+        "Betrokkenen met een toestemming voor deze bron"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Eigendomsgegevens van het verblijfsobject waarvoor de betrokkene toestemming gaf"
+      ],
+      "ontvangers": [
+        "De dienstverlener aan wie de betrokkene toestemming gaf"
+      ]
+    },
+    {
+      "verantwoordelijke": "Installatie Register",
+      "activiteitcode": "ir-eigendom-controleren",
+      "versie": "v1",
+      "naam": "Controleren eigendom van een pand bij de LVG",
+      "doel": "Vaststellen dat degene die toestemming geeft voor het delen van installatiegegevens eigenaar is van het pand, bij de goedkeuring en opnieuw bij iedere opvraging door een installateur.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Eigenaren van een pand met geregistreerde installaties"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Verwijzing naar de toestemming (geen identificator van de betrokkene)",
+        "VBO-id van het pand"
+      ],
+      "ontvangers": [
+        "Installatie Register"
+      ]
+    },
+    {
+      "verantwoordelijke": "Hypotheek-BV",
+      "activiteitcode": "hbv-inkomensgegevens-opvragen",
+      "versie": "v1",
+      "naam": "Opvragen van inkomensgegevens voor een hypotheekaanvraag",
+      "doel": "Het opvragen van de inkomensgegevens van een aanvrager bij de bron, met diens toestemming, om de hypotheekaanvraag te kunnen beoordelen.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Aanvragers van een hypotheek"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Verwijzing naar de toestemming (geen identificator van de betrokkene)",
+        "Inkomensgegevens per belastingjaar"
+      ],
+      "ontvangers": [
+        "Hypotheek-BV"
+      ]
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-toestemming-verlenen",
+      "versie": "v1",
+      "naam": "Vastleggen van een verleende toestemming",
+      "doel": "Het vastleggen van de toestemming die een burger geeft aan een dienstverlener, inclusief de reikwijdte en geldigheidsduur ervan, zodat de bronhouder de verstrekking kan verantwoorden.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene; het vastleggen zelf is noodzakelijk voor de uitvoering van de voorziening."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers die toestemming verlenen via het toestemmingsportaal"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Portaalgebonden subjectverwijzing",
+        "Versleuteld pseudoniem en versleutelde identiteit per bron in het ondertekende toestemmingstoken",
+        "Reikwijdte, doel en geldigheidsduur van de toestemming"
+      ],
+      "ontvangers": [
+        "De aangewezen dienstverlener",
+        "De bronhouder, via het ondertekende toestemmingstoken"
+      ]
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-toestemming-intrekken",
+      "versie": "v1",
+      "naam": "Intrekken van een verleende toestemming",
+      "doel": "Het verwerken van de intrekking van een toestemming, zodat verstrekkingen op basis daarvan direct stoppen.",
+      "grondslag": {
+        "soort": "wettelijke_verplichting",
+        "toelichting": "Toestemming van de betrokkene; intrekking is een recht van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers die een toestemming intrekken"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Portaalgebonden subjectverwijzing",
+        "Toestemmingsidentificatie en status"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-toestemming-status",
+      "versie": "v1",
+      "naam": "Bevestigen van de status van een toestemming",
+      "doel": "Het beantwoorden van een statusvraag over een toestemming, zodat het autorisatiebesluit op de actuele stand berust en een ingetrokken toestemming meteen tot een weigering leidt.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Noodzakelijk voor de uitvoering van de voorziening."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers met een vastgelegde toestemming"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Toestemmingsidentificatie en status"
+      ],
+      "ontvangers": [
+        "Het autorisatiebesluitpunt (PDP)"
+      ]
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-toestemming-inzage",
+      "versie": "v1",
+      "naam": "Tonen van de eigen toestemmingen aan de burger",
+      "doel": "Het tonen van de toestemmingen van de burger in het toestemmingsportaal.",
+      "grondslag": {
+        "soort": "wettelijke_verplichting",
+        "toelichting": "Inzagerecht van de betrokkene."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers die hun toestemmingen inzien"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Portaalgebonden subjectverwijzing",
+        "Toestemmingsgegevens"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-toestemmingsbewijs-vernieuwen",
+      "versie": "v1",
+      "naam": "Vernieuwen van het bewijs van een toestemming",
+      "doel": "Het ondertekenen van een nieuw, kortlevend bewijs van een lopende toestemming voor de dienstverlener (of zijn integrator) met een refresh token, zodat die toegang houdt zolang de toestemming geldt zonder dat de burger opnieuw inlogt, en een bewijs niet langer geldig is dan nodig.",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene; het vernieuwen van het bewijs is noodzakelijk voor de uitvoering van de voorziening."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers met een lopende toestemming"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Portaalgebonden subjectverwijzing",
+        "Versleuteld pseudoniem en versleutelde identiteit per bron in het ondertekende toestemmingstoken, kortstondig ontvangen van het toestemmingsportaal en niet bewaard",
+        "Reikwijdte en geldigheidsduur van de toestemming"
+      ],
+      "ontvangers": [
+        "De client die de toestemming aanvroeg (de dienstverlener of zijn integrator)",
+        "De bronhouder, via het ondertekende toestemmingstoken"
+      ]
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-bsn-pseudonimisering",
+      "versie": "v1",
+      "naam": "Pseudonimiseren van het BSN bij toestemmingsintake",
+      "doel": "Het omzetten van het BSN van de ingelogde burger naar een versleuteld pseudoniem per bron, een versleutelde identiteit per bron op de Autorisatielijst BSN en een losse portaalgebonden subjectverwijzing, zodat het BSN de voorziening niet verlaat en het toestemmingsregister geen BSN vastlegt. Bij het vernieuwen van het bewijs van een lopende toestemming maakt het portaal de versleutelde waarden per bron opnieuw uit de bewaarde polymorfe waarden, zonder BSN.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Noodzakelijk voor de uitvoering van de voorziening; privacy by design."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers die inloggen op het toestemmingsportaal",
+        "Burgers met een lopende toestemming waarvan het bewijs wordt vernieuwd"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Burgerservicenummer",
+        "Versleuteld pseudoniem en versleutelde identiteit per bron",
+        "Portaalgebonden subjectverwijzing"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-toestemming-gebruik-lezen",
+      "versie": "v1",
+      "naam": "Lezen van de logboeken van bronnen om het gebruik van een toestemming te tonen",
+      "doel": "De betrokkene in MijnOverheid laten zien wanneer een toestemming is gebruikt, door bij elke bron het record van een geregistreerde levering terug te lezen (#687).",
+      "grondslag": {
+        "soort": "toestemming",
+        "toelichting": "Toestemming van de betrokkene, vastgelegd in het toestemmingsregister."
+      },
+      "categorieen_betrokkenen": [
+        "Betrokkenen met een toestemming"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Portaalgebonden verwijzing naar de betrokkene",
+        "Tijdstippen van gebruik",
+        "Namen van de bronnen"
+      ],
+      "ontvangers": [
+        "De betrokkene zelf, via het toestemmingsportaal"
+      ]
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-pid-bsn-extractie",
+      "versie": "v1",
+      "naam": "Uitlezen van het BSN uit een gepresenteerde PID",
+      "doel": "Het vaststellen wie de wallethouder is, door het BSN uit de gepresenteerde PID te halen, zodat de juiste bron bevraagd kan worden voor de attestatie die de burger aanvraagt.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "De burger geeft zelf de opdracht tot uitgifte en presenteert daarvoor de PID."
+      },
+      "categorieen_betrokkenen": [
+        "Wallethouders die een attestatie aanvragen"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Burgerservicenummer uit de PID"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-bsn-ontvangst-aanvrager",
+      "versie": "v1",
+      "naam": "Ontvangen van het BSN van de aanvrager van een aanbod",
+      "doel": "Het vaststellen voor wie de attestatie is, aan de hand van het BSN dat de partij meegeeft die het aanbod (pre-authorized offer) voor de burger aanmaakt, zodat de juiste bron bevraagd kan worden.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "De burger vraagt de attestatie aan bij de partij die het aanbod aanmaakt; die partij heeft de burger al geïdentificeerd."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers voor wie een attestatie wordt aangeboden"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Burgerservicenummer, aangeleverd door de aanvrager van het aanbod"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-bsn-uit-inloggen",
+      "versie": "v1",
+      "naam": "Vaststellen van het BSN uit het inloggen bij het loket van GBO",
+      "doel": "Het vaststellen voor wie de attestatie is, aan de hand van het BSN waarmee de burger bij het loket van GBO is ingelogd, zodat de juiste bron bevraagd kan worden.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "De burger geeft zelf de opdracht tot uitgifte en logt daarvoor in bij het loket van GBO."
+      },
+      "categorieen_betrokkenen": [
+        "Burgers die een attestatie aanvragen"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Burgerservicenummer uit het inloggen bij het loket van GBO"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-attestatie-samenstellen",
+      "versie": "v1",
+      "naam": "Samenstellen van een attestatie uit brongegevens",
+      "doel": "Het omzetten van het antwoord van de bron naar de attestatie die aan de wallet wordt uitgegeven, volgens het gepubliceerde mappingprofiel van de bron.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "De burger geeft zelf de opdracht tot uitgifte."
+      },
+      "categorieen_betrokkenen": [
+        "Wallethouders die een attestatie aanvragen"
+      ],
+      "categorieen_persoonsgegevens": [
+        "De brongegevens die in de attestatie worden opgenomen"
+      ],
+      "ontvangers": [
+        "De EUDI-wallet van de betrokkene, via de issuance-server"
+      ]
+    }
+  ]
+}

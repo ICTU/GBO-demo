@@ -23,13 +23,16 @@ import (
 // service is not a generic image, and its processings are the operations its
 // own API offers.
 const (
-	consentGrantActivity  = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-verlenen/v1"
-	consentRevokeActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-intrekken/v1"
-	consentStatusActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-status/v1"
-	consentListActivity   = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-inzage/v1"
+	consentGrantActivity  = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-verlenen/v1"
+	consentRevokeActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-intrekken/v1"
+	consentStatusActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-status/v1"
+	consentListActivity   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-inzage/v1"
 	// Reading the logbooks of the sources to show a consent's uses (#687):
 	// an activity of its own, apart from viewing the consent.
-	consentUsageReadActivity = "https://logboek.gbo.overheid.nl/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1"
+	consentUsageReadActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1"
+	// Signing a new proof for a running consent on a refresh (#647), for the
+	// client peer that refreshed, over values the portal had made for it.
+	consentProofRefreshActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemmingsbewijs-vernieuwen/v1"
 
 	// The portal-scoped subject reference. The register holds nothing else:
 	// no BSN, and deliberately no encrypted value either — those travel only
@@ -67,6 +70,21 @@ func (l *registerLogbook) buildRecord(
 	status int,
 	extra map[string]any,
 ) ([]byte, error) {
+	if l == nil {
+		return nil, nil
+	}
+	return l.buildRecordFor(r, l.ForeignProcessor(r), activity, name, subjectRef, start, status, extra)
+}
+
+// buildRecordFor is buildRecord with the processor named by the caller, for
+// a processing on behalf of a peer that did not call this register itself.
+func (l *registerLogbook) buildRecordFor(
+	r *http.Request,
+	processor, activity, name, subjectRef string,
+	start time.Time,
+	status int,
+	extra map[string]any,
+) ([]byte, error) {
 	if l == nil || subjectRef == "" {
 		return nil, nil
 	}
@@ -82,7 +100,7 @@ func (l *registerLogbook) buildRecord(
 		Resource:     l.Resource(),
 		Attributes: ldv.Attributes(
 			activity, subjectRef, ldvSubjectTypePortalSubject,
-			l.ForeignProcessor(r), extra,
+			processor, extra,
 		),
 	}
 	encoded, err := json.Marshal(record)

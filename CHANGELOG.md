@@ -17,6 +17,91 @@ and this project adheres to
   wallet registration, test PID, QTSP wallet registration and the ASI wallet
   verifiers.
 - **`aspire/scripts/fsc-clean.sh`**: replaces `make fsc-clean`.
+
+- **Why a consent was used, in MijnOverheid** (#790). Each use of a consent has
+  a "Details" section: what the citizen gave consent for, and per source
+  organisation the processing activity of the delivery, with its purpose, legal
+  ground, whose data and which data. The consent register's
+  `GET /consents/{id}/uses` returns the activities per use, described from the
+  register of processing activities; a use whose activity is not in the register
+  is still listed, with the notice `activity_unavailable`. Panel 3.7 of the
+  developer portal shows the same activities with every field.
+
+- **One central register of processing activities** (#790).
+  `registers/verwerkingsactiviteiten.json` is one read-only file with every
+  activity of the demo under one fictitious base address,
+  `https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten`; an
+  activity's URI is the base plus `/{activiteitcode}/{versie}`. Each activity
+  names its `verantwoordelijke` and has a `grondslag` with a `soort`, one of the
+  six grounds of AVG article 6(1), and a `toelichting`. The `soort` is a demo
+  fill-in and has not been legally assessed. The logbooks, the consent register
+  (`CONSENT_ACTIVITY_REGISTER_PATH`) and the developer portal backend
+  (`LDV_ACTIVITY_REGISTER_PATH`) read the file once at start; there is no
+  service, fetch or cache.
+
+- **Market stall permit in the reference QTSP** (#797). "Standplaatsvergunning"
+  is no longer coming soon: the citizen uploads the permit, the QTSP fills in
+  permit number, holder and valid-until, editable, and has them verified at the
+  municipality's source. The demo does not read the file; it fills in the values
+  of test person Frouke Jansen's permit and removes the file. The upload has a
+  form of its own, `POST /upload/standplaatsvergunning` (up to 10 MB), and is
+  kept in the citizen's login until the verification starts.
+
+- **List indexes in `asi` pointers** (#797). A field pointer in the `asi`
+  capability may now hold a list index (`/besluiten/0/vervaldatum`), and so may
+  `result_pointer` in practice (`/data/zaken/0`): the ASIP takes that element of
+  the list, and leaves the index out of the query it derives
+  (`besluiten { vervaldatum }`). An index past the end is a value the source
+  does not hold, so verify answers `Unknown`. The source metadata schema allows
+  the index in `fieldPointer`; every existing document stays valid.
+
+- **Market stall permit in the attribute catalogue** (#797).
+  `https://gbo.example/attributes/market_stall_permit/1` has `permit_number`,
+  `holder_name` and `valid_until`, all required.
+
+- **QTSP route on the landing page.** "Zelf uitproberen" has a third card, "Laat
+  een gegeven verifiëren bij de bron", full width under the other two, with a
+  button to the reference QTSP. Its URL comes from `QTSP_URL` at runtime, or
+  from `VITE_QTSP_URL` in the dev server (AppHost: `Gbo:QtspPublicUrl`, else
+  port 9427). The card names no attribute or source, so it stays true when the
+  QTSP verifies more than the address.
+
+- **Short-lived consent proofs and a refresh token in the consent register**
+  (#647). `CONSENT_PROOF_LIFETIME` (a duration such as `5m`) bounds a proof:
+  `exp` is the earlier of now plus the lifetime and `valid_until`, which stays
+  the end of the consent; the default is `5m`, and `0` makes `exp` `valid_until`
+  as before. `POST /consents` returns `expires_at`, and, when the request names
+  `client_peer`, an opaque refresh token bound to that FSC peer; the register
+  keeps only its SHA-256 and the peer. A refresh takes two internal calls:
+  `POST /proofs/refresh/check` checks the token and answers the consent without
+  any encrypted value, and `POST /proofs/refresh` signs a new proof over the
+  encrypted values the portal had BSNk make again, which the register does not
+  keep. The refresh token is not rotated and stays usable until `valid_until`.
+  Each signed refresh is logged as `gbo-toestemmingsbewijs-vernieuwen`.
+
+- **Refresh grant on the consent portal's token endpoint** (#647). A decision in
+  the pushed authorization flow names the client's FSC peer, so the register
+  gives a refresh token bound to it. `POST /token` now answers the code exchange
+  with `expires_in` and `refresh_token`, and accepts `grant_type=refresh_token`
+  from the same FSC peer. The portal has the register check the token, has BSNk
+  make the encrypted values for the sources again from the kept polymorphic
+  values (with the current BSN authorisation list and key versions), logs that
+  as `gbo-bsn-pseudonimisering` with reason `toestemmingsbewijs-vernieuwen`, and
+  has the register sign a new consent token over them. The answer has
+  `expires_in` and no new refresh token (it is not rotated). A revoked or ended
+  consent, an unknown token or another peer gives `invalid_grant`, a scope that
+  is not the whole consent `invalid_scope`, both without a call to BSNk; BSNk or
+  the register not answering gives `server_error`.
+
+- **Providers refresh the consent token before it expires** (#647). The provider
+  backend (Hypotheek-BV, Installatie Register) keeps the refresh token and the
+  token's expiry in its session and, before a query, refreshes a token that
+  expires within one minute. When the refresh is refused with `invalid_grant`
+  (the consent was revoked or has ended), the consent leaves the session and the
+  query answers `403 consent_ended`; both frontends then show "De toestemming is
+  beëindigd. Vraag opnieuw toestemming." with a button that asks consent again.
+  An unreachable portal leaves the current token in use until it expires.
+
 - **Batch size per source and per attestation type** (#745): the own credential
   issuer publishes `batch_credential_issuance` per provider and, per credential
   configuration, a `credential_reuse_policy` (`arf_annex_ii`, `once_only` only;
@@ -734,6 +819,79 @@ and this project adheres to
 - **The safety audit runs in CI** (`safety` job, `scripts/check-safety.sh`) and
   scans every tracked file. It now flags OINs with a real register prefix; test
   data uses demo OINs (`99999999…`) instead.
+
+- **Logbooks take their activities from the central register** (#790). A logbook
+  keeps only the activities of its own organisation, named in
+  `REGISTER_VERANTWOORDELIJKE`, and refuses a file with unknown fields or data
+  after the document. `REGISTER_PATH` defaults to
+  `/config/verwerkingsactiviteiten.json`; the files per organisation,
+  `services/ldv-logboek/config/verwerkingsactiviteiten-*.json`, are gone.
+  `LDV_LOGBOOK_ID` is now required. Every activity URI moved under the central
+  base address, so each variable that holds one changes with it. A deployment
+  outside compose has to make these changes at the upgrade, or its logbooks
+  stop; the PR lists them under Risk and rollback.
+
+- **The offer list leaves out only a source past its grace** (#606).
+  `/eudi-offers.json` used to answer 503 for every source once one source's
+  metadata passed its grace. It now leaves out the offers of that source and
+  lists the others; a stale source within grace stays listed, and a refresh that
+  extends a source's grace brings its offers back. Only when no source is within
+  grace does it answer 503.
+
+- **One failing source no longer holds back a release for the others** (#606).
+  `reconcile-sources --auto-promote` promotes the sources that are usable after
+  a run. A stale source goes in on its previous version while that version is in
+  grace, and keeps its `stale` status. A blocked source stays out, also when its
+  previous version is still in grace, so a withdrawn contract or certificate set
+  stops issuance at the next release. Without any usable source, nothing is
+  promoted and the active release stays. The run still fails and names every
+  failing source, after the promotion. An operator rollback stays until new
+  content arrives, and a candidate the adapter cannot load still stops the whole
+  promotion.
+
+- **Consent proofs are valid for five minutes by default** (#647).
+  `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in the
+  AppHost (`Gbo:ConsentProofLifetime`; `0` keeps a proof valid until its consent
+  ends). The providers refresh the proof while the consent runs. A leaked proof
+  stops counting within five minutes, and so does a proof signed with a replaced
+  signing key of the register. That bound is about the register's key: the
+  encrypted values in a proof are made for one BSNk key version of each source,
+  and a source keeps an old key version as long as proofs with it are in use.
+  Because each refresh has BSNk make the values again, a refreshed proof carries
+  the key version of that moment, which shortens that time. The direct developer
+  API (`POST /portal/consents`) gives a five-minute proof without a refresh
+  token. The developer portal no longer fills in an expired proof (it reads
+  `exp` from the token) and shows "Bewijs verlopen: geef opnieuw toestemming"
+  instead.
+
+- **FSC services are reachable only through their Inway** (#700). Each Inway
+  that publishes services has a network of its own with them
+  (`bd-inway-services`, `brp-inway-services`, `cr-inway-services`), and each
+  source Outway has one with the sidecars that call it (`bd-outway-clients`,
+  `brp-outway-clients`). The shared `source-gateways` network is gone. Every FSC
+  listener binds to `FSC_LISTEN_HOST`, its alias on its Inway's network, so the
+  other networks of its container no longer reach it: the consent register's
+  status listener, the consent portal's `consent-authorization` listener, both
+  listeners of the data usage index, the three sidecars and the read API of the
+  delivery logbooks. The graphql-servers publish their metadata on a listener of
+  their own (`FSC_METADATA_PORT`, 4100 and 4101) that serves only
+  `/.well-known/gbo`; their API port is no longer an FSC endpoint. The three
+  graphql-servers left `fsc-infra` and `backend`, so a service provider backend
+  no longer reaches a source API directly (REQ-81, GBO-TO R25). `sources` is
+  split into one network per source organisation (`bd-source`, `brp-source`,
+  `lvg-source`), and the graphql-servers' API and the delivery logbooks' write
+  API bind to their alias there (`API_LISTEN_HOST`), so one organisation no
+  longer reaches another's API on `sources` or on `bd-inway-services`. The
+  developer portal and `dev-portal-backend` join all three. The source APIs
+  publish no host port any more (`GBO_PORT_GRAPHQL`, `GBO_PORT_BRP_GRAPHQL` and
+  `GBO_PORT_LVG_GRAPHQL` are gone). The service endpoint URLs in the seeds name
+  these aliases. `scripts/check-fsc-isolation.sh` probes every listener of a
+  running compose stack from each network its container is on. The AppHost runs
+  one container network: it publishes the metadata listeners and the new seed
+  URLs, but leaves `FSC_LISTEN_HOST` and `API_LISTEN_HOST` unset, so there the
+  listeners stay reachable from every container (demo shortcut). See
+  `docs/fsc-service-isolation.md`.
+
 - **Consent requires the citizen to confirm having read the information**
   (#598). The consent screen of the toestemmingsportaal has a checkbox "Ik heb
   gelezen wie mijn gegevens opvraagt, met welk doel, welke gegevens dat zijn en
@@ -753,6 +911,12 @@ and this project adheres to
   (part of `scripts/policy-check.sh` and the rego job in CI) fails when that
   file is stale or when the DVTP onboarding register's `demo.json` names a peer
   that `peers.txt` does not hold. Decisions are unchanged.
+- **Consent proof may expire before its consent** (#647): the source PDP
+  (`policies/gbo/consent.rego`) no longer requires a consent proof's `exp` to
+  equal its `valid_until`; it accepts `exp <= valid_until` and refuses a proof
+  that outlives its consent with `CONSENT_CONTEXT_INVALID`. This prepares for
+  short-lived proofs that keep the end of the consent in `valid_until`. Proof
+  lifetimes are unchanged.
 - **The demo starts in order through compose instead of retries and waiting
   scripts**: each FSC migration runs once and its peer services wait for it to
   complete, instead of restarting on failure while the services start anyway.
@@ -1378,6 +1542,14 @@ and this project adheres to
 
 ### Fixed
 
+- **MijnOverheid: "Toestemmingen" leads back to the overview again.** On a
+  consent's detail page the breadcrumb link and the sidebar item did nothing:
+  the layout cancelled every click on them. Both now navigate to
+  `/mijnoverheid/toestemmingen` within the app, and so does "← Terug naar
+  overzicht" (it reloaded the whole page). Only the consent-management pages
+  enable the sidebar link; the consent-request flow, and its error page above
+  all, still offer no way out to the overview. The other sidebar items stay
+  inert, since the demo has no pages behind them.
 - **An expired or revoked consent can no longer be revoked** (#600). The detail
   page only offered "Toestemming intrekken" for an active consent, but a revoke
   request sent directly set an expired consent to `REVOKED` and the register

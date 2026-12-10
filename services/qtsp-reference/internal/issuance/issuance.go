@@ -4,11 +4,9 @@
 package issuance
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,35 +17,24 @@ import (
 )
 
 const (
-	Usecase         = "qtsp-attestation"
-	AttestationType = "https://gbo.ictu.nl/credentials/qtsp-attestation/v1"
-	Qualification   = "TEST — not a qualified electronic attestation of attributes"
-	IssuerName      = "GBO demo test QTSP"
-	Lifetime        = 10 * time.Minute
+	Usecase  = "qtsp-attestation"
+	Lifetime = 10 * time.Minute
 )
 
-// Evidence is one attribute result accepted from the ASIP. Verify evidence
-// has an Outcome; retrieve evidence has the Value returned by the source.
-type Evidence struct {
-	Name    string          `json:"name"`
-	Outcome string          `json:"outcome,omitempty"`
-	Value   json.RawMessage `json:"value,omitempty"`
-}
-
-// Request is an accepted ASI result waiting for the same citizen's wallet.
+// Request is a verification result waiting for the same citizen's wallet.
 type Request struct {
 	Identity   login.Identity
 	Operation  string
+	VCT        string
 	Source     string
 	VerifiedAt time.Time
 	Evidence   []Evidence
-	// ExpectedAttributes is the number of attributes in the ASI request.
-	ExpectedAttributes int
 }
 
 type pending struct {
-	Request
-	id uint64
+	identity login.Identity
+	document Document
+	id       uint64
 	// ref names the result in an offer the QTSP makes at the credential
 	// issuer; the issuer hands it back when it fetches the attestation.
 	ref     string
@@ -82,13 +69,19 @@ func NewStore(now func() time.Time) *Store {
 // only when issuance exists. The reference is unguessable: whoever holds it
 // can have the attestation issued.
 func (s *Store) Add(request Request) string {
-	if !issuable(request) {
+	if request.Operation != "verify" || !completeIdentity(request.Identity) || strings.TrimSpace(request.Source) == "" {
+		return ""
+	}
+	claims := verificationClaims(request.VCT, request.Evidence)
+	if claims == nil {
 		return ""
 	}
 	now := s.now().UTC()
 	if request.VerifiedAt.IsZero() {
 		request.VerifiedAt = now
 	}
+	claims["source_legal_name"] = request.Source
+	claims["verification_date"] = request.VerifiedAt.UTC().Format(time.RFC3339)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(now)
@@ -96,49 +89,22 @@ func (s *Store) Add(request Request) string {
 	// same identity. Keep the most recent successful request so a quick second
 	// demo scenario does not make both requests unusable.
 	s.pending = slices.DeleteFunc(s.pending, func(candidate pending) bool {
-		replaced := sameIdentity(candidate.Identity, request.Identity)
+		replaced := sameIdentity(candidate.identity, request.Identity)
 		if replaced {
 			candidate.timer.Stop()
 		}
 		return replaced
 	})
 	s.nextID++
-	candidate := pending{Request: request, id: s.nextID, ref: randomRef(), expires: now.Add(Lifetime)}
+	candidate := pending{
+		identity: request.Identity,
+		document: Document{AttestationType: request.VCT, Attributes: claims, ID: randomID()},
+		id:       s.nextID, ref: randomRef(), expires: now.Add(Lifetime),
+	}
 	id := candidate.id
 	candidate.timer = time.AfterFunc(Lifetime, func() { s.remove(id) })
 	s.pending = append(s.pending, candidate)
 	return candidate.ref
-}
-
-func issuable(request Request) bool {
-	if strings.TrimSpace(request.Source) == "" || request.ExpectedAttributes <= 0 || len(request.Evidence) != request.ExpectedAttributes {
-		return false
-	}
-	switch request.Operation {
-	case "verify":
-		for _, evidence := range request.Evidence {
-			if evidence.Name == "" || (evidence.Outcome != "Match" && evidence.Outcome != "MatchWithVariation") || !nonNullJSON(evidence.Value) {
-				return false
-			}
-		}
-	case "retrieve":
-		for _, evidence := range request.Evidence {
-			if evidence.Name == "" || !nonNullJSON(evidence.Value) {
-				return false
-			}
-		}
-	default:
-		return false
-	}
-	return completeIdentity(request.Identity)
-}
-
-func nonNullJSON(raw json.RawMessage) bool {
-	if len(raw) == 0 || !json.Valid(raw) {
-		return false
-	}
-	var value any
-	return json.Unmarshal(raw, &value) == nil && value != nil
 }
 
 func completeIdentity(identity login.Identity) bool {
@@ -154,7 +120,7 @@ func (s *Store) Take(identity login.Identity) *Document {
 	s.prune(now)
 	var matches []int
 	for index, candidate := range s.pending {
-		if sameIdentity(candidate.Identity, identity) {
+		if sameIdentity(candidate.identity, identity) {
 			matches = append(matches, index)
 		}
 	}
@@ -166,7 +132,24 @@ func (s *Store) Take(identity login.Identity) *Document {
 	candidate := s.pending[index]
 	candidate.timer.Stop()
 	s.pending = slices.Delete(s.pending, index, index+1)
-	return document(candidate.Request)
+	return &candidate.document
+}
+
+// VCTForRef selects the credential configuration without taking the result.
+func (s *Store) VCTForRef(ref string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prune(s.now().UTC())
+	if index := s.indexForRef(ref); index != -1 {
+		return s.pending[index].document.AttestationType
+	}
+	return ""
+}
+
+func (s *Store) indexForRef(ref string) int {
+	return slices.IndexFunc(s.pending, func(candidate pending) bool {
+		return ref != "" && subtle.ConstantTimeCompare([]byte(candidate.ref), []byte(ref)) == 1
+	})
 }
 
 // TakeRef atomically exchanges the unexpired result with the reference for
@@ -176,16 +159,14 @@ func (s *Store) TakeRef(ref string) *Document {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(now)
-	index := slices.IndexFunc(s.pending, func(candidate pending) bool {
-		return ref != "" && subtle.ConstantTimeCompare([]byte(candidate.ref), []byte(ref)) == 1
-	})
+	index := s.indexForRef(ref)
 	if index < 0 {
 		return nil
 	}
 	candidate := s.pending[index]
 	candidate.timer.Stop()
 	s.pending = slices.Delete(s.pending, index, index+1)
-	return document(candidate.Request)
+	return &candidate.document
 }
 
 func (s *Store) prune(now time.Time) {
@@ -235,33 +216,6 @@ func sortedUnique(values []string) []string {
 	result := append([]string(nil), values...)
 	slices.Sort(result)
 	return slices.Compact(result)
-}
-
-func document(request Request) *Document {
-	evidence := make([]string, 0, len(request.Evidence))
-	for _, item := range request.Evidence {
-		var compact bytes.Buffer
-		_ = json.Compact(&compact, item.Value)
-		if item.Outcome != "" {
-			evidence = append(evidence, fmt.Sprintf("%s: %s — QTSP value %s", item.Name, item.Outcome, compact.String()))
-		} else {
-			evidence = append(evidence, fmt.Sprintf("%s: source value %s", item.Name, compact.String()))
-		}
-	}
-	return &Document{
-		AttestationType: AttestationType,
-		ID:              randomID(),
-		Attributes: map[string]any{
-			"subject_family_name": request.Identity.FamilyName,
-			"subject_given_name":  request.Identity.GivenName,
-			"subject_birthdate":   request.Identity.Birthdate,
-			"attribute_evidence":  strings.Join(evidence, "\n"),
-			"source_legal_name":   request.Source,
-			"issuer_name":         IssuerName,
-			"verification_date":   request.VerifiedAt.UTC().Format(time.RFC3339),
-			"qualification":       Qualification,
-		},
-	}
 }
 
 func randomRef() string {

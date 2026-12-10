@@ -1,4 +1,5 @@
-import type { LdvChainResponse, LdvLogbookResult, LdvRecord } from '../api/devClient'
+import type { LdvActivity, LdvChainResponse, LdvLogbookResult, LdvRecord } from '../api/devClient'
+import { grondslagSoortLabel } from '../lib/grondslag'
 
 // Logboek Dataverwerkingen per Verantwoordelijke (Logius LDV v1.0.0).
 //
@@ -59,6 +60,43 @@ function reachedLabel(entry: LdvLogbookResult, names: Map<string, string>): stri
     default:
       return 'geen pointer naartoe'
   }
+}
+
+// The verwerkingsactiviteit of a record: its name, the URI below it, and on
+// request every field its register gives. A URI no register describes shows
+// as itself.
+function ActivityCell({ uri, activity }: { uri: string; activity?: LdvActivity }) {
+  if (!uri) return <code>—</code>
+  if (!activity) return <code>{uri}</code>
+  const fields: [string, string | string[]][] = [
+    ['doel', activity.doel],
+    ['grondslag', grondslagSoortLabel(activity.grondslag_soort)],
+    ['toelichting grondslag', activity.grondslag],
+    ['verantwoordelijke', activity.verantwoordelijke],
+    ['categorieën betrokkenen', activity.categorieen_betrokkenen],
+    ['categorieën persoonsgegevens', activity.categorieen_persoonsgegevens],
+    ['ontvangers', activity.ontvangers],
+    ['versie', activity.version],
+  ]
+  return (
+    <div className="ldv-activity">
+      <div>{activity.name}</div>
+      <code className="dim tiny">{uri}</code>
+      <details className="ldv-activity-details">
+        <summary>alle velden</summary>
+        <dl>
+          {fields
+            .filter(([, value]) => (Array.isArray(value) ? value.length > 0 : Boolean(value)))
+            .map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{Array.isArray(value) ? value.join('; ') : value}</dd>
+              </div>
+            ))}
+        </dl>
+      </details>
+    </div>
+  )
 }
 
 export default function LdvPanel({
@@ -139,7 +177,9 @@ export default function LdvPanel({
                                   </span>
                                 )}
                               </td>
-                              <td><code>{text(record, ACTIVITY) || '—'}</code></td>
+                              <td>
+                                <ActivityCell uri={text(record, ACTIVITY)} activity={data.activities?.[text(record, ACTIVITY)]} />
+                              </td>
                               <td>
                                 <code>{text(record, SUBJECT) || '—'}</code>
                                 <span className="dim tiny"> ({text(record, SUBJECT_TYPE) || '—'})</span>
