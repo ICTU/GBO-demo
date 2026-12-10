@@ -40,53 +40,7 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	certificateSet, err := publicCertificateSet(registration.certificateSetID(), artifacts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	metadataBody := []byte(`{"display":[],"schema":{"type":"object","properties":{},"required":[]}}`)
-	metadataDigest := sha256.Sum256(metadataBody)
-	integrity := "sha256-" + base64.StdEncoding.EncodeToString(metadataDigest[:])
-	offer := sourceOffer{ID: "inkomensverklaring", Label: "Inkomensverklaring", Parameters: map[string]any{}}
-	definition := sourceAttestationDefinition{
-		TypeID: "inkomensverklaring", TypeVersion: "1.0", Offers: []sourceOffer{offer},
-		GraphQL:        sourceGraphQL{Endpoint: "/graphql", Document: "query Income($bsn: String!) { income(bsn: $bsn) { value } }", SubjectVariable: "bsn", ResultPointer: "/data/income"},
-		MappingProfile: "gbo-simple-v1", Display: testDisplay("Example"),
-		Claims: testClaims(map[string]mappingRule{"value": {Pointer: "/value", Datatype: "string"}}),
-	}
-	activation := &sourceActivation{
-		SchemaVersion: registrySnapshotSchemaVersion, Source: registration, MetadataURL: "https://metadata.example",
-		MetadataVersion: "1.0", MetadataPayloadDigest: strings.Repeat("a", 64), CheckedAt: now,
-		ExpiresAt: now.Add(2 * time.Hour), FreshUntil: now.Add(15 * time.Minute), StaleUntil: now.Add(time.Hour),
-		Types: []activatedType{{
-			TypeID: definition.TypeID, TypeVersion: definition.TypeVersion,
-			VCT:          "https://adapter.example/types/belastingdienst/inkomensverklaring/v1.0",
-			VCTIntegrity: integrity, Offers: []sourceOffer{offer}, Definition: definition,
-		}},
-	}
-	typeMetadata := []onboarding.TypeMetadata{{
-		VCT: activation.Types[0].VCT, Version: "1.0", Integrity: integrity,
-		MediaType: "application/json", Bytes: metadataBody,
-	}}
-	candidate, err := registryCandidateFromActivation(activation, certificateSet, typeMetadata)
-	if err != nil {
-		t.Fatal(err)
-	}
-	release, err := onboarding.NewSourceRelease(now, []onboarding.SourceCandidate{candidate})
-	if err != nil {
-		t.Fatal(err)
-	}
-	releaseJSON, err := json.Marshal(release)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(releaseJSON), "key_reference") || strings.Contains(string(releaseJSON), "PRIVATE KEY") {
-		t.Fatalf("release contains private-key data: %s", releaseJSON)
-	}
-	var persistedRelease onboarding.SourceRelease
-	if err := json.Unmarshal(releaseJSON, &persistedRelease); err != nil {
-		t.Fatal(err)
-	}
+	persistedRelease := newIssuanceReleaseFixture(t, now, registration, artifacts)
 
 	t.Setenv("EUDI_PUBLIC_URL", "https://issuer.example")
 	runtimeDir := t.TempDir()
@@ -167,6 +121,58 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	if err := materializeIssuanceRelease(options, persistedRelease); err == nil || !strings.Contains(err.Error(), "issuer-key.der.b64") {
 		t.Fatalf("materialize without issuer key error = %v", err)
 	}
+}
+
+func newIssuanceReleaseFixture(t *testing.T, now time.Time, registration sourceRegistration, artifacts certificateArtifacts) onboarding.SourceRelease {
+	t.Helper()
+	certificateSet, err := publicCertificateSet(registration.certificateSetID(), artifacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadataBody := []byte(`{"display":[],"schema":{"type":"object","properties":{},"required":[]}}`)
+	metadataDigest := sha256.Sum256(metadataBody)
+	integrity := "sha256-" + base64.StdEncoding.EncodeToString(metadataDigest[:])
+	offer := sourceOffer{ID: "inkomensverklaring", Label: "Inkomensverklaring", Parameters: map[string]any{}}
+	definition := sourceAttestationDefinition{
+		TypeID: "inkomensverklaring", TypeVersion: "1.0", Offers: []sourceOffer{offer},
+		GraphQL:        sourceGraphQL{Endpoint: "/graphql", Document: "query Income($bsn: String!) { income(bsn: $bsn) { value } }", SubjectVariable: "bsn", ResultPointer: "/data/income"},
+		MappingProfile: "gbo-simple-v1", Display: testDisplay("Example"),
+		Claims: testClaims(map[string]mappingRule{"value": {Pointer: "/value", Datatype: "string"}}),
+	}
+	activation := &sourceActivation{
+		SchemaVersion: registrySnapshotSchemaVersion, Source: registration, MetadataURL: "https://metadata.example",
+		MetadataVersion: "1.0", MetadataPayloadDigest: strings.Repeat("a", 64), CheckedAt: now,
+		ExpiresAt: now.Add(2 * time.Hour), FreshUntil: now.Add(15 * time.Minute), StaleUntil: now.Add(time.Hour),
+		Types: []activatedType{{
+			TypeID: definition.TypeID, TypeVersion: definition.TypeVersion,
+			VCT:          "https://adapter.example/types/belastingdienst/inkomensverklaring/v1.0",
+			VCTIntegrity: integrity, Offers: []sourceOffer{offer}, Definition: definition,
+		}},
+	}
+	typeMetadata := []onboarding.TypeMetadata{{
+		VCT: activation.Types[0].VCT, Version: "1.0", Integrity: integrity,
+		MediaType: "application/json", Bytes: metadataBody,
+	}}
+	candidate, err := registryCandidateFromActivation(activation, certificateSet, typeMetadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := onboarding.NewSourceRelease(now, []onboarding.SourceCandidate{candidate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseJSON, err := json.Marshal(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(releaseJSON), "key_reference") || strings.Contains(string(releaseJSON), "PRIVATE KEY") {
+		t.Fatalf("release contains private-key data: %s", releaseJSON)
+	}
+	var persistedRelease onboarding.SourceRelease
+	if err := json.Unmarshal(releaseJSON, &persistedRelease); err != nil {
+		t.Fatal(err)
+	}
+	return persistedRelease
 }
 
 func assertMaterializesWithoutOptionalQTSP(t *testing.T, secrets string, options issuanceReleaseOptions, release onboarding.SourceRelease) {
