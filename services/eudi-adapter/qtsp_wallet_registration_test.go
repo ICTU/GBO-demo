@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,6 +30,10 @@ func registerQTSP(t *testing.T, f credentialIssuerFixture) {
 	t.Helper()
 	registration := f.registration
 	registration.kvkNumber = qtspKvKNumber
+	registration.qtspMetadata = qtspMetadataOptions{dir: testQTSPMetadataDir}
+	if f.options.qtspMetadata.dir != "" {
+		registration.qtspMetadata = f.options.qtspMetadata
+	}
 	if err := provisionQTSPWalletRegistration(registration); err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +45,7 @@ func TestQTSPWalletRegistration(t *testing.T) {
 	f := newCredentialIssuerFixture(t)
 	registration := f.registration
 	registration.kvkNumber = qtspKvKNumber
+	registration.qtspMetadata = qtspMetadataOptions{dir: testQTSPMetadataDir}
 	if err := provisionQTSPWalletRegistration(registration); err == nil || !strings.Contains(err.Error(), "provision-qtsp-issuance-certificates") {
 		t.Fatalf("without its certificates: %v", err)
 	}
@@ -49,7 +55,7 @@ func TestQTSPWalletRegistration(t *testing.T) {
 	rc := jwtPayload(t, readFile(t, filepath.Join(dir, "wrprc.jwt")))
 	provides, _ := rc["provides_attestations"].([]any)
 	if rc["sub"] != "NTRNL-"+qtspKvKNumber || rc["entitlements"].([]any)[0] != wrprcQEAAEntitlement || rc["public_body"] != false ||
-		len(provides) != 1 || provides[0].(map[string]any)["meta"].(map[string]any)["vct_values"].([]any)[0] != qtspVCT {
+		len(provides) != 1 || provides[0].(map[string]any)["meta"].(map[string]any)["vct_values"].([]any)[0] != testLegacyQTSPVCT {
 		t.Fatalf("WRPRC %v", rc)
 	}
 	if fileExists(filepath.Join(dir, verifierRegistrationFile)) {
@@ -66,7 +72,7 @@ func TestQTSPWalletRegistration(t *testing.T) {
 func TestMaterializeQTSP(t *testing.T) {
 	f := newCredentialIssuerFixture(t)
 	f.options.qtspAttestationURL = "https://qtsp-reference:4443/attestations"
-	f.options.qtspMetadataPath = "config/qtsp_attestation_metadata.json"
+	f.options.qtspMetadata = qtspMetadataOptions{dir: testQTSPMetadataDir}
 	provisionQTSPMaterial(t, f)
 	for _, p := range f.materialized(t).Providers {
 		if p.Name == qtspCertificateSetID {
@@ -86,7 +92,7 @@ func TestMaterializeQTSP(t *testing.T) {
 	}
 	c := qtsp.CredentialConfigurations[0]
 	token := strings.TrimSpace(string(readFile(t, filepath.Join(f.options.secretsDir, qtspCertificateSetID, qtspCallbackPathFile))))
-	if c.ID != qtspConfigurationID || c.VCT != qtspVCT || c.ValidDays != qtspValidDays ||
+	if c.ID != "qtsp-reference-attestation" || c.VCT != testLegacyQTSPVCT || c.ValidDays != qtspValidDays ||
 		c.SourceURL != "https://qtsp-reference:4443/attestations/"+token || c.SourceCAFile != qtspCertificateSetID+"/callback-ca.pem" {
 		t.Fatalf("configuration %+v", c)
 	}
@@ -148,5 +154,46 @@ func TestQTSPIsReserved(t *testing.T) {
 	source.SourceID = qtspCertificateSetID
 	if err := provisionWalletRegistration(f.registration, source); err == nil || !strings.Contains(err.Error(), "reserved") {
 		t.Fatalf("a source named %s: %v", qtspCertificateSetID, err)
+	}
+}
+
+func TestMaterializeMultipleQTSPConfigurations(t *testing.T) {
+	f := newCredentialIssuerFixture(t)
+	f.options.qtspAttestationURL = "https://qtsp-reference:4443/attestations"
+	f.options.qtspMetadata = qtspMetadataOptions{dir: testMultipleQTSPTypes(t)}
+	provisionQTSPMaterial(t, f)
+	registerQTSP(t, f)
+	reg := jwtPayload(t, readFile(t, filepath.Join(f.options.secretsDir, qtspCertificateSetID, "wrprc.jwt")))
+	var vcts []string
+	for _, p := range reg["provides_attestations"].([]any) {
+		for _, vct := range p.(map[string]any)["meta"].(map[string]any)["vct_values"].([]any) {
+			vcts = append(vcts, vct.(string))
+		}
+	}
+	if !slices.Equal(vcts, []string{testLegacyQTSPVCT, testOtherQTSPVCT}) {
+		t.Fatalf("registered VCTs %q", vcts)
+	}
+
+	configs := map[string]issuerConfigurationFile{}
+	for _, p := range f.materialized(t).Providers {
+		if p.Name == qtspCertificateSetID {
+			for _, c := range p.CredentialConfigurations {
+				configs[c.ID] = c
+			}
+		}
+	}
+	if len(configs) != 2 || configs["qtsp-reference-attestation"].VCT != testLegacyQTSPVCT {
+		t.Fatalf("QTSP configurations: %+v", configs)
+	}
+	c := configs["qtsp-reference-fixture"]
+	if c.VCT != testOtherQTSPVCT || c.Scope != c.ID || len(c.Display) != 1 ||
+		c.Display[0] != (issuerDisplay{Name: "Fixture", Locale: "en-US"}) ||
+		len(c.Claims) != 1 || !c.Claims[0].Mandatory || !slices.Equal(c.Claims[0].Path, []string{"attribute", "field"}) ||
+		len(c.Claims[0].Display) != 1 || c.Claims[0].Display[0] != (issuerDisplay{Name: "Field", Locale: "en-US"}) {
+		t.Fatalf("fixture credential configuration: %+v", c)
+	}
+	_, _, err := qtspProvider(f.options, derivedNames{vcts: map[string]string{testOtherQTSPVCT: "released-source"}})
+	if err == nil || !strings.Contains(err.Error(), "activated for released-source") {
+		t.Fatalf("QTSP VCT collision with Source Release = %v", err)
 	}
 }

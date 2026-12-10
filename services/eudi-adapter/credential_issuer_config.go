@@ -66,8 +66,8 @@ type credentialIssuerOptions struct {
 	testPIDSourceURL   string
 	testPIDPersonsFile string
 	// qtspAttestationURL is the reference QTSP's internal callback base and
-	// qtspMetadataPath its statement's Type Metadata, for the QTSP provider.
-	qtspAttestationURL, qtspMetadataPath string
+	qtspAttestationURL string
+	qtspMetadata       qtspMetadataOptions
 	// pidTrustAnchorsFile holds the NL PID issuer CAs whose PIDs the issuer
 	// accepts (base64 DER per line, # comments), next to the test PID.
 	pidTrustAnchorsFile                 string
@@ -201,7 +201,7 @@ func runCredentialIssuerConfigCommand(ctx context.Context, arguments []string, s
 	set.StringVar(&options.adapterBaseURL, "adapter-base-url", os.Getenv("EUDI_BRI_URL"), "public GBO adapter base URL")
 	set.StringVar(&options.rootsDir, "wallet-roots-dir", "/wallet-roots", "directory with the trusted wallet providers per profile")
 	set.StringVar(&options.qtspAttestationURL, "qtsp-attestation-url", getEnv("QTSP_ATTESTATION_URL", "https://qtsp-reference:4443/attestations"), "internal HTTPS callback of the reference QTSP")
-	set.StringVar(&options.qtspMetadataPath, "qtsp-type-metadata", "/app/qtsp_attestation_metadata.json", "reference QTSP Type Metadata JSON")
+	options.qtspMetadata.addFlags(set, "/app/qtsp-types")
 	set.StringVar(&options.pidTrustListURL, "pid-trust-list-url", defaultPIDTrustListURL(), "central PID LoTE HTTPS URL (exclusive trust source when set)")
 	set.StringVar(&options.loteSignerRootFile, "lote-signer-root", os.Getenv("GBO_LOTE_SIGNER_ROOT_FILE"), "independently provisioned public LoTE signer root PEM")
 	set.StringVar(&options.pidTrustAnchorsFile, "pid-trust-anchors-file", getEnv("PID_TRUST_ANCHORS_FILE", "/pid-trust-anchors.txt"), "NL PID issuer CAs the issuer trusts for disclosure-based issuance, base64 DER per line")
