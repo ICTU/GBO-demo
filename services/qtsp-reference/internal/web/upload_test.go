@@ -13,15 +13,14 @@ import (
 	"testing"
 )
 
-// The market stall permit is read from an uploaded document
-// (ICTU/GBO-demo#797). The demo does not read the file: it fills in the
-// fields of Frouke Jansen's permit at the source.
+// The market stall permit requires an upload (ICTU/GBO-demo#797). The demo
+// does not read the file or fill in the fields.
 
 const permitID = "https://gbo.example/attributes/market_stall_permit/1"
 
-// readPermit is the permit as the upload fills it in, the date as the source
-// writes it.
-var readPermit = map[string]string{"permit_number": "CLZ-00002340", "holder_name": "Frouke Jansen", "valid_until": "02-08-2027"}
+// permitExamples are the fictional permit's field values, with the date as
+// the source writes it.
+var permitExamples = map[string]string{"permit_number": "CLZ-00002340", "holder_name": "Frouke Jansen", "valid_until": "02-08-2027"}
 
 // upload posts file to the upload form of product, as the browser does; a
 // nil file posts the form without one.
@@ -45,11 +44,11 @@ func upload(t *testing.T, e loginEnv, c *http.Client, product string, file []byt
 	return resp, string(raw)
 }
 
-// permitForm is the request form for the permit, with the read values
+// permitForm is the request form for the permit, with the example values
 // changed by edit.
 func permitForm(edit map[string]string) url.Values {
 	form := url.Values{"product": {"standplaatsvergunning"}}
-	for name, v := range readPermit {
+	for name, v := range permitExamples {
 		form.Set("f-standplaatsvergunning-"+name, v)
 	}
 	for name, v := range edit {
@@ -122,20 +121,23 @@ func TestPermitDisabled(t *testing.T) {
 }
 
 func TestPermitUpload(t *testing.T) {
-	t.Run("an upload fills in the permit's fields, editable, and starts nothing", func(t *testing.T) {
+	t.Run("an upload shows empty permit fields with examples and starts nothing", func(t *testing.T) {
 		e, c := loggedInEnv(t)
 		resp, page := upload(t, e, c, "standplaatsvergunning", []byte("%PDF-1.7 not read"))
-		lacks(t, resp, page, http.StatusOK, noticeRead, permitChosen,
-			`name="f-standplaatsvergunning-permit_number" value="CLZ-00002340"`,
-			`name="f-standplaatsvergunning-holder_name" value="Frouke Jansen"`,
-			`name="f-standplaatsvergunning-valid_until" value="02-08-2027"`)
+		lacks(t, resp, page, http.StatusOK, noticeUploaded, permitChosen,
+			`name="f-standplaatsvergunning-permit_number" value=""`,
+			`name="f-standplaatsvergunning-holder_name" value=""`,
+			`name="f-standplaatsvergunning-valid_until" value=""`,
+			`data-example-for="f-standplaatsvergunning-permit_number" value="CLZ-00002340"`,
+			`data-example-for="f-standplaatsvergunning-holder_name" value="Frouke Jansen"`,
+			`data-example-for="f-standplaatsvergunning-valid_until" value="02-08-2027"`)
 	})
 
-	t.Run("the upload is kept in the login: the page shows the read fields again", func(t *testing.T) {
+	t.Run("the upload is kept in the login: the page shows the empty fields again", func(t *testing.T) {
 		e, c := loggedInEnv(t)
 		upload(t, e, c, "standplaatsvergunning", []byte("%PDF-1.7 not read"))
 		resp, page := e.do(t, c, http.MethodGet, "/", nil)
-		lacks(t, resp, page, http.StatusOK, `name="f-standplaatsvergunning-permit_number" value="CLZ-00002340"`)
+		lacks(t, resp, page, http.StatusOK, `name="f-standplaatsvergunning-permit_number" value=""`)
 		if strings.Contains(page, `id="file-standplaatsvergunning"`) {
 			t.Error("page asks for the document again")
 		}
@@ -173,7 +175,7 @@ func TestPermitUpload(t *testing.T) {
 		}
 	})
 
-	// The server, not the page, knows whether the document was read: a
+	// The server, not the page, knows whether the document was uploaded: a
 	// request with the fields filled in but no upload in this login stops.
 	t.Run("a request without an upload in the login comes back with Upload uw vergunning", func(t *testing.T) {
 		e, c := loggedInEnv(t)
@@ -206,9 +208,9 @@ func TestPermitUpload(t *testing.T) {
 
 	// The ASIP compares these values with the source: unchanged they match,
 	// another permit number or valid-until does not.
-	t.Run("the read values go to the ASIP unchanged", func(t *testing.T) {
-		if got := permitValue(t, permitForm(nil)); !reflect.DeepEqual(got, readPermit) {
-			t.Fatalf("value = %v, want %v", got, readPermit)
+	t.Run("the submitted example values go to the ASIP unchanged", func(t *testing.T) {
+		if got := permitValue(t, permitForm(nil)); !reflect.DeepEqual(got, permitExamples) {
+			t.Fatalf("value = %v, want %v", got, permitExamples)
 		}
 	})
 	for name, edit := range map[string]map[string]string{

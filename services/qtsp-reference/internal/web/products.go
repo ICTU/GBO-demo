@@ -14,7 +14,7 @@ import (
 )
 
 // Product is a verification choice. It compares values submitted in the
-// request form, which may be prefilled from the citizen's login.
+// request form, not values taken from the citizen's login.
 type Product struct {
 	ID          string
 	Label       string
@@ -28,22 +28,19 @@ type Product struct {
 	PersonalData bool
 	Disabled     bool
 	// Upload, when set, makes the citizen upload a document first; its
-	// fields appear only after it is read.
+	// fields appear only after the upload.
 	Upload *Upload
 }
 
-// Upload is a document the QTSP reads the fields of a product from. The
-// demo does not read it: it fills in Read, the fields of the test permit of
-// Frouke Jansen, and discards the file.
+// Upload prompts for the document required by a product. The demo discards
+// the file without extracting any data.
 type Upload struct {
 	Prompt string
-	// Read is the value of each field, by field name.
-	Read map[string]string
 }
 
 // Field is one input of a product: Name is its key in the attribute value.
 type Field struct {
-	Name, Label, Hint, Default string
+	Name, Label, Hint, Example string
 	Required                   bool
 	// Wide spans the whole row of the field grid.
 	Wide bool
@@ -64,22 +61,20 @@ type productVerification struct {
 }
 
 // DemoProducts are the products of the demo's request page. The address
-// fields are those of the ASIP's address attribute, prefilled with the
-// address of test person Frouke Jansen. All are required: the ASIP compares
-// the whole address, so a missing field can never match. The market stall
-// permit is read from an uploaded document; the values are those of Frouke
-// Jansen's permit at the municipality's source, its date as the source
-// writes it (ICTU/GBO-demo#797).
+// fields are those of the ASIP's address attribute. All are required: the
+// ASIP compares the whole address, so a missing field can never match. The
+// address and market stall permit examples are for test person Frouke Jansen.
+// The permit date follows the source's format (ICTU/GBO-demo#797).
 var DemoProducts = []Product{
 	{
 		ID: "address", Label: "Adres", Description: "We laten bij de bron controleren of dit adres klopt.",
 		Identifier: addressAttribute, VCT: issuance.AddressVCT,
 		Fields: []Field{
-			{Name: "street", Label: "Straat", Default: "Coolsingel", Required: true},
-			{Name: "house_number", Label: "Huisnummer", Hint: "met toevoeging", Default: "12 B", Required: true},
-			{Name: "postal_code", Label: "Postcode", Default: "3011 AD", Required: true},
-			{Name: "city", Label: "Woonplaats", Default: "Rotterdam", Required: true},
-			{Name: "country", Label: "Land", Hint: "landcode", Default: "NL", Required: true, Wide: true},
+			{Name: "street", Label: "Straat", Example: "Coolsingel", Required: true},
+			{Name: "house_number", Label: "Huisnummer", Hint: "met toevoeging", Example: "12 B", Required: true},
+			{Name: "postal_code", Label: "Postcode", Example: "3011 AD", Required: true},
+			{Name: "city", Label: "Woonplaats", Example: "Rotterdam", Required: true},
+			{Name: "country", Label: "Land", Hint: "landcode", Example: "NL", Required: true, Wide: true},
 		},
 	},
 	{
@@ -87,13 +82,12 @@ var DemoProducts = []Product{
 		Description: "We laten bij de gemeente controleren of u een geldige standplaatsvergunning heeft.",
 		Identifier:  marketStallPermitAttribute, VCT: issuance.PermitVCT,
 		Fields: []Field{
-			{Name: "permit_number", Label: "Zaaknummer", Required: true},
-			{Name: "holder_name", Label: "Vergunninghouder", Required: true},
-			{Name: "valid_until", Label: "Geldig tot", Hint: "dd-mm-jjjj", Required: true, Wide: true},
+			{Name: "permit_number", Label: "Zaaknummer", Example: "CLZ-00002340", Required: true},
+			{Name: "holder_name", Label: "Vergunninghouder", Example: "Frouke Jansen", Required: true},
+			{Name: "valid_until", Label: "Geldig tot", Hint: "dd-mm-jjjj", Example: "02-08-2027", Required: true, Wide: true},
 		},
 		Upload: &Upload{
-			Prompt: "Upload een scan of foto van uw vergunning. Wij lezen de gegevens uit; u controleert ze voordat u aanvraagt.",
-			Read:   map[string]string{"permit_number": "CLZ-00002340", "holder_name": "Frouke Jansen", "valid_until": "02-08-2027"},
+			Prompt: "Upload een scan, foto of pdf van uw vergunning. Deze demo leest het bestand niet uit.",
 		},
 	},
 }
@@ -105,7 +99,7 @@ const (
 	msgUnknownProduct     = "Dit product bestaat niet. Kies een product uit de lijst."
 	msgNoUpload           = "Upload uw vergunning."
 	msgUploadTooLarge     = "Het bestand is te groot. Upload een bestand van hoogstens 10 MB."
-	noticeRead            = "Uitgelezen uit uw upload. Controleer de gegevens en klik op Aanvragen."
+	noticeUploaded        = "Bestand ontvangen. Vul de gegevens in die u wilt laten verifiëren."
 )
 
 // maxUpload bounds the body of an upload, the document included.
@@ -119,8 +113,8 @@ func fileField(product string) string { return "file-" + product }
 type productForm struct {
 	Selected string
 	Values   map[string]string
-	// Uploaded holds the products whose document was read in this login;
-	// Notice says that one was just read.
+	// Uploaded holds the products whose document was uploaded in this login;
+	// Notice says that a file was just received.
 	Uploaded map[string]bool
 	Notice   string
 	// Errors are per field, by input id; Summary lists every message.
@@ -133,36 +127,19 @@ type formError struct{ Target, Message string }
 // fieldID is the id of a product's input on the page.
 func fieldID(product, field string) string { return "f-" + product + "-" + field }
 
-// defaultForm selects the first available product. It prefills source-specific
-// demo defaults or the citizen's wallet data, and fills in the fields read from
-// documents uploaded in this login.
-func defaultForm(products []Product, who login.Identity, uploaded map[string]bool) productForm {
-	personal := map[string]string{"family_name": who.FamilyName, "given_name": who.GivenName, "birth_date": who.Birthdate, "nationalities": strings.Join(who.Nationalities, ", ")}
+// defaultForm selects the first available product and leaves all fields empty.
+// An upload unlocks its product's fields without supplying any values.
+func defaultForm(products []Product, uploaded map[string]bool) productForm {
 	f := productForm{Values: map[string]string{}, Errors: map[string]string{}, Uploaded: map[string]bool{}}
 	for _, p := range products {
 		if f.Selected == "" && p.Available() {
 			f.Selected = p.ID
 		}
-		for _, fl := range p.Fields {
-			value := fl.Default
-			if p.PersonalData && !who.Mocked() {
-				value = personal[fl.Name]
-			}
-			f.Values[fieldID(p.ID, fl.Name)] = value
-		}
 		if p.Upload != nil && uploaded[p.ID] {
-			f.read(p)
+			f.Uploaded[p.ID] = true
 		}
 	}
 	return f
-}
-
-// read fills in the fields of p as read from its document.
-func (f *productForm) read(p Product) {
-	f.Uploaded[p.ID] = true
-	for _, fl := range p.Fields {
-		f.Values[fieldID(p.ID, fl.Name)] = p.Upload.Read[fl.Name]
-	}
 }
 
 // fail adds a message at the input with id target.

@@ -20,8 +20,8 @@ The web demo can pin a product to a specific data service:
    Enable-U address and personal-data products use the Enable-U endpoint. The
    selected endpoint must advertise all requested attributes; there is no
    fallback to another source. The personal-data product compares the name,
-   birth date and nationalities submitted in the form. The values used to
-   prefill the editable fields are not used in place of submitted inputs.
+   birth date and nationalities submitted in the form. The browser does not fill
+   the fields from the mock or wallet login.
 2. The record's `endpointDescription` is the data service's **contract**. Its
    server must be the record's `endpointURI`. Its `x-oauth-authorization-server`
    names the **authorization server's metadata** (RFC 8414), and the issuer must
@@ -87,31 +87,27 @@ keys.
 
 The pages have a look of their own, a private party in green and teal, so that a
 viewer tells the QTSP apart from the authorization server and the government
-portals of the demo. One style sheet in the templates, no script, no external
-fonts.
+portals of the demo. One style sheet in the templates and no external fonts. The
+request page has a small script to copy one example into one field.
 
 `GET /` shows the login page without a login, and otherwise the request page:
 "Wat wilt u laten verifiëren?" with products as cards, one per request (a token
-is for one data service). **Adres** verifies the BRP address attribute; its
-fields (street, house number, postal code, city, country) are filled in one by
-one, prefilled with the address of test person Frouke Jansen, and the QTSP
-composes the attribute value from them. When Enable-U is configured, its address
-product prefills that source's example for fictional BSN `999991772`, and its
-personal-data product prefills the example identity for that BSN on mock login.
-On wallet login, the personal-data product prefills the identity from the
-wallet. All verification fields can be edited. **Standplaatsvergunning**
-verifies the municipality's market stall permit (#797). Its fields (permit
-number, holder, valid until) appear only after the citizen uploads the permit.
-"Uitlezen" posts the file to `POST /upload/standplaatsvergunning`, a form of its
-own beside the request form, so a request never carries a file; the page comes
-back with the fields filled in and editable, and "Aanvragen" starts the
-verification. The demo does not read the file: it fills in the values of Frouke
-Jansen's permit at the source, its date as the source writes it (`dd-mm-jjjj`),
-and the file is removed when the upload ends. That the permit was read is kept
-in the citizen's login on the server, not in the page, and is used up when the
-verification starts. Without an upload the page comes back with "Upload uw
-vergunning."; a file over 10 MB is refused with the permit still chosen. The
-page only verifies; retrieval stays available through the request API below.
+is for one data service). **Adres** verifies the BRP address attribute. The QTSP
+composes the attribute from the entered street, house number, postal code, city
+and country. When Enable-U is configured, its address and personal-data products
+have examples for fictional BSN `999991772`. All verification fields start
+empty, including after a wallet login. Each label has a clickable fictional
+value that fills only that field. The examples are not read from the citizen's
+login, the source or a document. **Standplaatsvergunning** verifies the
+municipality's market stall permit (#797). Its empty fields (permit number,
+holder, valid until) appear only after the citizen uploads the permit.
+"Uploaden" posts the file to `POST /upload/standplaatsvergunning` in a separate
+form, so a verification request never carries a file. The demo discards the file
+without reading it. The permit's example date uses the source's format
+(`dd-mm-jjjj`). The server records the upload in the citizen's login and clears
+it when verification starts. Without an upload the page shows "Upload uw
+vergunning.". A file over 10 MB is refused with the permit still chosen. The
+page only verifies. Retrieval stays available through the request API below.
 Without a product, with a product that is not available, or with an empty field
 (all address fields are required: the ASIP compares the whole address), the page
 comes back with the message and the typed values. `POST /start` (with a login;

@@ -5,7 +5,7 @@ import "html/template"
 // style is the QTSP's own look: a private party in green and teal, after the
 // mortgage lender of the demo, so that a viewer tells it apart from the
 // authorization server and the government portals at a glance. One style
-// sheet, no script, no external fonts.
+// sheet, no external fonts.
 const style = `:root{--hd:#133D38;--pri:#0F8A7A;--pri-d:#0B6B5F;--pri-dd:#095449;--h:#0A2845;--tx:#2A3E55;--mu:#6B7280;--ln:#E5E7EB;--ln2:#EEF0F3;--bg:#F7F8F7;--ok:#0F8A6A;--ok-t:#0A5C47;--ok-bg:#E6F4EF;--wa-bg:#FEF5E7;--wa-ln:#F2D49B;--wa-t:#8A5A12;--no-bg:#FCECEC;--no-ln:#F1C2C2;--no-t:#9B1C1C;--un-bg:#F1F2F4;--un-t:#4B5563;--demo-bg:#FFF4D9;--demo-ln:#E7C778;--demo-t:#7E4A00}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:var(--bg);color:var(--tx);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
@@ -50,6 +50,11 @@ fieldset{border:1px solid var(--ln);border-radius:10px;padding:18px 20px 20px;ma
 legend{padding:0 8px;font-weight:700;color:var(--h);font-size:15px}
 .qp-fld{margin-bottom:14px}
 .qp-fld label{display:block;font-weight:600;color:var(--h);font-size:14px;margin-bottom:5px}
+.qp-fld-h{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:6px;margin-bottom:5px}
+.qp-fld-h label{margin-bottom:0}
+.qp-fld-h .hint{font-size:12px}
+.qp-example{min-height:24px;padding:0;border:0;background:none;color:var(--pri-d);font:inherit;font-size:12.5px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.qp-example:focus-visible{outline:2px solid var(--pri-d);outline-offset:2px;border-radius:2px}
 .qp-fld .hint{font-weight:400;color:var(--mu)}
 input[type=text]{width:100%;min-height:46px;border:1.5px solid #C9CED6;border-radius:7px;padding:10px 12px;font:inherit;font-size:16px;color:var(--h);background:#fff}
 input[type=text]:focus{border-color:var(--pri-d)}
@@ -126,6 +131,7 @@ var formPage = template.Must(template.New("form").Parse(head + `
 <main class="qp-main"><div class="qp-card"><form method="post" action="/start" novalidate>
 <h1>Attestatie aanvragen</h1>
 <p class="lead">Kies welke gegevens u wilt laten controleren bij de bron. Daarna kunt u de verklaring in uw NL Wallet zetten.</p>
+{{if .HasAvailableProduct}}<p class="sec">De aanklikbare waarden tussen haakjes zijn fictieve voorbeelden, niet opgehaald bij de bron. Klik op een voorbeeld om alleen dat veld te vullen.</p>{{end}}
 {{with .Form.Notice}}<div class="qp-note ok" role="status"><span aria-hidden="true">✓</span><div>{{.}}</div></div>{{end}}
 {{with .Form.Summary}}<div class="qp-errsum" role="alert"><b>Controleer het formulier</b><ul>{{range .}}<li>{{if .Target}}<a href="#{{.Target}}">{{.Message}}</a>{{else}}{{.Message}}{{end}}</li>{{end}}</ul></div>{{end}}
 <fieldset class="qp-prods">
@@ -133,9 +139,13 @@ var formPage = template.Must(template.New("form").Parse(head + `
 {{$form := .Form}}{{range .Products}}{{$p := .}}{{if .Available}}<div class="qp-prod">
 <label class="qp-prod-h"><input type="radio" name="product" value="{{.ID}}"{{if eq $form.Selected .ID}} checked{{end}}><div><b>{{.Label}}</b><span>{{.Description}}</span></div></label>
 {{if .Fields}}<div class="qp-prod-f">{{if and .Upload (not (index $form.Uploaded .ID))}}{{$fid := printf "file-%s" .ID}}{{$up := printf "upload-%s" .ID}}{{$err := index $form.Errors $fid}}<div class="qp-fld{{if $err}} err{{end}}"><p class="sec">{{.Upload.Prompt}}</p><label for="{{$fid}}">Uw vergunning <span class="hint">(scan, foto of pdf)</span></label><input type="file" id="{{$fid}}" name="document" form="{{$up}}" accept="image/*,application/pdf"{{if $err}} aria-invalid="true" aria-describedby="m-{{$fid}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$fid}}">{{$err}}</span>{{end}}</div>
-<div class="qp-fld"><button class="qp-btn sec" type="submit" form="{{$up}}">Uitlezen</button></div>
+<div class="qp-fld"><button class="qp-btn sec" type="submit" form="{{$up}}">Uploaden</button></div>
 {{else}}<div class="qp-g-adr">
-{{range .Fields}}{{$id := printf "f-%s-%s" $p.ID .Name}}{{$err := index $form.Errors $id}}<div class="qp-fld{{if .Wide}} w2{{end}}{{if $err}} err{{end}}"><label for="{{$id}}">{{.Label}}{{if .Hint}} <span class="hint">({{.Hint}})</span>{{end}}</label><input type="text" id="{{$id}}" name="{{$id}}" value="{{index $form.Values $id}}" autocomplete="off"{{if $err}} aria-invalid="true" aria-describedby="m-{{$id}}"{{end}}>{{if $err}}<span class="qp-fmsg" id="m-{{$id}}">{{$err}}</span>{{end}}</div>
+{{range .Fields}}{{$id := printf "f-%s-%s" $p.ID .Name}}{{$label := .Label}}{{$err := index $form.Errors $id}}
+<div class="qp-fld{{if .Wide}} w2{{end}}{{if $err}} err{{end}}">
+<div class="qp-fld-h"><label for="{{$id}}">{{.Label}}</label>{{with .Example}}<button type="button" class="qp-example" data-example-for="{{$id}}" value="{{.}}" aria-label="Vul voorbeeld {{.}} in bij {{$label}}">({{.}})</button>{{end}}{{if .Hint}}<span class="hint" id="h-{{$id}}">({{.Hint}})</span>{{end}}</div>
+<input type="text" id="{{$id}}" name="{{$id}}" value="{{index $form.Values $id}}" autocomplete="off"{{if $err}} aria-invalid="true"{{end}}{{if or $err .Hint}} aria-describedby="{{if $err}}m-{{$id}}{{end}}{{if and $err .Hint}} {{end}}{{if .Hint}}h-{{$id}}{{end}}"{{end}}>
+{{if $err}}<span class="qp-fmsg" id="m-{{$id}}">{{$err}}</span>{{end}}</div>
 {{end}}</div>{{end}}</div>{{end}}
 </div>
 {{else}}<div class="qp-prod off">
@@ -144,6 +154,15 @@ var formPage = template.Must(template.New("form").Parse(head + `
 {{end}}{{end}}</fieldset>
 {{if .HasAvailableProduct}}<div class="qp-actions"><button class="qp-btn" type="submit">Aanvragen</button><span class="sec">U wordt doorgestuurd naar de autorisatieserver van de bron om toestemming te geven.</span></div>{{end}}
 </form>{{range .Products}}{{if and .Available .Upload}}<form id="upload-{{.ID}}" method="post" action="/upload/{{.ID}}" enctype="multipart/form-data" novalidate hidden></form>{{end}}{{end}}</div></main>
+<script>
+for (const example of document.querySelectorAll("button[data-example-for]")) {
+  example.addEventListener("click", () => {
+    const field = document.getElementById(example.dataset.exampleFor);
+    field.value = example.value;
+    field.focus();
+  });
+}
+</script>
 ` + foot))
 
 var resultPage = template.Must(template.New("result").Funcs(template.FuncMap{"badge": badge, "shown": shown}).Parse(head + `
