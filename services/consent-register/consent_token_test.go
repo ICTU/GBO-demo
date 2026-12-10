@@ -211,3 +211,35 @@ func TestProofLifetimeSetting(t *testing.T) {
 		})
 	}
 }
+
+// The NL GOV Assurance profile for OAuth 2.0 asks a jti with at least 128 bits
+// of entropy: each proof carries 16 fresh random bytes, base64url unpadded.
+func TestEachProofHasA128BitRandomJTI(t *testing.T) {
+	issuer, err := NewConsentIssuer(config{TokenIssuer: "issuer", TokenAudience: "audience"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	consent := Consent{ConsentID: "c1", ValidUntil: time.Now().Add(time.Hour)}
+	seen := map[string]bool{}
+	for range 100 {
+		signed, _, err := issuer.Sign(consent, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims := &ConsentClaims{}
+		if _, _, err := jwt.NewParser().ParseUnverified(signed, claims); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := base64.RawURLEncoding.DecodeString(claims.ID)
+		if err != nil {
+			t.Fatalf("jti %q is not unpadded base64url: %v", claims.ID, err)
+		}
+		if len(raw) != 16 || len(claims.ID) != 22 {
+			t.Fatalf("jti %q holds %d bytes, want 16", claims.ID, len(raw))
+		}
+		if seen[claims.ID] {
+			t.Fatalf("jti %q issued twice", claims.ID)
+		}
+		seen[claims.ID] = true
+	}
+}
