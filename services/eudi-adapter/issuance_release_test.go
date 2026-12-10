@@ -96,7 +96,7 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 		templatePath:   filepath.Join("config", "issuance_server.toml.example"),
 		adapterBaseURL: "https://adapter.example", outputPath: output,
 		qtspAttestationURL: "https://qtsp-reference:4443/attestations",
-		qtspMetadataPath:   filepath.Join("config", "qtsp_attestation_metadata.json"),
+		qtspMetadata:       qtspMetadataOptions{dir: testQTSPMetadataDir},
 	}
 	if err := materializeIssuanceRelease(options, persistedRelease); err != nil {
 		t.Fatal(err)
@@ -127,8 +127,34 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	if _, err := os.Stat(filepath.Join(runtimeDir, "type-belastingdienst-inkomensverklaring-v1.0.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(runtimeDir, qtspMetadataFilename)); err != nil {
+	if _, err := os.Stat(filepath.Join(runtimeDir, "type-qtsp-attestation-v1.json")); err != nil {
 		t.Fatal(err)
+	}
+
+	options.qtspMetadata = qtspMetadataOptions{dir: testMultipleQTSPTypes(t)}
+	if err := materializeIssuanceRelease(options, persistedRelease); err != nil {
+		t.Fatal(err)
+	}
+	withMultiple := readTestFile(t, output)
+	if strings.Count(withMultiple, "[disclosure_settings.\"qtsp-attestation\"]") != 1 {
+		t.Fatal("QTSP types must share one disclosure usecase")
+	}
+	for vct, name := range map[string]string{
+		testLegacyQTSPVCT: "type-qtsp-attestation-v1.json",
+		testOtherQTSPVCT:  "type-qtsp-fixture-v1.json",
+	} {
+		if strings.Count(withMultiple, "[attestation_settings.\""+vct+"\"]") != 1 || !strings.Contains(withMultiple, "/config/"+name) {
+			t.Errorf("missing or duplicate attestation settings or metadata for %s", vct)
+		}
+		if _, err := os.Stat(filepath.Join(runtimeDir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	var settings strings.Builder
+	var installed []string
+	err = appendOptionalQTSPSettings(options, &settings, &installed, nil, nil, nil, map[string]struct{}{testOtherQTSPVCT: {}})
+	if err == nil || !strings.Contains(err.Error(), "collides with a Source Release attestation type") {
+		t.Fatalf("QTSP VCT collision with Source Release = %v", err)
 	}
 
 	assertMaterializesWithoutOptionalQTSP(t, secrets, options, persistedRelease)

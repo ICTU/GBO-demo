@@ -110,7 +110,7 @@ func TestQTSPMaterialDetectsAbsentAndPartialSets(t *testing.T) {
 }
 
 func TestQTSPTypeMetadataAcceptsTheIssuedTestStatement(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("config", "qtsp_attestation_metadata.json"))
+	body, err := os.ReadFile(filepath.Join(testQTSPMetadataDir, "qtsp-attestation-v1.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestQTSPTypeMetadataAcceptsTheIssuedTestStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 	credential := map[string]any{
-		"vct": qtspVCT, "vct#integrity": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"vct": testLegacyQTSPVCT, "vct#integrity": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 		"subject_family_name": "Jansen", "subject_given_name": "Frouke", "subject_birthdate": "2000-03-24",
 		"attribute_evidence": `Familienaam: Match — QTSP value {"family_name":"Jansen"}`,
 		"source_legal_name":  "RvIG", "issuer_name": "GBO demo test QTSP",

@@ -2247,7 +2247,7 @@ services:
       - --template=/app/issuance_server.toml.example
       - --adapter-base-url=${EUDI_BRI_URL:?set EUDI_BRI_URL before compose up}
       - --qtsp-attestation-url=https://qtsp-reference:4443/attestations
-      - --qtsp-type-metadata=/app/qtsp_attestation_metadata.json
+      - --qtsp-type-metadata-dir=/app/qtsp-types
       - --output=/runtime/issuance_server.toml
     environment:
       SOURCE_REGISTRY_DATABASE_URL: postgres://source_registry_reader:${SOURCE_REGISTRY_READER_PASSWORD}@postgres-eudi:5432/source_registry
