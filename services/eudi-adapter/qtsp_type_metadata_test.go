@@ -1,23 +1,27 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 const (
-	testQTSPMetadataDir = "config/qtsp-types"
-	testLegacyQTSPVCT   = "https://gbo.ictu.nl/credentials/qtsp-attestation/v1"
-	testOtherQTSPVCT    = "https://gbo.ictu.nl/credentials/qtsp-fixture/v1"
+	testQTSPMetadataDir     = "config/qtsp-types"
+	testAddressVCT          = "https://gbo.ictu.nl/credentials/qtsp-address-verification/v1"
+	testPermitVCT           = "https://gbo.ictu.nl/credentials/qtsp-market-stall-permit-verification/v1"
+	testPersonalDataVCT     = "https://gbo.ictu.nl/credentials/qtsp-personal-data-verification/v1"
+	testLegacyQTSPVCT       = "https://gbo.ictu.nl/credentials/qtsp-attestation/v1"
+	testAddressMetadataFile = "qtsp-address-verification-v1.json"
+	testOtherQTSPVCT        = "https://gbo.ictu.nl/credentials/qtsp-fixture/v1"
 )
 
 func testMultipleQTSPTypes(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	copyTestFile(t, filepath.Join(testQTSPMetadataDir, "qtsp-attestation-v1.json"), filepath.Join(dir, "first.json"))
+	copyTestFile(t, filepath.Join(testQTSPMetadataDir, testAddressMetadataFile), filepath.Join(dir, "first.json"))
 	body := []byte("{\"vct\":\"" + testOtherQTSPVCT + "\"," +
 		"\"display\":[{\"lang\":\"en-US\",\"name\":\"Fixture\"}]," +
 		"\"claims\":[{\"path\":[\"attribute\",\"field\"],\"display\":[{\"lang\":\"en-US\",\"label\":\"Field\"}]}]}")
@@ -27,19 +31,14 @@ func testMultipleQTSPTypes(t *testing.T) string {
 	return dir
 }
 
-func TestQTSPTypeMetadataLegacyFlagOverridesDirectory(t *testing.T) {
-	var options qtspMetadataOptions
-	set := flag.NewFlagSet("materialize-issuance-release", flag.ContinueOnError)
-	options.addFlags(set, testMultipleQTSPTypes(t))
-	if err := set.Parse([]string{"--qtsp-type-metadata", filepath.Join(testQTSPMetadataDir, "qtsp-attestation-v1.json")}); err != nil {
-		t.Fatal(err)
-	}
-	types, err := options.load()
+func TestShippedQTSPMetadataContainsOnlyTheVerificationProducts(t *testing.T) {
+	types, err := (qtspMetadataOptions{dir: testQTSPMetadataDir}).load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(types) != 1 || types[0].VCT != testLegacyQTSPVCT || types[0].configurationID != "qtsp-reference-attestation" {
-		t.Fatalf("old flag must load just the existing v1 type, got %v", qtspVCTs(types))
+	want := []string{testAddressVCT, testPermitVCT, testPersonalDataVCT}
+	if got := qtspVCTs(types); !slices.Equal(got, want) {
+		t.Fatalf("shipped VCTs = %v, want %v", got, want)
 	}
 }
 

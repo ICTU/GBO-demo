@@ -1784,7 +1784,6 @@ services:
       # Empty, the default: the static link above only.
       - QTSP_ISSUER_OFFERS_URL=${QTSP_ISSUER_OFFERS_URL:-}
       - QTSP_ISSUER_PROFILE=${QTSP_ISSUER_PROFILE:-wallet}
-      - QTSP_ISSUER_CONFIGURATION=${QTSP_ISSUER_CONFIGURATION:-qtsp-reference-attestation}
     volumes:
       - ${ONBOARDING_SECRETS_DIR:-./.local/secrets}/asi-qtsp:/qtsp:ro
       - ${ONBOARDING_SECRETS_DIR:-./.local/secrets}/development-ca:/anchors:ro

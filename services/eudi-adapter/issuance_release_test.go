@@ -71,7 +71,7 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	}
 	for _, want := range []string{
 		`[disclosure_settings."qtsp-attestation"]`, `base_url = "https://qtsp-reference:4443/attestations/` + callbackToken + `"`,
-		`path = ["family_name"]`, `path = ["nationalities"]`, `[attestation_settings."https://gbo.ictu.nl/credentials/qtsp-attestation/v1"]`,
+		`path = ["family_name"]`, `path = ["nationalities"]`,
 		`valid_days = 30`, `copies_per_format = { "dc+sd-jwt" = 4 }`, `attestation_qualification = "EAA"`, strings.TrimSpace(readTestFile(t, qtspArtifacts.ReaderCertReference)),
 	} {
 		if !strings.Contains(string(rendered), want) {
@@ -81,23 +81,19 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	if _, err := os.Stat(filepath.Join(runtimeDir, "type-belastingdienst-inkomensverklaring-v1.0.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(runtimeDir, "type-qtsp-attestation-v1.json")); err != nil {
-		t.Fatal(err)
-	}
-
-	options.qtspMetadata = qtspMetadataOptions{dir: testMultipleQTSPTypes(t)}
-	if err := materializeIssuanceRelease(options, persistedRelease); err != nil {
-		t.Fatal(err)
-	}
-	withMultiple := readTestFile(t, output)
-	if strings.Count(withMultiple, "[disclosure_settings.\"qtsp-attestation\"]") != 1 {
+	config := string(rendered)
+	if strings.Count(config, "[disclosure_settings.\"qtsp-attestation\"]") != 1 {
 		t.Fatal("QTSP types must share one disclosure usecase")
 	}
+	if strings.Contains(config, testLegacyQTSPVCT) {
+		t.Fatal("runtime config still activates the old generic type")
+	}
 	for vct, name := range map[string]string{
-		testLegacyQTSPVCT: "type-qtsp-attestation-v1.json",
-		testOtherQTSPVCT:  "type-qtsp-fixture-v1.json",
+		testAddressVCT:      "type-qtsp-address-verification-v1.json",
+		testPermitVCT:       "type-qtsp-market-stall-permit-verification-v1.json",
+		testPersonalDataVCT: "type-qtsp-personal-data-verification-v1.json",
 	} {
-		if strings.Count(withMultiple, "[attestation_settings.\""+vct+"\"]") != 1 || !strings.Contains(withMultiple, "/config/"+name) {
+		if strings.Count(config, "[attestation_settings.\""+vct+"\"]") != 1 || !strings.Contains(config, "/config/"+name) {
 			t.Errorf("missing or duplicate attestation settings or metadata for %s", vct)
 		}
 		if _, err := os.Stat(filepath.Join(runtimeDir, name)); err != nil {
@@ -106,7 +102,7 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	}
 	var settings strings.Builder
 	var installed []string
-	err = appendOptionalQTSPSettings(options, &settings, &installed, nil, nil, nil, map[string]struct{}{testOtherQTSPVCT: {}})
+	err = appendOptionalQTSPSettings(options, &settings, &installed, nil, nil, nil, map[string]struct{}{testPermitVCT: {}})
 	if err == nil || !strings.Contains(err.Error(), "collides with a Source Release attestation type") {
 		t.Fatalf("QTSP VCT collision with Source Release = %v", err)
 	}

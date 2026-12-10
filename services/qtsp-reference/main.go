@@ -165,7 +165,7 @@ func optionalIssuanceServer(store *issuance.Store, link string, issuer *web.Issu
 
 // issuerOffers is the own credential issuer, when QTSP_ISSUER_OFFERS_URL
 // names its internal offer endpoint: the QTSP then offers one QR for both
-// wallets under QTSP_ISSUER_PROFILE with QTSP_ISSUER_CONFIGURATION.
+// wallets under QTSP_ISSUER_PROFILE, using the result’s product configuration.
 func issuerOffers() (*web.Issuer, error) {
 	offersURL := strings.TrimSpace(os.Getenv("QTSP_ISSUER_OFFERS_URL"))
 	if offersURL == "" {
@@ -177,8 +177,7 @@ func issuerOffers() (*web.Issuer, error) {
 	}
 	return &web.Issuer{
 		OffersURL: offersURL, Profile: env("QTSP_ISSUER_PROFILE", "wallet"),
-		Configuration: env("QTSP_ISSUER_CONFIGURATION", "qtsp-reference-attestation"),
-		HTTP:          &http.Client{Timeout: 20 * time.Second},
+		HTTP: &http.Client{Timeout: 20 * time.Second},
 	}, nil
 }
 

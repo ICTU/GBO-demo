@@ -18,7 +18,5 @@ WORKDIR /app
 COPY --from=builder /eudi-adapter .
 COPY services/eudi-adapter/config/issuance_server.toml.example ./issuance_server.toml.example
 COPY services/eudi-adapter/config/qtsp-types/ ./qtsp-types/
-# Keep the old path usable by deployments that pass --qtsp-type-metadata.
-RUN ln -s qtsp-types/qtsp-attestation-v1.json qtsp_attestation_metadata.json
 EXPOSE 4009
 CMD ["./eudi-adapter"]

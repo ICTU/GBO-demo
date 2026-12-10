@@ -1,0 +1,142 @@
+{
+  "vct": "https://gbo.ictu.nl/credentials/qtsp-address-verification/v1",
+  "name": "Adresverificatie",
+  "description": "Uitkomst van een controle van een adres bij de bron.",
+  "display": [
+    {
+      "lang": "nl-NL",
+      "name": "Adresverificatie",
+      "description": "Uitkomst van een controle van een adres bij de bron.",
+      "summary": "Gecontroleerd bij {{source_legal_name}}"
+    },
+    {
+      "lang": "en-US",
+      "name": "Address verification",
+      "description": "Outcome of an address check with the source.",
+      "summary": "Verified with {{source_legal_name}}"
+    }
+  ],
+  "claims": [
+    {
+      "path": ["address"],
+      "display": [
+        {"lang": "nl-NL", "label": "Adres"},
+        {"lang": "en-US", "label": "Address"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["address", "street"],
+      "display": [
+        {"lang": "nl-NL", "label": "Straat"},
+        {"lang": "en-US", "label": "Street"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["address", "house_number"],
+      "display": [
+        {"lang": "nl-NL", "label": "Huisnummer"},
+        {"lang": "en-US", "label": "House number"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["address", "postal_code"],
+      "display": [
+        {"lang": "nl-NL", "label": "Postcode"},
+        {"lang": "en-US", "label": "Postal code"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["address", "city"],
+      "display": [
+        {"lang": "nl-NL", "label": "Woonplaats"},
+        {"lang": "en-US", "label": "City"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["address", "country"],
+      "display": [
+        {"lang": "nl-NL", "label": "Land"},
+        {"lang": "en-US", "label": "Country"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_outcome"],
+      "display": [
+        {"lang": "nl-NL", "label": "Uitkomst"},
+        {"lang": "en-US", "label": "Outcome"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["source_legal_name"],
+      "display": [
+        {"lang": "nl-NL", "label": "Bron"},
+        {"lang": "en-US", "label": "Source"}
+      ],
+      "sd": "always"
+    },
+    {
+      "path": ["verification_date"],
+      "display": [
+        {"lang": "nl-NL", "label": "Datum van verificatie"},
+        {"lang": "en-US", "label": "Verification date"}
+      ],
+      "sd": "always"
+    }
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Adresverificatie",
+    "type": "object",
+    "properties": {
+      "vct": {
+        "type": "string",
+        "const": "https://gbo.ictu.nl/credentials/qtsp-address-verification/v1"
+      },
+      "vct#integrity": {
+        "type": "string",
+        "pattern": "^sha256-[A-Za-z0-9+/]+={0,2}$"
+      },
+      "address": {
+        "type": "object",
+        "properties": {
+          "street": {"type": "string", "minLength": 1},
+          "house_number": {"type": "string", "minLength": 1},
+          "postal_code": {"type": "string", "minLength": 1},
+          "city": {"type": "string", "minLength": 1},
+          "country": {"type": "string", "minLength": 1}
+        },
+        "required": [
+          "street",
+          "house_number",
+          "postal_code",
+          "city",
+          "country"
+        ],
+        "additionalProperties": false
+      },
+      "verification_outcome": {
+        "type": "string",
+        "enum": ["Komt overeen", "Komt overeen met afwijking"]
+      },
+      "source_legal_name": {"type": "string", "minLength": 1},
+      "verification_date": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "vct",
+      "address",
+      "verification_outcome",
+      "source_legal_name",
+      "verification_date"
+    ]
+  }
+}

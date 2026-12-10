@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"gbo-demo/qtsp-reference/internal/issuance"
 	"gbo-demo/qtsp-reference/internal/login"
 	"rsc.io/qr"
 )
@@ -26,11 +27,9 @@ import (
 type Issuer struct {
 	// OffersURL is the issuer's internal offer endpoint.
 	OffersURL string
-	// Profile and Configuration are the issuer profile that serves both
-	// wallets and the QTSP's credential configuration.
-	Profile       string
-	Configuration string
-	HTTP          *http.Client
+	// Profile is the issuer profile that serves both wallets.
+	Profile string
+	HTTP    *http.Client
 }
 
 // Why an offer failed, by what it means for the result.
@@ -48,10 +47,10 @@ var (
 
 // Offer asks the issuer for an offer of the result with the reference and
 // returns the link a wallet scans.
-func (i *Issuer) Offer(ctx context.Context, ref string) (string, error) {
+func (i *Issuer) Offer(ctx context.Context, ref, configuration string) (string, error) {
 	body, err := json.Marshal(map[string]any{
 		"profile":                      i.Profile,
-		"credential_configuration_ids": []string{i.Configuration},
+		"credential_configuration_ids": []string{configuration},
 		"subject":                      map[string]string{"qtsp_request": ref},
 	})
 	if err != nil {
@@ -127,7 +126,13 @@ func (h *Handler) walletOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	link, err := h.issuer.Offer(ctx, ref)
+	var link string
+	err := errOfferNoData
+	if h.issuance != nil {
+		if configuration := issuance.ConfigurationID(h.issuance.VCTForRef(ref)); configuration != "" {
+			link, err = h.issuer.Offer(ctx, ref, configuration)
+		}
+	}
 	if err != nil {
 		slog.Warn("wallet offer failed", "err", err)
 		view := walletOfferView{Who: h.loggedIn(r),

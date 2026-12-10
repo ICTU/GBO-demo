@@ -40,9 +40,9 @@ The web demo can pin a product to a specific data service:
    a valid **seal**: the detached JWS in `X-JWS-Signature` over the exact body,
    whose certificate chain leads to `QTSP_SEAL_TRUST_ANCHORS`. Otherwise the
    result is reported as not accepted.
-7. **Issue a test statement to a wallet** after every requested verification
-   returned `Match` or `MatchWithVariation`, or every requested value was
-   retrieved. With the own credential issuer configured, "Toon de QR-code" makes
+7. **Issue a test statement to a wallet** when all attributes of one
+   verification product returned `Match` or `MatchWithVariation`.
+   With the own credential issuer configured, "Toon de QR-code" makes
    a pre-authorized offer there and shows one QR code for both wallets; the
    static QR code of usecase `qtsp-attestation` for the central issuance server
    stays under "NL Wallet (huidige app)". Either issuer asks the QTSP for the
@@ -189,33 +189,46 @@ binding and is not a unique civil identity check.
 
 The own credential issuer needs no disclosure: the QTSP identified the citizen
 at login. `POST /wallet-offer` asks the issuer's internal `POST /offers` for an
-offer under profile `QTSP_ISSUER_PROFILE` with configuration
-`QTSP_ISSUER_CONFIGURATION`, whose subject is the result's unguessable reference
+offer under profile `QTSP_ISSUER_PROFILE` with the configuration derived
+from the pending result's VCT. The offer subject is the result's unguessable reference
 (`{"qtsp_request": "<ref>"}`); the page carries the reference in a hidden field.
 The issuer posts that subject to the callback while making the offer, which
 takes the result: once the QR code is shown the static link no longer issues it.
 The page shows the `openid-credential-offer://` link as a QR code; it works now
 with the GBO test build of the EUDI reference wallet and with the NL Wallet once
-it reads the combined profile (after v0.6.0). An unknown, used or expired
-reference is 404 at the callback, which the issuer reports as `no_data`: the
-page says to request the check again. The issuer unreachable, or unable to reach
+it reads the combined profile (after v0.6.0). If the result is unknown, used
+or expired, the page says to request the check again. If the issuer cannot be
+reached, or is unable to reach
 the callback (`source_unavailable`): the result stays and the page offers to try
 again. The issuer refusing the request (400: unknown profile or configuration):
 the page says the link with the issuer is not set up, without a retry. Any other
 failure comes after the issuer took the result, so the result is gone: the page
 says to request the check again.
 
-The issued SD-JWT VC has VCT
-`https://gbo.ictu.nl/credentials/qtsp-attestation/v1`, is valid for 30 days and
-contains the subject's name and birth date, the accepted result per attribute,
-the source's legal name, the issuer and verification date. The issuance server
-creates four cryptographic copies for unlinkability and Proof of Association, as
-it does for the source attestations; the wallet presents these as one card. For
-`MatchWithVariation` it records the value submitted by the QTSP alongside that
-outcome; the ASIP response does not provide the differing source value, so the
-statement does not present the submitted value as an exact source match. It
-always states that it is a test and not a qualified electronic attestation of
-attributes. `NoMatch` and `Unknown` never create a pending statement.
+Each verification product issues its own SD-JWT VC, valid for 30 days.
+Both address products share the address type. The issued values are those
+submitted for verification, not values retrieved from the source or copied
+from login. All three types carry `source_legal_name` and `verification_date`.
+
+| Type (under https://gbo.ictu.nl/credentials/) | Verified claims |
+| --- | --- |
+| `qtsp-address-verification/v1` | Structured address and verification outcome. |
+| `qtsp-market-stall-permit-verification/v1` | Permit reference, holder and valid-until date as submitted, and verification outcome. |
+| `qtsp-personal-data-verification/v1` | Family name, given names, date of birth and nationalities, with an outcome per attribute. |
+
+`Match` appears as “Komt overeen”. `MatchWithVariation` appears as “Komt
+overeen met afwijking” and still records the QTSP's submitted value.
+No statement is issued unless all requested attributes match or match with
+variation. The request API's browser result can offer a wallet statement
+when a verify request contains exactly the attributes of one product.
+Retrieve results and verify requests with loose or mixed attributes still
+show the result, but do not offer a wallet statement.
+
+On upgrade from the generic type, rerun `make provision-qtsp-wallet-registration`
+to register the new VCTs. Remove `QTSP_ISSUER_CONFIGURATION` from deployment
+settings and use the adapter's `--qtsp-type-metadata-dir` option instead of
+the old single-file option if set. The own credential issuer continues
+publishing the shared QTSP status list.
 
 The existing central `eudi-issuance-server` remains unmodified. Its generated
 configuration adds a separate usecase and QTSP reader, issuer and status-list
@@ -293,8 +306,7 @@ Configuration:
   action is shown;
 - `QTSP_ISSUER_OFFERS_URL` (the own credential issuer's internal offer endpoint,
   `http://eudi-credential-issuer:8081/offers` in Compose; empty, the default,
-  turns the one-QR offer off), `QTSP_ISSUER_PROFILE` (default `wallet`) and
-  `QTSP_ISSUER_CONFIGURATION` (default `qtsp-reference-attestation`);
+  turns the one-QR offer off) and `QTSP_ISSUER_PROFILE` (default `wallet`);
 - `QTSP_ISSUANCE_ADDR` (default `:4443`), `QTSP_ISSUANCE_TLS_KEY_FILE`,
   `QTSP_ISSUANCE_TLS_CERT_FILE` and `QTSP_ISSUANCE_CALLBACK_PATH_FILE`, for the
   internal HTTPS callback;

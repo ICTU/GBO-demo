@@ -7,16 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 )
 
 type qtspMetadataOptions struct {
-	dir        string
-	legacyFile string
+	dir string
 }
 
 func (o *qtspMetadataOptions) addFlags(set *flag.FlagSet, defaultDir string) {
 	set.StringVar(&o.dir, "qtsp-type-metadata-dir", defaultDir, "directory containing reference QTSP Type Metadata JSON files")
-	set.StringVar(&o.legacyFile, "qtsp-type-metadata", "", "reference QTSP Type Metadata JSON (overrides the directory)")
 }
 
 type qtspTypeMetadata struct {
@@ -38,27 +37,22 @@ type qtspTypeMetadata struct {
 	body            []byte
 }
 
-// Derive names from the demo's per-product VCTs. Keep the existing v1
-// configuration ID and file name so neither issuer needs a wallet migration.
+// Derive names from the demo's per-product VCTs.
 var qtspTypeVCTPattern = regexp.MustCompile(`^https://gbo\.ictu\.nl/credentials/qtsp-([a-z0-9]+(-[a-z0-9]+)*)/(v[1-9][0-9]*)$`)
 
 func (o qtspMetadataOptions) load() ([]qtspTypeMetadata, error) {
+	entries, err := os.ReadDir(o.dir)
+	if err != nil {
+		return nil, fmt.Errorf("read QTSP Type Metadata directory: %w", err)
+	}
 	var paths []string
-	if o.legacyFile != "" {
-		paths = []string{o.legacyFile}
-	} else {
-		entries, err := os.ReadDir(o.dir)
-		if err != nil {
-			return nil, fmt.Errorf("read QTSP Type Metadata directory: %w", err)
+	for _, entry := range entries {
+		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".json" {
+			paths = append(paths, filepath.Join(o.dir, entry.Name()))
 		}
-		for _, entry := range entries {
-			if !entry.IsDir() && filepath.Ext(entry.Name()) == ".json" {
-				paths = append(paths, filepath.Join(o.dir, entry.Name()))
-			}
-		}
-		if len(paths) == 0 {
-			return nil, fmt.Errorf("QTSP Type Metadata directory %q contains no JSON files", o.dir)
-		}
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("QTSP Type Metadata directory %q contains no JSON files", o.dir)
 	}
 	types := make([]qtspTypeMetadata, 0, len(paths))
 	seenVCTs := make(map[string]string, len(paths))
@@ -127,6 +121,14 @@ func (m qtspTypeMetadata) issuerClaims() []issuerClaim {
 	claims := make([]issuerClaim, 0, len(m.Claims))
 	for _, c := range m.Claims {
 		claim := issuerClaim{Path: c.Path, Mandatory: true}
+		// The issuer checks mandatory paths against leaf attributes. An
+		// object label is not a mandatory claim; its leaves are.
+		for _, other := range m.Claims {
+			if len(other.Path) > len(c.Path) && slices.Equal(other.Path[:len(c.Path)], c.Path) {
+				claim.Mandatory = false
+				break
+			}
+		}
 		for _, d := range c.Display {
 			claim.Display = append(claim.Display, issuerDisplay{Name: d.Label, Locale: d.Lang})
 		}
