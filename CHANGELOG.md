@@ -10,6 +10,21 @@ and this project adheres to
 
 ### Added
 
+- **Validity, refresh and a test clock in the own credential issuer** (#733).
+  Per attestation type the developer portal sets the validity (days with a
+  status reference, 24 hours or minutes without one) and refresh (on or off,
+  with a lifetime). A session with more types gets the strictest refresh: a
+  refresh token only when each type has refresh on, with the shortest
+  lifetime. A re-issuance with a refresh token now gets the validity in force
+  at the refresh, counted from then; before, it kept the `nbf` and `exp` of the
+  first issuance. A test clock moves the issuer's own timers ahead (sessions,
+  access and refresh tokens); the wallet's proofs and the validity of
+  credentials keep the real time. The portal shows the clock in a bar with a
+  reset, and each event under a moved clock says so. Demo API:
+  `/demo/settings/configurations/{id}/validity`, `.../refresh` and
+  `/demo/clock`; the portal backend passes them on under
+  `/credential-lifecycle/...`.
+
 - **Market stall permit in the reference QTSP** (#797). "Standplaatsvergunning"
   is no longer coming soon: the citizen uploads the permit, the QTSP fills in
   permit number, holder and valid-until, editable, and has them verified at the

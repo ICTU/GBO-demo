@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 )
@@ -15,12 +16,36 @@ type reusePolicy struct {
 	ReissueTriggerUnused int    `json:"reissue_trigger_unused"`
 }
 
+// validity is issuance.Validity in JSON.
+type validity struct {
+	Kind    string `json:"kind"`
+	Days    int    `json:"days,omitempty"`
+	Minutes int    `json:"minutes,omitempty"`
+}
+
+func fromValidity(v issuance.Validity) validity {
+	return validity{Kind: v.Kind, Days: v.Days, Minutes: v.Minutes}
+}
+
+// refresh is issuance.Refresh in JSON, the lifetime in seconds.
+type refresh struct {
+	Enabled         bool  `json:"enabled"`
+	LifetimeSeconds int64 `json:"lifetime_seconds,omitempty"`
+}
+
+func fromRefresh(r issuance.Refresh) refresh {
+	return refresh{Enabled: r.Enabled, LifetimeSeconds: int64(r.Lifetime / time.Second)}
+}
+
 func fromPolicy(p issuance.ReusePolicy) *reusePolicy {
 	return &reusePolicy{Method: p.Method, BatchSize: p.BatchSize, ReissueTriggerUnused: p.ReissueTriggerUnused}
 }
 
 // maxBody limits request bodies.
 const maxBody = 1 << 16
+
+// maxOffsetSeconds bounds the test clock: 10 years ahead.
+const maxOffsetSeconds = 10 * 366 * 24 * 3600
 
 // Handler returns the settings and timeline API for the internal port,
 // under /demo/. Like the rest of the internal port it has no
@@ -74,6 +99,47 @@ func Handler(o *Overrides, events *EventLog) http.Handler {
 	})
 	mux.HandleFunc("DELETE /demo/settings/configurations/{configuration}", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, o, o.ResetReusePolicy(r.PathValue("configuration")))
+	})
+	mux.HandleFunc("PUT /demo/settings/configurations/{configuration}/validity", func(w http.ResponseWriter, r *http.Request) {
+		var body validity
+		if !decode(w, r, &body) {
+			return
+		}
+		answer(w, o, o.SetValidity(r.PathValue("configuration"), issuance.Validity{Kind: body.Kind, Days: body.Days, Minutes: body.Minutes}))
+	})
+	mux.HandleFunc("DELETE /demo/settings/configurations/{configuration}/validity", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, o, o.ResetValidity(r.PathValue("configuration")))
+	})
+	mux.HandleFunc("PUT /demo/settings/configurations/{configuration}/refresh", func(w http.ResponseWriter, r *http.Request) {
+		var body refresh
+		if !decode(w, r, &body) {
+			return
+		}
+		answer(w, o, o.SetRefresh(r.PathValue("configuration"), issuance.Refresh{Enabled: body.Enabled, Lifetime: time.Duration(body.LifetimeSeconds) * time.Second}))
+	})
+	mux.HandleFunc("DELETE /demo/settings/configurations/{configuration}/refresh", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, o, o.ResetRefresh(r.PathValue("configuration")))
+	})
+	mux.HandleFunc("PUT /demo/clock", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			OffsetSeconds *int64 `json:"offset_seconds"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if body.OffsetSeconds == nil {
+			fail(w, http.StatusBadRequest, "invalid_setting", "offset_seconds is required")
+			return
+		}
+		if *body.OffsetSeconds < 0 || *body.OffsetSeconds > maxOffsetSeconds {
+			fail(w, http.StatusBadRequest, "invalid_setting", "offset_seconds must be 0 to 10 years ahead")
+			return
+		}
+		answer(w, o, o.SetOffset(time.Duration(*body.OffsetSeconds)*time.Second))
+	})
+	mux.HandleFunc("DELETE /demo/clock", func(w http.ResponseWriter, _ *http.Request) {
+		o.ResetOffset()
+		answer(w, o, nil)
 	})
 	return mux
 }

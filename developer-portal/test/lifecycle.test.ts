@@ -17,7 +17,7 @@ test('a backend without the lifecycle routes hides the block', () => {
 
 test('the settings fill the block; a failure shows the block with the reason', () => {
   const body = { providers: [{ name: 'test-pid', batch_size: 4, overridden: false }], configurations: [] }
-  assert.deepEqual(lifecycleSettingsFrom(200, body), { enabled: true, error: '', ...body })
+  assert.deepEqual(lifecycleSettingsFrom(200, body), { enabled: true, error: '', clock: { offset_seconds: 0 }, ...body })
   const failed = lifecycleSettingsFrom(502, { error: 'issuer_unavailable' })
   assert.equal(failed.enabled && failed.error, lifecycleMessage(502, { error: 'issuer_unavailable' }))
 })

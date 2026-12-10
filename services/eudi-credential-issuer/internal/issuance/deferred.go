@@ -60,7 +60,7 @@ func (s *Service) createPendingSession(ctx context.Context, t Target, p Profile,
 	if err != nil {
 		return "", err
 	}
-	sess := Session{Provider: t.Provider, Profile: p.Name, Reference: reference, ExpiresAt: now.Add(CodeLifetime), Binding: binding, Pending: &PendingSource{Offer: o.Key, Until: now.Add(s.cfg.DeferralTTL)}}
+	sess := Session{Provider: t.Provider, Profile: p.Name, Reference: reference, ExpiresAt: s.timers(now).Add(CodeLifetime), Binding: binding, Pending: &PendingSource{Offer: o.Key, Until: now.Add(s.cfg.DeferralTTL)}}
 	for _, id := range o.ConfigurationIDs {
 		credentialID, err := randomToken()
 		if err != nil {
@@ -276,9 +276,9 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	if err := checkSourceDocument(p, c, fetched[0]); err != nil {
 		return CredentialResult{}, err
 	}
-	notBefore, expires := validity(now, c.ValidDays, session.Reference)
+	notBefore, expires, withoutStatus := validity(now, s.validityOf(c), session.Reference)
 	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: fetched[0].Attributes,
-		NotBefore: notBefore, Expires: expires}
+		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus}
 	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now)
 	if err != nil {
 		return CredentialResult{}, err

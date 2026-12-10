@@ -178,13 +178,14 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 			if err != nil {
 				return "", err
 			}
-			notBefore, expires := validity(now, c.ValidDays, reference)
+			notBefore, expires, withoutStatus := validity(now, s.validityOf(c), reference)
 			docs = append(docs, Document{
 				CredentialID:    credentialID,
 				ConfigurationID: id,
 				Claims:          f.Attributes,
 				NotBefore:       notBefore,
 				Expires:         expires,
+				WithoutStatus:   withoutStatus,
 			})
 		}
 	}
@@ -198,7 +199,7 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 	}
 	if err := s.sessions.CreateSession(ctx, Session{
 		ID: sessionID, Provider: t.Provider, Profile: p.Name, CodeHash: hash(code),
-		ExpiresAt: now.Add(ttl), Reference: reference, Documents: docs, Binding: opts.binding,
+		ExpiresAt: s.timers(now).Add(ttl), Reference: reference, Documents: docs, Binding: opts.binding,
 		TxCodeHash: txCodeHash(code, opts.txCode),
 	}); err != nil {
 		return "", err

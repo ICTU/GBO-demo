@@ -128,22 +128,34 @@ func (s *Store) Migrate(ctx context.Context) error {
 
 // Purge removes expired state. Sessions hold personal data; they are kept
 // until their access tokens can no longer use them, and no longer.
-func (s *Store) Purge(ctx context.Context, now time.Time, tokenTTL time.Duration) error {
-	for _, q := range []string{
-		`DELETE FROM one_time_values WHERE expires_at <= $1`,
-		`DELETE FROM seen_identifiers WHERE expires_at <= $1`,
-		`DELETE FROM access_tokens WHERE expires_at <= $1`,
-		`DELETE FROM disclosure_sessions WHERE expires_at <= $1`,
-		`DELETE FROM pending_authorizations WHERE expires_at <= $1`,
+// Purge removes what expired by now, the real time, and what the issuer
+// stamps in the time of its timers (sessions, access tokens and refresh
+// tokens) by timers; without a test clock the two are the same. A refresh
+// token is kept issuance.ExpiredRefreshKept after it expired.
+func (s *Store) Purge(ctx context.Context, now, timers time.Time, tokenTTL time.Duration) error {
+	for _, q := range []struct {
+		sql string
+		at  time.Time
+	}{
+		{`DELETE FROM one_time_values WHERE expires_at <= $1`, now},
+		{`DELETE FROM seen_identifiers WHERE expires_at <= $1`, now},
+		{`DELETE FROM access_tokens WHERE expires_at <= $1`, timers},
+		{`DELETE FROM disclosure_sessions WHERE expires_at <= $1`, now},
+		{`DELETE FROM pending_authorizations WHERE kind <> '` + pendingRefresh + `' AND expires_at <= $1`, now},
+		{`DELETE FROM pending_authorizations WHERE kind = '` + pendingRefresh + `' AND expires_at <= $1`, timers.Add(-issuance.ExpiredRefreshKept)},
 	} {
-		if _, err := s.pool.Exec(ctx, q, now); err != nil {
+		if _, err := s.pool.Exec(ctx, q.sql, q.at); err != nil {
 			return err
 		}
 	}
 	_, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at <= $1
-		AND NOT EXISTS (SELECT 1 FROM access_tokens t WHERE t.session_id = sessions.id)`, now.Add(-tokenTTL))
+		AND NOT EXISTS (SELECT 1 FROM access_tokens t WHERE t.session_id = sessions.id)`, timers.Add(-tokenTTL))
 	return err
 }
+
+// pendingRefresh is the kind of the refresh tokens among the pending
+// authorizations, as the issuer names it.
+const pendingRefresh = issuance.PendingRefresh
 
 func (s *Store) CreateSession(ctx context.Context, sess issuance.Session) error {
 	docs, err := json.Marshal(sess.Documents)

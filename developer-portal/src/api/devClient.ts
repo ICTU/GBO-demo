@@ -7,7 +7,7 @@ import {
 } from '../lib/revocation'
 import {
   lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, rpCatalogFrom, rpEventsFrom, rpRequestFrom,
-  type LifecycleEvent, type LifecycleSettings, type ReusePolicy, type RPCatalog, type RPEvent, type RPRequest,
+  type LifecycleEvent, type LifecycleSettings, type Refresh, type ReusePolicy, type Validity, type RPCatalog, type RPEvent, type RPRequest,
 } from '../lib/lifecycle'
 
 const BASE = '/api/dev'
@@ -124,6 +124,27 @@ export async function changeLifecycleSetting(
     ? `/credential-lifecycle/settings/providers/${encodeURIComponent(target.provider)}`
     : `/credential-lifecycle/settings/configurations/${encodeURIComponent(target.configuration)}`
   const answer = value === null ? await sendJson('DELETE', path) : await sendJson('PUT', path, value)
+  return answer.status === 200 ? '' : lifecycleMessage(answer.status, answer.body)
+}
+
+/** Changes or resets the validity or refresh of an attestation type; '' when
+    the issuer took it, else why not. */
+export async function changeLifetimeSetting(
+  configuration: string,
+  setting: 'validity' | 'refresh',
+  value: Validity | Refresh | null,
+): Promise<string> {
+  const path = `/credential-lifecycle/settings/configurations/${encodeURIComponent(configuration)}/${setting}`
+  const answer = value === null ? await sendJson('DELETE', path) : await sendJson('PUT', path, value)
+  return answer.status === 200 ? '' : lifecycleMessage(answer.status, answer.body)
+}
+
+/** Moves the issuer's test clock to offsetSeconds ahead, or back to the real
+    time with null; '' when the issuer took it, else why not. */
+export async function changeTestClock(offsetSeconds: number | null): Promise<string> {
+  const answer = offsetSeconds === null
+    ? await sendJson('DELETE', '/credential-lifecycle/clock')
+    : await sendJson('PUT', '/credential-lifecycle/clock', { offset_seconds: offsetSeconds })
   return answer.status === 200 ? '' : lifecycleMessage(answer.status, answer.body)
 }
 

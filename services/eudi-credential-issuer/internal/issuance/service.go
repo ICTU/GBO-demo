@@ -121,6 +121,9 @@ func setDefaults(cfg *Config) {
 	if cfg.Settings == nil {
 		cfg.Settings = ConfiguredSettings(*cfg)
 	}
+	if cfg.TimerClock == nil {
+		cfg.TimerClock = realTimers{}
+	}
 	if cfg.Events == nil {
 		cfg.Events = noEvents{}
 	}
@@ -196,4 +199,15 @@ func randomToken() (string, error) {
 func hash(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// realTimers is the default TimerClock: no offset.
+type realTimers struct{}
+
+func (realTimers) Offset() time.Duration { return 0 }
+
+// timers is the time of the issuer's own timers at the real time now:
+// sessions, access tokens and refresh tokens are stamped and checked in it.
+func (s *Service) timers(now time.Time) time.Time {
+	return now.Add(s.cfg.TimerClock.Offset())
 }

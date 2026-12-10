@@ -84,7 +84,7 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	if req.GrantType == oid4vci.GrantRefreshToken {
 		return s.refresh(ctx, req, att, proof.JKT, now)
 	}
-	session, err := s.sessions.RedeemCode(ctx, req.Target.Provider, p.Name, hash(code), txCodeHash(code, req.TxCode), now)
+	session, err := s.sessions.RedeemCode(ctx, req.Target.Provider, p.Name, hash(code), txCodeHash(code, req.TxCode), s.timers(now))
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
@@ -180,20 +180,31 @@ type refreshGrant struct {
 	JKT       string `json:"jkt"`
 }
 
-const pendingRefresh = "refresh"
+// PendingRefresh is the kind of pending authorization that holds a refresh
+// token.
+const PendingRefresh = "refresh"
+
+const pendingRefresh = PendingRefresh
+
+// ExpiredRefreshKept is how long the issuer keeps a refresh token after it
+// expired: a wallet that uses it then is refused in the timeline of its
+// session, not as an unknown token. It holds no claims.
+const ExpiredRefreshKept = 24 * time.Hour
 
 // grant issues an access token for session, and on the eudi profile a
-// refresh token; the session's claims are then kept until the refresh token
-// expires. A refresh passes its refresh token and its expiry: it is not
-// rotated (FAPI 2.0 section 5.3.2.1).
+// refresh token if every configuration of the session has refresh on; the
+// session's claims are then kept until the refresh token expires. A refresh
+// passes its refresh token and its expiry: it is not rotated (FAPI 2.0
+// section 5.3.2.1), so it keeps the lifetime it was issued with.
 func (s *Service) grant(ctx context.Context, t Target, p Profile, session Session, att clientattest.Verified, jkt string, now time.Time, refreshing *PendingAuthorization, refreshToken string) (oid4vci.TokenResponse, error) {
 	token, err := randomToken()
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
+	at := s.timers(now)
 	if err := s.sessions.SaveToken(ctx, AccessToken{
 		Hash: hash(token), SessionID: session.ID, JKT: jkt, ClientID: att.ClientID,
-		WalletProvider: att.Anchor, ExpiresAt: now.Add(s.cfg.TokenTTL),
+		WalletProvider: att.Anchor, ExpiresAt: at.Add(s.cfg.TokenTTL),
 	}); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
@@ -210,10 +221,14 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 		resp.RefreshToken = refreshToken
 		return resp, s.sessions.ExtendSession(ctx, session.ID, refreshing.ExpiresAt)
 	}
+	r := s.refreshOf(configurationIDs(session))
+	if !r.Enabled {
+		return resp, nil
+	}
 	if resp.RefreshToken, err = randomToken(); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	until := now.Add(s.cfg.RefreshTTL)
+	until := at.Add(r.Lifetime)
 	if err := s.putPending(ctx, pendingRefresh, resp.RefreshToken, refreshGrant{
 		SessionID: session.ID, Provider: t.Provider, Profile: p.Name, ClientID: att.ClientID, JKT: jkt,
 	}, until); err != nil {
@@ -234,7 +249,8 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	rec, err := s.sessions.Pending(ctx, pendingRefresh, hash(req.RefreshToken), now)
+	at := s.timers(now)
+	rec, err := s.sessions.Pending(ctx, pendingRefresh, hash(req.RefreshToken), at.Add(-ExpiredRefreshKept))
 	if errors.Is(err, ErrNotFound) {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the refresh token is unknown or expired")
 	}
@@ -257,6 +273,8 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	switch {
 	case g.Provider != req.Target.Provider || g.Profile != p.Name:
 		return refused("the refresh token is unknown or expired")
+	case !at.Before(rec.ExpiresAt):
+		return refused("the refresh token has expired")
 	case g.ClientID != att.ClientID:
 		return refused("the refresh token was issued to another wallet")
 	case g.JKT != jkt:
@@ -289,7 +307,8 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 		return resp, err
 	}
 	// A session of its own: the credentials of the first issuance stay
-	// issued, these are new. Its code is random and handed to nobody.
+	// issued, these are new, with the validity in force now (H1, H2). Its
+	// code is random and handed to nobody.
 	next := Session{Provider: old.Provider, Profile: old.Profile, Reference: old.Reference, ExpiresAt: rec.ExpiresAt}
 	var code string
 	if next.ID, err = randomToken(); err != nil {
@@ -302,6 +321,9 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	for _, d := range old.Documents {
 		if d.CredentialID, err = randomToken(); err != nil {
 			return oid4vci.TokenResponse{}, err
+		}
+		if c, ok := s.configs[d.ConfigurationID]; ok {
+			d.NotBefore, d.Expires, d.WithoutStatus = validity(now, s.validityOf(c), old.Reference)
 		}
 		next.Documents = append(next.Documents, d)
 	}
@@ -377,6 +399,20 @@ func authorizationDetails(s Session) []oid4vci.AuthorizationDetail {
 			})
 		}
 		out[i].CredentialIdentifiers = append(out[i].CredentialIdentifiers, d.CredentialID)
+	}
+	return out
+}
+
+// configurationIDs lists the credential configurations of a session, each
+// once.
+func configurationIDs(s Session) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, d := range s.Documents {
+		if !seen[d.ConfigurationID] {
+			seen[d.ConfigurationID] = true
+			out = append(out, d.ConfigurationID)
+		}
 	}
 	return out
 }
