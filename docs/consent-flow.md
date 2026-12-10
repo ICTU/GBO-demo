@@ -503,9 +503,9 @@ sequenceDiagram
     BE->>BE: Lees scopes, zet de plaatshouder als subject
     Note right of BE: Dit is geen verificatie
 
-    BE->>OUT: GraphQL met consent-token en scope
+    BE->>OUT: GraphQL, consent-token in Authorization (Bearer)
     OUT->>IN: Verstuur via FSC-contract en mTLS
-    IN->>MAP: Vraag autorisatiebesluit met FSC-context
+    IN->>MAP: Vraag autorisatiebesluit met FSC-context en alle headers
     MAP->>POL: Verstrek query-, FSC-context en consent-token
 
     opt Sleutelcache is leeg, verlopen of kid is onbekend
@@ -521,7 +521,7 @@ sequenceDiagram
 
     alt Alle controles slagen
         POL-->>IN: ALLOW
-        IN->>SC: Stuur de aanvraag door, met consent-token
+        IN->>SC: Stuur de aanvraag door, Authorization ongewijzigd
         SC->>DEC: Ontsleutel de waarde voor deze bron, met de eigen sleutels
         DEC-->>SC: BSN
         SC->>SRC: GraphQL-aanvraag met het BSN op de plek van de plaatshouder
@@ -534,6 +534,20 @@ sequenceDiagram
         BE-->>UI: Toon afwijzing en trace
     end
 ```
+
+Het consent-token reist als OAuth bearer token: `Authorization: Bearer <token>`,
+zoals het NL GOV Assurance profile for OAuth 2.0 (§4.2) een resource server laat
+accepteren. FSC laat die header ongemoeid: de Outway zet alleen zijn eigen
+`Fsc-Authorization`, en de Inway stuurt alle headers door, naar de PDP in
+`context.headers` en na de `ALLOW` naar de sidecar. De bron accepteert het token
+ook nog in de oudere header `X-GBO-Consent-Token`. Staat hetzelfde token in
+beide headers, dan telt het als één token; twee verschillende tokens weigert de
+policy met `CONSENT_CONTEXT_INVALID`. Elk `Bearer`-token telt als consent-token,
+dus een vreemd token wordt geweigerd en valt niet terug op een route zonder
+consent. Een ander schema (`DPoP`, `Basic`) is geen consent-token. De policy
+(`policies/gbo/consent.rego`) en de sidecar (`consentTokenFrom` in
+`services/bron-sidecar`) bepalen met dezelfde regels of er een token is: anders
+vulde de sidecar na een `ALLOW` het subject niet in.
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De

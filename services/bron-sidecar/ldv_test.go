@@ -231,6 +231,37 @@ func TestUnderAConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
 	}
 }
 
+// The consent token in `Authorization: Bearer` puts the request under consent
+// just like X-GBO-Consent-Token: the source gets the BSN in the placeholder's
+// place.
+func TestUnderABearerConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
+	c := sidecarUnderTest(t, nil)
+
+	response := postQuery(t, c.url, map[string]string{
+		"Fsc-Authorization": callerToken(t),
+		"Authorization":     "Bearer " + consentToken(t, ownOIN),
+	}, consentQuery)
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(response.Body)
+		t.Fatalf("status = %d, body = %s", response.StatusCode, body)
+	}
+	if len(c.upstreamBodies) != 1 {
+		t.Fatalf("the source was called %d times, want 1", len(c.upstreamBodies))
+	}
+	var forwarded struct {
+		Variables map[string]any `json:"variables"`
+	}
+	if err := json.Unmarshal([]byte(c.upstreamBodies[0]), &forwarded); err != nil {
+		t.Fatalf("forwarded body: %v", err)
+	}
+	if forwarded.Variables["bsn"] != demoBSN {
+		t.Errorf("the source received %v, want the BSN in the placeholder's place", forwarded.Variables)
+	}
+	if len(c.decryptionRequests) != 1 {
+		t.Fatalf("the decryption component was called %d times, want 1", len(c.decryptionRequests))
+	}
+}
+
 // Under a consent token, a query to an API that takes the source's own
 // pseudonym gets it in the placeholder's place, read from the pseudonym the
 // token carries for this source. The identity is not read, and the records

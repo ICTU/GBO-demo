@@ -156,3 +156,36 @@ func TestASourceDoesNotStartWithoutTheKeysItWasPointedAt(t *testing.T) {
 		t.Fatal("newMux accepted a key directory without keys")
 	}
 }
+
+// The token is found in X-GBO-Consent-Token or in Authorization with the
+// Bearer scheme, in any case; another scheme or a malformed value is no token.
+// The PDP decides presence by the same rules (policies/gbo/consent.rego).
+func TestTheConsentTokenIsReadFromEitherHeader(t *testing.T) {
+	cases := []struct {
+		name    string
+		headers map[string]string
+		want    string
+	}{
+		{"none", nil, ""},
+		{"own header", map[string]string{"X-GBO-Consent-Token": "a.b.c"}, "a.b.c"},
+		{"bearer", map[string]string{"Authorization": "Bearer a.b.c"}, "a.b.c"},
+		{"bearer in lower case", map[string]string{"Authorization": "bearer a.b.c"}, "a.b.c"},
+		{"bearer with outer spaces", map[string]string{"Authorization": " Bearer a.b.c "}, "a.b.c"},
+		{"both, the same token", map[string]string{"X-GBO-Consent-Token": "a.b.c", "Authorization": "Bearer a.b.c"}, "a.b.c"},
+		{"another scheme", map[string]string{"Authorization": "DPoP a.b.c"}, ""},
+		{"basic", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, ""},
+		{"bearer without a token", map[string]string{"Authorization": "Bearer"}, ""},
+		{"bearer with two parts", map[string]string{"Authorization": "Bearer a.b.c d"}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := http.Header{}
+			for k, v := range c.headers {
+				h.Set(k, v)
+			}
+			if got := consentTokenFrom(h); got != c.want {
+				t.Errorf("consentTokenFrom = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

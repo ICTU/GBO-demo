@@ -483,3 +483,54 @@ test_register_location_is_operator_configuration if {
 	cfg.audience == "aud-x"
 	cfg.issuer == "https://consent-register.gbo.test"
 }
+
+# ── Authorization: Bearer (NL GOV OAuth profile §4.2) ──────────────────────
+
+_bearer(token) := concat(" ", ["Bearer", token])
+
+test_bearer_header_is_accepted if {
+	c := consent.resolved with input as _request({"Authorization": _bearer(_token)})
+		with http.send as _register_active
+		with opa.runtime as _env
+	c.context_valid
+}
+
+test_bearer_scheme_and_header_name_in_any_case if {
+	c := consent.resolved with input as _request({"AUTHORIZATION": concat(" ", ["bEaReR", _token])})
+		with http.send as _register_active
+		with opa.runtime as _env
+	c.context_valid
+}
+
+test_same_token_in_both_headers_is_one_token if {
+	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-Gbo-Consent-Token": _token})
+		with http.send as _register_active
+		with opa.runtime as _env
+	c.context_valid
+}
+
+test_different_tokens_in_both_headers_are_rejected if {
+	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-Gbo-Consent-Token": "ey.other.token"})
+		with http.send as _register_active
+		with opa.runtime as _env
+	c.invalid_code == "CONSENT_CONTEXT_INVALID"
+}
+
+test_foreign_bearer_token_is_refused_not_ignored if {
+	consent.present with input as _request({"Authorization": _bearer("ey.foreign.token")})
+	c := consent.resolved with input as _request({"Authorization": _bearer("ey.foreign.token")})
+		with http.send as _register_active
+		with opa.runtime as _env
+	not c.context_valid
+	c.invalid_code == "CONSENT_SIGNATURE_INVALID"
+}
+
+test_other_auth_scheme_is_not_a_consent if {
+	not consent.present with input as _request({"Authorization": "DPoP abc"})
+	not consent.present with input as _request({"Authorization": "Basic dXNlcjpwYXNz"})
+}
+
+test_malformed_bearer_is_not_a_consent if {
+	not consent.present with input as _request({"Authorization": "Bearer"})
+	not consent.present with input as _request({"Authorization": "Bearer a b"})
+}

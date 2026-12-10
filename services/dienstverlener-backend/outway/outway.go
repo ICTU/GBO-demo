@@ -42,7 +42,9 @@ func (s *Source) Ask(ctx context.Context, q consumer.Question) (consumer.Answer,
 		return consumer.Answer{}, fmt.Errorf("fsc_outway_call_failed: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-GBO-Consent-Token", q.ConsentToken)
+	// The proof travels as an OAuth bearer token (NL GOV OAuth profile §4.2).
+	// The source also still accepts it in X-GBO-Consent-Token.
+	req.Header.Set("Authorization", "Bearer "+q.ConsentToken)
 	req.Header.Set("Fsc-Transaction-Id", q.TransactionID)
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 	// The consumer's record of this call is where a reader starts the chain,

@@ -268,8 +268,28 @@ func getEnv(k, fallback string) string {
 }
 
 // consentTokenHeader carries the signed consent token. Its presence is what
-// puts a request under the consent regime, here as in the PDP.
+// puts a request under the consent regime, here as in the PDP. The token may
+// also come as `Authorization: Bearer <token>` (NL GOV OAuth profile §4.2).
 const consentTokenHeader = "X-GBO-Consent-Token"
+
+// consentTokenFrom reads the consent token from X-GBO-Consent-Token, or else
+// from an Authorization header with the Bearer scheme (in any case). It must
+// find a token exactly when the PDP's `consent.present` does
+// (policies/gbo/consent.rego): otherwise an allowed request under a token
+// would reach the source with its placeholder, or a request the PDP judged
+// without a token would be read as one. Another scheme (DPoP, Basic) is not a
+// consent token. When both headers carry a token, the PDP has already
+// refused two different ones, so either is the same token.
+func consentTokenFrom(h http.Header) string {
+	if token := h.Get(consentTokenHeader); token != "" {
+		return token
+	}
+	parts := strings.Split(strings.TrimSpace(h.Get("Authorization")), " ")
+	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+		return parts[1]
+	}
+	return ""
+}
 
 // subjectVariables splits the configured list of subject variable names.
 func subjectVariables(list string) []string {
@@ -335,7 +355,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 
 		// The evidence decides, not a contract property: a consent token
 		// means the subject is to be taken from it.
-		consentToken := r.Header.Get(consentTokenHeader)
+		consentToken := consentTokenFrom(r.Header)
 		underConsent := consentToken != ""
 		span.SetAttributes(attribute.Bool("gbo.sidecar.consent_token", underConsent))
 
