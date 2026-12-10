@@ -6,7 +6,7 @@ import type { StartFailure, StartFailureDetails } from '../lib/consentFlow'
 export function StartFailed({ what, failure }: { what: string; failure: StartFailure }) {
   return (
     <>
-      <p className="hb-status-denied" role="alert">
+      <p className="hb-status-denied hb-start-failed" role="alert">
         {what} via MijnOverheid kan nu niet worden gestart.
         {failure.retry && ' Probeer het later opnieuw.'}
       </p>

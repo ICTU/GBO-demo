@@ -518,6 +518,12 @@ a:focus-visible, button:focus-visible {
   border-radius: 4px;
 }
 
+/* The message under a start button. Two classes, so the space above it holds
+   inside .hb-cta, whose paragraphs have no top margin. */
+.hb-status-denied.hb-start-failed {
+  margin: 16px 0;
+}
+
 /* ---------- Demo-only details of a refused start ----------
    Not part of the provider's page: the striped label and the dashed border
    set it apart from the house style on purpose. */
