@@ -278,6 +278,53 @@ func TestListForPolicyAttachesMandatesToTheIntegrator(t *testing.T) {
 	}
 }
 
+// Suspending an integrator leaves it in the feed, inactive and with its
+// mandate: the policy refuses it for not being active, and activating it
+// again needs no change to the configuration.
+func TestListForPolicyKeepsTheMandateOfASuspendedIntegrator(t *testing.T) {
+	configuration := testConfiguration()
+	configuration.SeedParticipants = append(configuration.SeedParticipants, Participant{
+		PeerID: testIntegratorPeerID, Name: "Integrator BV", Active: true, AllowedSourcePeerIDs: []string{testBDPeerID},
+	})
+	configuration.Integrations = []Integration{{
+		IntegratorPeerID: testIntegratorPeerID, ServiceProviderPeerID: testPrivatePeerID,
+	}}
+	service, err := NewService(newMemoryRepository(), configuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SeedDemo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	integrator := func() PolicyParticipant {
+		t.Helper()
+		participants, err := service.ListForPolicy(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, participant := range participants {
+			if participant.PeerID == testIntegratorPeerID {
+				return participant
+			}
+		}
+		t.Fatal("the integrator is not in the feed")
+		return PolicyParticipant{}
+	}
+	want := []Mandate{{PeerID: testPrivatePeerID}}
+	for _, active := range []bool{false, true} {
+		if _, err := service.ToggleActive(t.Context(), testIntegratorPeerID); err != nil {
+			t.Fatal(err)
+		}
+		got := integrator()
+		if got.Active != active {
+			t.Fatalf("active = %v, want %v", got.Active, active)
+		}
+		if !reflect.DeepEqual(got.ActsFor, want) {
+			t.Fatalf("acts_for = %+v, want %+v (active = %v)", got.ActsFor, want, active)
+		}
+	}
+}
+
 func TestNewServiceRejectsInvalidIntegrations(t *testing.T) {
 	tests := map[string][]Integration{
 		"invalid integrator": {{IntegratorPeerID: "123", ServiceProviderPeerID: testPrivatePeerID}},

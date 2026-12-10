@@ -209,12 +209,14 @@ dat een toestemming binnen haar geldigheid steeds bruikbaar is. De integrator
 krijgt de refresh zodra [#702](https://github.com/ICTU/GBO-demo/issues/702) hem
 naar de pushed-authorization flow brengt.
 
-| Situatie                                                            | Uitkomst                                                                                                      |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| consent aan Hypotheek-BV, integrator gemandateerd voor Hypotheek-BV | ALLOW                                                                                                         |
-| consent aan een andere dienstverlener                               | `CONSENT_ACTOR_MISMATCH`                                                                                      |
-| integrator alleen gemandateerd voor een andere dienstverlener       | `INTEGRATOR_NOT_REGISTERED`                                                                                   |
-| geen integratie in het register                                     | `INTEGRATOR_NOT_REGISTERED`; een nieuw gedelegeerd contract blijft `proposed` met `DELEGATION_NOT_REGISTERED` |
+| Situatie                                                            | Uitkomst                                                                                                                                                                                         |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| consent aan Hypotheek-BV, integrator gemandateerd voor Hypotheek-BV | ALLOW                                                                                                                                                                                            |
+| consent aan een andere dienstverlener                               | `CONSENT_ACTOR_MISMATCH`                                                                                                                                                                         |
+| integrator alleen gemandateerd voor een andere dienstverlener       | `INTEGRATOR_NOT_REGISTERED`                                                                                                                                                                      |
+| geen integratie in het register                                     | `INTEGRATOR_NOT_REGISTERED`; een nieuw gedelegeerd contract blijft `proposed` met `DELEGATION_NOT_REGISTERED`                                                                                    |
+| integrator gepauzeerd in het register, mandaat aanwezig             | `INTEGRATOR_NOT_REGISTERED`; een nieuw gedelegeerd contract blijft `proposed` met `PARTY_NOT_ACTIVE`                                                                                             |
+| toelatingsregister onbereikbaar                                     | `PIP_UNAVAILABLE` (in de trace `INTEGRATOR_REGISTER_UNAVAILABLE`); de afnemer ziet alleen `ACCESS_DENIED`. Een nieuw gedelegeerd contract blijft `proposed` met `ADMISSION_REGISTER_UNAVAILABLE` |
 
 De policytests dekken dezelfde gevallen voor directe en gedelegeerde aanroepen
 (`dvt0001_test.rego`, `engine_test.rego`, `lvg_engine_test.rego`,

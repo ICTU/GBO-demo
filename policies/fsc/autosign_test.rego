@@ -183,6 +183,14 @@ test_delegated_connection_by_suspended_integrator_denied if {
 	deny_reason_with(delegated_for([bd, hv, integrator]), suspended_integrator) == "PARTY_NOT_ACTIVE"
 }
 
+# Without the register no delegation is admitted either, and the reason says
+# the register is missing, not the mandate.
+test_delegated_connection_without_admission_register_reason if {
+	not autosign.allow with input as delegated_for([bd, hv, integrator])
+		with data.gbo.register.participants as null
+	deny_reason_with(delegated_for([bd, hv, integrator]), null) == "ADMISSION_REGISTER_UNAVAILABLE"
+}
+
 test_delegated_connection_by_unknown_integrator_denied if {
 	deny_reason(delegated_for([bd, hv, integrator])) == "PARTY_NOT_IN_REGISTRY"
 }

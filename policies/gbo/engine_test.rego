@@ -845,6 +845,55 @@ test_delegated_call_from_a_suspended_integrator_denied if {
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
 
+# The mandate without a rule ID keeps the refusals it had. A suspended
+# integrator is refused whatever it is registered to act for: the mandate does
+# not stand in for its own admission.
+test_delegated_call_from_a_suspended_integrator_denied_whatever_its_mandates if {
+	every acts_for in [
+		[],
+		[{"peer_id": "99999999900000000300"}],
+		[{"peer_id": "99999999900000000999"}, {"peer_id": "99999999900000000300"}],
+	] {
+		result := gbo.response with input as _delegated_input(_integrator)
+			with data.gbo.consent.resolved as _consent
+			with data.gbo.register.participants as _with_mandate(acts_for, false)
+		fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+		fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
+	}
+}
+
+# An active integrator without a mandate is refused: with an empty list, and
+# with an entry that has no acts_for at all.
+test_delegated_call_from_an_integrator_without_a_mandate_denied if {
+	without_acts_for := {_integrator: object.remove(_registered[_integrator], ["acts_for"])}
+	every participants in [_with_mandate([], true), without_acts_for] {
+		result := gbo.response with input as _delegated_input(_integrator)
+			with data.gbo.consent.resolved as _consent
+			with data.gbo.register.participants as participants
+		fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+		fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
+	}
+}
+
+# An unreachable register is not a missing mandate, also now the mandate
+# names no rule: every field is refused as a PIP failure, and the consumer
+# learns only that access was denied.
+test_delegated_call_without_admission_register_refuses_every_field_as_pip_unavailable if {
+	result := gbo.response with input as _delegated_input(_integrator)
+		with data.gbo.consent.resolved as _consent
+		with data.gbo.register.participants as null
+	result.decision == false
+	fx.client(result) == {"code": "ACCESS_DENIED"}
+	fx.request_code(result) == {"code": "PIP_UNAVAILABLE"}
+	fx.field_codes(result) == {"PIP_UNAVAILABLE"}
+	every d in fx.denied(result) {
+		every t in d.trace {
+			"INTEGRATOR_REGISTER_UNAVAILABLE" in t.reasons
+			not "INTEGRATOR_NOT_REGISTERED" in t.reasons
+		}
+	}
+}
+
 # The service provider cannot claim the delegator attribute for itself: a
 # delegator equal to the connecting peer is a direct call, which needs no
 # register.
