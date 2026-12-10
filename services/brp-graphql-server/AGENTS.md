@@ -42,8 +42,8 @@ the ASIP (`asi-provider`), both through `brp-sidecar`.
 
 `go test ./...`; after a schema change `scripts/check-schema-drift.sh`; after a
 `config/` change the tests of the modules above; after a `mockdata/` change
-`go test ./...` in `../test-pid-source`. End to end: `make demo-eudi` (akte) and
-`make demo-asi` (ASI).
+`go test ./...` in `../test-pid-source`. End to end:
+`Gbo__Profiles=eudi aspire run` (akte) and `Gbo__Profiles=asi aspire run` (ASI).
 
 ## Decisions
 

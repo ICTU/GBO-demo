@@ -2,8 +2,8 @@
 # Regenerates policies/gbo/fsc_peers.rego: the FSC peer ID of every party in
 # fsc-infra/peers.txt, keyed by the party's name. The policies read a
 # party's peer ID from there instead of writing it out, so a change to
-# peers.txt reaches them through this one file. Run after changing
-# peers.txt (make fsc-peers); scripts/check-fsc-peers.sh fails when the
+# peers.txt reaches them through this one file. Run it after
+# changing peers.txt; scripts/check-fsc-peers.sh fails when the
 # file is stale.
 #
 #   scripts/gen-fsc-peers.sh          write policies/gbo/fsc_peers.rego

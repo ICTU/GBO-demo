@@ -170,8 +170,7 @@ Further:
 
 ## Checks
 
-`scripts/intent-layer.sh check` (also `make check-intent-layer`, and a job in
-CI) fails when:
+`scripts/intent-layer.sh check` (also a job in CI) fails when:
 
 - a `CLAUDE.md`, `GEMINI.md` or `.cursorrules` file exists, or a node is a
   symlink;

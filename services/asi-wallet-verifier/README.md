@@ -12,12 +12,13 @@ disclosure there always ends in issuing an attestation.
 
 ## Build and run
 
-- `make asi-wallet-verifier-image` builds `gbo/asi-wallet-verifier:dev` from
+- the AppHost's `asi-wallet-verifier-image` step
+  (`aspire/scripts/nlwallet-image.sh`) builds `gbo/asi-wallet-verifier:dev` from
   `$NLWALLET_PATH` (default `vendor/nl-wallet`) with this `Dockerfile`, stamped
   with the nl-wallet revision, like `eudi-issuance-server`.
-- `make provision-asi-wallet-verifier` writes `verification_server.toml` to
-  `$(ONBOARDING_SECRETS_DIR)/asi-wallet-verifier`, and the API key of the
-  internal API to
+- `aspire/scripts/provision.sh asi-wallet-verifier` writes
+  `verification_server.toml` to `$(ONBOARDING_SECRETS_DIR)/asi-wallet-verifier`,
+  and the API key of the internal API to
   `$(ONBOARDING_SECRETS_DIR)/asi-authorization-server-wallet/api-key`: the
   authorization server mounts only that directory, not the configuration with
   the reader's private key (command `provision-wallet-verifier` of the
@@ -37,23 +38,24 @@ disclosure there always ends in issuing an attestation.
     `eudi-adapter export-pid-trust` against our independently provisioned LoTE
     signing root; no general issuer CA is added;
   - sessions in memory, and the internal API behind a generated API key.
-- `make demo-asi` builds and provisions it when the nl-wallet sources are
-  present (again when the configuration lacks usecase `qtsp-login`), before it
-  starts the authorization server and the reference QTSP, which read the API key
-  at startup; after a new provisioning it recreates the ASI services. Without
-  the sources, the ASI route runs with DigiD (mock) only.
+- `Gbo__Profiles=full,asi aspire run` builds and provisions it when the
+  nl-wallet sources are present (again when the configuration lacks usecase
+  `qtsp-login`), before it starts the authorization server and the reference
+  QTSP, which read the API key at startup; after a new provisioning it recreates
+  the ASI services. Without the sources, the ASI route runs with DigiD (mock)
+  only.
 
 ## Ports
 
-| Port                                                |                                                                                                                                                     |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 8001 (`GBO_PORT_ASI_WALLET_VERIFIER`, default 9428) | public: the wallet fetches the request and posts its response here, and the session status is read here                                             |
-| 8002 (compose network only)                         | internal: the authorization server and the reference QTSP start sessions and fetch the disclosed attributes, with `Authorization: Bearer <api-key>` |
+| Port                        |                                                                                                                                                     |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8001 (published on 9428)    | public: the wallet fetches the request and posts its response here, and the session status is read here                                             |
+| 8002 (compose network only) | internal: the authorization server and the reference QTSP start sessions and fetch the disclosed attributes, with `Authorization: Bearer <api-key>` |
 
 A real wallet reaches the verifier only over HTTPS. Point a tunnel at the public
 port, set `ASI_WALLET_VERIFIER_PUBLIC_URL`, and run
-`make provision-asi-wallet-verifier` again: the reader certificate names the
-host.
+`aspire/scripts/provision.sh asi-wallet-verifier` again: the reader certificate
+names the host.
 
 ## Known gaps
 

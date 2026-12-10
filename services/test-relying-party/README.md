@@ -45,15 +45,15 @@ only, without authentication:
 ## Configuration
 
 `RP_CONFIG_FILE` names the configuration that
-`make provision-test-relying-parties` writes. That command registers the two
-parties (WRPAC under the development reader CA, WRPRC with entitlement
-Service_Provider) for every attestation type of the issuer's `eudi` profile with
-all its claims, read from the running issuer's metadata, and copies the issuer
-CAs the service trusts. The wallet trusts the parties through the CA anchors on
-the WRPAC and WRPRC trust lists; no wallet build is needed. Run it again after a
-new attestation type. Without `--providers` it skips a provider the issuer does
-not have, such as the test PID when it is not provisioned; a list given with
-`--providers` must be complete.
+`aspire/scripts/provision.sh test-relying-parties` writes. That command
+registers the two parties (WRPAC under the development reader CA, WRPRC with
+entitlement Service_Provider) for every attestation type of the issuer's `eudi`
+profile with all its claims, read from the running issuer's metadata, and copies
+the issuer CAs the service trusts. The wallet trusts the parties through the CA
+anchors on the WRPAC and WRPRC trust lists; no wallet build is needed. Run it
+again after a new attestation type. Without `--providers` it skips a provider
+the issuer does not have, such as the test PID when it is not provisioned; a
+list given with `--providers` must be complete.
 
 | Variable                             |                                                                                                     |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
@@ -64,12 +64,13 @@ not have, such as the test PID when it is not provisioned; a list given with
 ## Run
 
 ```bash
-make credential-issuer-up
-make provision-test-relying-parties   # TEST_RP_PUBLIC_URL: the public https URL the wallet reaches
-make test-relying-party-up
+cd aspire && Gbo__Profiles=eudi,credential-issuer aspire run
+# TEST_RP_PUBLIC_URL: the public https URL the wallet reaches
+aspire/scripts/provision.sh test-relying-parties EUDI_TRUST_PUBLIC_URL=... TEST_RP_PUBLIC_URL=...
 ```
 
-Set `TEST_RP_INTERNAL_URL=http://test-relying-party:8081` in `.env` for the
+Then start the AppHost again: `test-relying-party` starts once its configuration
+exists. Set `Gbo:TestRpInternalUrl` to `http://test-relying-party:8081` for the
 portal's form, and route the `TEST_RP_PUBLIC_URL` host to
 `test-relying-party:8080` in the tunnel. `go test ./...` runs the cases of #737
 with a test wallet.

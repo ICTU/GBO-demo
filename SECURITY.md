@@ -31,9 +31,11 @@ for more information.
 
 ## What is intentionally exposed
 
-- **Self-signed certificates** under `fsc-infra/**/pki/` — used only by the demo
-  containers on localhost. Private-key files (`*-key.pem`) are git-ignored and
-  regenerated per-user via the `make fsc-*-certs` targets.
+- **Self-signed certificates** under `fsc-infra/**/pki/` and
+  `services/openftv-pdp/certs/` — used only by the demo containers on localhost.
+  Private-key files (`*-key.pem`) are git-ignored and regenerated per user by
+  the AppHost's `<peer>-certs` steps (`fsc-infra/pki/bootstrap-peer.sh`, one row
+  per party in `fsc-infra/peers.txt`).
 - **Synthetic OIN's** (mostly `9999...` and `0000...` prefixes) — reserved for
   demo, do not correspond to real Dutch organizations.
 - **Mock BSN's** in `services/graphql-server/mockdata/citizens.json` —
@@ -54,14 +56,14 @@ generated from active source registrations and are git-ignored:
 - `services/eudi-issuance-server/config/type-*.json`
 - `services/eudi-issuance-server/config/eudi-offers.json`
 
-Run `make onboard-demo-sources` and then `make eudi-config`; the latter
+Start the AppHost with the `eudi` profile; its `eudi-issuance-materialize` step
 validates every configured source, generates artifacts from the usable
 candidates and promotes that set to active; a source that fails stays out, or
 goes in on its previous version within grace. Local development certificates are
-created only by the explicit `provision-development-certificates` step.
+created only by the AppHost's explicit `provision-<source>-certificates` steps.
 Production must supply pre-managed certificate references.
 
-The safety audit (`scripts/check-safety.sh`, `make check-safety`) fails on
-inline `private_key = "…"` / `certificate = "…"` values, other secrets, real
-OINs (organisatie-identificatienummers) and internal hostnames in any tracked
-file. CI runs it on every change.
+The safety audit (`scripts/check-safety.sh`) fails on inline `private_key = "…"`
+/ `certificate = "…"` values, other secrets, real OINs
+(organisatie-identificatienummers) and internal hostnames in any tracked file.
+CI runs it on every change.

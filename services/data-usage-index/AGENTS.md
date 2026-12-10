@@ -27,12 +27,12 @@ PDP decided that before the delivery.
 
 Called by the `bron-sidecar` image (`bron-`, `brp-`, `lvg-sidecar`) through its
 peer's Outway, and by `consent-register` through `cr-outway`. Its FSC services
-are published by `make fsc-seed-data-usage-index`.
+are published by the AppHost's `fsc-seed-data-usage-index` step.
 
 ## Verify
 
-`go test ./...` here; end to end: `make demo-dvtp`, run a DvTP query, then check
-the consent's uses in the consent register:
+`go test ./...` here; end to end: `aspire run` (in `aspire/`), run a DvTP query,
+then check the consent's uses in the consent register:
 `curl -s http://localhost:9402/consents/<consent-id>/uses | jq`.
 
 ## Decisions

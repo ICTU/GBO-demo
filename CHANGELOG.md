@@ -10,6 +10,14 @@ and this project adheres to
 
 ### Added
 
+- **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
+  take the caller's `traceparent` over.
+- **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
+  former Makefile targets: trust-list signer, trust lists, registrar root,
+  wallet registration, test PID, QTSP wallet registration and the ASI wallet
+  verifiers.
+- **`aspire/scripts/fsc-clean.sh`**: replaces `make fsc-clean`.
+
 - **Why a consent was used, in MijnOverheid** (#790). Each use of a consent has
   a "Details" section: what the citizen gave consent for, and per source
   organisation the processing activity of the delivery, with its purpose, legal
@@ -54,9 +62,9 @@ and this project adheres to
 - **QTSP route on the landing page.** "Zelf uitproberen" has a third card, "Laat
   een gegeven verifiëren bij de bron", full width under the other two, with a
   button to the reference QTSP. Its URL comes from `QTSP_URL` at runtime, or
-  from `VITE_QTSP_URL` in the dev server (compose: `QTSP_PUBLIC_URL`, else port
-  9427). The card names no attribute or source, so it stays true when the QTSP
-  verifies more than the address.
+  from `VITE_QTSP_URL` in the dev server (AppHost: `Gbo:QtspPublicUrl`, else
+  port 9427). The card names no attribute or source, so it stays true when the
+  QTSP verifies more than the address.
 
 - **Short-lived consent proofs and a refresh token in the consent register**
   (#647). `CONSENT_PROOF_LIFETIME` (a duration such as `5m`) bounds a proof:
@@ -137,13 +145,13 @@ and this project adheres to
   chooses, and records which copy was presented to whom (the fingerprint of the
   holder key in `cnf`), with its status, or that the wallet declined or the
   presentation did not verify. It keeps no attribute values.
-  `make provision-test-relying-parties` registers the two parties under the
-  development reader CA for every attestation type and claim of the running
-  issuer; the wallets trust them through the CA anchors of the trust lists. The
-  verifier of `oid4vc-kit` gets `ReportStatus`, which accepts a revoked or
-  expired credential and reports it; the issuer and `eudi-wallet-verifier` do
-  not use it. Profile `credential-issuer`, public at `TEST_RP_PUBLIC_URL`
-  through the tunnel.
+  `aspire/scripts/provision.sh test-relying-parties` registers the two parties
+  under the development reader CA for every attestation type and claim of the
+  running issuer; the wallets trust them through the CA anchors of the trust
+  lists. The verifier of `oid4vc-kit` gets `ReportStatus`, which accepts a
+  revoked or expired credential and reports it; the issuer and
+  `eudi-wallet-verifier` do not use it. Profile `credential-issuer`, public at
+  `TEST_RP_PUBLIC_URL` through the tunnel.
 
 - **Presentations in the credential lifecycle block** (#737): with
   `TEST_RP_INTERNAL_URL` set, the block has a form to ask a wallet for a
@@ -765,6 +773,53 @@ and this project adheres to
 
 ### Changed
 
+- **No secret values in the AppHost**: the logbook tokens, the subject pseudonym
+  keys and the subject reference key are generated on the first run and kept in
+  the AppHost user secrets, like the database passwords. They had fixed
+  `local-demo-...` values. Logbook records written under the old pseudonym keys
+  no longer match a lookup by citizen.
+- **The default (dvtp) demo no longer starts what only the EUDI flows use**: the
+  EDI issuer's FSC peer, the unsecured demo source and the EUDI adapter's
+  logbook start with the EUDI profiles only. `fsc-seed-bri` then registers and
+  publishes `bri` without the EDI connection (`CREATE_CONNECTION=false` in
+  `seed-bri-contract.sh`), the developer portal reads the transaction logs of
+  the peers that run, and the landing page leaves the EUDI consumer's Controller
+  link out (`EUDI_FSC_AVAILABLE`).
+- **The demo runs on Aspire** (`aspire/apphost.go`, Aspire 17): one Go AppHost
+  replaces `docker-compose.yml`, `fsc-infra/docker-compose.yml`,
+  `docker-compose.cloudflare-tunnel.yml` and the Makefile. `aspire run` replaces
+  `make demo`, and `Gbo__Profiles=full aspire run` replaces `make demo-full`.
+  The other compose profiles are AppHost profiles (`Gbo__Profiles`); see
+  `aspire/README.md`.
+  - **Bootstrap:** the AppHost orders the FSC PKI, migrations, contract seeds,
+    source onboarding and the host-side certificate steps itself, as run-once
+    resources. The OpenFSC peers come from one `AddFscPeer` helper, and only the
+    peers a profile needs start.
+  - **Settings and secrets:** passwords are generated on the first run and kept
+    in the AppHost user secrets. The public URLs are parameters. The other
+    former `.env` settings are `Gbo:*` settings.
+  - **Gate:** `scripts/policy-check.sh` runs before the PDP starts, so a broken
+    Rego module stops the start.
+  - **Frontends:** they run as Vite dev servers on the host (Node.js 24 or
+    newer).
+  - **Grouping:** containers carry the compose labels of their own project,
+    `gbo-demo-aspire`, so Docker Desktop and OrbStack group them.
+- **Local observability is the Aspire dashboard**:
+  - The developer portal reads traces (`/api/dev/traces/{id}`) and the PDP's
+    console decision log from the dashboard's telemetry API.
+  - The PDP image runs the PDP under `logtee`, which exports its console as OTLP
+    log records.
+  - Without `TELEMETRY_API_URL`, dev-portal-backend reads Jaeger
+    (`JAEGER_QUERY_URL`) and Loki as before, so the simulation deployment is
+    unchanged.
+- **OTLP endpoint URLs**: the Go services hand an `OTEL_EXPORTER_OTLP_ENDPOINT`
+  with a scheme (`http://otel-collector:4317`, as Aspire sets it) to the OTel
+  SDK, which also reads the headers and TLS settings from the environment. A
+  bare `host:port` keeps the old plaintext connection.
+- **The safety audit runs in CI** (`safety` job, `scripts/check-safety.sh`) and
+  scans every tracked file. It now flags OINs with a real register prefix; test
+  data uses demo OINs (`99999999…`) instead.
+
 - **Logbooks take their activities from the central register** (#790). A logbook
   keeps only the activities of its own organisation, named in
   `REGISTER_VERANTWOORDELIJKE`, and refuses a file with unknown fields or data
@@ -795,18 +850,19 @@ and this project adheres to
   promotion.
 
 - **Consent proofs are valid for five minutes by default** (#647).
-  `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in
-  compose (`0` keeps a proof valid until its consent ends). The providers
-  refresh the proof while the consent runs. A leaked proof stops counting within
-  five minutes, and so does a proof signed with a replaced signing key of the
-  register. That bound is about the register's key: the encrypted values in a
-  proof are made for one BSNk key version of each source, and a source keeps an
-  old key version as long as proofs with it are in use. Because each refresh has
-  BSNk make the values again, a refreshed proof carries the key version of that
-  moment, which shortens that time. The direct developer API
-  (`POST /portal/consents`) gives a five-minute proof without a refresh token.
-  The developer portal no longer fills in an expired proof (it reads `exp` from
-  the token) and shows "Bewijs verlopen: geef opnieuw toestemming" instead.
+  `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in the
+  AppHost (`Gbo:ConsentProofLifetime`; `0` keeps a proof valid until its consent
+  ends). The providers refresh the proof while the consent runs. A leaked proof
+  stops counting within five minutes, and so does a proof signed with a replaced
+  signing key of the register. That bound is about the register's key: the
+  encrypted values in a proof are made for one BSNk key version of each source,
+  and a source keeps an old key version as long as proofs with it are in use.
+  Because each refresh has BSNk make the values again, a refreshed proof carries
+  the key version of that moment, which shortens that time. The direct developer
+  API (`POST /portal/consents`) gives a five-minute proof without a refresh
+  token. The developer portal no longer fills in an expired proof (it reads
+  `exp` from the token) and shows "Bewijs verlopen: geef opnieuw toestemming"
+  instead.
 
 - **FSC services are reachable only through their Inway** (#700). Each Inway
   that publishes services has a network of its own with them
@@ -829,12 +885,12 @@ and this project adheres to
   developer portal and `dev-portal-backend` join all three. The source APIs
   publish no host port any more (`GBO_PORT_GRAPHQL`, `GBO_PORT_BRP_GRAPHQL` and
   `GBO_PORT_LVG_GRAPHQL` are gone). The service endpoint URLs in the seeds name
-  these aliases. `make check-fsc-isolation` probes every listener from each
-  network its container is on, the source APIs and FSC listeners from the
-  service providers' networks, and each source organisation's view of the
-  others; a Docker error or a run without probes fails it. A worktree without
-  make sets `FSC_PROJECT_NAME` in `.env` instead of
-  `FSC_SOURCE_GATEWAY_NETWORK`. See `docs/fsc-service-isolation.md`.
+  these aliases. `scripts/check-fsc-isolation.sh` probes every listener of a
+  running compose stack from each network its container is on. The AppHost runs
+  one container network: it publishes the metadata listeners and the new seed
+  URLs, but leaves `FSC_LISTEN_HOST` and `API_LISTEN_HOST` unset, so there the
+  listeners stay reachable from every container (demo shortcut). See
+  `docs/fsc-service-isolation.md`.
 
 - **Consent requires the citizen to confirm having read the information**
   (#598). The consent screen of the toestemmingsportaal has a checkbox "Ik heb
@@ -849,22 +905,18 @@ and this project adheres to
   developer portal sends the confirmation on the citizen's behalf (demo
   shortcut).
 - **The policies read the FSC peer IDs of the parties from
-  `fsc-infra/peers.txt`**: `scripts/gen-fsc-peers.sh` (`make fsc-peers`)
-  generates `policies/gbo/fsc_peers.rego` from it, and `authz`, ASI0001 and the
-  EUDI issuer list use that instead of their own copies.
-  `scripts/check-fsc-peers.sh` (`make fsc-peers-check`, part of
-  `make policy-check` and the rego job in CI) fails when that file is stale or
-  when the DVTP onboarding register's `demo.json` names a peer that `peers.txt`
-  does not hold. Decisions are unchanged.
+  `fsc-infra/peers.txt`**: `scripts/gen-fsc-peers.sh` generates
+  `policies/gbo/fsc_peers.rego` from it, and `authz`, ASI0001 and the EUDI
+  issuer list use that instead of their own copies. `scripts/check-fsc-peers.sh`
+  (part of `scripts/policy-check.sh` and the rego job in CI) fails when that
+  file is stale or when the DVTP onboarding register's `demo.json` names a peer
+  that `peers.txt` does not hold. Decisions are unchanged.
 - **Consent proof may expire before its consent** (#647): the source PDP
   (`policies/gbo/consent.rego`) no longer requires a consent proof's `exp` to
   equal its `valid_until`; it accepts `exp <= valid_until` and refuses a proof
   that outlives its consent with `CONSENT_CONTEXT_INVALID`. This prepares for
   short-lived proofs that keep the end of the consent in `valid_until`. Proof
   lifetimes are unchanged.
-- **The safety audit runs in CI** (`safety` job, `make check-safety`) and scans
-  every tracked file. It now flags OINs with a real register prefix; test data
-  uses demo OINs (`99999999…`) instead.
 - **The demo starts in order through compose instead of retries and waiting
   scripts**: each FSC migration runs once and its peer services wait for it to
   complete, instead of restarting on failure while the services start anyway.
@@ -1439,13 +1491,16 @@ and this project adheres to
 
 ### Removed
 
-- **`certs/generate.sh` and the `make certs` target.** The script made a
-  self-signed CA with a server and a client certificate in `certs/`, and `up`,
-  `demo-minimal`, `demo-manager`, `demo-dvtp`, `onboard-demo-sources` and
-  `pdp-up` ran it first, but no container, chart or script ever read those
-  files. The FSC certificates come from `fsc-infra/pki/` (`make fsc-certs`) and
-  the PDP's TLS pair from `make fsc-pdp-cert`. A local `certs/` directory left
-  by an older checkout can be deleted.
+- The compose files and the Makefile.
+- `.env.example`, `fsc-infra/.env.example` and the `GBO_PORT_*`/`FSC_PORT_*`
+  port overrides. Ports are fixed in the AppHost where a URL or certificate
+  needs them, and assigned per run otherwise.
+- `scripts/update-env.py`.
+- `scripts/wait-openftv-admission.sh`, now the AppHost's `pdp-admission` step.
+- `certs/generate.sh`, which nothing consumed.
+- The local Jaeger, Loki, Grafana and Promtail containers and `observability/`.
+  `otel/collector-config.yaml` stays for the simulation deployment.
+- The developer portal's `/jaeger-api` proxy (Vite and nginx).
 - **Unused code paths are gone.** The `eudi-adapter` no longer writes
   `source-release.json` next to a materialized configuration; nothing read it.
   Materializing still prints the release id, and the adapter still logs the

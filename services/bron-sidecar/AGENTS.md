@@ -46,9 +46,9 @@ forwarded.
 - That logbook ID names the peer where the delivery logbook's read service is
   published, not where the source is: `brp-sidecar` uses `…0400/ldv-lezen-brp`
   (RvIG's own peer), while every demo target publishes the BRP source itself as
-  service `brp` on `…0200` (`make fsc-seed-rvig-source`). `make fsc-seed-brp`
-  (`brp` on `…0400`) is run by no demo target. No DvTP consumer reads BRP yet,
-  so `brp-sidecar` passes requests on.
+  service `brp` on `…0200` (the AppHost's `fsc-seed-rvig-source` step). the
+  AppHost's `fsc-seed-brp` step (`brp` on `…0400`) is run by no demo target. No
+  DvTP consumer reads BRP yet, so `brp-sidecar` passes requests on.
 
 ## Pitfalls
 
@@ -61,7 +61,7 @@ forwarded.
 ## Verify
 
 `go test ./...` here, and in `../ftv-graphql-mapper` after a transport change.
-End to end: `make demo-dvtp`, run a DvTP query, then read the chain
+End to end: `aspire run` (in `aspire/`), run a DvTP query, then read the chain
 (`curl -s http://localhost:9407/ldv/<trace-id> | jq`) and the consent's uses
 (`curl -s http://localhost:9402/consents/<consent-id>/uses | jq`).
 

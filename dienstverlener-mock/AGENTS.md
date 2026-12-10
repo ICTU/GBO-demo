@@ -48,8 +48,8 @@ address.
 
 ## Verify
 
-`npx tsc --noEmit && npm test` (what CI runs). End to end: `make demo`, start at
-`:9001`, grant, then refuse in the portal.
+`npx tsc --noEmit && npm test` (what CI runs). End to end: `aspire run` (in
+`aspire/`), start at `:9001`, grant, then refuse in the portal.
 
 ## Decisions
 

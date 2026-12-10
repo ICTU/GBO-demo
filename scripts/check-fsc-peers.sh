@@ -3,7 +3,7 @@
 # from it:
 #
 #   1. policies/gbo/fsc_peers.rego is not what scripts/gen-fsc-peers.sh
-#      makes of peers.txt now (fix: make fsc-peers).
+#      makes of peers.txt now (fix: scripts/gen-fsc-peers.sh).
 #   2. The DVTP onboarding register's demo configuration
 #      (services/dvtp-onboarding-register/config/demo.json) names an active
 #      participant, a source holder, an integrator or a service provider
@@ -14,7 +14,7 @@
 # demo.json is checked, not generated: its names, roles and allowed sources
 # are register data that peers.txt does not hold.
 #
-# Needs bash and jq. Run by make policy-check and by the rego job in CI.
+# Needs bash and jq. Run by scripts/policy-check.sh and by the rego job in CI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,7 +26,7 @@ tmp="$(mktemp)"
 trap 'rm -f "${tmp}" "${tmp}.tmp"' EXIT
 ./scripts/gen-fsc-peers.sh "${tmp}"
 if ! diff -u "${POLICY}" "${tmp}" >&2; then
-	echo "${POLICY} is stale: run make fsc-peers and commit the result" >&2
+	echo "${POLICY} is stale: run scripts/gen-fsc-peers.sh and commit the result" >&2
 	status=1
 fi
 

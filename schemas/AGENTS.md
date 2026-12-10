@@ -32,9 +32,9 @@ query in the source's document if it uses them. A new FSC service also goes in
 
 ## Verify
 
-`scripts/check-schema-drift.sh` and `make policy-test`; after a JSON schema
-change `go test ./...` in `services/asi-mapping`, `services/eudi-adapter` and
-`services/asi-provider`.
+`scripts/check-schema-drift.sh` and `scripts/policy-check.sh --test`; after a
+JSON schema change `go test ./...` in `services/asi-mapping`,
+`services/eudi-adapter` and `services/asi-provider`.
 
 ## Decisions
 

@@ -52,8 +52,8 @@ live span stream and the history sit in
 
 `npx tsc --noEmit && npm test` (CI runs both). In the stack, after a branch
 switch: `docker compose up -d --force-recreate developer-portal`, else the bind
-mounts can be stale. Empty DvTP tabs are expected with `make demo-minimal` and
-`make demo-eudi`.
+mounts can be stale. Empty DvTP tabs are expected with
+`Gbo__Profiles=core aspire run` and `Gbo__Profiles=eudi aspire run`.
 
 ## Decisions
 

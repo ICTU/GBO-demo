@@ -240,7 +240,7 @@ export type CopyOrigin = { chain: SessionChain; copy: number; of: number } | { a
 
 const RP_MESSAGES: Record<string, string> = {
   unknown_relying_party: 'De testpartij bestaat niet (meer).',
-  unknown_credential: 'De testpartij is niet geregistreerd voor dit attestatietype. Draai make provision-test-relying-parties opnieuw.',
+  unknown_credential: 'De testpartij is niet geregistreerd voor dit attestatietype. Draai aspire/scripts/provision.sh test-relying-parties opnieuw.',
   invalid_claims: 'Kies een of meer claims, elk één keer.',
 }
 
