@@ -20,7 +20,9 @@ AppHost preview can and cannot do yet.
   No .NET SDK: the Aspire CLI brings its own AppHost server.
 - Bash, `curl`, `jq`, OpenSSL; Python 3 for the OpenFTV Manager seed
 - On NixOS the Aspire CLI starts only inside an FHS environment (`buildFHSEnv`,
-  or `steam-run`), since it is a dynamically linked binary
+  or `steam-run`), since it is a dynamically linked binary. Set `CGO_ENABLED=0`
+  too: Go from nixpkgs defaults to `CGO_ENABLED=1`, and `go run` of the AppHost
+  then fails with `cgo: C compiler "gcc" not found`
 
 ## Run
 
@@ -238,13 +240,14 @@ Docker Engine 29.
 
 ### Low-memory mode
 
-A full dvtp run takes about 3 GiB once Vite's cache is warm. Aspire's
-orchestrator (DCP) also runs one `monitor-container` process per container,
-about 20 MiB each, finished setup steps included: some 1.6 GiB in all. Set
-`DCP_DISABLE_MONITOR_PROCESS=1` in the environment of `aspire run` to leave them
-out. It is undocumented and meant for Aspire's own tests: without the monitors,
-containers keep running after a hard AppHost crash (remove them with
-`docker rm -f`), so it is opt-in only.
+A full dvtp run on Linux takes about 5 GiB once Vite's cache is warm (5.1 GiB
+measured). Aspire's orchestrator (DCP) runs one `monitor-container` process per
+container, about 20 MiB each, finished setup steps included: some 1.6 GiB in
+all. Set `DCP_DISABLE_MONITOR_PROCESS=1` in the environment of `aspire run` to
+leave them out; the same run then takes about 3 GiB (3.1 GiB measured). It is
+undocumented and meant for Aspire's own tests: without the monitors, containers
+keep running after a hard AppHost crash (remove them with `docker rm -f`), so it
+is opt-in only.
 
 ## Publishing
 
