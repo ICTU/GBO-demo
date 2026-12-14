@@ -15,7 +15,11 @@ and this project adheres to
   `404 CONSENT_NOT_FOUND` for another citizen's consent and an unknown ID. Both
   leave the register unchanged.
 
-## [0.11.7] - 2026-12-10
+## [0.11.9] - 2026-12-14
+
+No changelog entries were recorded for this release.
+
+## [0.11.8] - 2026-12-14
 
 ### Added
 
@@ -44,6 +48,10 @@ and this project adheres to
   credential without a status reference when it is valid for at most 24 hours
   (ARF VCR_01b), as `short_lived` (`AcceptShortLived` in `oid4vc-kit`); the
   issuer's PID check does not.
+
+## [0.11.7] - 2026-12-10
+
+### Added
 
 - **Why a consent was used, in MijnOverheid** (#790). Each use of a consent has
   a "Details" section: what the citizen gave consent for, and per source
@@ -2589,7 +2597,9 @@ No changelog entries were recorded for this release.
 - Initial import of the GBO reference-architecture demo (consent + wallet flows
   over OpenFSC v2.4.0).
 
-[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.11.7...HEAD
+[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...HEAD
+[0.11.9]: https://github.com/ICTU/GBO-demo/compare/v0.11.8...v0.11.9
+[0.11.8]: https://github.com/ICTU/GBO-demo/compare/v0.11.7...v0.11.8
 [0.11.7]: https://github.com/ICTU/GBO-demo/compare/v0.11.6...v0.11.7
 [0.11.6]: https://github.com/ICTU/GBO-demo/compare/v0.11.5...v0.11.6
 [0.11.5]: https://github.com/ICTU/GBO-demo/compare/v0.11.4...v0.11.5
