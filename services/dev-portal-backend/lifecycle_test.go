@@ -27,9 +27,11 @@ func (f *fakeIssuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, f.answer)
 }
 
+// lifecycleMux has the block's routes over the real adapter, or none
+// without an issuer address, as main wires them.
 func lifecycleMux(issuerURL string) *http.ServeMux {
 	mux := http.NewServeMux()
-	registerLifecycle(mux, issuerURL)
+	registerLifecycle(mux, newLifecycleService(config{CredentialIssuerInternalURL: issuerURL}))
 	return mux
 }
 
@@ -68,6 +70,18 @@ func TestLifecyclePassesOn(t *testing.T) {
 				t.Errorf("portal answered %d %s, want the issuer's %d answer", rec.Code, rec.Body.String(), tc.status)
 			}
 		})
+	}
+}
+
+// A setting the issuer's demo API does not have is refused without a call.
+func TestLifecycleUnknownSetting(t *testing.T) {
+	issuer := &fakeIssuer{status: http.StatusOK}
+	srv := httptest.NewServer(issuer)
+	defer srv.Close()
+	rec := httptest.NewRecorder()
+	lifecycleMux(srv.URL).ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/credential-lifecycle/settings/configurations/test-pid-pid/batch", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "unknown_change") || issuer.method != "" {
+		t.Errorf("%d %s, issuer got %q; want 404 unknown_change and no call", rec.Code, rec.Body.String(), issuer.method)
 	}
 }
 
