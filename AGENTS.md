@@ -53,9 +53,8 @@ demo does, or how someone runs, configures or deploys it, adds an entry under
 Removed, Fixed, Security). Write for someone who runs the demo: what changed and
 what they notice, with the issue number. Changes the demo does not notice get no
 entry: tests only, documentation, Intent Layer, CI, templates, and dependency
-bumps without a visible effect. Never add a version section by hand: the
-`prepare-release` workflow does that (see
-`.github/workflows/prepare-release.yml` for the release steps).
+bumps without a visible effect. A version section is added only when releasing;
+see "Releases" in `CONTRIBUTING.md`.
 
 # Pull requests and issues
 

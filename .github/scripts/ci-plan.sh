@@ -303,10 +303,7 @@ fi
 scripts=false
 if [[ "${ci_changed}" == true ]] || matches_any \
   'scripts/seed-openftv-manager.py' \
-  'scripts/test_seed_openftv_manager.py' \
-  'scripts/changelog-release.py' \
-  'scripts/test_changelog_release.py' \
-  'CHANGELOG.md'; then
+  'scripts/test_seed_openftv_manager.py'; then
   scripts=true
 fi
 
