@@ -64,6 +64,19 @@ Before opening a PR:
    With gh 2.105 or newer you can attach a screenshot from the command line:
    `gh pr create --attach './after.png#After'` (also works with `gh pr edit`).
 
+## Releases
+
+A release is a pull request that dates the changelog, followed by a tag:
+
+1. In `CHANGELOG.md`, add `## [X.Y.Z] - YYYY-MM-DD` directly under
+   `## [Unreleased]`, so the entries move under the new version. A release
+   without entries gets the line "No changelog entries were recorded for this
+   release."
+2. At the bottom, point the `[Unreleased]` link at `vX.Y.Z...HEAD` and add
+   `[X.Y.Z]: https://github.com/ICTU/GBO-demo/compare/vPREVIOUS...vX.Y.Z`.
+3. Merge that pull request, tag the merge commit `vX.Y.Z` and push the tag. The
+   `release` workflow then publishes the images and the Helm chart.
+
 ## Scope
 
 This repository is a **reference-architecture demonstration**. It shows how the
