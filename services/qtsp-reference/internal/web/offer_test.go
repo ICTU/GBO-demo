@@ -207,11 +207,7 @@ func TestEachVerificationProductOffersItsAttestation(t *testing.T) {
 			}[product.ID]
 			form := url.Values{"product": {product.ID}}
 			for _, field := range product.Fields {
-				value := field.Default
-				if product.Upload != nil {
-					value = product.Upload.Read[field.Name]
-				}
-				form.Set(fieldID(product.ID, field.Name), value)
+				form.Set(fieldID(product.ID, field.Name), field.Example)
 			}
 			selected, _, ok := readProduct(h.products, form, map[string]bool{product.ID: true})
 			if !ok {
