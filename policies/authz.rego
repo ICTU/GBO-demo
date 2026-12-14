@@ -40,13 +40,19 @@ _source_metadata_request if {
 # not GraphQL.
 _ldv_read_services := {"ldv-lezen-bd", "ldv-lezen-brp", "ldv-lezen-lvg"}
 
-_consent_register_peer := fsc_peers.peer_ids["consent-register"]
-
 _ldv_read_service if input.subject.attributes.service_name in _ldv_read_services
+
+_ldv_read_peer if input.subject.id == fsc_peers.peer_ids["consent-register"]
+
+# The simulation connects the register only to the Belastingdienst logbook.
+_ldv_read_peer if {
+	input.subject.id == "0000009964GBOCR00000"
+	input.subject.attributes.service_name == "ldv-lezen-bd"
+}
 
 _ldv_read_request if {
 	_ldv_read_service
-	input.subject.id == _consent_register_peer
+	_ldv_read_peer
 	input.action.id == "POST"
 	input.resource.id == "/data-processing-operations"
 	body := json.unmarshal(input.action.attributes.body)
