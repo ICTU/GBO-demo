@@ -54,6 +54,7 @@ func (s *Store) CreateSession(_ context.Context, sess issuance.Session) error {
 	if _, dup := s.byCode[sess.CodeHash]; dup {
 		return errors.New("memstore: duplicate code")
 	}
+	sess.RealExpiresAt = realOr(sess.RealExpiresAt, sess.ExpiresAt)
 	s.sessions[sess.ID] = sess
 	s.byCode[sess.CodeHash] = sess.ID
 	return nil
@@ -89,6 +90,7 @@ func (s *Store) RedeemCode(_ context.Context, provider, profile, codeHash, txCod
 func (s *Store) SaveToken(_ context.Context, t issuance.AccessToken) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	t.RealExpiresAt = realOr(t.RealExpiresAt, t.ExpiresAt)
 	s.tokens[t.Hash] = t
 	return nil
 }
@@ -277,6 +279,7 @@ func (s *Store) PutPending(_ context.Context, p issuance.PendingAuthorization) e
 		return errors.New("memstore: duplicate pending authorization")
 	}
 	p.Payload = append([]byte(nil), p.Payload...)
+	p.RealExpiresAt = realOr(p.RealExpiresAt, p.ExpiresAt)
 	s.pending[key] = p
 	return nil
 }
@@ -313,7 +316,7 @@ func (s *Store) Session(_ context.Context, id string) (issuance.Session, error) 
 	return sess, nil
 }
 
-func (s *Store) ExtendSession(_ context.Context, id string, until time.Time) error {
+func (s *Store) ExtendSession(_ context.Context, id string, until, realUntil time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[id]
@@ -322,8 +325,11 @@ func (s *Store) ExtendSession(_ context.Context, id string, until time.Time) err
 	}
 	if until.After(sess.ExpiresAt) {
 		sess.ExpiresAt = until
-		s.sessions[id] = sess
 	}
+	if realUntil.After(sess.RealExpiresAt) {
+		sess.RealExpiresAt = realUntil
+	}
+	s.sessions[id] = sess
 	return nil
 }
 
@@ -346,25 +352,11 @@ func (s *Store) CompleteDocument(_ context.Context, id string, doc issuance.Docu
 	return nil
 }
 
-// ShiftTimers moves the expiry of sessions, access tokens and refresh
-// tokens by by: the reset of the demo's test clock, whose time the issuer
-// stamps them by. Other timers keep the real time.
-func (s *Store) ShiftTimers(_ context.Context, by time.Duration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for id, sess := range s.sessions {
-		sess.ExpiresAt = sess.ExpiresAt.Add(by)
-		s.sessions[id] = sess
+// realOr is the real expiry of a record: realExpires, or expires when it
+// has none.
+func realOr(realExpires, expires time.Time) time.Time {
+	if realExpires.IsZero() {
+		return expires
 	}
-	for h, tok := range s.tokens {
-		tok.ExpiresAt = tok.ExpiresAt.Add(by)
-		s.tokens[h] = tok
-	}
-	for key, p := range s.pending {
-		if p.Kind == issuance.PendingRefresh {
-			p.ExpiresAt = p.ExpiresAt.Add(by)
-			s.pending[key] = p
-		}
-	}
-	return nil
+	return realExpires
 }

@@ -199,7 +199,7 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 	}
 	if err := s.sessions.CreateSession(ctx, Session{
 		ID: sessionID, Provider: t.Provider, Profile: p.Name, CodeHash: hash(code),
-		ExpiresAt: s.timers(now).Add(ttl), Reference: reference, Documents: docs, Binding: opts.binding,
+		ExpiresAt: s.timers(now).Add(ttl), RealExpiresAt: now.Add(ttl), Reference: reference, Documents: docs, Binding: opts.binding,
 		TxCodeHash: txCodeHash(code, opts.txCode),
 	}); err != nil {
 		return "", err

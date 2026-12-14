@@ -20,8 +20,6 @@ type Store interface {
 	issuance.Sessions
 	issuance.OneTime
 	issuance.StatusLists
-	// ShiftTimers is the reset of the demo's test clock.
-	ShiftTimers(ctx context.Context, by time.Duration) error
 }
 
 // Run runs the contract against a fresh store from newStore per subtest.
@@ -48,7 +46,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"a session is read back and kept longer", sessionExtend},
 		{"a pending session is completed per document", pendingSession},
 		{"a pending authorization is read without taking it", readPending},
-		{"a reset of the test clock keeps what is left of each timer", shiftTimers},
+		{"the real expiry is kept next to the test clock's", realExpiry},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.test(t, newStore(t)) })
 	}
@@ -524,11 +522,11 @@ func sessionExtend(t *testing.T, s Store) {
 	if err := s.CreateSession(ctx, sess); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ExtendSession(ctx, "ext", now.Add(30*24*time.Hour)); err != nil {
+	if err := s.ExtendSession(ctx, "ext", now.Add(30*24*time.Hour), now.Add(30*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	// A shorter extension does not shorten it.
-	if err := s.ExtendSession(ctx, "ext", now.Add(time.Hour)); err != nil {
+	if err := s.ExtendSession(ctx, "ext", now.Add(time.Hour), now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Session(ctx, "ext")
@@ -538,7 +536,7 @@ func sessionExtend(t *testing.T, s Store) {
 	if _, err := s.Session(ctx, "nope"); !errors.Is(err, issuance.ErrNotFound) {
 		t.Fatalf("unknown session: %v", err)
 	}
-	if err := s.ExtendSession(ctx, "nope", now); !errors.Is(err, issuance.ErrNotFound) {
+	if err := s.ExtendSession(ctx, "nope", now, now); !errors.Is(err, issuance.ErrNotFound) {
 		t.Fatalf("extend an unknown session: %v", err)
 	}
 }
@@ -599,62 +597,51 @@ func readPending(t *testing.T, s Store) {
 	}
 }
 
-// K1-K4: the issuer stamps the expiry of sessions, access tokens and
-// refresh tokens by its test clock. A reset of a clock that was ahead by o
-// shifts them back by o, so each keeps what was left of it just before the
-// reset: nothing lives longer than it was issued for, and what had expired
-// stays expired. Other timers keep the real time and are not shifted.
-func shiftTimers(t *testing.T, s Store) {
-	const o = 2 * time.Hour
-	put := func(p issuance.PendingAuthorization) {
-		t.Helper()
+// K6: sessions, access tokens and refresh tokens keep their expiry in real
+// time next to the one by the demo's test clock, so a restart, which loses
+// the clock, cannot make them live longer. A zero real expiry is the
+// expiry itself.
+func realExpiry(t *testing.T, s Store) {
+	ahead := now.Add(2 * time.Hour)
+	if err := s.CreateSession(ctx, issuance.Session{ID: "real", Provider: "tax", Profile: "eudi", CodeHash: "c-real",
+		ExpiresAt: ahead.Add(time.Minute), RealExpiresAt: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t-real", SessionID: "real", ExpiresAt: ahead.Add(10 * time.Minute), RealExpiresAt: now.Add(10 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	tok, sess, err := s.Token(ctx, "t-real", now)
+	if err != nil || !tok.RealExpiresAt.Equal(now.Add(10*time.Minute)) || !sess.RealExpiresAt.Equal(now.Add(time.Minute)) {
+		t.Fatalf("token %v, session %v, %v", tok.RealExpiresAt, sess.RealExpiresAt, err)
+	}
+	if err := s.ExtendSession(ctx, "real", ahead.Add(time.Hour), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// A shorter extension shortens neither.
+	if err := s.ExtendSession(ctx, "real", ahead, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Session(ctx, "real"); err != nil || !got.ExpiresAt.Equal(ahead.Add(time.Hour)) || !got.RealExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("extended session %v / %v, %v", got.ExpiresAt, got.RealExpiresAt, err)
+	}
+	if got, err := s.RedeemCode(ctx, "tax", "eudi", "c-real", "", now); err != nil || !got.RealExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("redeemed session %v, %v", got.RealExpiresAt, err)
+	}
+	for _, p := range []issuance.PendingAuthorization{
+		{Kind: issuance.PendingRefresh, ID: "r-real", Payload: []byte(`{}`), ExpiresAt: ahead.Add(time.Hour), RealExpiresAt: now.Add(time.Hour)},
+		{Kind: "par", ID: "p-real", Payload: []byte(`{}`), ExpiresAt: now.Add(time.Minute)},
+	} {
 		if err := s.PutPending(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.CreateSession(ctx, issuance.Session{ID: "clock", Provider: "tax", Profile: "eudi", CodeHash: "c-clock", ExpiresAt: now.Add(o + time.Minute)}); err != nil {
-		t.Fatal(err)
+	if got, err := s.Pending(ctx, issuance.PendingRefresh, "r-real", now); err != nil || !got.RealExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("refresh token %v, %v", got.RealExpiresAt, err)
 	}
-	// K1: issued under the clock for 10 minutes.
-	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "under", SessionID: "clock", ExpiresAt: now.Add(o + 10*time.Minute)}); err != nil {
-		t.Fatal(err)
+	if got, err := s.TakePending(ctx, issuance.PendingRefresh, "r-real", now); err != nil || !got.RealExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("taken refresh token %v, %v", got.RealExpiresAt, err)
 	}
-	// K2: issued before the clock moved, with an hour left at the reset.
-	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "before", SessionID: "clock", ExpiresAt: now.Add(o + time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	put(issuance.PendingAuthorization{Kind: issuance.PendingRefresh, ID: "live", Payload: []byte(`{}`), ExpiresAt: now.Add(o + time.Hour)})
-	// K3: expired under the clock.
-	put(issuance.PendingAuthorization{Kind: issuance.PendingRefresh, ID: "gone", Payload: []byte(`{}`), ExpiresAt: now.Add(o - time.Minute)})
-	// Real time: not shifted.
-	put(issuance.PendingAuthorization{Kind: "par", ID: "real", Payload: []byte(`{}`), ExpiresAt: now.Add(time.Minute)})
-
-	if err := s.ShiftTimers(ctx, -o); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, _, err := s.Token(ctx, "under", now.Add(9*time.Minute)); err != nil {
-		t.Errorf("K1 a token with 10 minutes left: %v", err)
-	}
-	if _, _, err := s.Token(ctx, "under", now.Add(10*time.Minute)); !errors.Is(err, issuance.ErrNotFound) {
-		t.Errorf("K1 the token lives no longer than it was issued for: %v", err)
-	}
-	if _, _, err := s.Token(ctx, "before", now.Add(59*time.Minute)); err != nil {
-		t.Errorf("K2 a token with an hour left: %v", err)
-	}
-	if _, _, err := s.Token(ctx, "before", now.Add(time.Hour)); !errors.Is(err, issuance.ErrNotFound) {
-		t.Errorf("K2 the token keeps the hour it had left: %v", err)
-	}
-	if got, err := s.Session(ctx, "clock"); err != nil || !got.ExpiresAt.Equal(now.Add(time.Minute)) {
-		t.Errorf("session expires at %v, %v; want %v", got.ExpiresAt, err, now.Add(time.Minute))
-	}
-	if got, err := s.Pending(ctx, issuance.PendingRefresh, "live", now); err != nil || !got.ExpiresAt.Equal(now.Add(time.Hour)) {
-		t.Errorf("refresh token expires at %v, %v; want %v", got.ExpiresAt, err, now.Add(time.Hour))
-	}
-	if got, err := s.Pending(ctx, issuance.PendingRefresh, "gone", now.Add(-2*time.Hour)); err != nil || !got.ExpiresAt.Equal(now.Add(-time.Minute)) {
-		t.Errorf("K3 an expired refresh token stays expired: %v, %v; want %v", got.ExpiresAt, err, now.Add(-time.Minute))
-	}
-	if got, err := s.Pending(ctx, "par", "real", now); err != nil || !got.ExpiresAt.Equal(now.Add(time.Minute)) {
-		t.Errorf("a timer in real time moved: %v, %v", got.ExpiresAt, err)
+	if got, err := s.Pending(ctx, "par", "p-real", now); err != nil || !got.RealExpiresAt.Equal(now.Add(time.Minute)) {
+		t.Fatalf("a zero real expiry is the expiry itself: %v, %v", got.RealExpiresAt, err)
 	}
 }

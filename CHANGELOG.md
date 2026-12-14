@@ -23,13 +23,14 @@ and this project adheres to
   event under a moved clock says so. Demo API:
   `/demo/settings/configurations/{id}/validity`, `.../refresh` and
   `/demo/clock`; the portal backend passes them on under
-  `/credential-lifecycle/...`. A reset of the clock shifts the expiries it
-  stamped back, so no token lives longer than it was issued for. A credential
-  past its `exp` is no longer issued: the offer is refused at the token
-  endpoint, the credential request with `credential_request_denied`. The test
-  relying party accepts a credential without a status reference when it is valid
-  for at most 24 hours (ARF VCR_01b), as `short_lived` (`AcceptShortLived` in
-  `oid4vc-kit`); the issuer's PID check does not.
+  `/credential-lifecycle/...`. Sessions, access tokens and refresh tokens also
+  keep their expiry in real time (migration `012_real_expiry`), so a reset or a
+  restart of the clock lets none live longer than it was issued for. A
+  credential past its `exp` is no longer issued: the offer is refused at the
+  token endpoint, the credential request with `credential_request_denied`. The
+  test relying party accepts a credential without a status reference when it is
+  valid for at most 24 hours (ARF VCR_01b), as `short_lived` (`AcceptShortLived`
+  in `oid4vc-kit`); the issuer's PID check does not.
 
 - **Why a consent was used, in MijnOverheid** (#790). Each use of a consent has
   a "Details" section: what the citizen gave consent for, and per source

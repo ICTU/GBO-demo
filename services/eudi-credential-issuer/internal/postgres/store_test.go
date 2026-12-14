@@ -133,10 +133,19 @@ func TestPurgeByTheTestClock(t *testing.T) {
 	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t-clock", SessionID: "live", ExpiresAt: inAnHour}); err != nil {
 		t.Fatal(err)
 	}
+	// K6: live by the clock, past their real expiry.
+	if err := s.CreateSession(ctx, issuance.Session{ID: "real-gone", Provider: "tax", Profile: "eudi", CodeHash: "c3",
+		ExpiresAt: timers.Add(time.Hour), RealExpiresAt: now.Add(-tokenTTL - time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t-real-gone", SessionID: "live", ExpiresAt: timers.Add(time.Hour), RealExpiresAt: now.Add(-time.Second)}); err != nil {
+		t.Fatal(err)
+	}
 	for _, p := range []issuance.PendingAuthorization{
 		{Kind: "par", ID: "par-real", Payload: []byte(`{}`), ExpiresAt: inAnHour},
 		{Kind: issuance.PendingRefresh, ID: "refresh-recent", Payload: []byte(`{}`), ExpiresAt: inAnHour},
 		{Kind: issuance.PendingRefresh, ID: "refresh-old", Payload: []byte(`{}`), ExpiresAt: timers.Add(-issuance.ExpiredRefreshKept - time.Minute)},
+		{Kind: issuance.PendingRefresh, ID: "refresh-real-old", Payload: []byte(`{}`), ExpiresAt: timers.Add(time.Hour), RealExpiresAt: now.Add(-issuance.ExpiredRefreshKept - time.Minute)},
 	} {
 		if err := s.PutPending(ctx, p); err != nil {
 			t.Fatal(err)
@@ -166,6 +175,9 @@ func TestPurgeByTheTestClock(t *testing.T) {
 		{"pending_authorizations", "id = 'par-real'", 1},
 		{"pending_authorizations", "id = 'refresh-recent'", 1},
 		{"pending_authorizations", "id = 'refresh-old'", 0},
+		{"sessions", "id = 'real-gone'", 0},
+		{"access_tokens", "hash = 't-real-gone'", 0},
+		{"pending_authorizations", "id = 'refresh-real-old'", 0},
 		{"seen_identifiers", "id = 'o-real'", 1},
 	} {
 		if got := count(c.table, c.where); got != c.want {

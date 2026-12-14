@@ -151,11 +151,8 @@ func Handler(o *Overrides, events *EventLog) http.Handler {
 		}
 		answer(w, o, o.SetOffset(time.Duration(*body.OffsetSeconds)*time.Second))
 	})
-	mux.HandleFunc("DELETE /demo/clock", func(w http.ResponseWriter, r *http.Request) {
-		if err := o.ResetOffset(r.Context()); err != nil {
-			fail(w, http.StatusInternalServerError, "server_error", err.Error())
-			return
-		}
+	mux.HandleFunc("DELETE /demo/clock", func(w http.ResponseWriter, _ *http.Request) {
+		o.ResetOffset()
 		answer(w, o, nil)
 	})
 	return mux

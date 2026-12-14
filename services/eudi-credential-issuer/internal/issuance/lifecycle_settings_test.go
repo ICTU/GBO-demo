@@ -6,6 +6,8 @@ package issuance_test
 // clock).
 
 import (
+	"context"
+	"crypto/ecdsa"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 	"gbo-demo/eudi-credential-issuer/internal/memstore"
 	"gbo-demo/oid4vc-kit/oid4vci"
+	"gbo-demo/oid4vc-kit/testwallet"
 )
 
 // testClock is a TimerClock a test moves.
@@ -67,10 +70,13 @@ func lifecycleEnv(t *testing.T) (env, *fakeSettings, *recordedEvents, *testClock
 }
 
 // lifecycleEnvAt is lifecycleEnv with the issuer's real time in the test's
-// hands.
-func lifecycleEnvAt(t *testing.T) (env, *fakeSettings, *recordedEvents, *testClock, *serviceTime) {
+// hands, and options for its configuration.
+func lifecycleEnvAt(t *testing.T, options ...func(*issuance.Config)) (env, *fakeSettings, *recordedEvents, *testClock, *serviceTime) {
 	t.Helper()
 	cfg, provider := validConfig(t)
+	for _, o := range options {
+		o(&cfg)
+	}
 	second := cfg.Configurations[0]
 	second.ID, second.Scope = "income-2025", "income-2025"
 	cfg.Configurations = append(cfg.Configurations, second)
@@ -471,7 +477,7 @@ func TestNoIssuanceAfterValidity(t *testing.T) {
 	})
 	t.Run("V3 a re-issuance asked for after its new exp is refused", func(t *testing.T) {
 		e, settings, _, _, at := lifecycleEnvAt(t)
-		at.set(b.Add(-30 * time.Second))
+		at.set(b.Add(-25 * time.Second))
 		_, c := code(t, e, "eudi", "case-v3", "income")
 		tok, dpopKey, err := token(t, e, "eudi", c)
 		if err != nil {
@@ -504,6 +510,104 @@ func TestNoIssuanceAfterValidity(t *testing.T) {
 		}
 		if _, exp := window(t, resp.Credentials[0].Credential); !exp.Equal(b) {
 			t.Errorf("exp = %v, want %v", exp, b)
+		}
+	})
+}
+
+// credentialFor asks for the credential with the i-th identifier of tok.
+func credentialFor(t *testing.T, e env, tok oid4vci.TokenResponse, i int, dpopKey *ecdsa.PrivateKey) error {
+	t.Helper()
+	target := tax("eudi")
+	id := e.svc.Identifier(target)
+	_, err := e.svc.Credential(context.Background(), issuance.CredentialCall{
+		Target:        target,
+		Authorization: "DPoP " + tok.AccessToken,
+		DPoP:          []string{testwallet.DPoP(t, dpopKey, "POST", id+"/credential", tok.AccessToken)},
+		Request:       oid4vci.CredentialRequest{CredentialIdentifier: tok.AuthorizationDetails[i].CredentialIdentifiers[0], Proofs: attestedKeys(t, e, target, 1)},
+	})
+	return err
+}
+
+// K1-K7: what the test clock stamps also has an expiry in real time, so
+// nothing lives longer than it was issued for, whatever the clock does: a
+// reset (K1, K2'), an issuance that saves under the old offset after a
+// reset (K5) or a restart that loses the clock (K6) leave each record
+// stamped with an offset the clock no longer has, as below. Lifetimes of a
+// minute keep every step, from 50 seconds before now to 25 after, within
+// the wallet proofs' 60 seconds of the real time.
+func TestTestClockKeepsRealExpiry(t *testing.T) {
+	r := time.Now()
+	short := func(cfg *issuance.Config) { cfg.TokenTTL, cfg.OfferTTL = time.Minute, time.Minute }
+	both := []string{"income", "income-2025"}
+
+	t.Run("K1 K5 K6 an access token issued under +2h expires at its real expiry after a reset", func(t *testing.T) {
+		e, _, _, clock, at := lifecycleEnvAt(t, short)
+		clock.set(2 * time.Hour)
+		at.set(r.Add(-50 * time.Second))
+		_, c := code(t, e, "eudi", "case-k1", both...)
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clock.set(0)
+		at.set(r.Add(5 * time.Second))
+		if err := credentialFor(t, e, tok, 0, dpopKey); err != nil {
+			t.Fatalf("before its real expiry: %v", err)
+		}
+		at.set(r.Add(20 * time.Second))
+		refusedWith(t, credentialFor(t, e, tok, 1, dpopKey), oid4vci.ErrInvalidToken)
+	})
+	t.Run("K1 an offer made under +2h cannot be redeemed after its real expiry", func(t *testing.T) {
+		e, _, _, clock, at := lifecycleEnvAt(t, short)
+		clock.set(2 * time.Hour)
+		at.set(r.Add(-50 * time.Second))
+		_, c := code(t, e, "eudi", "case-k1-offer")
+		clock.set(0)
+		at.set(r.Add(20 * time.Second))
+		_, _, err := token(t, e, "eudi", c)
+		refusedWith(t, err, oid4vci.ErrInvalidGrant)
+	})
+	t.Run("K2' K7 an access token from before the clock moved: refused while ahead, valid after a reset until its real expiry", func(t *testing.T) {
+		e, _, _, clock, at := lifecycleEnvAt(t, short)
+		at.set(r.Add(-50 * time.Second))
+		_, c := code(t, e, "eudi", "case-k2", both...)
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clock.set(5 * time.Minute)
+		at.set(r.Add(-45 * time.Second))
+		refusedWith(t, credentialFor(t, e, tok, 0, dpopKey), oid4vci.ErrInvalidToken)
+		clock.set(0)
+		at.set(r.Add(5 * time.Second))
+		if err := credentialFor(t, e, tok, 0, dpopKey); err != nil {
+			t.Fatalf("after the reset, before its real expiry: %v", err)
+		}
+		at.set(r.Add(20 * time.Second))
+		refusedWith(t, credentialFor(t, e, tok, 1, dpopKey), oid4vci.ErrInvalidToken)
+	})
+	t.Run("K3 a refresh token that expired under +3h stays expired after a reset", func(t *testing.T) {
+		e, settings, events, clock, at := lifecycleEnvAt(t, short)
+		settings.setRefresh("income", issuance.Refresh{Enabled: true, Lifetime: time.Minute})
+		clock.set(3 * time.Hour)
+		at.set(r.Add(-50 * time.Second))
+		_, c := code(t, e, "eudi", "case-k3", "income")
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at.set(r.Add(20 * time.Second))
+		refusedWith(t, refreshing(t, e, tax("eudi"), tok.RefreshToken, dpopKey), oid4vci.ErrInvalidGrant)
+		clock.set(0)
+		at.set(r.Add(25 * time.Second))
+		refusedWith(t, refreshing(t, e, tax("eudi"), tok.RefreshToken, dpopKey), oid4vci.ErrInvalidGrant)
+		for _, ev := range events.ofKind(issuance.EventTokenRefused) {
+			if ev.ErrorDescription != "the refresh token has expired" {
+				t.Errorf("refused as %q, want expired", ev.ErrorDescription)
+			}
+		}
+		if n := len(events.ofKind(issuance.EventTokenRefused)); n != 2 {
+			t.Errorf("%d refusals in the timeline, want 2", n)
 		}
 	})
 }

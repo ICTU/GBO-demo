@@ -120,6 +120,10 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	} else if revoked {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the offer has been revoked")
 	}
+	// The code's expiry in real time; the store checked the test clock's.
+	if !now.Before(session.RealExpiresAt) {
+		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
+	}
 	if allExpired(session, now) {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the credentials of the offer have expired; ask for a new offer")
 	}
@@ -207,7 +211,7 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 	at := s.timers(now)
 	if err := s.sessions.SaveToken(ctx, AccessToken{
 		Hash: hash(token), SessionID: session.ID, JKT: jkt, ClientID: att.ClientID,
-		WalletProvider: att.Anchor, ExpiresAt: at.Add(s.cfg.TokenTTL),
+		WalletProvider: att.Anchor, ExpiresAt: at.Add(s.cfg.TokenTTL), RealExpiresAt: now.Add(s.cfg.TokenTTL),
 	}); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
@@ -222,7 +226,7 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 	}
 	if refreshing != nil {
 		resp.RefreshToken = refreshToken
-		return resp, s.sessions.ExtendSession(ctx, session.ID, refreshing.ExpiresAt)
+		return resp, s.sessions.ExtendSession(ctx, session.ID, refreshing.ExpiresAt, refreshing.RealExpiresAt)
 	}
 	r := s.refreshOf(configurationIDs(session))
 	if !r.Enabled {
@@ -231,13 +235,13 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 	if resp.RefreshToken, err = randomToken(); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	until := at.Add(r.Lifetime)
-	if err := s.putPending(ctx, pendingRefresh, resp.RefreshToken, refreshGrant{
+	until, realUntil := at.Add(r.Lifetime), now.Add(r.Lifetime)
+	if err := s.putPendingUntil(ctx, pendingRefresh, resp.RefreshToken, refreshGrant{
 		SessionID: session.ID, Provider: t.Provider, Profile: p.Name, ClientID: att.ClientID, JKT: jkt,
-	}, until); err != nil {
+	}, until, realUntil); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	if err := s.sessions.ExtendSession(ctx, session.ID, until); err != nil {
+	if err := s.sessions.ExtendSession(ctx, session.ID, until, realUntil); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
 	return resp, nil
@@ -276,7 +280,7 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	switch {
 	case g.Provider != req.Target.Provider || g.Profile != p.Name:
 		return refused("the refresh token is unknown or expired")
-	case !at.Before(rec.ExpiresAt):
+	case !at.Before(rec.ExpiresAt) || !now.Before(rec.RealExpiresAt):
 		return refused("the refresh token has expired")
 	case g.ClientID != att.ClientID:
 		return refused("the refresh token was issued to another wallet")
@@ -312,7 +316,7 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	// A session of its own: the credentials of the first issuance stay
 	// issued, these are new, with the validity in force now (H1, H2). Its
 	// code is random and handed to nobody.
-	next := Session{Provider: old.Provider, Profile: old.Profile, Reference: old.Reference, ExpiresAt: rec.ExpiresAt}
+	next := Session{Provider: old.Provider, Profile: old.Profile, Reference: old.Reference, ExpiresAt: rec.ExpiresAt, RealExpiresAt: rec.RealExpiresAt}
 	var code string
 	if next.ID, err = randomToken(); err != nil {
 		return oid4vci.TokenResponse{}, err

@@ -1,33 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { changeLifetimeSetting, changeTestClock } from '../api/devClient'
 import {
-  DURATION_UNITS, durationText, refreshBody, refreshText, validityBody, validityText, wholeNumber,
-  type ConfigurationSettings, type DurationUnit, type ValidityKind,
+  DURATION_UNITS, durationText, lifetimeDraftOf, mergeLifetimeDrafts, refreshBody, refreshText, validityBody, validityText, wholeNumber,
+  type ConfigurationSettings, type DurationUnit, type LifetimeDraft, type ValidityKind,
 } from '../lib/lifecycle'
 
 const inputStyle = {
   color: 'var(--fg)', background: 'var(--bg-alt)', border: '1px solid var(--border)', borderRadius: 4,
   padding: '4px 8px', fontFamily: 'monospace', width: 64,
-}
-
-type Draft = { kind: ValidityKind; amount: string; refresh: boolean; lifetime: string; unit: DurationUnit }
-
-// The largest unit that holds a lifetime in whole numbers.
-function lifetimeDraft(seconds: number): { lifetime: string; unit: DurationUnit } {
-  for (const unit of ['dagen', 'uren', 'minuten'] as DurationUnit[]) {
-    if (seconds > 0 && seconds % DURATION_UNITS[unit] === 0) return { lifetime: String(seconds / DURATION_UNITS[unit]), unit }
-  }
-  return { lifetime: '', unit: 'uren' }
-}
-
-function draftOf(c: ConfigurationSettings): Draft {
-  const v = c.validity
-  return {
-    kind: v.kind,
-    amount: v.kind === 'days' ? String(v.days ?? '') : v.kind === 'minutes' ? String(v.minutes ?? '') : '',
-    refresh: c.refresh.enabled,
-    ...lifetimeDraft(c.refresh.lifetime_seconds ?? 0),
-  }
 }
 
 // The test clock of the issuer's timers. When it is ahead it says so in a
@@ -82,62 +62,73 @@ export function TestClockBar({ offset, onChanged }: { offset: number; onChanged:
   )
 }
 
+type Setting = 'validity' | 'refresh'
+const SETTING_LABELS: Record<Setting, string> = { validity: 'geldigheid', refresh: 'refresh' }
+
 // Validity and refresh per attestation type.
 export function LifetimeTable({ configurations, onChanged }: {
   configurations: ConfigurationSettings[]
   onChanged: () => Promise<unknown>
 }) {
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [drafts, setDrafts] = useState<Record<string, LifetimeDraft>>({})
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState('')
+  // The issuer's values behind the drafts, and the setting just saved or
+  // reset: a reload replaces only that one and the drafts left unchanged.
+  const server = useRef<Record<string, LifetimeDraft>>({})
+  const replaced = useRef<{ id: string; setting: Setting } | null>(null)
 
   useEffect(() => {
-    setDrafts(Object.fromEntries(configurations.map((c) => [c.id, draftOf(c)])))
+    setDrafts((current) => {
+      const next = mergeLifetimeDrafts(current, server.current, configurations, replaced.current)
+      server.current = next.server
+      replaced.current = null
+      return next.drafts
+    })
   }, [configurations])
 
-  const set = (c: ConfigurationSettings, patch: Partial<Draft>) =>
-    setDrafts({ ...drafts, [c.id]: { ...(drafts[c.id] ?? draftOf(c)), ...patch } })
+  const draft = (c: ConfigurationSettings) => drafts[c.id] ?? lifetimeDraftOf(c)
+  const set = (c: ConfigurationSettings, patch: Partial<LifetimeDraft>) =>
+    setDrafts({ ...drafts, [c.id]: { ...draft(c), ...patch } })
 
-  const run = async (c: ConfigurationSettings, key: string, changes: (() => Promise<string>)[]) => {
+  // One setting per request, so a refusal never leaves the other half
+  // changed.
+  const run = async (c: ConfigurationSettings, setting: Setting, value: Parameters<typeof changeLifetimeSetting>[2]) => {
+    const key = `${c.id}:${setting}`
     setBusy(key)
-    let error = ''
-    for (const change of changes) {
-      error = await change()
-      if (error) break
-    }
-    setMessage(error ? `${c.name || c.id}: ${error}` : `${c.name || c.id}: opgeslagen. Geldt vanaf de volgende uitgifte of refresh.`)
+    const error = await changeLifetimeSetting(c.id, setting, value)
+    const done = value === null ? 'terug naar configuratie' : 'opgeslagen. Geldt vanaf de volgende uitgifte of refresh.'
+    setMessage(error ? `${c.name || c.id}: ${error}` : `${c.name || c.id}: ${SETTING_LABELS[setting]} ${done}`)
     setBusy('')
+    if (!error) replaced.current = { id: c.id, setting }
     await onChanged()
   }
 
-  // Validity and refresh are saved one at a time, so a refusal of one never
-  // leaves the other half changed.
   const saveValidity = (c: ConfigurationSettings) => {
-    const d = drafts[c.id] ?? draftOf(c)
+    const d = draft(c)
     const validity = validityBody(d.kind, d.amount)
     if (!validity) {
       setMessage(`${c.name || c.id}: vul een geheel getal in voor de geldigheid.`)
       return
     }
-    void run(c, `${c.id}:validity`, [() => changeLifetimeSetting(c.id, 'validity', validity)])
+    void run(c, 'validity', validity)
   }
 
   const saveRefresh = (c: ConfigurationSettings) => {
-    const d = drafts[c.id] ?? draftOf(c)
+    const d = draft(c)
     const refresh = refreshBody(d.refresh, d.lifetime, d.unit)
     if (!refresh) {
       setMessage(`${c.name || c.id}: vul een geheel getal in voor de levensduur van refresh.`)
       return
     }
-    void run(c, `${c.id}:refresh`, [() => changeLifetimeSetting(c.id, 'refresh', refresh)])
+    void run(c, 'refresh', refresh)
   }
 
-  const reset = (c: ConfigurationSettings) =>
-    void run(c, `${c.id}:reset`, [() => changeLifetimeSetting(c.id, 'validity', null), () => changeLifetimeSetting(c.id, 'refresh', null)])
-
-  const saveButton = (key: string, onClick: () => void) => (
-    <button className="btn mini" disabled={busy !== ''} onClick={onClick}>{busy === key ? 'bezig…' : 'Opslaan'}</button>
-  )
+  const buttons = (c: ConfigurationSettings, setting: Setting, overridden: boolean, save: () => void) => (<>
+    <button className="btn mini" disabled={busy !== ''} onClick={save}>{busy === `${c.id}:${setting}` ? 'bezig…' : 'Opslaan'}</button>
+    <button className="btn mini" disabled={busy !== '' || !overridden}
+      onClick={() => void run(c, setting, null)}>Terug naar configuratie</button>
+  </>)
 
   return (
     <>
@@ -150,11 +141,11 @@ export function LifetimeTable({ configurations, onChanged }: {
       {message && <div aria-live="polite" style={{ fontSize: 12 }}>{message}</div>}
       <table>
         <thead>
-          <tr><th>Attestatietype</th><th>Geldigheid</th><th>Refresh</th><th>Nu</th><th /></tr>
+          <tr><th>Attestatietype</th><th>Geldigheid</th><th>Refresh</th><th>Nu</th></tr>
         </thead>
         <tbody>
           {configurations.map((c) => {
-            const d = drafts[c.id] ?? draftOf(c)
+            const d = draft(c)
             return (
               <tr key={c.id}>
                 <td>
@@ -173,7 +164,7 @@ export function LifetimeTable({ configurations, onChanged }: {
                       <input aria-label={`geldigheid aantal ${c.id}`} style={inputStyle} inputMode="numeric"
                         value={d.amount} onChange={(e) => set(c, { amount: e.target.value })} />
                     )}
-                    {saveButton(`${c.id}:validity`, () => saveValidity(c))}
+                    {buttons(c, 'validity', c.validity_overridden, () => saveValidity(c))}
                   </span>
                 </td>
                 <td>
@@ -190,17 +181,12 @@ export function LifetimeTable({ configurations, onChanged }: {
                         {Object.keys(DURATION_UNITS).map((u) => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </>)}
-                    {saveButton(`${c.id}:refresh`, () => saveRefresh(c))}
+                    {buttons(c, 'refresh', c.refresh_overridden, () => saveRefresh(c))}
                   </span>
                 </td>
                 <td style={{ fontSize: 12 }}>
                   <div>{validityText(c.validity)} <span style={{ color: 'var(--mute)' }}>({c.validity_overridden ? 'ingesteld' : 'configuratie'})</span></div>
                   <div>refresh {refreshText(c.refresh)} <span style={{ color: 'var(--mute)' }}>({c.refresh_overridden ? 'ingesteld' : 'configuratie'})</span></div>
-                </td>
-                <td>
-                  <button className="btn mini" disabled={busy !== '' || !(c.validity_overridden || c.refresh_overridden)} onClick={() => reset(c)}>
-                    {busy === `${c.id}:reset` ? 'bezig…' : 'Terug naar configuratie'}
-                  </button>
                 </td>
               </tr>
             )

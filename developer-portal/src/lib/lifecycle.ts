@@ -169,6 +169,65 @@ export function hasLifetimeSettings(configurations: ConfigurationSettings[]): bo
   return c.length > 0 && c.every((x) => typeof x.validity?.kind === 'string' && typeof x.refresh?.enabled === 'boolean')
 }
 
+/** The form fields of a type's validity and refresh. */
+export type LifetimeDraft = { kind: ValidityKind; amount: string; refresh: boolean; lifetime: string; unit: DurationUnit }
+
+// The largest unit that holds a lifetime in whole numbers.
+function lifetimeFields(seconds: number): { lifetime: string; unit: DurationUnit } {
+  for (const unit of ['dagen', 'uren', 'minuten'] as DurationUnit[]) {
+    if (seconds > 0 && seconds % DURATION_UNITS[unit] === 0) return { lifetime: String(seconds / DURATION_UNITS[unit]), unit }
+  }
+  return { lifetime: '', unit: 'uren' }
+}
+
+/** The form fields for the validity and refresh the issuer has in force. */
+export function lifetimeDraftOf(c: ConfigurationSettings): LifetimeDraft {
+  const v = c.validity
+  return {
+    kind: v.kind,
+    amount: v.kind === 'days' ? String(v.days ?? '') : v.kind === 'minutes' ? String(v.minutes ?? '') : '',
+    refresh: c.refresh.enabled,
+    ...lifetimeFields(c.refresh.lifetime_seconds ?? 0),
+  }
+}
+
+const VALIDITY_FIELDS = ['kind', 'amount'] as const
+const REFRESH_FIELDS = ['refresh', 'lifetime', 'unit'] as const
+
+/** The drafts after the issuer's settings were reloaded. server holds the
+    drafts of the settings before the reload, so an edited field is told
+    from an unchanged one. Per type and setting: the setting just saved or
+    reset (replaced) and an unchanged draft take the issuer's values; an
+    unsaved change stays. */
+export function mergeLifetimeDrafts(
+  drafts: Record<string, LifetimeDraft>,
+  server: Record<string, LifetimeDraft>,
+  configurations: ConfigurationSettings[],
+  replaced: { id: string; setting: 'validity' | 'refresh' } | null,
+): { drafts: Record<string, LifetimeDraft>; server: Record<string, LifetimeDraft> } {
+  const next: Record<string, LifetimeDraft> = {}
+  const nextServer: Record<string, LifetimeDraft> = {}
+  for (const c of configurations) {
+    const fresh = lifetimeDraftOf(c)
+    nextServer[c.id] = fresh
+    const draft = drafts[c.id]
+    const before = server[c.id]
+    if (!draft || !before) {
+      next[c.id] = fresh
+      continue
+    }
+    const merged = { ...draft }
+    for (const [setting, fields] of [['validity', VALIDITY_FIELDS], ['refresh', REFRESH_FIELDS]] as const) {
+      const unchanged = fields.every((f) => draft[f] === before[f])
+      if (unchanged || (replaced?.id === c.id && replaced.setting === setting)) {
+        for (const f of fields) (merged as Record<string, unknown>)[f] = fresh[f]
+      }
+    }
+    next[c.id] = merged
+  }
+  return { drafts: next, server: nextServer }
+}
+
 /** The note on an event that happened while the test clock was ahead. */
 export function clockNote(e: LifecycleEvent): string {
   return e.clock_offset_seconds ? `testklok +${durationText(e.clock_offset_seconds)}` : ''

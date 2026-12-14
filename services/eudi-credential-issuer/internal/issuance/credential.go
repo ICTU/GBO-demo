@@ -319,8 +319,10 @@ func (s *Service) authorize(ctx context.Context, t Target, header, scheme string
 	if len(parts) != 2 || !strings.EqualFold(parts[0], scheme) || strings.TrimSpace(parts[1]) == "" {
 		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "a "+scheme+" access token is required")
 	}
-	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])), s.timers(s.now()))
-	if errors.Is(err, ErrNotFound) || (err == nil && (session.Provider != t.Provider || session.Profile != t.Profile)) {
+	now := s.now()
+	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])), s.timers(now))
+	// The store checked the test clock's expiry; this is the real one.
+	if errors.Is(err, ErrNotFound) || (err == nil && (session.Provider != t.Provider || session.Profile != t.Profile || !now.Before(token.RealExpiresAt))) {
 		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "the access token is unknown or expired")
 	}
 	return token, session, err
