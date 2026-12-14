@@ -216,6 +216,19 @@ type Config struct {
 	// DeferralTTL bounds a deferred issuance, and how long the BSN from the
 	// login is kept for it (V3).
 	DeferralTTL time.Duration
+	// TimerClock moves the issuer's own timers ahead for scenario runs;
+	// without it they keep the real time.
+	TimerClock TimerClock
+}
+
+// TimerClock is a test clock for the issuer's own timers: the expiry of
+// sessions, access tokens and refresh tokens. Demo shortcut: a real
+// deployment has none. The wallet's proofs, the attestations and the
+// validity of credentials keep the real time, as wallets and verifiers do.
+type TimerClock interface {
+	// Offset is how far the timers are ahead of the real time; never
+	// negative.
+	Offset() time.Duration
 }
 
 // Defaults for the durations and sizes a deployment does not set.

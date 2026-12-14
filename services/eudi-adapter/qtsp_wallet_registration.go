@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,9 +24,6 @@ const (
 	// wrprcQEAAEntitlement is the QTSP's role: it issues (test) statements
 	// as a qualified trust service provider would.
 	wrprcQEAAEntitlement = "https://uri.etsi.org/19475/Entitlement/QEAA_Provider"
-	// qtspConfigurationID is the QTSP's credential configuration in the
-	// issuer; the QTSP names it when it asks for an offer.
-	qtspConfigurationID = qtspCertificateSetID + "-attestation"
 	// qtspValidDays is how long the statement is valid, as the QTSP issues
 	// it through eudi-issuance-server.
 	qtspValidDays = 30
@@ -37,6 +33,7 @@ func parseQTSPWalletRegistrationOptions(command string, arguments []string, stde
 	set := flag.NewFlagSet(command, flag.ContinueOnError)
 	set.SetOutput(stderr)
 	options := walletRegistrationOptions{now: time.Now, random: rand.Reader}
+	options.qtspMetadata.addFlags(set, "config/qtsp-types")
 	set.StringVar(&options.secretsDir, "secrets-dir", getEnv("ONBOARDING_SECRETS_DIR", ".local/secrets"), "filesystem secret directory")
 	set.StringVar(&options.publishDir, "publish-dir", getEnv("EUDI_TRUST_PUBLISH_DIR", ".local/public-trust"), "directory the trust host serves")
 	set.StringVar(&options.trustPublicURL, "trust-public-url", os.Getenv("EUDI_TRUST_PUBLIC_URL"), "public root URL of the trust host")
@@ -62,8 +59,12 @@ func provisionQTSPWalletRegistration(options walletRegistrationOptions) error {
 	if !available {
 		return errors.New("the reference QTSP has no certificates; run make provision-qtsp-issuance-certificates first")
 	}
+	types, err := options.qtspMetadata.load()
+	if err != nil {
+		return err
+	}
 	return registerWallet(options, walletRegistrationSource{
-		SourceID: qtspCertificateSetID, Name: qtspName, CertificateSet: qtspCertificateSetID, VCTs: []string{qtspVCT},
+		SourceID: qtspCertificateSetID, Name: qtspName, CertificateSet: qtspCertificateSetID, VCTs: qtspVCTs(types),
 	}, wrprcQEAAEntitlement, false)
 }
 
@@ -76,8 +77,17 @@ func qtspProvider(options credentialIssuerOptions, seen derivedNames) (issuerPro
 	if !fileExists(filepath.Join(dir, "wrpac-chain.pem")) {
 		return issuerProviderFile{}, false, nil
 	}
-	if earlier, ok := seen.vcts[qtspVCT]; ok {
-		return issuerProviderFile{}, false, fmt.Errorf("vct %s is activated for %s as well as for the reference QTSP", qtspVCT, earlier)
+	types, err := options.qtspMetadata.load()
+	if err != nil {
+		return issuerProviderFile{}, false, err
+	}
+	for _, metadata := range types {
+		if earlier, ok := seen.vcts[metadata.VCT]; ok {
+			return issuerProviderFile{}, false, fmt.Errorf("vct %s is activated for %s as well as for the reference QTSP", metadata.VCT, earlier)
+		}
+		if earlier, ok := seen.ids[metadata.configurationID]; ok {
+			return issuerProviderFile{}, false, fmt.Errorf("credential configuration %s is activated for %s as well as for the reference QTSP", metadata.configurationID, earlier)
+		}
 	}
 	if available, err := qtspMaterialAvailable(options.secretsDir); err != nil {
 		return issuerProviderFile{}, false, fmt.Errorf("the reference QTSP is registered, but %w", err)
@@ -86,11 +96,10 @@ func qtspProvider(options credentialIssuerOptions, seen derivedNames) (issuerPro
 	}
 	provider := issuerProviderFile{Name: qtspCertificateSetID}
 	const provision = "make provision-qtsp-wallet-registration"
-	if err := copyWalletRegistration(options, qtspCertificateSetID, qtspCertificateSetID, []string{qtspVCT}, &provider, provision); err != nil {
+	if err := copyWalletRegistration(options, qtspCertificateSetID, qtspCertificateSetID, qtspVCTs(types), &provider, provision); err != nil {
 		return provider, false, err
 	}
 	artifacts := certificateArtifactsForMountedSecret(options.secretsDir, qtspCertificateSetID)
-	var err error
 	if provider.Issuer, err = writeLeafAsPEM(options, qtspCertificateSetID, "issuer", artifacts.IssuerKeyReference, artifacts.IssuerCertReference); err != nil {
 		return provider, false, err
 	}
@@ -105,14 +114,13 @@ func qtspProvider(options credentialIssuerOptions, seen derivedNames) (issuerPro
 	if err != nil {
 		return provider, false, err
 	}
-	display, claims, err := qtspTypeMetadata(options.qtspMetadataPath)
-	if err != nil {
-		return provider, false, err
+	for _, metadata := range types {
+		provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
+			ID: metadata.configurationID, VCT: metadata.VCT, Scope: metadata.configurationID,
+			Display: metadata.issuerDisplay(), Claims: metadata.issuerClaims(),
+			ValidDays: qtspValidDays, StatusList: "attestation", SourceURL: callbackURL, SourceCAFile: caFile,
+		})
 	}
-	provider.CredentialConfigurations = []issuerConfigurationFile{{
-		ID: qtspConfigurationID, VCT: qtspVCT, Scope: qtspConfigurationID, Display: display, Claims: claims,
-		ValidDays: qtspValidDays, StatusList: "attestation", SourceURL: callbackURL, SourceCAFile: caFile,
-	}}
 	return provider, true, nil
 }
 
@@ -143,43 +151,4 @@ func writeQTSPCallbackCA(options credentialIssuerOptions) (string, error) {
 	}
 	name := qtspCertificateSetID + "/callback-ca.pem"
 	return name, writeFileAtomically(filepath.Join(options.outputDir, qtspCertificateSetID), "callback-ca.pem", body, 0o644)
-}
-
-// qtspTypeMetadata reads the display and claims of the QTSP statement from
-// its Type Metadata; every claim is mandatory, as the QTSP always sends it.
-func qtspTypeMetadata(path string) ([]issuerDisplay, []issuerClaim, error) {
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read QTSP Type Metadata: %w", err)
-	}
-	var md struct {
-		VCT     string `json:"vct"`
-		Display []struct {
-			Lang string `json:"lang"`
-			Name string `json:"name"`
-		} `json:"display"`
-		Claims []struct {
-			Path    []string `json:"path"`
-			Display []struct {
-				Lang  string `json:"lang"`
-				Label string `json:"label"`
-			} `json:"display"`
-		} `json:"claims"`
-	}
-	if err := json.Unmarshal(body, &md); err != nil || md.VCT != qtspVCT || len(md.Display) == 0 || len(md.Claims) == 0 {
-		return nil, nil, fmt.Errorf("QTSP Type Metadata must be JSON for VCT %s with display and claims", qtspVCT)
-	}
-	display := make([]issuerDisplay, 0, len(md.Display))
-	for _, d := range md.Display {
-		display = append(display, issuerDisplay{Name: d.Name, Locale: d.Lang})
-	}
-	claims := make([]issuerClaim, 0, len(md.Claims))
-	for _, c := range md.Claims {
-		claim := issuerClaim{Path: c.Path, Mandatory: true}
-		for _, d := range c.Display {
-			claim.Display = append(claim.Display, issuerDisplay{Name: d.Label, Locale: d.Lang})
-		}
-		claims = append(claims, claim)
-	}
-	return display, claims, nil
 }

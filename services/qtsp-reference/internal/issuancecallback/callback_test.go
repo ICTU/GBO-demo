@@ -13,13 +13,14 @@ import (
 )
 
 const testCallbackToken = "test-callback-token"
+const testAddress = `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`
 
 func TestCallbackExchangesNestedPIDForOneDocument(t *testing.T) {
 	store := issuance.NewStore(time.Now)
 	store.Add(issuance.Request{
 		Identity:  login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL", "BE"}},
-		Operation: "verify", Source: "RvIG",
-		Evidence: []issuance.Evidence{{Name: "Familienaam", Outcome: "Match", Value: json.RawMessage(`"Jansen"`)}}, ExpectedAttributes: 1,
+		Operation: "verify", Source: "RvIG", VCT: issuance.AddressVCT,
+		Evidence: []issuance.Evidence{{Identifier: issuance.AddressAttribute, Outcome: "Match", Value: json.RawMessage(testAddress)}},
 	})
 
 	response := post(t, store, pidDisclosure(`{"family_name":"Jansen","given_name":"Frouke","birthdate":"2000-03-24","nationalities":["BE","NL"]}`))
@@ -30,8 +31,8 @@ func TestCallbackExchangesNestedPIDForOneDocument(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &documents); err != nil {
 		t.Fatal(err)
 	}
-	if len(documents) != 1 || documents[0].AttestationType != issuance.AttestationType {
-		t.Fatalf("documents = %+v, want one %s", documents, issuance.AttestationType)
+	if len(documents) != 1 || documents[0].AttestationType != issuance.AddressVCT {
+		t.Fatalf("documents = %+v, want one %s", documents, issuance.AddressVCT)
 	}
 }
 
@@ -39,8 +40,8 @@ func TestCallbackReturnsEmptyForDifferentPID(t *testing.T) {
 	store := issuance.NewStore(time.Now)
 	store.Add(issuance.Request{
 		Identity:  login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}},
-		Operation: "retrieve", Source: "RvIG",
-		Evidence: []issuance.Evidence{{Name: "Adres", Value: json.RawMessage(`{"city":"Rotterdam"}`)}}, ExpectedAttributes: 1,
+		Operation: "verify", Source: "RvIG", VCT: issuance.AddressVCT,
+		Evidence: []issuance.Evidence{{Identifier: issuance.AddressAttribute, Outcome: "Match", Value: json.RawMessage(testAddress)}},
 	})
 	response := post(t, store, pidDisclosure(`{"family_name":"Bakker","given_name":"Frouke","birthdate":"2000-03-24","nationalities":["NL"]}`))
 	if got := strings.TrimSpace(response.Body.String()); response.Code != http.StatusOK || got != "[]" {
@@ -70,14 +71,14 @@ func TestCallbackExchangesOfferReferenceForOneDocument(t *testing.T) {
 	store := issuance.NewStore(time.Now)
 	ref := store.Add(issuance.Request{
 		Identity:  login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}},
-		Operation: "verify", Source: "RvIG",
-		Evidence: []issuance.Evidence{{Name: "Familienaam", Outcome: "Match", Value: json.RawMessage(`"Jansen"`)}}, ExpectedAttributes: 1,
+		Operation: "verify", Source: "RvIG", VCT: issuance.AddressVCT,
+		Evidence: []issuance.Evidence{{Identifier: issuance.AddressAttribute, Outcome: "Match", Value: json.RawMessage(testAddress)}},
 	})
 	body := `{"subject":{"qtsp_request":"` + ref + `"}}`
 	response := post(t, store, body)
 	var documents []issuance.Document
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &documents) != nil ||
-		len(documents) != 1 || documents[0].AttestationType != issuance.AttestationType {
+		len(documents) != 1 || documents[0].AttestationType != issuance.AddressVCT {
 		t.Fatalf("response = %d %s, want one document", response.Code, response.Body.String())
 	}
 	for _, again := range []string{body, `{"subject":{"qtsp_request":"unknown"}}`} {

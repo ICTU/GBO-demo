@@ -17,7 +17,7 @@ test('a backend without the lifecycle routes hides the block', () => {
 
 test('the settings fill the block; a failure shows the block with the reason', () => {
   const body = { providers: [{ name: 'test-pid', batch_size: 4, overridden: false }], configurations: [] }
-  assert.deepEqual(lifecycleSettingsFrom(200, body), { enabled: true, error: '', ...body })
+  assert.deepEqual(lifecycleSettingsFrom(200, body), { enabled: true, error: '', clock: null, ...body })
   const failed = lifecycleSettingsFrom(502, { error: 'issuer_unavailable' })
   assert.equal(failed.enabled && failed.error, lifecycleMessage(502, { error: 'issuer_unavailable' }))
 })
@@ -112,6 +112,9 @@ test('#737 D2/D3: a presented copy is found in the issuance it came from', async
   assert.equal(copyOrigin(chains, { ...presented, key_fingerprint: 'unknown' }), null)
   assert.equal(describeRP({ ...presented, status: 'revoked', key_fingerprint: 'x' }, null),
     'getoond aan GBO testpartij B: test-pid-pid (birthdate) · uitgifte niet in de tijdlijn · ingetrokken')
+  // #733 S1: a short-lived copy without a status reference.
+  assert.equal(describeRP({ ...presented, status: 'short_lived', key_fingerprint: 'x' }, null),
+    'getoond aan GBO testpartij B: test-pid-pid (birthdate) · uitgifte niet in de tijdlijn · geldig · zonder status (kortlevend)')
 })
 
 test('#737 D5/D8: declined and rejected presentations', async () => {

@@ -45,6 +45,17 @@ Before you change files in a directory, read every `AGENTS.md` from that
 directory up to the root. When your change alters behaviour or a contract a node
 describes, update that node in the same change.
 
+# Changelog
+
+`CHANGELOG.md` follows Keep a Changelog 1.0.0. A change that alters what the
+demo does, or how someone runs, configures or deploys it, adds an entry under
+`## [Unreleased]` in the subsection that fits (Added, Changed, Deprecated,
+Removed, Fixed, Security). Write for someone who runs the demo: what changed and
+what they notice, with the issue number. Changes the demo does not notice get no
+entry: tests only, documentation, Intent Layer, CI, templates, and dependency
+bumps without a visible effect. A version section is added only when releasing;
+see "Releases" in `CONTRIBUTING.md`.
+
 # Pull requests and issues
 
 Write PR descriptions with the sections of `.github/pull_request_template.md`,

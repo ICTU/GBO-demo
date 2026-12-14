@@ -98,8 +98,9 @@ type Sessions interface {
 	SaveToken(ctx context.Context, t AccessToken) error
 	// Session returns a session by id, or ErrNotFound.
 	Session(ctx context.Context, id string) (Session, error)
-	// ExtendSession keeps a session, and its claims, at least until until.
-	ExtendSession(ctx context.Context, id string, until time.Time) error
+	// ExtendSession keeps a session, and its claims, at least until until,
+	// and in real time at least until realUntil.
+	ExtendSession(ctx context.Context, id string, until, realUntil time.Time) error
 	// CompleteDocument replaces the document of a pending session that has
 	// doc's credential id; once every document has its claims, the session
 	// is no longer pending. ErrNotFound for an unknown session or document.
@@ -144,6 +145,12 @@ type PendingAuthorization struct {
 	ID        string
 	Payload   []byte
 	ExpiresAt time.Time
+	// RealExpiresAt is the expiry in real time; ExpiresAt is by the test
+	// clock (TimerClock), which a demo can move. A record has expired once
+	// either has passed, so a reset or a restart of the clock cannot make
+	// it live longer than it was issued for. The stores keep it; zero is
+	// ExpiresAt.
+	RealExpiresAt time.Time
 }
 
 // DisclosureSession is one OpenID4VP request for a PID, from the moment a
@@ -213,6 +220,12 @@ type Session struct {
 	Profile   string
 	CodeHash  string
 	ExpiresAt time.Time
+	// RealExpiresAt is the expiry in real time; ExpiresAt is by the test
+	// clock (TimerClock), which a demo can move. A record has expired once
+	// either has passed, so a reset or a restart of the clock cannot make
+	// it live longer than it was issued for. The stores keep it; zero is
+	// ExpiresAt.
+	RealExpiresAt time.Time
 	// Reference is the offer caller's reference for revocation, if any.
 	Reference string
 	Documents []Document
@@ -253,6 +266,9 @@ type Document struct {
 	Claims          map[string]any
 	NotBefore       time.Time
 	Expires         time.Time
+	// WithoutStatus: the credentials carry no status reference, as they are
+	// valid for 24 hours or less (ValidityShort, ValidityMinutes).
+	WithoutStatus bool `json:",omitempty"`
 }
 
 // AccessToken binds a token to a session, a DPoP key and a client.
@@ -265,4 +281,10 @@ type AccessToken struct {
 	// WalletProvider names the anchor set that accepted the client's WIA.
 	WalletProvider string
 	ExpiresAt      time.Time
+	// RealExpiresAt is the expiry in real time; ExpiresAt is by the test
+	// clock (TimerClock), which a demo can move. A record has expired once
+	// either has passed, so a reset or a restart of the clock cannot make
+	// it live longer than it was issued for. The stores keep it; zero is
+	// ExpiresAt.
+	RealExpiresAt time.Time
 }

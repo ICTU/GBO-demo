@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,7 +27,7 @@ type issuanceReleaseOptions struct {
 	adapterBaseURL     string
 	outputPath         string
 	qtspAttestationURL string
-	qtspMetadataPath   string
+	qtspMetadata       qtspMetadataOptions
 	warnings           io.Writer
 }
 
@@ -44,7 +45,7 @@ func runIssuanceReleaseCommand(ctx context.Context, arguments []string, stdout, 
 	set.StringVar(&options.adapterBaseURL, "adapter-base-url", os.Getenv("EUDI_BRI_URL"), "public GBO adapter base URL")
 	set.StringVar(&options.outputPath, "output", "/runtime/issuance_server.toml", "pod-local issuance-server TOML output")
 	set.StringVar(&options.qtspAttestationURL, "qtsp-attestation-url", os.Getenv("QTSP_ATTESTATION_URL"), "internal HTTPS attestation callback of the reference QTSP")
-	set.StringVar(&options.qtspMetadataPath, "qtsp-type-metadata", "/app/qtsp_attestation_metadata.json", "reference QTSP Type Metadata JSON")
+	options.qtspMetadata.addFlags(set, "/app/qtsp-types")
 	if err := set.Parse(arguments[1:]); err != nil {
 		return true, err
 	}
@@ -226,11 +227,19 @@ func appendOptionalQTSPSettings(
 	if _, duplicate := seenOfferKeys[qtspUsecase]; duplicate {
 		return fmt.Errorf("reference QTSP usecase %q collides with a Source Release offer", qtspUsecase)
 	}
-	if _, duplicate := seenVCTs[qtspVCT]; duplicate {
-		return fmt.Errorf("reference QTSP VCT %q collides with a Source Release attestation type", qtspVCT)
+	types, err := options.qtspMetadata.load()
+	if err != nil {
+		return err
+	}
+	for _, metadata := range types {
+		if _, duplicate := seenVCTs[metadata.VCT]; duplicate {
+			return fmt.Errorf("reference QTSP VCT %q collides with a Source Release attestation type", metadata.VCT)
+		}
+		if slices.Contains(*metadataFiles, "/config/"+metadata.filename) {
+			return fmt.Errorf("reference QTSP Type Metadata filename %q collides with a Source Release file", metadata.filename)
+		}
 	}
 	seenOfferKeys[qtspUsecase] = struct{}{}
-	seenVCTs[qtspVCT] = struct{}{}
 	artifacts := certificateArtifactsForMountedSecret(options.secretsDir, qtspCertificateSetID)
 	material, err := loadIssuanceCertificateMaterial(artifacts)
 	if err != nil {
@@ -248,14 +257,20 @@ func appendOptionalQTSPSettings(
 	if err != nil {
 		return err
 	}
-	metadataPath, err := installQTSPMetadata(options.qtspMetadataPath, options.outputPath)
-	if err != nil {
-		return err
-	}
 	issuerAnchors[material.issuerCA] = struct{}{}
 	readerAnchors[material.readerCA] = struct{}{}
-	*metadataFiles = append(*metadataFiles, metadataPath)
 	appendQTSPDisclosureSettings(settings, callbackURL, material.issuerCA, material)
+	if err := os.MkdirAll(filepath.Dir(options.outputPath), 0o700); err != nil {
+		return fmt.Errorf("create issuance runtime directory: %w", err)
+	}
+	for _, metadata := range types {
+		if err := writeFileAtomically(filepath.Dir(options.outputPath), metadata.filename, metadata.body, 0o644); err != nil {
+			return fmt.Errorf("install QTSP Type Metadata %s: %w", metadata.VCT, err)
+		}
+		*metadataFiles = append(*metadataFiles, "/config/"+metadata.filename)
+		seenVCTs[metadata.VCT] = struct{}{}
+		appendAttestationSettingsWithValidity(settings, metadata.VCT, material, qtspValidDays, 4, "EAA")
+	}
 	return nil
 }
 

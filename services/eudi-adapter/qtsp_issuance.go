@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -17,8 +16,6 @@ import (
 const (
 	qtspCertificateSetID = "qtsp-reference"
 	qtspUsecase          = "qtsp-attestation"
-	qtspVCT              = "https://gbo.ictu.nl/credentials/qtsp-attestation/v1"
-	qtspMetadataFilename = "type-qtsp-attestation-v1.json"
 	qtspCallbackPathFile = "callback-path"
 )
 
@@ -149,27 +146,6 @@ func appendQTSPDisclosureSettings(builder *strings.Builder, callbackURL, callbac
 		_, _ = fmt.Fprintf(builder, "  { path = [%s] },\n", strconv.Quote(claim))
 	}
 	_, _ = fmt.Fprintf(builder, "]\n\n[disclosure_settings.%s.attestation_url_config]\nbase_url = %s\ntrust_anchors = [%s]\n", key, strconv.Quote(callbackURL), strconv.Quote(callbackTrustAnchor))
-	appendAttestationSettingsWithValidity(builder, qtspVCT, material, 30, 4, "EAA")
-}
-
-func installQTSPMetadata(sourcePath, outputPath string) (string, error) {
-	body, err := os.ReadFile(sourcePath)
-	if err != nil {
-		return "", fmt.Errorf("read QTSP Type Metadata: %w", err)
-	}
-	var metadata struct {
-		VCT string `json:"vct"`
-	}
-	if err := json.Unmarshal(body, &metadata); err != nil || metadata.VCT != qtspVCT {
-		return "", fmt.Errorf("QTSP Type Metadata must be JSON for VCT %s", qtspVCT)
-	}
-	if err := os.MkdirAll(filepath.Dir(outputPath), 0o700); err != nil {
-		return "", err
-	}
-	if err := writeFileAtomically(filepath.Dir(outputPath), qtspMetadataFilename, body, 0o644); err != nil {
-		return "", err
-	}
-	return "/config/" + qtspMetadataFilename, nil
 }
 
 func validateQTSPCallbackURL(raw string) error {

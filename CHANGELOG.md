@@ -2,11 +2,92 @@
 
 All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+
+- **The admission register records the data sets per service** (#701). Each
+  entry of `service_providers[].services[]` in the DvTP onboarding register now
+  has `scopes`: the data sets that service of the provider may ask consent for.
+  Startup fails on a service without data sets, with an empty one or with the
+  same one twice. `GET /internal/consent-portal/participants/{peer_id}` returns
+  the data sets with each service. The consent portal refuses a pushed request
+  for a data set that is known but not registered for the requested service of
+  the provider with `SCOPE_NOT_REGISTERED` (`400 invalid_scope`), after
+  `UNKNOWN_SCOPE` and before `RETURN_URL_NOT_REGISTERED`. A data set registered
+  for another service of the same provider, or for another provider, does not
+  count, and the request is refused as a whole, not narrowed. The provider
+  backends pass the refusal on as `400`. The demo configuration registers
+  `bd:ib:2025` and `bd:ib:2024` for `aangiftegegevens` of the mortgage provider
+  and `lvg:vbo:eigendom` for `installatieregister`. Demo shortcuts: the data
+  sets are listed per year, and the register does not check that a registered
+  data set exists (the consent portal knows them, `CONSENT_KNOWN_SCOPES`); the
+  service catalogue (#382) takes both over. The data sets are checked when the
+  request is pushed, not again when the citizen decides, and not by the direct
+  developer API. A deployment with its own register configuration has to add
+  `scopes` to every service: without them the register does not start.
+
+- **An integrator's mandate names only the provider** (#701). `integrations[]`
+  in the DvTP onboarding register no longer has `rules`, and `acts_for` in the
+  OpenFTV feed is a list of `{"peer_id": "…"}`. The request policy still refuses
+  a delegated call from an integrator that is not active or not registered for
+  the represented provider with `INTEGRATOR_NOT_REGISTERED`, now whatever rule
+  grants: what the integrator may ask for follows from the provider's consents,
+  and a narrower limit belongs in the processing agreement between the two.
+  Contract autosign already read only the provider. A deployment with its own
+  register configuration has to remove `rules` from every integration: the
+  register refuses the unknown field at startup.
+
+- **The demo providers show why a start was refused** (#701). When the consent
+  portal refuses a consent request, the dienstverlener-mock and the keyper-mock
+  no longer say "Probeer het later opnieuw": the same request is refused again.
+  That sentence stays for a failure without a reason and for a `503`. Demo
+  shortcut: under the message, a closed block marked "Alleen voor de demo" shows
+  the HTTP status, `error`, `reason` and `error_description` as the provider's
+  backend passed them on, untranslated, so the cause is visible without the
+  browser's developer tools. A real provider chooses its own message for the
+  citizen and keeps the reason in its own log. The backends are unchanged: they
+  already passed these fields on.
+
+## [0.11.9] - 2026-12-14
+
+No changelog entries were recorded for this release.
+
+## [0.11.8] - 2026-12-14
+
+### Added
+
+- **Validity, refresh and a test clock in the own credential issuer** (#733).
+  Per attestation type the developer portal sets the validity (days with a
+  status reference, 24 hours or minutes without one) and refresh (on or off,
+  with a lifetime). A session with more types gets the strictest refresh: a
+  refresh token only when each type has refresh on, with the shortest lifetime.
+  A re-issuance with a refresh token now gets the validity in force at the
+  refresh, counted from then; before, it kept the `nbf` and `exp` of the first
+  issuance. A test clock moves the issuer's own timers ahead (sessions, access
+  and refresh tokens); the wallet's proofs and the validity of credentials keep
+  the real time. The portal shows the clock in a bar with a reset, and each
+  event under a moved clock says so. Demo API:
+  `/demo/settings/configurations/{id}/validity`, `.../refresh` and
+  `/demo/clock`; the portal backend passes them on under
+  `/credential-lifecycle/...`, now through a port of its own
+  (`internal/lifecycle`). Sessions, access tokens and refresh tokens also keep
+  their expiry in real time, so a reset or a restart of the clock lets none live
+  longer than it was issued for; the purge goes by the real time. In PostgreSQL
+  `expires_at` keeps the real expiry and the new `clock_expires_at` the clock's
+  (migration `012_clock_expiry`), so the previous issuer still runs, with the
+  right expiries, on the migrated database. A credential past its `exp` is no
+  longer issued: the offer is refused at the token endpoint, the credential
+  request with `credential_request_denied`. The test relying party accepts a
+  credential without a status reference when it is valid for at most 24 hours
+  (ARF VCR_01b), as `short_lived` (`AcceptShortLived` in `oid4vc-kit`); the
+  issuer's PID check does not.
+
+## [0.11.7] - 2026-12-10
 
 ### Added
 
@@ -31,6 +112,64 @@ and this project adheres to
   (`LDV_ACTIVITY_REGISTER_PATH`) read the file once at start; there is no
   service, fetch or cache.
 
+### Changed
+
+- **Logbooks take their activities from the central register** (#790). A logbook
+  keeps only the activities of its own organisation, named in
+  `REGISTER_VERANTWOORDELIJKE`, and refuses a file with unknown fields or data
+  after the document. `REGISTER_PATH` defaults to
+  `/config/verwerkingsactiviteiten.json`; the files per organisation,
+  `services/ldv-logboek/config/verwerkingsactiviteiten-*.json`, are gone.
+  `LDV_LOGBOOK_ID` is now required. Every activity URI moved under the central
+  base address, so each variable that holds one changes with it. A deployment
+  outside compose has to make these changes at the upgrade, or its logbooks
+  stop; the PR lists them under Risk and rollback.
+
+### Fixed
+
+- **MijnOverheid: "Toestemmingen" leads back to the overview again.** On a
+  consent's detail page the breadcrumb link and the sidebar item did nothing:
+  the layout cancelled every click on them. Both now navigate to
+  `/mijnoverheid/toestemmingen` within the app, and so does "← Terug naar
+  overzicht" (it reloaded the whole page). Only the consent-management pages
+  enable the sidebar link; the consent-request flow, and its error page above
+  all, still offer no way out to the overview. The other sidebar items stay
+  inert, since the demo has no pages behind them.
+
+## [0.11.6] - 2026-12-09
+
+No changelog entries were recorded for this release.
+
+## [0.11.5] - 2026-12-09
+
+### Changed
+
+- **The offer list leaves out only a source past its grace** (#606).
+  `/eudi-offers.json` used to answer 503 for every source once one source's
+  metadata passed its grace. It now leaves out the offers of that source and
+  lists the others; a stale source within grace stays listed, and a refresh that
+  extends a source's grace brings its offers back. Only when no source is within
+  grace does it answer 503.
+
+- **One failing source no longer holds back a release for the others** (#606).
+  `reconcile-sources --auto-promote` promotes the sources that are usable after
+  a run. A stale source goes in on its previous version while that version is in
+  grace, and keeps its `stale` status. A blocked source stays out, also when its
+  previous version is still in grace, so a withdrawn contract or certificate set
+  stops issuance at the next release. Without any usable source, nothing is
+  promoted and the active release stays. The run still fails and names every
+  failing source, after the promotion. An operator rollback stays until new
+  content arrives, and a candidate the adapter cannot load still stops the whole
+  promotion.
+
+## [0.11.4] - 2026-12-09
+
+No changelog entries were recorded for this release.
+
+## [0.11.3] - 2026-12-09
+
+### Added
+
 - **Market stall permit in the reference QTSP** (#797). "Standplaatsvergunning"
   is no longer coming soon: the citizen uploads the permit, the QTSP fills in
   permit number, holder and valid-until, editable, and has them verified at the
@@ -50,6 +189,46 @@ and this project adheres to
 - **Market stall permit in the attribute catalogue** (#797).
   `https://gbo.example/attributes/market_stall_permit/1` has `permit_number`,
   `holder_name` and `valid_until`, all required.
+
+## [0.11.2] - 2026-12-09
+
+### Changed
+
+- **FSC services are reachable only through their Inway** (#700). Each Inway
+  that publishes services has a network of its own with them
+  (`bd-inway-services`, `brp-inway-services`, `cr-inway-services`), and each
+  source Outway has one with the sidecars that call it (`bd-outway-clients`,
+  `brp-outway-clients`). The shared `source-gateways` network is gone. Every FSC
+  listener binds to `FSC_LISTEN_HOST`, its alias on its Inway's network, so the
+  other networks of its container no longer reach it: the consent register's
+  status listener, the consent portal's `consent-authorization` listener, both
+  listeners of the data usage index, the three sidecars and the read API of the
+  delivery logbooks. The graphql-servers publish their metadata on a listener of
+  their own (`FSC_METADATA_PORT`, 4100 and 4101) that serves only
+  `/.well-known/gbo`; their API port is no longer an FSC endpoint. The three
+  graphql-servers left `fsc-infra` and `backend`, so a service provider backend
+  no longer reaches a source API directly (REQ-81, GBO-TO R25). `sources` is
+  split into one network per source organisation (`bd-source`, `brp-source`,
+  `lvg-source`), and the graphql-servers' API and the delivery logbooks' write
+  API bind to their alias there (`API_LISTEN_HOST`), so one organisation no
+  longer reaches another's API on `sources` or on `bd-inway-services`. The
+  developer portal and `dev-portal-backend` join all three. The source APIs
+  publish no host port any more (`GBO_PORT_GRAPHQL`, `GBO_PORT_BRP_GRAPHQL` and
+  `GBO_PORT_LVG_GRAPHQL` are gone). The service endpoint URLs in the seeds name
+  these aliases. `make check-fsc-isolation` probes every listener from each
+  network its container is on, the source APIs and FSC listeners from the
+  service providers' networks, and each source organisation's view of the
+  others; a Docker error or a run without probes fails it. A worktree without
+  make sets `FSC_PROJECT_NAME` in `.env` instead of
+  `FSC_SOURCE_GATEWAY_NETWORK`. See `docs/fsc-service-isolation.md`.
+
+## [0.11.1] - 2026-12-08
+
+No changelog entries were recorded for this release.
+
+## [0.11.0] - 2026-12-08
+
+### Added
 
 - **QTSP route on the landing page.** "Zelf uitproberen" has a third card, "Laat
   een gegeven verifiëren bij de bron", full width under the other two, with a
@@ -260,16 +439,353 @@ and this project adheres to
     The FSC listener is also reachable on the compose networks `fsc-infra` and
     `backend`, so a provider backend can call it directly with another peer in
     the token. The portal login stays a bearer token in `sessionStorage`.
+
 - **The demo runs on any host name**: the Vite frontends accept
   `GBO_PUBLIC_HOST` and `GBO_EXTRA_ALLOWED_HOSTS`, the reference QTSP follows
   `GBO_PUBLIC_HOST` (`QTSP_PUBLIC_URL` overrides it), and
   `GBO_INTERNAL_BIND_ADDRESS` (default `127.0.0.1`) binds the ports without a
   login.
+
 - **The demo runs behind an https reverse proxy**: `GBO_PUBLIC_SCHEME` (default
   `http`) sets the scheme of the browser-facing URLs, including the OpenFTV
   Manager UI's API and OIDC authority, which now follow `GBO_PUBLIC_HOST` too.
   `GBO_PUBLIC_BIND_ADDRESS` (default every interface) binds the other published
   ports, so a proxy can serve them on the same port numbers.
+
+- **Revocation block in the developer portal** (#696): in the EUDI tab the
+  offers the portal makes carry a reference, the test PID's and a new offer of a
+  source attestation for a chosen BSN next to the fixed EU-wallet links. The
+  block lists these offers and revokes all credentials the issuer issued for
+  one, revokes a single status list entry, and shows the public status lists of
+  the offers, decoded but not verified. The offers are kept in memory. Off by
+  default: `CREDENTIAL_ISSUER_INTERNAL_URL` in `.env` turns on the block and its
+  endpoints, since anyone who reaches the portal backend could otherwise revoke
+  any credential of the issuer. An offer of a source attestation is only made
+  for a test person's BSN. The test PID offer carries a reference even then, so
+  the issuer keeps it valid for its configured days.
+
+### Changed
+
+- **Consent proofs are valid for five minutes by default** (#647).
+  `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in
+  compose (`0` keeps a proof valid until its consent ends). The providers
+  refresh the proof while the consent runs. A leaked proof stops counting within
+  five minutes, and so does a proof signed with a replaced signing key of the
+  register. That bound is about the register's key: the encrypted values in a
+  proof are made for one BSNk key version of each source, and a source keeps an
+  old key version as long as proofs with it are in use. Because each refresh has
+  BSNk make the values again, a refreshed proof carries the key version of that
+  moment, which shortens that time. The direct developer API
+  (`POST /portal/consents`) gives a five-minute proof without a refresh token.
+  The developer portal no longer fills in an expired proof (it reads `exp` from
+  the token) and shows "Bewijs verlopen: geef opnieuw toestemming" instead.
+
+- **Consent requires the citizen to confirm having read the information**
+  (#598). The consent screen of the toestemmingsportaal has a checkbox "Ik heb
+  gelezen wie mijn gegevens opvraagt, met welk doel, welke gegevens dat zijn en
+  tot wanneer de toestemming geldt."; "Geef toestemming" stays disabled until it
+  is ticked, and is disabled again when it is unticked. A grant carries
+  `"information_confirmed": true`. The consent portal backend refuses a grant
+  without it, on `POST /portal/requests/{request_uri}/decision` and on the
+  direct `POST /portal/consents`, with `400` and reason `CONFIRMATION_MISSING`,
+  before anything else: no consent record, no BSNk call and no logbook record,
+  and the request reference stays usable. A refusal needs no confirmation. The
+  developer portal sends the confirmation on the citizen's behalf (demo
+  shortcut).
+
+- **The policies read the FSC peer IDs of the parties from
+  `fsc-infra/peers.txt`**: `scripts/gen-fsc-peers.sh` (`make fsc-peers`)
+  generates `policies/gbo/fsc_peers.rego` from it, and `authz`, ASI0001 and the
+  EUDI issuer list use that instead of their own copies.
+  `scripts/check-fsc-peers.sh` (`make fsc-peers-check`, part of
+  `make policy-check` and the rego job in CI) fails when that file is stale or
+  when the DVTP onboarding register's `demo.json` names a peer that `peers.txt`
+  does not hold. Decisions are unchanged.
+
+- **Consent proof may expire before its consent** (#647): the source PDP
+  (`policies/gbo/consent.rego`) no longer requires a consent proof's `exp` to
+  equal its `valid_until`; it accepts `exp <= valid_until` and refuses a proof
+  that outlives its consent with `CONSENT_CONTEXT_INVALID`. This prepares for
+  short-lived proofs that keep the end of the consent in `valid_until`. Proof
+  lifetimes are unchanged.
+
+- **The safety audit runs in CI** (`safety` job, `make check-safety`) and scans
+  every tracked file. It now flags OINs with a real register prefix; test data
+  uses demo OINs (`99999999…`) instead.
+
+- **The demo starts in order through compose instead of retries and waiting
+  scripts**: each FSC migration runs once and its peer services wait for it to
+  complete, instead of restarting on failure while the services start anyway.
+  The migrations allow 10 s to connect, name lookup included, because Docker's
+  DNS can be that slow while the whole stack starts at once. A `postgres-init`
+  one-shot in `fsc-infra` creates the FSC databases on every `up` and holds
+  their only list, which replaces the initdb script and `make fsc-databases`.
+  `make demo-manager` now seeds the OpenFTV Manager before the rest of the stack
+  starts, so the PDP pulls the policy bundle at boot without a restart.
+
+- **The PDP reads the DvTP onboarding register live**: contract auto-signing and
+  the integrator mandate check ask the register with `http.send` on every
+  decision that needs it (`policies/gbo/register.rego`), as the consent status
+  already was, instead of OpenFTV pulling it every five seconds. A freshly
+  started PDP therefore decides on the register from its first request, so its
+  healthcheck is the plain `/healthz` and `scripts/wait-openftv-admission.sh`,
+  which waited for the first pull, is gone; so is the pull configuration
+  (`services/openftv-pdp/pip-pull/` and its Helm ConfigMap example; the Helm
+  values now set `GBO_REGISTER_URL`). A change in the register counts from the
+  next decision. When the register does not answer, auto-signing refuses with
+  `ADMISSION_REGISTER_UNAVAILABLE` and a delegated call with
+  `INTEGRATOR_REGISTER_UNAVAILABLE`, where before the PDP went on deciding on
+  the last copy it had pulled. The OpenFSC Manager does not ask again after a
+  refusal, so a contract submitted while the register is down stays pending
+  until it is submitted again.
+
+- **One table holds the FSC parties' certificate data**: `fsc-infra/peers.txt`
+  lists per party its directory, OIN, subject, host names and internal-CA names.
+  One script, `fsc-infra/pki/bootstrap-peer.sh NAME...`, generates the
+  certificates from it and replaces the ten `bootstrap-<party>.sh` scripts and
+  their `*-internal-ca.json` and `*-internal-cert.json` files;
+  `regenerate-internal-certs.sh` and `make fsc-clean` read the same table, so
+  the certificates of a new party take one row. One target, `make fsc-certs`,
+  generates the certificates of every party in the table and replaces the
+  per-party `fsc-<party>-certs` targets. The generated files, subjects and
+  ownership are unchanged.
+
+- **One template per FSC component in `fsc-infra/docker-compose.yml`**: the
+  Controller, Manager, Inway, Outway, txlog API and their migrations each have
+  one template, and every peer's services add only their own names,
+  certificates, databases and ports. The OpenFSC images and their version are
+  named in one place. The file shrinks from about 1,860 to 1,130 lines; the
+  resolved compose configuration is unchanged.
+
+- **Credentials without a revocation reference are valid for 24 hours** (#697):
+  the own credential issuer cannot revoke what it issued through login,
+  disclosure-based issuance or an offer without `reference`, so those
+  credentials are short-lived (ARF VCR_01b). The test PID through the
+  test-person login gets a random reference per issuance and keeps its validity.
+
+- **A party's pseudonym is the same across its key sets** (#597): the BSNk mock
+  derives a pseudonym from the citizen and the party's OIN only, as BSNk-PP
+  does. A VP is still bound to its key set version: after new keys the VPs have
+  to be made again, but they decrypt to the same pseudonym. The source sidecar
+  now takes `decodedPseudonym.pseudonymValue` as the source's pseudonym instead
+  of the whole decoded structure, which names the key set version too, so a
+  source keeps its pseudonym of a citizen across new keys.
+
+- **Both demo providers ask consent through a pushed request** (#427, #648): the
+  dienstverlener-mock (Hypotheek-BV) and the keyper-mock (Installatie Register)
+  no longer build a portal URL with the whole request. Their start buttons call
+  their backend's `POST /api/consent/start` and follow the portal address it
+  answers with; their return pages read the code (or error) and the state once,
+  take them out of the address bar and hand them to
+  `POST /api/consent/complete`. Neither mock keeps a consent token or code in
+  the browser; the keyper-mock's demo state in `sessionStorage` holds only the
+  consent's id. The name and purpose on the consent screen come from each
+  provider's registration.
+  - `POST /api/dvtp/query` of `dienstverlener-backend` and `ir-backend` uses the
+    session's consent token when the body has no `consent_token`; a token in the
+    body still works.
+  - The DvTP onboarding register's built-in demo configuration needs
+    `DIENSTVERLENER_PUBLIC_URL` and `KEYPER_PUBLIC_URL` for the providers'
+    return locations; Compose passes both, a deployment that uses that
+    configuration must set them.
+  - With their admission to the consent register's peer, the two demo providers
+    (`…0300`, `…1000`) can also connect to the FSC service `consent-status`: the
+    consent register's Manager signs per peer, not per service. Consent ids are
+    random, so a provider finds only a consent whose id it already has, and a
+    lookup that finds one is logged with the provider as the processor.
+  - No other site may frame the toestemmingsportaal: the Vite dev server and the
+    nginx image send `Content-Security-Policy: frame-ancestors 'none'` and
+    `X-Frame-Options: DENY`, because the consent screen grants with one click.
+
+- **The test PID carries PID metadata and, for EUDI wallets, `iss`** (#682): the
+  own credential issuer adds `issuing_authority` (`GBO Demo`) and
+  `issuing_country` (`NL`), the mandatory PID metadata of CIR 2024/2977 as
+  amended, and the optional `date_of_expiry`. The NL Wallet's preview carries
+  them too. For EUDI wallets the test PID also carries `iss`, its credential
+  issuer identifier, which its issuer certificate now names as a SAN URI; the NL
+  Wallet gets no `iss`. **Upgrade:** `make provision-test-pid` now requires
+  `ISSUER_PUBLIC_URL`. Run it again for an environment provisioned before, with
+  that environment's issuer URL, then rematerialize the issuer configuration
+  (`make credential-issuer-up`, or the deployment's materializer) and deploy the
+  new `eudi-credential-issuer` image. The test PID root and the trust lists stay
+  the same.
+
+- **The idle demo uses less CPU**: container healthchecks probe every 2 s while
+  a container starts and every 30 s once it is healthy, instead of every 5 s
+  throughout (`HEALTHCHECK_INTERVAL`). The Go services no longer trace
+  `/health`, so healthchecks stop filling Jaeger with spans. The demo now needs
+  Docker Engine 25 or newer. The Postgres healthchecks probe over TCP, so they
+  no longer report ready while the init scripts run.
+
+- **`scripts/gen-rules-json.sh` uses the pinned OPA image** (by digest), the
+  same one as `make policy-test` and CI.
+
+- **`make` prints the demo URLs on `GBO_PUBLIC_HOST`** (default `localhost`),
+  instead of localhost and the first `hostname -I` address, which does not exist
+  on macOS.
+
+### Removed
+
+- **`certs/generate.sh` and the `make certs` target.** The script made a
+  self-signed CA with a server and a client certificate in `certs/`, and `up`,
+  `demo-minimal`, `demo-manager`, `demo-dvtp`, `onboard-demo-sources` and
+  `pdp-up` ran it first, but no container, chart or script ever read those
+  files. The FSC certificates come from `fsc-infra/pki/` (`make fsc-certs`) and
+  the PDP's TLS pair from `make fsc-pdp-cert`. A local `certs/` directory left
+  by an older checkout can be deleted.
+
+- **Unused code paths are gone.** The `eudi-adapter` no longer writes
+  `source-release.json` next to a materialized configuration; nothing read it.
+  Materializing still prints the release id, and the adapter still logs the
+  release id and materialization digest when it activates a release. The
+  developer portal drops the oldest decision-log shape (one
+  `reason_admin.evaluated` cascade, which no policy emits any more; such a
+  record now shows its raw log only), the unused `fetchTracesByTag`, and span
+  mappings for service names no container reports (`pdp-service`, `opa`,
+  `edi-outway`, `edi-manager`, `bd-inway`). The policy-snippet lookup no longer
+  searches for `deny_reason(`, which only a test file contains, and
+  `fsc-infra/scripts/lib.sh` drops the uncalled `wait_for_url`.
+
+- **The URL-based consent flow** (#427, #648): the toestemmingsportaal no longer
+  accepts a consent request in the URL. The request context on `/auth`, the
+  routes `/consent` and `/bevestiging`, the redirect context in
+  `sessionStorage`, the allow-list of return origins (`ALLOWED_RETURN_ORIGINS`,
+  `VITE_ALLOWED_RETURN_ORIGINS`) and the portal's runtime configuration
+  (`runtime-config.js`) are gone; the consent token no longer comes back in a
+  URL fragment. A provider starts a consent flow with a pushed request and
+  `/toestemming/start`. "Annuleren" at the login always goes to the consents
+  overview. The dienstverlener-mock no longer has a runtime configuration
+  (`CONSENT_PORTAL_URL`, `CONSUMER_PEER_ID`), and the keyper-mock no longer
+  reads `CONSUMER_PEER_ID`.
+
+### Fixed
+
+- **An expired or revoked consent can no longer be revoked** (#600). The detail
+  page only offered "Toestemming intrekken" for an active consent, but a revoke
+  request sent directly set an expired consent to `REVOKED` and the register
+  logged another withdrawal each time. The consent portal backend now refuses a
+  revoke unless the consent is active, after the ownership check, with `409` and
+  reason `CONSENT_NOT_REVOCABLE`. The consent register applies the same rule in
+  `DELETE /consents/{id}` (in the same transaction as the update for Postgres):
+  it answers `409` with that reason, leaves the status as it is and writes no
+  `toestemming-intrekken` record. The detail page shows "Deze toestemming is al
+  ingetrokken of verlopen en kan niet meer worden ingetrokken." instead of
+  "Intrekken mislukt" and reloads the consent.
+
+- **A consent without a data set or purpose is refused** (#601). The consent
+  screen only lets a citizen grant a consent with a data set, but
+  `POST /portal/consents` sent directly recorded one without any data set or
+  with an unknown one, and filled a missing `use_case` in with `hypotheek`. The
+  consent portal backend now refuses such a consent before it calls BSNk or logs
+  anything, with `400` and reason `CONSENT_SCOPE_MISSING`: every data set must
+  be one it knows (`CONSENT_KNOWN_SCOPES`) and the purpose may not be empty.
+  There is no default purpose any more. The consent screen is unchanged.
+
+- **`make demo-minimal`, `make demo-manager` and `make up` start without a
+  running FSC stack.** The base stack joins two networks of the fsc-infra
+  project as external networks, its default network and (since the sidecars sit
+  behind the Inways) `source-gateways`, and Compose refuses to start while
+  either is missing, as right after `make demo-down`. These targets now create
+  the missing ones, labelled as the fsc-infra project's, so a later FSC start
+  uses them and `make demo-down` removes them.
+
+- **The OpenFTV Manager seed works with a public host.** The Manager accepts
+  only tokens issued under the browser-facing authority (`GBO_PUBLIC_SCHEME`,
+  `GBO_PUBLIC_HOST`), but Keycloak put the URL each client used into the token's
+  issuer, and the seed script fetched its token from `http://localhost:9284`, so
+  every policy write got 403 (`token has invalid issuer`). Keycloak now has that
+  authority as its fixed frontend URL, so every token carries the issuer the
+  Manager accepts, and the seed script asks the local Keycloak on its published
+  port (`GBO_PORT_KEYCLOAK`). Keycloak no longer derives its URLs from the
+  request or from `X-Forwarded-*` headers.
+
+- **The reference QTSP's end-to-end tests clean up after themselves.** They left
+  the service processes they started running and a `qtsp-e2e-*` directory of
+  about 30 MB (built binaries and generated keys) in the temp directory after
+  every run. The tests now stop the processes and remove the directory when they
+  finish, and also when starting the stack fails.
+
+- **The policy accepts the subject placeholder only as a query variable**
+  (#603). The PDP allowed `ingeschrevenPersoon(bsn: "consent:identity")` with
+  the placeholder written in the query text, but the source's sidecar replaces
+  the placeholder only in the request's variables, so the source then looked up
+  nobody. `DVT0001` and `LVG0001` now refuse a placeholder that is not in a
+  variable the sidecar fills in (`bsn`, its `PSEUDONYM_VARS`), supplied by the
+  request, with `CONSTRAINT_MISMATCH`: also one in another variable (`bsn: $x`)
+  or declared as the variable's default. They do so through
+  `names_consent_citizen` in the DvTP helper and the new
+  `lib.from_subject_variable` and `lib.subject_variables`.
+
+- **README and TROUBLESHOOTING cover the EUDI setup beyond localhost**: the
+  requirements name Go 1.26 for the host-side provisioning; the CA section says
+  the four CA files are managed material; a port table lists every public URL of
+  the EUDI, own-issuer and ASI routes (and that 9431 stays private); the
+  reverse-proxy section notes that containers call `EUDI_BRI_URL` and
+  `EUDI_TRUST_PUBLIC_URL` themselves; a new section gives the order of the own
+  credential issuer's provisioning steps; and TROUBLESHOOTING explains the
+  `make publish-trust-lists` root error. The placeholder `EUDI_PUBLIC_URL` in
+  `make source-metadata-up` now uses the issuance server's port 18001 instead of
+  8001, with a comment that the services it starts do not read it.
+
+- **The keyper-mock image no longer serves a literal `${VAR}` in
+  `runtime-config.js`.** nginx's envsubst only fills variables that are set, so
+  a container started without `CONSENT_PORTAL_URL` kept the placeholder, which
+  the app took as a value. The Dockerfile now declares the variable empty, as
+  the landing page already did, and the app treats a value that is still a whole
+  `${VAR}` placeholder as unset. The keyper-mock still needs
+  `CONSENT_PORTAL_URL` outside the local demo, for its link to the portal. The
+  dienstverlener-mock and the toestemmingsportaal-frontend no longer have a
+  runtime configuration (see Removed).
+
+- **`make fsc-clean` works without sudo**: the certificates the containers write
+  as root or uid 1001 could not be deleted by the host user under rootful
+  Docker, nor under rootless Docker (where uid 1001 maps to a subuid), so the
+  target stopped with "Permission denied". It now always deletes them from a
+  local `gbo-demo/pki-tools` container, before `compose down` removes that
+  image. If certificates are left but the image is gone, it stops with a hint to
+  rebuild the image with `make fsc-up`.
+
+- **Seed and delivery steps stop on errors instead of guessing.** The FSC seed
+  scripts treated an HTTP error from a Manager or Controller as "nothing
+  registered yet" and went on to create the service or contract again; they now
+  stop with the error. The loops that wait for a contract to be signed still
+  retry a failed poll until their timeout. `make demo-manager` stops when the
+  OpenFTV Manager does not become healthy instead of seeding anyway.
+  `make manager-seed` no longer writes a retired policy back without its source
+  when it cannot read the policy. The LDV outbox treats only a missing cursor
+  file as "nothing delivered yet"; an unreadable or empty cursor now stops
+  delivery instead of replaying the whole spool, and is logged as an error that
+  says removing the cursor file replays the outbox (the logbook drops the
+  duplicates).
+
+- **The LDV logbook sorts and filters by time, not by text.** Times were stored
+  as RFC 3339 with trimmed fraction digits, so `…05.5Z` sorted before `…05Z` and
+  the `startTime`/`endTime` read filters wrongly included or dropped records in
+  the boundary second. Times are now stored with always nine fraction digits;
+  older rows still read, but keep the old order. A demo with existing logbooks
+  needs a reset of the `logboek-*-data` volumes (`make clean`) to get the new
+  order for those rows.
+
+- **Regenerating the internal FSC certificates covers every peer.**
+  `fsc-infra/pki/regenerate-internal-certs.sh` skipped hypotheekverlener-mock
+  and left the new key files owned by root, so the OpenFSC containers (uid 1001)
+  could not read them. It now regenerates all ten peers, hands the files to uid
+  1001 as the bootstrap scripts do, and stops before it changes anything when a
+  `*-internal-cert.json` in `fsc-infra/pki` has no entry in its peer list.
+
+- **A restarted consent register kept its key ID.** Without a stable key it
+  generates a new signing key at every start, but the key ID stayed
+  `gbo-consent-demo-1`, so the PDP could verify new consent tokens with the old
+  key it had cached and refuse them. Without `CONSENT_SIGNING_KEY_ID` the key ID
+  is now the key's RFC 7638 JWK thumbprint; an explicit value is kept. The new
+  `CONSENT_STORE` (`memory` or `postgres`) names the store; unset, it is
+  `postgres` when `DATABASE_URL` is set and `memory` otherwise, as before.
+  Compose sets `CONSENT_STORE=memory`.
+
+## [0.10.0] - 2026-11-11
+
+### Added
+
 - **Own credential issuer, first phase** (#614):
   `services/eudi-credential-issuer` issues SD-JWT VCs with the Pre-Authorized
   Code Flow of OpenID4VCI 1.0 and HAIP 1.0, for two wallet profiles: the NL
@@ -282,11 +798,13 @@ and this project adheres to
   with the contract `eudi-adapter` already serves. The protocol building blocks
   live in the new library `services/oid4vc-kit`. The issuer is not deployed;
   `eudi-issuance-server` stays in place.
+
 - **Images for the new EUDI services** (#614, #639, #642): the image manifest
   publishes `eudi-credential-issuer`, `eudi-wallet-verifier` and
   `test-pid-source` to `ghcr.io/ictu/gbo-demo`, so an environment can deploy
   them. The materialization and runtime projection run on the existing
   `eudi-adapter` image.
+
 - **Wallet registration material for the own credential issuer** (#614):
   `make create-development-registrar-root` and
   `make provision-wallet-registration` issue per source an access certificate
@@ -297,17 +815,20 @@ and this project adheres to
   carries its status in two forms at once: the normative form of ETSI TS 119 475
   (`idx` as a numeric string), which NL Wallet v0.6 requires, and `status_list`
   with a numeric index (Annex C), which the EUDI reference wallet reads.
+
 - **Own credential issuer in Docker Compose** (#614): opt-in profile
   `credential-issuer` runs the issuer beside `eudi-issuance-server`, with its
   own database in `postgres-eudi`, a materialization job and a static
   `trust-host` for the reader-root CRL and the WRPRC status list. The internal
   API is published on 127.0.0.1 only; tunnel routes for both public hosts are
   documented.
+
 - **Configuration of the own credential issuer from the Source Release** (#614):
   `eudi-adapter materialize-credential-issuer` writes the issuer's
   configuration: per source an Attestation Provider with its certificates and
   wallet registration, per activated type a credential configuration, and the
   wallet profiles whose trusted wallet providers are mounted.
+
 - **Encrypted credential requests and responses in the own credential issuer**
   (#614): the `eudi` profile publishes `credential_request_encryption` and
   `credential_response_encryption` (ECDH-ES on P-256, A128GCM or A256GCM, not
@@ -315,6 +836,7 @@ and this project adheres to
   asks for an encrypted response must encrypt its request.
   `make provision-wallet-registration` creates each source's request key once;
   run it again for sources provisioned before.
+
 - **One issuer identifier for both wallets** (#614): the own credential issuer
   gets a combined profile (`wallet`). Its metadata offers the `jwt` proof type
   without key attestation, which the NL Wallet sends, and the `attestation`
@@ -325,10 +847,12 @@ and this project adheres to
   provider of the issuer (`QEAA_Provider`), whose callback the issuer reaches
   over its own TLS certificate. The QTSP compares nationalities on their code,
   so a mock login matches a PID.
+
 - **Issuer name in the wallets** (#614): the own credential issuer's metadata
   names each provider in `display` by the organization name of its access
   certificate, so the EUDI wallets show it instead of "Unknown". The issuer
   refuses to start with an access certificate without one.
+
 - **One QR code for the QTSP statement** (#614): after an accepted result the
   reference QTSP asks the own credential issuer for a pre-authorized offer
   (`QTSP_ISSUER_OFFERS_URL` in `.env`, off by default; profile `wallet`) and
@@ -337,12 +861,14 @@ and this project adheres to
   callback by the reference the offer names, which uses the result. The NL
   Wallet's static link stays available under "NL Wallet (huidige app)" until the
   NL Wallet reads the combined profile.
+
 - **Wallet choice in the developer portal** (#614): the wallet QR panel offers
   "NL Wallet" (as before, through `eudi-issuance-server`) or "EU-wallet" when
   the own credential issuer has a link for the offer. The links come from its
   new public `GET /disclosure-offers`; the EU route works only with the GBO test
   build of the EUDI reference wallet, which trusts the GBO development
   certificates. Without the issuer the choice is hidden.
+
 - **Disclosure-based issuance in the own credential issuer** (#614): a wallet
   discloses the BSN from its PID (OpenID4VP 1.0) and gets a pre-authorized offer
   through `redirect_uri`, with a fixed link per offer and wallet. The issuer
@@ -352,6 +878,7 @@ and this project adheres to
   it again for sources provisioned before, and `make provision-test-pid` too.
   The materializer writes a disclosure offer per source offer and the trusted
   PID issuers: the NL pre-production CA and the test PID.
+
 - **The own issuer explains a source without data to EUDI wallets** (#614):
   after a disclosure on the `eudi` profile for which the source has no data, the
   issuer answers with a `redirect_uri` to its page `…/vp/<offer>/no-data` ("Geen
@@ -359,12 +886,14 @@ and this project adheres to
   EUDI reference wallets showed the refusal as a generic error ("Houston we have
   a problem!" with "Try again" on iOS). The NL Wallet keeps
   `no_issuable_attestations`.
+
 - **Test PID for the own credential issuer** (#614): `make provision-test-pid`
   adds a test PID provider (`urn:eudi:pid:nl:1`) under a development root of its
   own, registered with the `PID_Provider` entitlement, and the new
   `test-pid-source` stub serves its data from the BRP mock persons. Wallets
   without a real PID, such as the EUDI reference wallet, get one through a
   pre-authorized offer. A test fixture, not a PID Provider.
+
 - **Test PID block in the developer portal**: in the EUDI tab a tester picks a
   BRP mock person and scans a QR code (or opens the same-device link) with the
   EUDI reference wallet to get the test PID, without shell access to the
@@ -374,33 +903,26 @@ and this project adheres to
   endpoints, since anyone who reaches the portal could otherwise get a test PID.
   EU wallets only: the NL Wallet takes its PID from its own pre-production
   issuer.
-- **Revocation block in the developer portal** (#696): in the EUDI tab the
-  offers the portal makes carry a reference, the test PID's and a new offer of a
-  source attestation for a chosen BSN next to the fixed EU-wallet links. The
-  block lists these offers and revokes all credentials the issuer issued for
-  one, revokes a single status list entry, and shows the public status lists of
-  the offers, decoded but not verified. The offers are kept in memory. Off by
-  default: `CREDENTIAL_ISSUER_INTERNAL_URL` in `.env` turns on the block and its
-  endpoints, since anyone who reaches the portal backend could otherwise revoke
-  any credential of the issuer. An offer of a source attestation is only made
-  for a test person's BSN. The test PID offer carries a reference even then, so
-  the issuer keeps it valid for its configured days.
+
 - **`eudi-adapter` serves pre-authorized offers** (#614): besides a wallet's PID
   disclosure it accepts `{"subject": {"bsn": ...}}` from a credential issuer
   whose offer caller named the subject. It logs that as a separate
   Dataverwerking, `gbo-bsn-ontvangst-aanvrager`, added to the register of
   `logboek-eudi-adapter`, before it asks the source.
+
 - **Refresh tokens at the own credential issuer** (#614): on the `eudi` profile
   each token response carries a refresh token, valid 30 days, not rotated (FAPI
   2.0), bound to the wallet and its DPoP key. A refresh re-issues the claims of
   the first issuance; the source is not asked again and no BSN is kept, but the
   claims are kept until the refresh token expires. A revoked offer reference
   stops it.
+
 - **Consent that names the credential** (#614): the own credential issuer names
   the credential configurations in `authorization_details` when it sends the
   citizen to GBO's authorization server, and the server's request page shows the
   credential and its claims, read from the issuer's metadata (OpenID4VCI 1.0
   sections 12.2.4 and 15.1).
+
 - **Deferred issuance at the own credential issuer** (#614): when the source is
   unavailable just after a citizen logged in, the wallet gets its code anyway,
   the credential request answers `202` with a `transaction_id`, and
@@ -408,27 +930,32 @@ and this project adheres to
   request (OpenID4VCI 1.0 section 9). The BSN from the login is kept sealed,
   apart from the session, for at most 24 hours. Replaces the "Bron niet
   beschikbaar" page after the login. Migration `011_pending_source.sql`.
+
 - **Transaction codes at the own credential issuer** (#614): on the `eudi`
   profile a pre-authorized offer may ask for a six-digit transaction code
   (`tx_code: true` in `POST /offers`). The issuer returns the code apart
   (`tx_code_value`) for the caller to deliver through another channel, keeps
   only a hash bound to the offer, and uses the offer up after three wrong codes.
   The NL Wallet profiles still refuse it.
+
 - **Notifications at the own credential issuer** (#614): on the `eudi` profile
   each credential response carries a `notification_id`, and
   `POST /{provider}/eudi/notification` takes the wallet's `credential_accepted`,
   `credential_failure` or `credential_deleted` (OpenID4VCI 1.0 section 11). The
   issuer logs the event; it revokes nothing.
+
 - **One credential configuration per source offer** (#614): the own credential
   issuer's configuration now has a credential configuration per offer of an
   activated type, `<source>-<offer>` with that scope and the offer's label as
   name ("Inkomensverklaring 2025"), instead of one per type. A wallet that
   starts at the issuer can so ask for one year; before, a type with two offers
   gave `invalid_scope`. The type's vct, claims and status list are shared.
+
 - **The developer portal shows the login QR** (#614): on the EU-wallet tab of an
   offer the own credential issuer serves, a second QR, "Met inloggen in plaats
   van PID delen", starts the authorization code flow; the citizen logs in at
   GBO's authorization server instead of sharing the PID.
+
 - **Authorization code flow at the own credential issuer** (#614): on the `eudi`
   profile a citizen identifies by logging in at GBO's authorization server
   instead of disclosing the PID. The wallet pushes its authorization request
@@ -443,6 +970,7 @@ and this project adheres to
   `authorization_details`; that works for a configuration with one source offer
   and is `invalid_scope` otherwise. Configured with `ISSUER_LOGIN_SERVER`;
   without it nothing changes.
+
 - **The ASI authorization server serves credential issuers** (#614): a client
   registered with the `PUB_EAA_Provider` entitlement and scope `issuance`
   obtains tokens for the issuance resource of its own organisation
@@ -452,6 +980,7 @@ and this project adheres to
   unchanged: a token for a data service of the ASIP still goes only to a
   `QEAA_Provider`, and the two roles never share a client. This use is outside
   ETSI TS 119 478.
+
 - **`eudi-adapter` knows a BSN from a login** (#614): a credential issuer whose
   citizen logged in at GBO's authorization server sends
   `{"subject": {"bsn": ...}, "origin": "login"}`. The adapter logs that as the
@@ -459,11 +988,45 @@ and this project adheres to
   `logboek-eudi-adapter`; without `origin` the request stays a pre-authorized
   offer, and an unknown origin is refused before anything is logged or the
   source is asked.
+
+### Changed
+
+- **The developer portal's EUDI chain names both routes** (#614): the first
+  links read "Wallet" (NL Wallet / EUDI-wallet) and "Uitgever"
+  (`eudi-issuance-server` / `eudi-credential-issuer`), as a watched trace does
+  not say which route ran. The hint at the EU-wallet QR says the wallet opens
+  "Geen gegevens gevonden" when the source does not know the BSN.
+
+- **The bronpoort answers an unknown source or type with 503** (#614):
+  `eudi-adapter` answered `404` both when the source had no data for the person
+  and when it did not know the source or type in the path. An issuer reads 404
+  as "no data", so a configuration out of step with the active Source Release
+  told the citizen there was nothing. An unknown source or type is now `503`; no
+  data stays `404`.
+
+- **The README's quick start starts the DvTP demo, and the walkthrough matches
+  the demo**: the quick start lists the five passwords every mode needs,
+  `FTV_POSTGRES_PASSWORD` and `FTV_ADL_READER_PASSWORD` included, and starts
+  with `make demo`, which needs no public URLs, trust anchors or wallet; the
+  EUDI preparation moved to its own section before `make demo-full`. The DvTP
+  walkthrough starts at the consumer mock, explains the DigiD mock sign-in, and
+  repeats the query after revocation with **↻ Verversen**. TROUBLESHOOTING
+  explains the FSC password failure in a second checkout on the same machine.
+
+## [0.9.1] - 2026-11-03
+
+### Added
+
 - **The landing page offers the Installatie Register scenario**: the DvTP card
   under "Zelf uitproberen" lets the visitor choose between HypotheekBV and the
   Installatie Register, with its own steps, test BSNs and start button. The
   start URL comes from `INSTALLATIE_REGISTER_URL` at runtime, or from
   `KEYPER_PUBLIC_URL` in compose, and falls back to `http://localhost:9004`.
+
+## [0.9.0] - 2026-11-02
+
+### Added
+
 - **`asi-mapping` builds attributes from a source's answer** (#592, step 4a):
   from the requested attributes and fragments it derives one query with only the
   fields they need, builds each value with `pointer`, `join`, `const` and
@@ -473,12 +1036,14 @@ and this project adheres to
   member; a fragment on a `const` member is no value, since a `const` is not
   source data. An answer of the wrong shape is an error. Nothing in the chain
   uses it yet.
+
 - **The BRP mock publishes the `asi` capability** (#592, step 2): its source
   metadata, now version 2.6.0 at schema 1.1, maps its own fields onto the five
   demo attributes the ASIP verifies. Its API, its policy rule and its EUDI
   products do not change. Tests hold the mapping against the mock's GraphQL
   schema and against the fields policy rule ASI0001 grants the ASIP. The ASIP
   still uses its BRP adapter until step 4.
+
 - **Onboarding accepts source metadata 1.1 with `asi`** (#592, step 3a): the
   reconciler validates the `asi` capability against GBO's attribute catalogue
   and stores it in the source's release snapshot, at snapshot version 4.0 so an
@@ -488,6 +1053,7 @@ and this project adheres to
   cannot read blocks only the sources that offer `asi`. The `asi` query follows
   the transport rules of the attestations and uses the same FSC data service.
   The EUDI products of a source are the same at 1.0 and 1.1.
+
 - **Source metadata 1.1: the `asi` capability** (#592, step 1): a source can
   describe the attributes it offers for verification and map its own fields onto
   each attribute's value with `pointer`, `join`, `const` and `each`. GBO keeps
@@ -496,17 +1062,20 @@ and this project adheres to
   it. The new module `services/asi-mapping` checks the GraphQL document and the
   mapping against that catalogue. The reconciler does not activate `asi` yet and
   still rejects 1.1 documents; 1.0 documents are unchanged.
+
 - **Complete OpenFTV PDP Helm example** (#492): mount a ConfigMap for the DvTP
   admission-register pull and a TLS Secret for the Inway connection, set the
   consent-register addresses and token identifiers, and document which values
   must be supplied by each deployment. The PDP source-build comment now names
   the remaining GraphQL mapper patch instead of the completed #331.
+
 - **Documentation of the ASI route** (#336, slice 8): `docs/asi-route.md` states
   for each part of the route whether it is real, stubbed, a GBO interpretation
   or a demo shortcut. `conformance/security-considerations.md` weighs the
   security considerations of ETSI TS 119 478 clause 6.1.3.4 item by item against
   RFC 9700 and the FAPI 2.0 Security Profile; REQ-AZSP-6.1.3.4-01 is now passed.
   Outdated statements in the ASI service READMEs are corrected.
+
 - **Same-device NL Wallet login at the ASI authorization server** (#548): the
   wallet page always shows an “Open NL Wallet” universal link and the
   cross-device QR code, with CSS putting the button first on a narrow screen and
@@ -516,6 +1085,7 @@ and this project adheres to
   A local HTTP issuer keeps the button visible but disabled and the QR flow
   working. The real-phone run follows when the ASI route is available over HTTPS
   in the simulation environment.
+
 - **Per-attribute binding is optional on the ASI route** (#571): an
   authorization request without RFC 9396 `authorization_details` is accepted and
   produces a token bound to the data service and ETSI operation scope only; the
@@ -525,6 +1095,7 @@ and this project adheres to
   `AZSP_REQUIRE_AUTHORIZATION_DETAILS=true` on the authorization server
   (`ASI_REQUIRE_AUTHORIZATION_DETAILS=true` in Compose) to require the
   per-attribute detail.
+
 - **The reference QTSP issues a test statement to the NL Wallet** (#549): after
   an accepted ASI verification or retrieval, the result page offers a QR code
   for the central issuance server. The QTSP keeps the result for ten minutes and
@@ -536,6 +1107,7 @@ and this project adheres to
   nothing, while a newer request for the same citizen replaces the previous
   pending request. Missing optional QTSP material no longer blocks the ASI or
   ordinary source-issuance routes.
+
 - **The citizen logs in at the reference QTSP** (#560): before a request starts,
   with the NL Wallet (the PID's name, date of birth and nationalities, not the
   BSN, through usecase `qtsp-login` of the wallet verifier, which the QTSP
@@ -544,6 +1116,7 @@ and this project adheres to
   citizen. The request API accepts `login_hint` test data, which the developer
   portal sends from the scenario, so a demo runs without a phone. The CLI does
   not log in.
+
 - **The ASI authorization server's pages in NL Design System's Voorbeeld theme**
   (#547): the request, wallet and error pages use the neutral theme and Utrecht
   components, served from the server itself without script or inline style. The
@@ -555,12 +1128,14 @@ and this project adheres to
   selected attributes; RFC 9396 `authorization_details` binds them to the
   authorization code and access token, and the ASIP refuses attributes outside
   that approved set.
+
 - **ASI wallet verifier** (`asi-wallet-verifier`, port 9428, compose profile
   `asi`): nl-wallet's `verification_server`, built from the vendor checkout like
   the issuance server (`make asi-wallet-verifier-image`).
   `make provision-asi-wallet-verifier` issues the reader certificate of usecase
   `asi-login` from the development reader CA and writes its configuration;
   `make demo-asi` starts it when the nl-wallet sources are present (#546).
+
 - **Logging in with the NL Wallet at the ASI authorization server.** "Inloggen
   met NL Wallet" opens an OpenID4VP disclosure session at the wallet verifier
   and shows its QR code; once the wallet disclosed the PID the token carries the
@@ -568,11 +1143,13 @@ and this project adheres to
   `nl-wallet`. The session is kept with the transaction; declined, expired or
   unusable brings the user back to the request page; an unreachable verifier
   gives a 503 page (#546).
+
 - **Conformance matrix for ETSI TS 119 478** (`conformance/`): a status per
   requirement ID of the specification (passed, stub, not-applicable or failing),
   with the tests that prove it or the reason, read as Implementing Regulation
   (EU) 2026/1735 Annex IV adapts it. A CI job checks that every ID is covered,
   that every named test exists, and prints the count per role (#533).
+
 - **ASIP mock (ETSI TS 119 478).** A mock Authentic Source Interface Provider
   for qualified trust service providers (epic #336).
   - `asi-provider` (port 4020): `POST /<data service>/authsrc-api/verify` and
@@ -671,28 +1248,7 @@ and this project adheres to
     run after `demo-dvtp` or `demo-full`, adds the integrator's peer (compose
     profile `integrator`), seeds the three-party contract (`make fsc-seed-int`)
     and starts `integrator-backend`.
-- **LVG / Installatie Register.** The pilot's DvTP flow in the demo: the
-  Installatie Register asks the citizen in MijnOverheid for consent to check at
-  LVG whether a building is theirs, and asks LVG over FSC with the consent
-  token. See [docs/lvg-ir.md](docs/lvg-ir.md).
-  - `keyper-mock` (port 9004) plays IR/Keyper: the installer's request, the
-    owner's approval and the installer's data behind a recurring check.
-  - IR is an FSC consumer peer of its own (`…1000`, `ir-*`), so the PDP's actor
-    binding tells it apart from Hypotheek-BV.
-  - LVG is a third logical source on the shared provider peer, like RvIG:
-    service `lvg`, `lvg-sidecar` and `lvg-graphql-server`. `make fsc-seed-lvg`
-    publishes it and connects IR.
-  - Policy rule `LVG0001`: the DVT0001 consent checks, with the scope pinned to
-    `lvg:vbo:eigendom`.
-  - `dienstverlener-backend` takes `QUERY_KIND` (`bd` or `lvg`); `ir-backend` is
-    the same image with `lvg`.
-  - Two Logboeken Dataverwerkingen: `logboek-lvg` for the source and its
-    sidecar, and `logboek-ir` for the consumer, whose record points at LVG's
-    logbook.
-  - The developer portal routes a use-run by its scope: `lvg:*` goes through
-    `ir-backend` and predefined issuance grants it to IR's Peer ID. Three
-    scenarios cover issuance, an owner and a non-owner; the FSC txlog panel
-    includes IR's peer.
+
 - **`bsnk-mock` follows BSNk's own interface.** Under `/v2` it activates a BSN
   into a polymorphic identity and pseudonym for the requester, transforms those
   into an encrypted identity or pseudonym per party, and issues the keys with
@@ -718,315 +1274,8 @@ and this project adheres to
 
   See [services/bsnk-mock/README.md](services/bsnk-mock/README.md).
 
-- **`make policy-check` reports a broken policy before the PDP swallows it
-  (#335).** The PDP hot-reloads `policies/`, but OpenFTV logs
-  `policy added/replaced` for a module that failed to compile as well, stays
-  healthy and keeps answering with the previous rules (#151). The target runs
-  the only-Rego guard and `opa check` with the image CI pins, and names the file
-  and line of the error in a second or two without the stack running. Every
-  target that starts the PDP runs it first; `make policy-test` adds the format
-  diff and unit tests. The engine still swallows a broken module at runtime —
-  #151 stays open for that.
-- **The `gbo-app` chart can express a one-shot workload.** `job.enabled` renders
-  a Job instead of a Deployment, Service and HTTPRoute — mutually exclusive,
-  because a release either serves traffic or runs to completion. Combining it
-  with `route.enabled` is a template error rather than a silently ignored value.
-  - The Job is named `<fullname>-<release revision>`. A Job spec is immutable,
-    so a release that reruns a task creates a new object instead of patching the
-    old one; `kubectl get jobs` then reads as a history of attempts, and Helm
-    removes the previous revision's Job on upgrade.
-  - `parallelism` and `completions` are pinned to 1 and `replicaCount` is
-    ignored, so one release never runs a migration in two pods at once.
-    `restartPolicy: Never` keeps a failed pod for `kubectl logs`, and
-    `activeDeadlineSeconds` (default 600) fails a wedged migration instead of
-    hanging. Deploy Job releases with `--wait --wait-for-jobs` — plain `--wait`
-    does not wait for Jobs; Flux does by default.
-  - Helm creates a new revision's Job before deleting the previous one, in the
-    background, so attempts can overlap across revisions. Exclusion lives in the
-    database: `scripts/bootstrap-source-registry.sh` now holds an advisory lock
-    in each psql session, `migrate-source-registry` already held one, and
-    nl-wallet's migrator applies each run in a single transaction against a
-    primary-keyed history table, so two attempts cannot both commit.
-  - The three EUDI database tasks that had no home in the chart now have example
-    values files: `source-registry-bootstrap`, `source-registry-migrations` and
-    `eudi-migrations`. `eudi-issuance-materialize` stays an init container — it
-    writes `issuance_server.toml` into the pod's own `emptyDir`, so it has to
-    run in that pod, before that container, every time.
-  - `postgres-eudi` gains an example too, and stays a Deployment with `Recreate`
-    and a ReadWriteOnce PVC rather than becoming a StatefulSet. `Recreate`
-    already guarantees that two postgres processes never open one data
-    directory; per-replica identity buys nothing for a single replica reached
-    through its Service. The reasoning is recorded in the values file and in the
-    new `deploy/helm/gbo-app/README.md`, which documents both release shapes and
-    where each one-shot workload belongs.
-  - The Deployment and the Job render from one shared pod spec helper, so the
-    two shapes cannot drift. Rendering is byte-identical for every existing
-    example values file. CI now templates every file in `examples/`.
-
 ### Changed
 
-- **The admission register records the data sets per service** (#701). Each
-  entry of `service_providers[].services[]` in the DvTP onboarding register now
-  has `scopes`: the data sets that service of the provider may ask consent for.
-  Startup fails on a service without data sets, with an empty one or with the
-  same one twice. `GET /internal/consent-portal/participants/{peer_id}` returns
-  the data sets with each service. The consent portal refuses a pushed request
-  for a data set that is known but not registered for the requested service of
-  the provider with `SCOPE_NOT_REGISTERED` (`400 invalid_scope`), after
-  `UNKNOWN_SCOPE` and before `RETURN_URL_NOT_REGISTERED`. A data set registered
-  for another service of the same provider, or for another provider, does not
-  count, and the request is refused as a whole, not narrowed. The provider
-  backends pass the refusal on as `400`. The demo configuration registers
-  `bd:ib:2025` and `bd:ib:2024` for `aangiftegegevens` of the mortgage provider
-  and `lvg:vbo:eigendom` for `installatieregister`. Demo shortcuts: the data
-  sets are listed per year, and the register does not check that a registered
-  data set exists (the consent portal knows them, `CONSENT_KNOWN_SCOPES`); the
-  service catalogue (#382) takes both over. The data sets are checked when the
-  request is pushed, not again when the citizen decides, and not by the direct
-  developer API. A deployment with its own register configuration has to add
-  `scopes` to every service: without them the register does not start.
-
-- **An integrator's mandate names only the provider** (#701). `integrations[]`
-  in the DvTP onboarding register no longer has `rules`, and `acts_for` in the
-  OpenFTV feed is a list of `{"peer_id": "…"}`. The request policy still refuses
-  a delegated call from an integrator that is not active or not registered for
-  the represented provider with `INTEGRATOR_NOT_REGISTERED`, now whatever rule
-  grants: what the integrator may ask for follows from the provider's consents,
-  and a narrower limit belongs in the processing agreement between the two.
-  Contract autosign already read only the provider. A deployment with its own
-  register configuration has to remove `rules` from every integration: the
-  register refuses the unknown field at startup.
-
-- **The demo providers show why a start was refused** (#701). When the consent
-  portal refuses a consent request, the dienstverlener-mock and the keyper-mock
-  no longer say "Probeer het later opnieuw": the same request is refused again.
-  That sentence stays for a failure without a reason and for a `503`. Demo
-  shortcut: under the message, a closed block marked "Alleen voor de demo" shows
-  the HTTP status, `error`, `reason` and `error_description` as the provider's
-  backend passed them on, untranslated, so the cause is visible without the
-  browser's developer tools. A real provider chooses its own message for the
-  citizen and keeps the reason in its own log. The backends are unchanged: they
-  already passed these fields on.
-
-- **Logbooks take their activities from the central register** (#790). A logbook
-  keeps only the activities of its own organisation, named in
-  `REGISTER_VERANTWOORDELIJKE`, and refuses a file with unknown fields or data
-  after the document. `REGISTER_PATH` defaults to
-  `/config/verwerkingsactiviteiten.json`; the files per organisation,
-  `services/ldv-logboek/config/verwerkingsactiviteiten-*.json`, are gone.
-  `LDV_LOGBOOK_ID` is now required. Every activity URI moved under the central
-  base address, so each variable that holds one changes with it. A deployment
-  outside compose has to make these changes at the upgrade, or its logbooks
-  stop; the PR lists them under Risk and rollback.
-
-- **The offer list leaves out only a source past its grace** (#606).
-  `/eudi-offers.json` used to answer 503 for every source once one source's
-  metadata passed its grace. It now leaves out the offers of that source and
-  lists the others; a stale source within grace stays listed, and a refresh that
-  extends a source's grace brings its offers back. Only when no source is within
-  grace does it answer 503.
-
-- **One failing source no longer holds back a release for the others** (#606).
-  `reconcile-sources --auto-promote` promotes the sources that are usable after
-  a run. A stale source goes in on its previous version while that version is in
-  grace, and keeps its `stale` status. A blocked source stays out, also when its
-  previous version is still in grace, so a withdrawn contract or certificate set
-  stops issuance at the next release. Without any usable source, nothing is
-  promoted and the active release stays. The run still fails and names every
-  failing source, after the promotion. An operator rollback stays until new
-  content arrives, and a candidate the adapter cannot load still stops the whole
-  promotion.
-
-- **Consent proofs are valid for five minutes by default** (#647).
-  `CONSENT_PROOF_LIFETIME` defaults to `5m` in the consent register and in
-  compose (`0` keeps a proof valid until its consent ends). The providers
-  refresh the proof while the consent runs. A leaked proof stops counting within
-  five minutes, and so does a proof signed with a replaced signing key of the
-  register. That bound is about the register's key: the encrypted values in a
-  proof are made for one BSNk key version of each source, and a source keeps an
-  old key version as long as proofs with it are in use. Because each refresh has
-  BSNk make the values again, a refreshed proof carries the key version of that
-  moment, which shortens that time. The direct developer API
-  (`POST /portal/consents`) gives a five-minute proof without a refresh token.
-  The developer portal no longer fills in an expired proof (it reads `exp` from
-  the token) and shows "Bewijs verlopen: geef opnieuw toestemming" instead.
-
-- **FSC services are reachable only through their Inway** (#700). Each Inway
-  that publishes services has a network of its own with them
-  (`bd-inway-services`, `brp-inway-services`, `cr-inway-services`), and each
-  source Outway has one with the sidecars that call it (`bd-outway-clients`,
-  `brp-outway-clients`). The shared `source-gateways` network is gone. Every FSC
-  listener binds to `FSC_LISTEN_HOST`, its alias on its Inway's network, so the
-  other networks of its container no longer reach it: the consent register's
-  status listener, the consent portal's `consent-authorization` listener, both
-  listeners of the data usage index, the three sidecars and the read API of the
-  delivery logbooks. The graphql-servers publish their metadata on a listener of
-  their own (`FSC_METADATA_PORT`, 4100 and 4101) that serves only
-  `/.well-known/gbo`; their API port is no longer an FSC endpoint. The three
-  graphql-servers left `fsc-infra` and `backend`, so a service provider backend
-  no longer reaches a source API directly (REQ-81, GBO-TO R25). `sources` is
-  split into one network per source organisation (`bd-source`, `brp-source`,
-  `lvg-source`), and the graphql-servers' API and the delivery logbooks' write
-  API bind to their alias there (`API_LISTEN_HOST`), so one organisation no
-  longer reaches another's API on `sources` or on `bd-inway-services`. The
-  developer portal and `dev-portal-backend` join all three. The source APIs
-  publish no host port any more (`GBO_PORT_GRAPHQL`, `GBO_PORT_BRP_GRAPHQL` and
-  `GBO_PORT_LVG_GRAPHQL` are gone). The service endpoint URLs in the seeds name
-  these aliases. `make check-fsc-isolation` probes every listener from each
-  network its container is on, the source APIs and FSC listeners from the
-  service providers' networks, and each source organisation's view of the
-  others; a Docker error or a run without probes fails it. A worktree without
-  make sets `FSC_PROJECT_NAME` in `.env` instead of
-  `FSC_SOURCE_GATEWAY_NETWORK`. See `docs/fsc-service-isolation.md`.
-
-- **Consent requires the citizen to confirm having read the information**
-  (#598). The consent screen of the toestemmingsportaal has a checkbox "Ik heb
-  gelezen wie mijn gegevens opvraagt, met welk doel, welke gegevens dat zijn en
-  tot wanneer de toestemming geldt."; "Geef toestemming" stays disabled until it
-  is ticked, and is disabled again when it is unticked. A grant carries
-  `"information_confirmed": true`. The consent portal backend refuses a grant
-  without it, on `POST /portal/requests/{request_uri}/decision` and on the
-  direct `POST /portal/consents`, with `400` and reason `CONFIRMATION_MISSING`,
-  before anything else: no consent record, no BSNk call and no logbook record,
-  and the request reference stays usable. A refusal needs no confirmation. The
-  developer portal sends the confirmation on the citizen's behalf (demo
-  shortcut).
-- **The policies read the FSC peer IDs of the parties from
-  `fsc-infra/peers.txt`**: `scripts/gen-fsc-peers.sh` (`make fsc-peers`)
-  generates `policies/gbo/fsc_peers.rego` from it, and `authz`, ASI0001 and the
-  EUDI issuer list use that instead of their own copies.
-  `scripts/check-fsc-peers.sh` (`make fsc-peers-check`, part of
-  `make policy-check` and the rego job in CI) fails when that file is stale or
-  when the DVTP onboarding register's `demo.json` names a peer that `peers.txt`
-  does not hold. Decisions are unchanged.
-- **Consent proof may expire before its consent** (#647): the source PDP
-  (`policies/gbo/consent.rego`) no longer requires a consent proof's `exp` to
-  equal its `valid_until`; it accepts `exp <= valid_until` and refuses a proof
-  that outlives its consent with `CONSENT_CONTEXT_INVALID`. This prepares for
-  short-lived proofs that keep the end of the consent in `valid_until`. Proof
-  lifetimes are unchanged.
-- **The safety audit runs in CI** (`safety` job, `make check-safety`) and scans
-  every tracked file. It now flags OINs with a real register prefix; test data
-  uses demo OINs (`99999999…`) instead.
-- **The demo starts in order through compose instead of retries and waiting
-  scripts**: each FSC migration runs once and its peer services wait for it to
-  complete, instead of restarting on failure while the services start anyway.
-  The migrations allow 10 s to connect, name lookup included, because Docker's
-  DNS can be that slow while the whole stack starts at once. A `postgres-init`
-  one-shot in `fsc-infra` creates the FSC databases on every `up` and holds
-  their only list, which replaces the initdb script and `make fsc-databases`.
-  `make demo-manager` now seeds the OpenFTV Manager before the rest of the stack
-  starts, so the PDP pulls the policy bundle at boot without a restart.
-- **The PDP reads the DvTP onboarding register live**: contract auto-signing and
-  the integrator mandate check ask the register with `http.send` on every
-  decision that needs it (`policies/gbo/register.rego`), as the consent status
-  already was, instead of OpenFTV pulling it every five seconds. A freshly
-  started PDP therefore decides on the register from its first request, so its
-  healthcheck is the plain `/healthz` and `scripts/wait-openftv-admission.sh`,
-  which waited for the first pull, is gone; so is the pull configuration
-  (`services/openftv-pdp/pip-pull/` and its Helm ConfigMap example; the Helm
-  values now set `GBO_REGISTER_URL`). A change in the register counts from the
-  next decision. When the register does not answer, auto-signing refuses with
-  `ADMISSION_REGISTER_UNAVAILABLE` and a delegated call with
-  `INTEGRATOR_REGISTER_UNAVAILABLE`, where before the PDP went on deciding on
-  the last copy it had pulled. The OpenFSC Manager does not ask again after a
-  refusal, so a contract submitted while the register is down stays pending
-  until it is submitted again.
-- **One table holds the FSC parties' certificate data**: `fsc-infra/peers.txt`
-  lists per party its directory, OIN, subject, host names and internal-CA names.
-  One script, `fsc-infra/pki/bootstrap-peer.sh NAME...`, generates the
-  certificates from it and replaces the ten `bootstrap-<party>.sh` scripts and
-  their `*-internal-ca.json` and `*-internal-cert.json` files;
-  `regenerate-internal-certs.sh` and `make fsc-clean` read the same table, so
-  the certificates of a new party take one row. One target, `make fsc-certs`,
-  generates the certificates of every party in the table and replaces the
-  per-party `fsc-<party>-certs` targets. The generated files, subjects and
-  ownership are unchanged.
-- **One template per FSC component in `fsc-infra/docker-compose.yml`**: the
-  Controller, Manager, Inway, Outway, txlog API and their migrations each have
-  one template, and every peer's services add only their own names,
-  certificates, databases and ports. The OpenFSC images and their version are
-  named in one place. The file shrinks from about 1,860 to 1,130 lines; the
-  resolved compose configuration is unchanged.
-- **Credentials without a revocation reference are valid for 24 hours** (#697):
-  the own credential issuer cannot revoke what it issued through login,
-  disclosure-based issuance or an offer without `reference`, so those
-  credentials are short-lived (ARF VCR_01b). The test PID through the
-  test-person login gets a random reference per issuance and keeps its validity.
-- **A party's pseudonym is the same across its key sets** (#597): the BSNk mock
-  derives a pseudonym from the citizen and the party's OIN only, as BSNk-PP
-  does. A VP is still bound to its key set version: after new keys the VPs have
-  to be made again, but they decrypt to the same pseudonym. The source sidecar
-  now takes `decodedPseudonym.pseudonymValue` as the source's pseudonym instead
-  of the whole decoded structure, which names the key set version too, so a
-  source keeps its pseudonym of a citizen across new keys.
-- **Both demo providers ask consent through a pushed request** (#427, #648): the
-  dienstverlener-mock (Hypotheek-BV) and the keyper-mock (Installatie Register)
-  no longer build a portal URL with the whole request. Their start buttons call
-  their backend's `POST /api/consent/start` and follow the portal address it
-  answers with; their return pages read the code (or error) and the state once,
-  take them out of the address bar and hand them to
-  `POST /api/consent/complete`. Neither mock keeps a consent token or code in
-  the browser; the keyper-mock's demo state in `sessionStorage` holds only the
-  consent's id. The name and purpose on the consent screen come from each
-  provider's registration.
-  - `POST /api/dvtp/query` of `dienstverlener-backend` and `ir-backend` uses the
-    session's consent token when the body has no `consent_token`; a token in the
-    body still works.
-  - The DvTP onboarding register's built-in demo configuration needs
-    `DIENSTVERLENER_PUBLIC_URL` and `KEYPER_PUBLIC_URL` for the providers'
-    return locations; Compose passes both, a deployment that uses that
-    configuration must set them.
-  - With their admission to the consent register's peer, the two demo providers
-    (`…0300`, `…1000`) can also connect to the FSC service `consent-status`: the
-    consent register's Manager signs per peer, not per service. Consent ids are
-    random, so a provider finds only a consent whose id it already has, and a
-    lookup that finds one is logged with the provider as the processor.
-  - No other site may frame the toestemmingsportaal: the Vite dev server and the
-    nginx image send `Content-Security-Policy: frame-ancestors 'none'` and
-    `X-Frame-Options: DENY`, because the consent screen grants with one click.
-- **The test PID carries PID metadata and, for EUDI wallets, `iss`** (#682): the
-  own credential issuer adds `issuing_authority` (`GBO Demo`) and
-  `issuing_country` (`NL`), the mandatory PID metadata of CIR 2024/2977 as
-  amended, and the optional `date_of_expiry`. The NL Wallet's preview carries
-  them too. For EUDI wallets the test PID also carries `iss`, its credential
-  issuer identifier, which its issuer certificate now names as a SAN URI; the NL
-  Wallet gets no `iss`. **Upgrade:** `make provision-test-pid` now requires
-  `ISSUER_PUBLIC_URL`. Run it again for an environment provisioned before, with
-  that environment's issuer URL, then rematerialize the issuer configuration
-  (`make credential-issuer-up`, or the deployment's materializer) and deploy the
-  new `eudi-credential-issuer` image. The test PID root and the trust lists stay
-  the same.
-- **The idle demo uses less CPU**: container healthchecks probe every 2 s while
-  a container starts and every 30 s once it is healthy, instead of every 5 s
-  throughout (`HEALTHCHECK_INTERVAL`). The Go services no longer trace
-  `/health`, so healthchecks stop filling Jaeger with spans. The demo now needs
-  Docker Engine 25 or newer. The Postgres healthchecks probe over TCP, so they
-  no longer report ready while the init scripts run.
-- **`scripts/gen-rules-json.sh` uses the pinned OPA image** (by digest), the
-  same one as `make policy-test` and CI.
-- **`make` prints the demo URLs on `GBO_PUBLIC_HOST`** (default `localhost`),
-  instead of localhost and the first `hostname -I` address, which does not exist
-  on macOS.
-- **The developer portal's EUDI chain names both routes** (#614): the first
-  links read "Wallet" (NL Wallet / EUDI-wallet) and "Uitgever"
-  (`eudi-issuance-server` / `eudi-credential-issuer`), as a watched trace does
-  not say which route ran. The hint at the EU-wallet QR says the wallet opens
-  "Geen gegevens gevonden" when the source does not know the BSN.
-- **The bronpoort answers an unknown source or type with 503** (#614):
-  `eudi-adapter` answered `404` both when the source had no data for the person
-  and when it did not know the source or type in the path. An issuer reads 404
-  as "no data", so a configuration out of step with the active Source Release
-  told the citizen there was nothing. An unknown source or type is now `503`; no
-  data stays `404`.
-- **The README's quick start starts the DvTP demo, and the walkthrough matches
-  the demo**: the quick start lists the five passwords every mode needs,
-  `FTV_POSTGRES_PASSWORD` and `FTV_ADL_READER_PASSWORD` included, and starts
-  with `make demo`, which needs no public URLs, trust anchors or wallet; the
-  EUDI preparation moved to its own section before `make demo-full`. The DvTP
-  walkthrough starts at the consumer mock, explains the DigiD mock sign-in, and
-  repeats the query after revocation with **↻ Verversen**. TROUBLESHOOTING
-  explains the FSC password failure in a second checkout on the same machine.
 - **The ASIP names the source and lists its attributes from the source's
   description** (#592, step 5): the discovery records list the attributes of the
   source's current description, with its country, and verify and retrieve name
@@ -1037,6 +1286,7 @@ and this project adheres to
   and `attributes` are gone from `config/dataservices.json`, and the ASIP
   refuses a file that still has them. A data service whose source is the ASIP
   itself, naming no authentic source, is no longer possible.
+
 - **The ASIP verifies from the source's description** (#592, step 4c): per
   request it derives one query from the source's `asi` capability, with only the
   fields of the requested attributes and fragments, and builds the attributes
@@ -1053,6 +1303,7 @@ and this project adheres to
   matches exactly. A release whose description does not fit the catalogue is one
   the ASIP cannot read. The query span is now `source query`, with the source as
   `gbo.asi.source`.
+
 - **The ASIP reads the sources' descriptions from the Source Registry** (#592,
   step 4b-2): it reads the active release with the registry's reader role, every
   `ASIP_SOURCE_REGISTRY_REFRESH` (default 5s). A data service answers `/verify`
@@ -1068,41 +1319,49 @@ and this project adheres to
   The ASIP still asks the BRP through its adapter. The ASIP image builds from
   the repository root; the eudi-adapter's image tag now also covers
   `asi-mapping` and `source-registry`, so a change to either rebuilds it.
+
 - **The Source Registry is a module of its own** (#592, step 4b-1): its model
   and its Postgres store moved unchanged from the eudi-adapter to
   `services/source-registry`, so the ASIP can read the active release with the
   same code. The eudi-adapter still onboards sources and writes the registry;
   its behaviour does not change.
+
 - **The ASI authorization server's pages get a government look** (#336): the
   coat of arms, the ribbon and Rijksblauw of the demo's consent portal, without
   an organisation's name, replace NL Design System's Voorbeeld theme, so the
   login and consent service is told apart from the QTSP. The request page names
   the QTSP that gets consent, what it learns, and that the citizen logs in at
   this service, not at the QTSP; "Weigeren" is now "Geen toestemming geven".
+
 - **The reference QTSP folds the seal check away** (#336): a valid seal is shown
   under "Technische details", with the organisation that sealed it; an invalid
   seal stays in view.
+
 - **The reference QTSP's request page offers products** (#336): "Wat wilt u
   laten verifiëren?" with cards instead of JSON fields. Adres is filled in field
   by field; Standplaatsvergunning is shown as coming soon. The page only
   verifies; the request API keeps retrieval and every attribute for the
   developer portal. The QTSP's pages get a green look of their own, so it is
   told apart from the authorization server and the government portals.
+
 - **The DvTP flow no longer sends `X-GBO-Scope`** (#483). The PDP checks BD
   years and LVG's fixed scope against the verified consent. The BD source names
   LDV activities from the processed year; LVG uses its fixed ownership activity.
   A query for an unconsented year still returns `YEAR_NOT_COVERED`. LVG's
   configuration name changes from `LDV_SCOPE_ACTIVITY_BASE` to
   `LDV_ACTIVITY_BASE`; the old name remains a fallback for existing deployments.
+
 - **The ASI authorization server's DigiD mock looks like the
   toestemmingsportaal's**: first the choice of a method, then the form,
   prefilled with the BSN of test person Frouke Jansen (999991772). Still without
   script; the CSP now allows images from the server itself.
+
 - **The landing page uses the ICTU-GBO house-style colours.** Blue is `#2e62e6`,
   the accessible variant of ICTU blue (5.2:1 on white, where `#457aff` reaches
   only 3.8:1); dark sections, the footer and the wallet QR use `#0e2b84`; hover
   is the darker blue `#2651bd` instead of magenta. The stream tints follow the
   palette: blue for DvTP, purple for EUDI, light blue for OOTS.
+
 - **A consent token carries an encrypted identity per source, and no PI.** The
   service provider holds no identifier of the citizen: its query names the
   subject with the placeholder `consent:identity`, and the source puts the BSN
@@ -1179,9 +1438,11 @@ and this project adheres to
     report them as private keys.
   - **Developer portal.** The use chain shows the source's decryption component
     in place of BSNk.
+
 - The local FSC Postgres allows 300 connections instead of 100. Every peer's
   Controller, Manager and txlog pool shares that one server, and the tenth peer
   (the integrator) ran it out.
+
 - **A source defines each claim once.** An attestation's `mapping`,
   `attribute_schema` and `type_metadata` are replaced by `display` and one
   `claims` object, where each claim carries its `gbo-simple-v1` rule as `source`
@@ -1191,15 +1452,146 @@ and this project adheres to
   `schema_version` stays `1.0`. The example documents move to the new shape with
   a bumped `type_version`. See
   [docs/source-onboarding.md](docs/source-onboarding.md#claims-en-type-metadata).
+
+### Removed
+
+- The consent detail page no longer shows an "Integrator" field. The DvTP
+  requirements no longer ask to tell the citizen about the integrator.
+
+- **The `subject_id_type` grant property is gone (#473).** Nothing read it since
+  `bron-sidecar` takes the subject from the consent token. The seeds create
+  service-connection grants without properties (`GRANT_PROPERTIES` defaults to
+  `{}`). Re-running a seed on an existing demo creates a new contract and
+  repoints the grant-link. The logbook no longer accepts the `pi` subject type,
+  which no component wrote, and `ldv-client` drops `SubjectTypePI`.
+
+### Fixed
+
+- **Contract auto-sign distinguishes an unavailable admission register** (#491):
+  a missing OpenFTV PIP document now refuses with
+  `ADMISSION_REGISTER_UNAVAILABLE`, while an empty or incomplete register
+  continues to refuse with `PARTY_NOT_IN_REGISTRY`. The operator guidance treats
+  the former as a register or PIP pull failure.
+
+- **Retrieve answered 200 without the attributes the source holds no value
+  for.** It left them out, and with none left the response had an empty
+  `attributes` array. It now answers 404 naming the attribute, with no partial
+  result (ETSI TS 119 478 REQ-ASIP-6.1.2.2-06 and -02-01). Verify is unchanged:
+  a missing value is `Unknown` (#533).
+
+- **The ASIP named the wrong metadata URL for an issuer with a path.** It
+  appended `/.well-known/oauth-authorization-server` to the issuer; RFC 8414
+  section 3.1 puts the suffix between the host and the path. The contract's
+  `x-oauth-authorization-server` and the ASIP's own key fetch now use that
+  location. Issuers without a path are unchanged.
+
+## [0.8.0] - 2026-09-28
+
+### Added
+
+- **LVG / Installatie Register.** The pilot's DvTP flow in the demo: the
+  Installatie Register asks the citizen in MijnOverheid for consent to check at
+  LVG whether a building is theirs, and asks LVG over FSC with the consent
+  token. See [docs/lvg-ir.md](docs/lvg-ir.md).
+  - `keyper-mock` (port 9004) plays IR/Keyper: the installer's request, the
+    owner's approval and the installer's data behind a recurring check.
+  - IR is an FSC consumer peer of its own (`…1000`, `ir-*`), so the PDP's actor
+    binding tells it apart from Hypotheek-BV.
+  - LVG is a third logical source on the shared provider peer, like RvIG:
+    service `lvg`, `lvg-sidecar` and `lvg-graphql-server`. `make fsc-seed-lvg`
+    publishes it and connects IR.
+  - Policy rule `LVG0001`: the DVT0001 consent checks, with the scope pinned to
+    `lvg:vbo:eigendom`.
+  - `dienstverlener-backend` takes `QUERY_KIND` (`bd` or `lvg`); `ir-backend` is
+    the same image with `lvg`.
+  - Two Logboeken Dataverwerkingen: `logboek-lvg` for the source and its
+    sidecar, and `logboek-ir` for the consumer, whose record points at LVG's
+    logbook.
+  - The developer portal routes a use-run by its scope: `lvg:*` goes through
+    `ir-backend` and predefined issuance grants it to IR's Peer ID. Three
+    scenarios cover issuance, an owner and a non-owner; the FSC txlog panel
+    includes IR's peer.
+
+### Changed
+
 - **The toestemmingsportaal shows only the scopes the dienstverlener asks for.**
   It parsed `scope` from the redirect but rendered and granted every scope it
   knew. A scope it cannot describe now refuses the request instead of being
   dropped.
+
 - **A consent's purpose comes from the dienstverlener.** The portal passes the
   redirect's `purpose` on as `use_case`; the register no longer labels every
   consent `hypotheek`, which stays the default when none is sent.
+
 - **Mijn toestemmingen names Hypotheek-BV again.** The name table still keyed on
   an OIN from before the Peer-ID migration, so the list showed the raw Peer ID.
+
+### Fixed
+
+- **The toestemmingsportaal loads again.** Dependabot moved `react` to 19.3.0
+  but left `react-dom` at 19.2.8, and React refuses to render with the two out
+  of step; the portal showed a blank page.
+
+## [0.7.5] - 2026-09-23
+
+No changelog entries were recorded for this release.
+
+## [0.7.4] - 2026-09-22
+
+No changelog entries were recorded for this release.
+
+## [0.7.3] - 2026-09-21
+
+### Added
+
+- **`make policy-check` reports a broken policy before the PDP swallows it
+  (#335).** The PDP hot-reloads `policies/`, but OpenFTV logs
+  `policy added/replaced` for a module that failed to compile as well, stays
+  healthy and keeps answering with the previous rules (#151). The target runs
+  the only-Rego guard and `opa check` with the image CI pins, and names the file
+  and line of the error in a second or two without the stack running. Every
+  target that starts the PDP runs it first; `make policy-test` adds the format
+  diff and unit tests. The engine still swallows a broken module at runtime —
+  #151 stays open for that.
+
+- **The `gbo-app` chart can express a one-shot workload.** `job.enabled` renders
+  a Job instead of a Deployment, Service and HTTPRoute — mutually exclusive,
+  because a release either serves traffic or runs to completion. Combining it
+  with `route.enabled` is a template error rather than a silently ignored value.
+  - The Job is named `<fullname>-<release revision>`. A Job spec is immutable,
+    so a release that reruns a task creates a new object instead of patching the
+    old one; `kubectl get jobs` then reads as a history of attempts, and Helm
+    removes the previous revision's Job on upgrade.
+  - `parallelism` and `completions` are pinned to 1 and `replicaCount` is
+    ignored, so one release never runs a migration in two pods at once.
+    `restartPolicy: Never` keeps a failed pod for `kubectl logs`, and
+    `activeDeadlineSeconds` (default 600) fails a wedged migration instead of
+    hanging. Deploy Job releases with `--wait --wait-for-jobs` — plain `--wait`
+    does not wait for Jobs; Flux does by default.
+  - Helm creates a new revision's Job before deleting the previous one, in the
+    background, so attempts can overlap across revisions. Exclusion lives in the
+    database: `scripts/bootstrap-source-registry.sh` now holds an advisory lock
+    in each psql session, `migrate-source-registry` already held one, and
+    nl-wallet's migrator applies each run in a single transaction against a
+    primary-keyed history table, so two attempts cannot both commit.
+  - The three EUDI database tasks that had no home in the chart now have example
+    values files: `source-registry-bootstrap`, `source-registry-migrations` and
+    `eudi-migrations`. `eudi-issuance-materialize` stays an init container — it
+    writes `issuance_server.toml` into the pod's own `emptyDir`, so it has to
+    run in that pod, before that container, every time.
+  - `postgres-eudi` gains an example too, and stays a Deployment with `Recreate`
+    and a ReadWriteOnce PVC rather than becoming a StatefulSet. `Recreate`
+    already guarantees that two postgres processes never open one data
+    directory; per-replica identity buys nothing for a single replica reached
+    through its Service. The reasoning is recorded in the values file and in the
+    new `deploy/helm/gbo-app/README.md`, which documents both release shapes and
+    where each one-shot workload belongs.
+  - The Deployment and the Job render from one shared pod spec helper, so the
+    two shapes cannot drift. Rendering is byte-identical for every existing
+    example values file. CI now templates every file in `examples/`.
+
+### Changed
+
 - **The PDP asks a consent's status over FSC
   ([#383](https://github.com/ICTU/GBO-demo/issues/383)).** Until now anyone who
   could reach the consent register and knew a `consent_id` got its status.
@@ -1223,6 +1615,7 @@ and this project adheres to
     is not checked.
   - Existing local FSC environments need `make fsc-databases` (or a new volume)
     for the new peers' databases; `make fsc-all-up` runs it.
+
 - **The Authorization Decision Log is the audit source for authorization
   decisions, and the developer portal reads it**
   ([#332](https://github.com/ICTU/GBO-demo/issues/332)). The ADL record holds
@@ -1250,6 +1643,7 @@ and this project adheres to
     which of the two matched.
   - `policies/authz.rego` documents this contract, and tests pin it: `reason` is
     the reason code, bare, and absent on an allow.
+
 - **The consent lookup moved out of the request-mapper and into the policy.**
   The policy verifies the signed consent token and asks the consent register for
   the consent's status itself, per evaluation, through `http.send`
@@ -1290,6 +1684,7 @@ and this project adheres to
   - With BSNk gone as well (#364), the mapper adds no `pip` at all and resolves
     no attribute. The consent token travels on to the policy in
     `context.headers`; `hasConsentEvidence` is gone with the rest.
+
 - **The PDP's request-mapper only maps.** It no longer calls BSNk and no longer
   rewrites the subject identifier
   ([#364](https://github.com/ICTU/GBO-demo/issues/364)). Consent-token
@@ -1312,6 +1707,7 @@ and this project adheres to
     which proved only that BSNk answered — bsnk-mock answers for any string.
   - `AMBIGUOUS_EVIDENCE` is gone. With the PID regime defined as the absence of
     a consent token, a request can no longer carry evidence for both.
+
 - **LDV records take the caller's trace over instead of the FSC transaction id**
   (#365). `ldv-client` reads `traceparent` before `Fsc-Transaction-Id`, as LDV
   §3.3.1 and the ADL require; the transaction id is the fallback for a hop that
@@ -1319,20 +1715,24 @@ and this project adheres to
   one trace id. The bron-sidecar records the caller's span as the forward's
   parent, and the EUDI adapter hands the source the span of the record that made
   the call instead of a random one.
+
 - **GBO's logbook is split per system** (#365): `logboek-toestemming` for the
   consent register and portal, `logboek-eudi-adapter` for the adapter. GBO's
   register of verwerkingsactiviteiten is split with it, so each logbook accepts
   only its own system's activities.
+
 - **The consent status check carries trace context** (#365). The PDP sends the
   consent register a `traceparent` with the request's trace and a span for the
   lookup, so the status record lands in the request's trace, under that span,
   instead of becoming a root.
+
 - **The demo consumer logs its own processing** (#365). `dienstverlener-backend`
   writes each call to a source to `logboek-afnemer`, Hypotheek-BV's own logbook,
   with a `dpl.read.nextLogbookId` to the source's read API, and hands the source
   its record's span. The read extension starts a chain at the application that
   started the processing; whether a private consumer must do this is an open
   question, so the demo applies it provisionally.
+
 - **The dev-portal's LDV panel follows the chain instead of asking every
   logbook** (#365). It queries on the request's trace id, starts at the logbooks
   where a processing starts, and follows `dpl.read.nextLogbookId`; every logbook
@@ -1340,22 +1740,26 @@ and this project adheres to
   register's, whose status the PDP checks — is still queried and shown as such.
   `LDV_LOGBOOKS` now names each logbook by its read-API URI and marks the start
   logbooks.
+
 - **Records of a call to BSNk point at BSNk** (#365). The sidecars' PI→BSN
   resolution and the consent portal's pseudonymisation set
   `dpl.read.nextLogbookId` from `LDV_BSNK_NEXT_LOGBOOK_ID`. BSNk has no read API
   in the demo, so the value is a page about the mock, the fallback the read
   extension allows for a party without one.
+
 - **A source names the Betrokkene in its own pseudonym space** (#367). The
   sidecars log the PI→BSN resolution and the forward under a logbook-local
   pseudonym derived from the BSN with the source's own key, and pass that on to
   the source, instead of the PI the consumer sent. The PI now appears only in
   the consumer's logbook, so logbooks of different Verantwoordelijken share no
   identifier and join on the trace id alone.
+
 - **The EUDI adapter's call to a source stays under its assembly record.** Its
   client is instrumented, and otelhttp injected its own client span over the LDV
   position; `ldv.Transport`, placed inside the instrumentation, puts it back.
   The assembly record is now also written when the source refuses, fails or has
   no data, so a source's records never hang under a missing parent.
+
 - **The authorization regime a request is judged under follows from the evidence
   it carries, not from a `flow` grant property.** No component reads `flow` and
   no seed writes one; `subject_id_type` stays, because identifier format is not
@@ -1395,6 +1799,55 @@ and this project adheres to
     routes each service to its own upstream and the document is a public service
     description, so it is the same peer reaching the same class of document —
     and recorded in the rule.
+
+### Removed
+
+- **`sector-pip` is gone (#378).** It served sector membership to the old token
+  issuer and PEP; admission now runs through `dvtp-onboarding-register` and the
+  PDP's contract decision, and nothing called the service any more. Its
+  container, CI jobs, published image, Dependabot entry and
+  `GBO_PORT_SECTOR_PIP` are removed. The developer portal's organisation list
+  moved to `services/dev-portal-backend/organizations.json`, which is now also
+  baked into the backend image, so `ORGANIZATIONS_FILE` defaults to
+  `/organizations.json`.
+
+### Fixed
+
+- **The developer portal showed no engine detail for a denial.** A console
+  decision-log line longer than 16 KiB is split by Docker, and promtail rejoins
+  the pieces with each continuation's timestamp in between. A denial's line,
+  with its per-field steps, crosses that size, so it no longer parsed and was
+  skipped; where the timestamp landed inside a string, a shorter line parsed
+  with a corrupted value. The portal now removes the timestamps at the chunk
+  boundaries before parsing. Grafana's request-flow panel reads the same lines
+  and is not repaired.
+
+- `scripts/wait-openftv-admission.sh` read the failure reason from
+  `context.reasonUser.en`, a key OpenFTV does not write; it reads
+  `context.reason_user.en`.
+
+- `OBSERVABILITY.md` no longer claims that the PDP strips BSNs from its logs or
+  that `data.system.log.mask` applies; neither holds under OpenFTV.
+
+- Dependabot no longer watches the removed `services/pdp-service`.
+
+- The `dienstverlener-backend` image builds on main again. Since it started
+  writing LDV records (#366) its Dockerfile copies the sibling
+  `services/ldv-client` and expects the repo root as build context; compose and
+  `ci.yml` were updated, but the image manifest
+  (`.github/scripts/image-manifest.sh`) still built from the service directory,
+  so every `build` run on main failed on
+  `"/services/dienstverlener-backend": not found`. PR CI did not catch it:
+  `ci.yml` keeps its own context list, and `images.yml` only runs on main.
+
+## [0.7.2] - 2026-09-09
+
+No changelog entries were recorded for this release.
+
+## [0.7.1] - 2026-09-09
+
+### Changed
+
 - **The landing page returns to the palette it was designed in.** The ICTU
   colours introduced in #322 are reverted: `#01689b` carries the page again,
   `#d52b1e` is the hover accent, and the derived tints, connector lines and
@@ -1402,6 +1855,7 @@ and this project adheres to
   to the information site and the fourth outlet in the flow band all stay. The
   hero also drops "Deze demo laat zien hoe de voorgestelde oplossing werkt in de
   praktijk" at the programme's request.
+
 - **The fan in the flow band no longer smears its pulse.** It was drawn in a
   100×100 viewBox stretched into a 65×236 box with `preserveAspectRatio="none"`
   — 0.65× horizontally against 2.36× vertically. Dashes are uniform in path
@@ -1413,6 +1867,7 @@ and this project adheres to
   back into the row. The rails still meet the labels at 12.5 / 37.5 / 62.5 /
   87.5 percent at every width. The straight source-to-GBO line keeps its
   normalised viewBox: it runs along one axis, so nothing distorts there.
+
 - **OpenFTV moves to the released v0.1.0.** The demo no longer runs an
   unreleased build: the version tagged on 8 September 2026 contains the Rego
   deny-reason passthrough (FTV-474) the reason cascade was pinned to a bare
@@ -1459,6 +1914,11 @@ and this project adheres to
     newer.
   - The published images are amd64-only, so on an arm64 host the two Manager
     containers run emulated where they used to be built natively.
+
+## [0.7.0] - 2026-09-09
+
+### Changed
+
 - **The landing page follows the ICTU house style and the programme's own
   wording.** Primary colour moves from Rijkshuisstijl hemelblauw `#01689b` to
   ICTU `#0e2b84`, and the hover accent from Rijkshuisstijl red `#d52b1e` to ICTU
@@ -1476,219 +1936,24 @@ and this project adheres to
     happen to fit on one line.
   - Colours the drawings used to hardcode are inherited through `currentColor`,
     so `tokens.css` is the only place the palette is written down.
+
+## [0.6.13] - 2026-09-08
+
+No changelog entries were recorded for this release.
+
+## [0.6.12] - 2026-09-08
+
+### Changed
+
 - Updated the remaining gRPC dependencies to the patched 1.83.1 release.
+
 - Brought the repository owner, contact and publiccode metadata in line with the
   ICTU GitHub policy.
 
-### Removed
-
-- **`certs/generate.sh` and the `make certs` target.** The script made a
-  self-signed CA with a server and a client certificate in `certs/`, and `up`,
-  `demo-minimal`, `demo-manager`, `demo-dvtp`, `onboard-demo-sources` and
-  `pdp-up` ran it first, but no container, chart or script ever read those
-  files. The FSC certificates come from `fsc-infra/pki/` (`make fsc-certs`) and
-  the PDP's TLS pair from `make fsc-pdp-cert`. A local `certs/` directory left
-  by an older checkout can be deleted.
-- **Unused code paths are gone.** The `eudi-adapter` no longer writes
-  `source-release.json` next to a materialized configuration; nothing read it.
-  Materializing still prints the release id, and the adapter still logs the
-  release id and materialization digest when it activates a release. The
-  developer portal drops the oldest decision-log shape (one
-  `reason_admin.evaluated` cascade, which no policy emits any more; such a
-  record now shows its raw log only), the unused `fetchTracesByTag`, and span
-  mappings for service names no container reports (`pdp-service`, `opa`,
-  `edi-outway`, `edi-manager`, `bd-inway`). The policy-snippet lookup no longer
-  searches for `deny_reason(`, which only a test file contains, and
-  `fsc-infra/scripts/lib.sh` drops the uncalled `wait_for_url`.
-- **The URL-based consent flow** (#427, #648): the toestemmingsportaal no longer
-  accepts a consent request in the URL. The request context on `/auth`, the
-  routes `/consent` and `/bevestiging`, the redirect context in
-  `sessionStorage`, the allow-list of return origins (`ALLOWED_RETURN_ORIGINS`,
-  `VITE_ALLOWED_RETURN_ORIGINS`) and the portal's runtime configuration
-  (`runtime-config.js`) are gone; the consent token no longer comes back in a
-  URL fragment. A provider starts a consent flow with a pushed request and
-  `/toestemming/start`. "Annuleren" at the login always goes to the consents
-  overview. The dienstverlener-mock no longer has a runtime configuration
-  (`CONSENT_PORTAL_URL`, `CONSUMER_PEER_ID`), and the keyper-mock no longer
-  reads `CONSUMER_PEER_ID`.
-- The consent detail page no longer shows an "Integrator" field. The DvTP
-  requirements no longer ask to tell the citizen about the integrator.
-- **`sector-pip` is gone (#378).** It served sector membership to the old token
-  issuer and PEP; admission now runs through `dvtp-onboarding-register` and the
-  PDP's contract decision, and nothing called the service any more. Its
-  container, CI jobs, published image, Dependabot entry and
-  `GBO_PORT_SECTOR_PIP` are removed. The developer portal's organisation list
-  moved to `services/dev-portal-backend/organizations.json`, which is now also
-  baked into the backend image, so `ORGANIZATIONS_FILE` defaults to
-  `/organizations.json`.
-- **The `subject_id_type` grant property is gone (#473).** Nothing read it since
-  `bron-sidecar` takes the subject from the consent token. The seeds create
-  service-connection grants without properties (`GRANT_PROPERTIES` defaults to
-  `{}`). Re-running a seed on an existing demo creates a new contract and
-  repoints the grant-link. The logbook no longer accepts the `pi` subject type,
-  which no component wrote, and `ldv-client` drops `SubjectTypePI`.
-
 ### Fixed
 
-- **MijnOverheid: "Toestemmingen" leads back to the overview again.** On a
-  consent's detail page the breadcrumb link and the sidebar item did nothing:
-  the layout cancelled every click on them. Both now navigate to
-  `/mijnoverheid/toestemmingen` within the app, and so does "← Terug naar
-  overzicht" (it reloaded the whole page). Only the consent-management pages
-  enable the sidebar link; the consent-request flow, and its error page above
-  all, still offer no way out to the overview. The other sidebar items stay
-  inert, since the demo has no pages behind them.
-- **An expired or revoked consent can no longer be revoked** (#600). The detail
-  page only offered "Toestemming intrekken" for an active consent, but a revoke
-  request sent directly set an expired consent to `REVOKED` and the register
-  logged another withdrawal each time. The consent portal backend now refuses a
-  revoke unless the consent is active, after the ownership check, with `409` and
-  reason `CONSENT_NOT_REVOCABLE`. The consent register applies the same rule in
-  `DELETE /consents/{id}` (in the same transaction as the update for Postgres):
-  it answers `409` with that reason, leaves the status as it is and writes no
-  `toestemming-intrekken` record. The detail page shows "Deze toestemming is al
-  ingetrokken of verlopen en kan niet meer worden ingetrokken." instead of
-  "Intrekken mislukt" and reloads the consent.
-- **A consent without a data set or purpose is refused** (#601). The consent
-  screen only lets a citizen grant a consent with a data set, but
-  `POST /portal/consents` sent directly recorded one without any data set or
-  with an unknown one, and filled a missing `use_case` in with `hypotheek`. The
-  consent portal backend now refuses such a consent before it calls BSNk or logs
-  anything, with `400` and reason `CONSENT_SCOPE_MISSING`: every data set must
-  be one it knows (`CONSENT_KNOWN_SCOPES`) and the purpose may not be empty.
-  There is no default purpose any more. The consent screen is unchanged.
-- **`make demo-minimal`, `make demo-manager` and `make up` start without a
-  running FSC stack.** The base stack joins two networks of the fsc-infra
-  project as external networks, its default network and (since the sidecars sit
-  behind the Inways) `source-gateways`, and Compose refuses to start while
-  either is missing, as right after `make demo-down`. These targets now create
-  the missing ones, labelled as the fsc-infra project's, so a later FSC start
-  uses them and `make demo-down` removes them.
-- **The OpenFTV Manager seed works with a public host.** The Manager accepts
-  only tokens issued under the browser-facing authority (`GBO_PUBLIC_SCHEME`,
-  `GBO_PUBLIC_HOST`), but Keycloak put the URL each client used into the token's
-  issuer, and the seed script fetched its token from `http://localhost:9284`, so
-  every policy write got 403 (`token has invalid issuer`). Keycloak now has that
-  authority as its fixed frontend URL, so every token carries the issuer the
-  Manager accepts, and the seed script asks the local Keycloak on its published
-  port (`GBO_PORT_KEYCLOAK`). Keycloak no longer derives its URLs from the
-  request or from `X-Forwarded-*` headers.
-- **The reference QTSP's end-to-end tests clean up after themselves.** They left
-  the service processes they started running and a `qtsp-e2e-*` directory of
-  about 30 MB (built binaries and generated keys) in the temp directory after
-  every run. The tests now stop the processes and remove the directory when they
-  finish, and also when starting the stack fails.
-- **The policy accepts the subject placeholder only as a query variable**
-  (#603). The PDP allowed `ingeschrevenPersoon(bsn: "consent:identity")` with
-  the placeholder written in the query text, but the source's sidecar replaces
-  the placeholder only in the request's variables, so the source then looked up
-  nobody. `DVT0001` and `LVG0001` now refuse a placeholder that is not in a
-  variable the sidecar fills in (`bsn`, its `PSEUDONYM_VARS`), supplied by the
-  request, with `CONSTRAINT_MISMATCH`: also one in another variable (`bsn: $x`)
-  or declared as the variable's default. They do so through
-  `names_consent_citizen` in the DvTP helper and the new
-  `lib.from_subject_variable` and `lib.subject_variables`.
-- **README and TROUBLESHOOTING cover the EUDI setup beyond localhost**: the
-  requirements name Go 1.26 for the host-side provisioning; the CA section says
-  the four CA files are managed material; a port table lists every public URL of
-  the EUDI, own-issuer and ASI routes (and that 9431 stays private); the
-  reverse-proxy section notes that containers call `EUDI_BRI_URL` and
-  `EUDI_TRUST_PUBLIC_URL` themselves; a new section gives the order of the own
-  credential issuer's provisioning steps; and TROUBLESHOOTING explains the
-  `make publish-trust-lists` root error. The placeholder `EUDI_PUBLIC_URL` in
-  `make source-metadata-up` now uses the issuance server's port 18001 instead of
-  8001, with a comment that the services it starts do not read it.
-- **The keyper-mock image no longer serves a literal `${VAR}` in
-  `runtime-config.js`.** nginx's envsubst only fills variables that are set, so
-  a container started without `CONSENT_PORTAL_URL` kept the placeholder, which
-  the app took as a value. The Dockerfile now declares the variable empty, as
-  the landing page already did, and the app treats a value that is still a whole
-  `${VAR}` placeholder as unset. The keyper-mock still needs
-  `CONSENT_PORTAL_URL` outside the local demo, for its link to the portal. The
-  dienstverlener-mock and the toestemmingsportaal-frontend no longer have a
-  runtime configuration (see Removed).
-- **`make fsc-clean` works without sudo**: the certificates the containers write
-  as root or uid 1001 could not be deleted by the host user under rootful
-  Docker, nor under rootless Docker (where uid 1001 maps to a subuid), so the
-  target stopped with "Permission denied". It now always deletes them from a
-  local `gbo-demo/pki-tools` container, before `compose down` removes that
-  image. If certificates are left but the image is gone, it stops with a hint to
-  rebuild the image with `make fsc-up`.
-- **Seed and delivery steps stop on errors instead of guessing.** The FSC seed
-  scripts treated an HTTP error from a Manager or Controller as "nothing
-  registered yet" and went on to create the service or contract again; they now
-  stop with the error. The loops that wait for a contract to be signed still
-  retry a failed poll until their timeout. `make demo-manager` stops when the
-  OpenFTV Manager does not become healthy instead of seeding anyway.
-  `make manager-seed` no longer writes a retired policy back without its source
-  when it cannot read the policy. The LDV outbox treats only a missing cursor
-  file as "nothing delivered yet"; an unreadable or empty cursor now stops
-  delivery instead of replaying the whole spool, and is logged as an error that
-  says removing the cursor file replays the outbox (the logbook drops the
-  duplicates).
-- **The LDV logbook sorts and filters by time, not by text.** Times were stored
-  as RFC 3339 with trimmed fraction digits, so `…05.5Z` sorted before `…05Z` and
-  the `startTime`/`endTime` read filters wrongly included or dropped records in
-  the boundary second. Times are now stored with always nine fraction digits;
-  older rows still read, but keep the old order. A demo with existing logbooks
-  needs a reset of the `logboek-*-data` volumes (`make clean`) to get the new
-  order for those rows.
-- **Regenerating the internal FSC certificates covers every peer.**
-  `fsc-infra/pki/regenerate-internal-certs.sh` skipped hypotheekverlener-mock
-  and left the new key files owned by root, so the OpenFSC containers (uid 1001)
-  could not read them. It now regenerates all ten peers, hands the files to uid
-  1001 as the bootstrap scripts do, and stops before it changes anything when a
-  `*-internal-cert.json` in `fsc-infra/pki` has no entry in its peer list.
-- **A restarted consent register kept its key ID.** Without a stable key it
-  generates a new signing key at every start, but the key ID stayed
-  `gbo-consent-demo-1`, so the PDP could verify new consent tokens with the old
-  key it had cached and refuse them. Without `CONSENT_SIGNING_KEY_ID` the key ID
-  is now the key's RFC 7638 JWK thumbprint; an explicit value is kept. The new
-  `CONSENT_STORE` (`memory` or `postgres`) names the store; unset, it is
-  `postgres` when `DATABASE_URL` is set and `memory` otherwise, as before.
-  Compose sets `CONSENT_STORE=memory`.
-- **Contract auto-sign distinguishes an unavailable admission register** (#491):
-  a missing OpenFTV PIP document now refuses with
-  `ADMISSION_REGISTER_UNAVAILABLE`, while an empty or incomplete register
-  continues to refuse with `PARTY_NOT_IN_REGISTRY`. The operator guidance treats
-  the former as a register or PIP pull failure.
-- **Retrieve answered 200 without the attributes the source holds no value
-  for.** It left them out, and with none left the response had an empty
-  `attributes` array. It now answers 404 naming the attribute, with no partial
-  result (ETSI TS 119 478 REQ-ASIP-6.1.2.2-06 and -02-01). Verify is unchanged:
-  a missing value is `Unknown` (#533).
-- **The ASIP named the wrong metadata URL for an issuer with a path.** It
-  appended `/.well-known/oauth-authorization-server` to the issuer; RFC 8414
-  section 3.1 puts the suffix between the host and the path. The contract's
-  `x-oauth-authorization-server` and the ASIP's own key fetch now use that
-  location. Issuers without a path are unchanged.
-- **The toestemmingsportaal loads again.** Dependabot moved `react` to 19.3.0
-  but left `react-dom` at 19.2.8, and React refuses to render with the two out
-  of step; the portal showed a blank page.
 - Confined developer-portal scenario writes and policy-source reads to their
   configured roots, preventing path and symlink traversal.
-- **The developer portal showed no engine detail for a denial.** A console
-  decision-log line longer than 16 KiB is split by Docker, and promtail rejoins
-  the pieces with each continuation's timestamp in between. A denial's line,
-  with its per-field steps, crosses that size, so it no longer parsed and was
-  skipped; where the timestamp landed inside a string, a shorter line parsed
-  with a corrupted value. The portal now removes the timestamps at the chunk
-  boundaries before parsing. Grafana's request-flow panel reads the same lines
-  and is not repaired.
-- `scripts/wait-openftv-admission.sh` read the failure reason from
-  `context.reasonUser.en`, a key OpenFTV does not write; it reads
-  `context.reason_user.en`.
-- `OBSERVABILITY.md` no longer claims that the PDP strips BSNs from its logs or
-  that `data.system.log.mask` applies; neither holds under OpenFTV.
-- Dependabot no longer watches the removed `services/pdp-service`.
-- The `dienstverlener-backend` image builds on main again. Since it started
-  writing LDV records (#366) its Dockerfile copies the sibling
-  `services/ldv-client` and expects the repo root as build context; compose and
-  `ci.yml` were updated, but the image manifest
-  (`.github/scripts/image-manifest.sh`) still built from the service directory,
-  so every `build` run on main failed on
-  `"/services/dienstverlener-backend": not found`. PR CI did not catch it:
-  `ci.yml` keeps its own context list, and `images.yml` only runs on main.
 
 ## [0.6.11] - 2026-09-07
 
@@ -2369,3 +2634,29 @@ and this project adheres to
 
 - Initial import of the GBO reference-architecture demo (consent + wallet flows
   over OpenFSC v2.4.0).
+
+[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...HEAD
+[0.11.9]: https://github.com/ICTU/GBO-demo/compare/v0.11.8...v0.11.9
+[0.11.8]: https://github.com/ICTU/GBO-demo/compare/v0.11.7...v0.11.8
+[0.11.7]: https://github.com/ICTU/GBO-demo/compare/v0.11.6...v0.11.7
+[0.11.6]: https://github.com/ICTU/GBO-demo/compare/v0.11.5...v0.11.6
+[0.11.5]: https://github.com/ICTU/GBO-demo/compare/v0.11.4...v0.11.5
+[0.11.4]: https://github.com/ICTU/GBO-demo/compare/v0.11.3...v0.11.4
+[0.11.3]: https://github.com/ICTU/GBO-demo/compare/v0.11.2...v0.11.3
+[0.11.2]: https://github.com/ICTU/GBO-demo/compare/v0.11.1...v0.11.2
+[0.11.1]: https://github.com/ICTU/GBO-demo/compare/v0.11.0...v0.11.1
+[0.11.0]: https://github.com/ICTU/GBO-demo/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/ICTU/GBO-demo/compare/v0.9.1...v0.10.0
+[0.9.1]: https://github.com/ICTU/GBO-demo/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/ICTU/GBO-demo/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/ICTU/GBO-demo/compare/v0.7.5...v0.8.0
+[0.7.5]: https://github.com/ICTU/GBO-demo/compare/v0.7.4...v0.7.5
+[0.7.4]: https://github.com/ICTU/GBO-demo/compare/v0.7.3...v0.7.4
+[0.7.3]: https://github.com/ICTU/GBO-demo/compare/v0.7.2...v0.7.3
+[0.7.2]: https://github.com/ICTU/GBO-demo/compare/v0.7.1...v0.7.2
+[0.7.1]: https://github.com/ICTU/GBO-demo/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/ICTU/GBO-demo/compare/v0.6.13...v0.7.0
+[0.6.13]: https://github.com/ICTU/GBO-demo/compare/v0.6.12...v0.6.13
+[0.6.12]: https://github.com/ICTU/GBO-demo/compare/v0.6.11...v0.6.12
+[0.6.11]: https://github.com/ICTU/GBO-demo/compare/v0.1.0...v0.6.11
+[0.1.0]: https://github.com/ICTU/GBO-demo/releases/tag/v0.1.0

@@ -80,6 +80,7 @@ type walletRegistrationOptions struct {
 	// issuerPublicURL is the public root URL of the credential issuer; the
 	// test PID issuer certificate names its identifiers under it.
 	issuerPublicURL string
+	qtspMetadata    qtspMetadataOptions
 	now             func() time.Time
 	random          io.Reader
 }

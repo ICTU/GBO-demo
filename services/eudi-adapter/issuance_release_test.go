@@ -40,6 +40,87 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
+	persistedRelease := newIssuanceReleaseFixture(t, now, registration, artifacts)
+
+	t.Setenv("EUDI_PUBLIC_URL", "https://issuer.example")
+	runtimeDir := t.TempDir()
+	output := filepath.Join(runtimeDir, "issuance_server.toml")
+	options := issuanceReleaseOptions{
+		secretsDir:     secrets,
+		templatePath:   filepath.Join("config", "issuance_server.toml.example"),
+		adapterBaseURL: "https://adapter.example", outputPath: output,
+		qtspAttestationURL: "https://qtsp-reference:4443/attestations",
+		qtspMetadata:       qtspMetadataOptions{dir: testQTSPMetadataDir},
+	}
+	if err := materializeIssuanceRelease(options, persistedRelease); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("issuance TOML mode = %o, want 600", info.Mode().Perm())
+	}
+	rendered, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rendered), "inkomensverklaring") || !strings.Contains(string(rendered), "private_key =") {
+		t.Fatal("materialized issuance TOML is missing release settings or secret material")
+	}
+	for _, want := range []string{
+		`[disclosure_settings."qtsp-attestation"]`, `base_url = "https://qtsp-reference:4443/attestations/` + callbackToken + `"`,
+		`path = ["family_name"]`, `path = ["nationalities"]`,
+		`valid_days = 30`, `copies_per_format = { "dc+sd-jwt" = 4 }`, `attestation_qualification = "EAA"`, strings.TrimSpace(readTestFile(t, qtspArtifacts.ReaderCertReference)),
+	} {
+		if !strings.Contains(string(rendered), want) {
+			t.Errorf("materialized issuance TOML does not contain %q", want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(runtimeDir, "type-belastingdienst-inkomensverklaring-v1.0.json")); err != nil {
+		t.Fatal(err)
+	}
+	config := string(rendered)
+	if strings.Count(config, "[disclosure_settings.\"qtsp-attestation\"]") != 1 {
+		t.Fatal("QTSP types must share one disclosure usecase")
+	}
+	if strings.Contains(config, testLegacyQTSPVCT) {
+		t.Fatal("runtime config still activates the old generic type")
+	}
+	for vct, name := range map[string]string{
+		testAddressVCT:      "type-qtsp-address-verification-v1.json",
+		testPermitVCT:       "type-qtsp-market-stall-permit-verification-v1.json",
+		testPersonalDataVCT: "type-qtsp-personal-data-verification-v1.json",
+	} {
+		if strings.Count(config, "[attestation_settings.\""+vct+"\"]") != 1 || !strings.Contains(config, "/config/"+name) {
+			t.Errorf("missing or duplicate attestation settings or metadata for %s", vct)
+		}
+		if _, err := os.Stat(filepath.Join(runtimeDir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	var settings strings.Builder
+	var installed []string
+	err = appendOptionalQTSPSettings(options, &settings, &installed, nil, nil, nil, map[string]struct{}{testPermitVCT: {}})
+	if err == nil || !strings.Contains(err.Error(), "collides with a Source Release attestation type") {
+		t.Fatalf("QTSP VCT collision with Source Release = %v", err)
+	}
+
+	assertMaterializesWithoutOptionalQTSP(t, secrets, options, persistedRelease)
+
+	if err := os.Remove(artifacts.IssuerKeyReference); err != nil {
+		t.Fatal(err)
+	}
+	missingOutput := filepath.Join(t.TempDir(), "issuance_server.toml")
+	options.outputPath = missingOutput
+	if err := materializeIssuanceRelease(options, persistedRelease); err == nil || !strings.Contains(err.Error(), "issuer-key.der.b64") {
+		t.Fatalf("materialize without issuer key error = %v", err)
+	}
+}
+
+func newIssuanceReleaseFixture(t *testing.T, now time.Time, registration sourceRegistration, artifacts certificateArtifacts) onboarding.SourceRelease {
+	t.Helper()
 	certificateSet, err := publicCertificateSet(registration.certificateSetID(), artifacts)
 	if err != nil {
 		t.Fatal(err)
@@ -87,60 +168,7 @@ func TestMaterializeIssuanceReleaseUsesMountedSecretsWithoutPersistingThem(t *te
 	if err := json.Unmarshal(releaseJSON, &persistedRelease); err != nil {
 		t.Fatal(err)
 	}
-
-	t.Setenv("EUDI_PUBLIC_URL", "https://issuer.example")
-	runtimeDir := t.TempDir()
-	output := filepath.Join(runtimeDir, "issuance_server.toml")
-	options := issuanceReleaseOptions{
-		secretsDir:     secrets,
-		templatePath:   filepath.Join("config", "issuance_server.toml.example"),
-		adapterBaseURL: "https://adapter.example", outputPath: output,
-		qtspAttestationURL: "https://qtsp-reference:4443/attestations",
-		qtspMetadataPath:   filepath.Join("config", "qtsp_attestation_metadata.json"),
-	}
-	if err := materializeIssuanceRelease(options, persistedRelease); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("issuance TOML mode = %o, want 600", info.Mode().Perm())
-	}
-	rendered, err := os.ReadFile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(rendered), "inkomensverklaring") || !strings.Contains(string(rendered), "private_key =") {
-		t.Fatal("materialized issuance TOML is missing release settings or secret material")
-	}
-	for _, want := range []string{
-		`[disclosure_settings."qtsp-attestation"]`, `base_url = "https://qtsp-reference:4443/attestations/` + callbackToken + `"`,
-		`path = ["family_name"]`, `path = ["nationalities"]`, `[attestation_settings."https://gbo.ictu.nl/credentials/qtsp-attestation/v1"]`,
-		`valid_days = 30`, `copies_per_format = { "dc+sd-jwt" = 4 }`, `attestation_qualification = "EAA"`, strings.TrimSpace(readTestFile(t, qtspArtifacts.ReaderCertReference)),
-	} {
-		if !strings.Contains(string(rendered), want) {
-			t.Errorf("materialized issuance TOML does not contain %q", want)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(runtimeDir, "type-belastingdienst-inkomensverklaring-v1.0.json")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(runtimeDir, qtspMetadataFilename)); err != nil {
-		t.Fatal(err)
-	}
-
-	assertMaterializesWithoutOptionalQTSP(t, secrets, options, persistedRelease)
-
-	if err := os.Remove(artifacts.IssuerKeyReference); err != nil {
-		t.Fatal(err)
-	}
-	missingOutput := filepath.Join(t.TempDir(), "issuance_server.toml")
-	options.outputPath = missingOutput
-	if err := materializeIssuanceRelease(options, persistedRelease); err == nil || !strings.Contains(err.Error(), "issuer-key.der.b64") {
-		t.Fatalf("materialize without issuer key error = %v", err)
-	}
+	return persistedRelease
 }
 
 func assertMaterializesWithoutOptionalQTSP(t *testing.T, secrets string, options issuanceReleaseOptions, release onboarding.SourceRelease) {
