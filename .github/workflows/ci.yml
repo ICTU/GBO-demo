@@ -389,6 +389,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test Manager seed authentication
         run: python3 -m unittest scripts/test_seed_openftv_manager.py
+      - name: Test the changelog release script
+        run: python3 -m unittest scripts/test_changelog_release.py
 
   # Runs on every change: a new directory or a moved file can break a node.
   # All logic lives in the script, so another CI system needs only these
