@@ -74,7 +74,11 @@ func (ti *TokenIssuer) issue(clientID, audience, scope string, detail *Authoriza
 		claims["family_name"] = id.FamilyName
 		claims["given_name"] = id.GivenName
 		claims["birthdate"] = id.Birthdate
-		claims["place_of_birth"] = id.PlaceOfBirth
+		// A PID without a place of birth leaves the claim out of the token
+		// instead of carrying it as an empty object (#605).
+		if id.PlaceOfBirth != (PlaceOfBirth{}) {
+			claims["place_of_birth"] = id.PlaceOfBirth
+		}
 		claims["nationalities"] = id.Nationalities
 	}
 	token, err := jwt.Signed(ti.signer).Claims(claims).Serialize()
