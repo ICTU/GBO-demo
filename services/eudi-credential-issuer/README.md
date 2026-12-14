@@ -114,8 +114,9 @@ at the provider and profile that handed it out.
   that saves under the old offset, or a restart that loses the clock cannot make
   it live longer than it was issued for. After a reset a record the clock had
   expired early lives again until its real expiry; the purge goes by the real
-  time only, so that holds whenever it ran. A row without a real expiry, written
-  by an issuer from before it, reads as its expiry, so a rollback needs no
+  time only, so that holds whenever it ran. In PostgreSQL `expires_at` keeps the
+  real expiry, which an issuer from before the test clock reads and writes, and
+  `clock_expires_at` the clock's (empty: `expires_at`), so a rollback needs no
   database change. It holds for every wallet on the issuer, and lives in memory
   per replica. A real deployment has none (`issuance.TimerClock`).
 - A timeline of the wallet sessions, for the developer portal: the core hands

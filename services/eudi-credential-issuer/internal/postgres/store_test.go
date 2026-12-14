@@ -205,16 +205,16 @@ func TestResetAfterPurge(t *testing.T) {
 	}
 }
 
-// R1: rows an issuer from before the real expiry writes, after a rollback,
-// are accepted and read with their expiry as the real one, and purged by it.
-func TestRowsWithoutRealExpiry(t *testing.T) {
+// R1: rows an issuer from before the test clock writes, after a rollback,
+// are accepted, read with their expiry as both expiries, and purged by it.
+func TestRowsOfThePreviousIssuer(t *testing.T) {
 	s, admin, schema := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	tokenTTL := 10 * time.Minute
 	inAnHour, gone := now.Add(time.Hour), now.Add(-issuance.ExpiredRefreshKept-time.Minute)
 	table := func(name string) string { return pgx.Identifier{schema, name}.Sanitize() }
-	// The inserts of the previous issuer, which knows no real_expires_at.
+	// The inserts of the previous issuer, which knows no clock_expires_at.
 	for _, q := range []struct {
 		sql  string
 		args []any
@@ -263,6 +263,48 @@ func TestRowsWithoutRealExpiry(t *testing.T) {
 		{"pending_authorizations", "id = 'r-old'", 1},
 		{"pending_authorizations", "id = 'r-old-gone'", 0},
 	})
+}
+
+// R2: what the issuer stamps under a test clock ahead keeps its real expiry
+// in expires_at, the column an issuer from before the test clock reads, so
+// after a rollback nothing lives longer than it was issued for.
+func TestRealExpiryForThePreviousIssuer(t *testing.T) {
+	s, admin, schema := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	realExpiry, clockExpiry := now.Add(10*time.Minute), now.Add(2*time.Hour+10*time.Minute)
+	if err := s.CreateSession(ctx, issuance.Session{ID: "s", Provider: "tax", Profile: "eudi", CodeHash: "c",
+		ExpiresAt: clockExpiry, RealExpiresAt: realExpiry}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t", SessionID: "s", ExpiresAt: clockExpiry, RealExpiresAt: realExpiry}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutPending(ctx, issuance.PendingAuthorization{Kind: issuance.PendingRefresh, ID: "r", Payload: []byte(`{}`),
+		ExpiresAt: clockExpiry, RealExpiresAt: realExpiry}); err != nil {
+		t.Fatal(err)
+	}
+	// The previous issuer's reads.
+	for _, q := range []string{
+		`SELECT expires_at FROM ` + pgx.Identifier{schema, "sessions"}.Sanitize() + ` WHERE id = 's'`,
+		`SELECT expires_at FROM ` + pgx.Identifier{schema, "access_tokens"}.Sanitize() + ` WHERE hash = 't'`,
+		`SELECT expires_at FROM ` + pgx.Identifier{schema, "pending_authorizations"}.Sanitize() + ` WHERE id = 'r'`,
+	} {
+		var got time.Time
+		if err := admin.QueryRow(ctx, q).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !got.Equal(realExpiry) {
+			t.Errorf("%s: %v, want the real expiry %v", q, got, realExpiry)
+		}
+	}
+	// The issuer itself still goes by the clock's expiry.
+	if _, _, err := s.Token(ctx, "t", now.Add(2*time.Hour)); err != nil {
+		t.Errorf("under +2h, before the clock's expiry: %v", err)
+	}
+	if _, _, err := s.Token(ctx, "t", clockExpiry); !errors.Is(err, issuance.ErrNotFound) {
+		t.Errorf("at the clock's expiry: %v, want ErrNotFound", err)
+	}
 }
 
 type rows struct {
