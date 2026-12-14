@@ -8,6 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- **Consent revocation no longer reveals whether another citizen's consent
+  exists** (#602). `DELETE /portal/consents/{id}` returns the same
+  `404 CONSENT_NOT_FOUND` for another citizen's consent and an unknown ID. Both
+  leave the register unchanged.
+
 ## [0.11.7] - 2026-12-10
 
 ### Added

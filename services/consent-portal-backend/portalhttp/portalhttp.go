@@ -102,8 +102,6 @@ func statusFor(err error) int {
 	switch {
 	case errors.Is(err, consent.ErrNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, consent.ErrNotOwned):
-		return http.StatusForbidden
 	case errors.Is(err, consent.ErrNotRevocable):
 		return http.StatusConflict
 	case errors.Is(err, consent.ErrInvalidBSN):
@@ -174,8 +172,9 @@ func citizen(method, op string, fn citizenFunc) http.HandlerFunc {
 			}
 			body := map[string]any{"error": err.Error()}
 			switch {
-			case errors.Is(err, consent.ErrNotOwned):
-				body["reason"] = "consent_not_owned_by_caller"
+			case op == revokeConsentOp && errors.Is(err, consent.ErrNotFound):
+				body["error"] = consent.ErrNotFound.Error()
+				body["reason"] = "CONSENT_NOT_FOUND"
 			case errors.Is(err, consent.ErrNotRevocable):
 				body["reason"] = "CONSENT_NOT_REVOCABLE"
 			}
@@ -309,8 +308,10 @@ func handleListConsents(p *consent.Portal) http.HandlerFunc {
 		})
 }
 
+const revokeConsentOp = "revoke_consent"
+
 func handleRevoke(p *consent.Portal) http.HandlerFunc {
-	return citizen(http.MethodDelete, "revoke_consent",
+	return citizen(http.MethodDelete, revokeConsentOp,
 		func(ctx context.Context, citizen consent.BSN, r *http.Request) (any, error) {
 			consentID := strings.TrimPrefix(r.URL.Path, "/portal/consents/")
 			if consentID == "" || strings.Contains(consentID, "/") {
@@ -323,7 +324,7 @@ func handleRevoke(p *consent.Portal) http.HandlerFunc {
 				return nil, err
 			}
 			p.Emit(ctx, consent.Event{
-				Flow: "revoke_consent",
+				Flow: revokeConsentOp,
 				Step: "flow_complete",
 				Data: map[string]any{"trace_id": traceIDFrom(ctx)},
 			})

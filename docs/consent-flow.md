@@ -623,11 +623,16 @@ sequenceDiagram
     PDP->>PDP: DENY met CONSENT_WITHDRAWN
 ```
 
-Alleen een actief consent kan worden ingetrokken (#600). Het portaal controleert
-eerst of het consent van deze burger is, en weigert daarna een consent dat al is
-ingetrokken of verlopen met `409` en reden `CONSENT_NOT_REVOCABLE`. Het register
-past dezelfde regel toe bij `DELETE /consents/{id}`: de status blijft dan
-ongewijzigd en er komt geen nieuw `toestemming-intrekken`-record in het logboek.
+Het portaal controleert eerst of het consent van de ingelogde burger is. Bij een
+onbekend consent-id of een consent van een andere burger geeft het portaal
+hetzelfde antwoord (`404` met reden `CONSENT_NOT_FOUND`). Zo blijft verborgen of
+het consent bestaat. Het register blijft in beide gevallen ongewijzigd (#602).
+
+Een burger kan alleen een eigen actief consent intrekken (#600). Is het al
+ingetrokken of verlopen, dan geeft het portaal `409` met reden
+`CONSENT_NOT_REVOCABLE`. Ook het register weigert in dat geval
+`DELETE /consents/{id}`. De status blijft ongewijzigd en er komt geen nieuw
+`toestemming-intrekken`-record in het logboek.
 
 Een ander actief consent voor dezelfde burger kan het ingetrokken consent niet
 vervangen: de PDP controleert altijd uitsluitend het `consent_id` uit het

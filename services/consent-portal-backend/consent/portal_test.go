@@ -345,8 +345,8 @@ func TestRevokeDeniedForOtherCitizen(t *testing.T) {
 	}
 
 	err = p.RevokeConsent(ctx, BSN("222222222"), granted.ConsentID)
-	if !errors.Is(err, ErrNotOwned) {
-		t.Fatalf("revoke by other citizen = %v, want ErrNotOwned", err)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoke by other citizen = %v, want ErrNotFound", err)
 	}
 	if len(store.revoked) != 0 {
 		t.Fatalf("record was revoked despite failed ownership check: %v", store.revoked)
@@ -429,7 +429,7 @@ func TestRevokeRefusesARevokedConsent(t *testing.T) {
 
 // Ownership is checked first: another citizen learns nothing about the status
 // of a consent that is not theirs.
-func TestRevokeOfAnotherCitizensInactiveConsentIsNotOwned(t *testing.T) {
+func TestRevokeOfAnotherCitizensInactiveConsentIsNotFound(t *testing.T) {
 	p, _, _ := testPortal(t, nil)
 	ctx := context.Background()
 
@@ -442,8 +442,8 @@ func TestRevokeOfAnotherCitizensInactiveConsentIsNotOwned(t *testing.T) {
 	}
 
 	err = p.RevokeConsent(ctx, BSN("222222222"), granted.ConsentID)
-	if !errors.Is(err, ErrNotOwned) {
-		t.Fatalf("revoke by other citizen = %v, want ErrNotOwned", err)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoke by other citizen = %v, want ErrNotFound", err)
 	}
 }
 
@@ -823,8 +823,8 @@ func TestDeniedRevokeDoesNotEmitRevoked(t *testing.T) {
 	}
 	rec.steps = nil
 
-	if err := p.RevokeConsent(ctx, BSN("222222222"), granted.ConsentID); !errors.Is(err, ErrNotOwned) {
-		t.Fatalf("want ErrNotOwned, got %v", err)
+	if err := p.RevokeConsent(ctx, BSN("222222222"), granted.ConsentID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 	for _, s := range rec.steps {
 		if s == "consent_revoked" || s == "consent_revoking" {

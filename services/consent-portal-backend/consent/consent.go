@@ -83,12 +83,8 @@ const (
 )
 
 var (
-	// ErrNotFound is returned when the register has no such record.
+	// ErrNotFound is returned when a record is missing or belongs to another citizen.
 	ErrNotFound = errors.New("consent not found")
-	// ErrNotOwned is returned when the caller's portal-scoped subject reference
-	// does not match the record. Without this check any authenticated citizen
-	// could revoke any consent_id they guess.
-	ErrNotOwned = errors.New("consent does not belong to authenticated citizen")
 	// ErrNotRevocable is returned when a consent is no longer active: it was
 	// revoked already, or its validity has passed. Revoking it would turn an
 	// expired consent into a revoked one and log a withdrawal that never

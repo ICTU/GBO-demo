@@ -1,7 +1,9 @@
 package portalhttp
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -9,12 +11,11 @@ import (
 	"gbo-demo/consent-portal-backend/consent"
 )
 
-// revokeRegister is a register that holds consents, so the revoke endpoint
-// has something to revoke. It counts the revocations it performs.
+// revokeRegister records every attempt to revoke, including unknown IDs.
 type revokeRegister struct {
 	*fakeRegister
-	recs    map[string]consent.Record
-	revoked []string
+	recs        map[string]consent.Record
+	revokeCalls []string
 }
 
 func (f *revokeRegister) Get(_ context.Context, consentID string) (consent.Record, error) {
@@ -22,7 +23,7 @@ func (f *revokeRegister) Get(_ context.Context, consentID string) (consent.Recor
 	defer f.mu.Unlock()
 	rec, ok := f.recs[consentID]
 	if !ok {
-		return consent.Record{}, consent.ErrNotFound
+		return consent.Record{}, fmt.Errorf("get %s: %w", consentID, consent.ErrNotFound)
 	}
 	return rec, nil
 }
@@ -30,13 +31,13 @@ func (f *revokeRegister) Get(_ context.Context, consentID string) (consent.Recor
 func (f *revokeRegister) Revoke(_ context.Context, consentID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.revokeCalls = append(f.revokeCalls, consentID)
 	rec, ok := f.recs[consentID]
 	if !ok {
 		return consent.ErrNotFound
 	}
 	rec.Status = "REVOKED"
 	f.recs[consentID] = rec
-	f.revoked = append(f.revoked, consentID)
 	return nil
 }
 
@@ -65,8 +66,8 @@ func TestRevokeAnActiveConsent(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, body %s", status, raw)
 	}
-	if len(register.revoked) != 1 || register.recs["c-active"].Status != "REVOKED" {
-		t.Fatalf("revoked = %v, record %+v", register.revoked, register.recs["c-active"])
+	if len(register.revokeCalls) != 1 || register.recs["c-active"].Status != "REVOKED" {
+		t.Fatalf("revoke calls = %v, record %+v", register.revokeCalls, register.recs["c-active"])
 	}
 }
 
@@ -85,29 +86,33 @@ func TestRevokeRefusesAConsentThatIsNotActive(t *testing.T) {
 			if got := decode(t, raw)["reason"]; got != "CONSENT_NOT_REVOCABLE" {
 				t.Errorf("reason = %v, want CONSENT_NOT_REVOCABLE", got)
 			}
-			if len(register.revoked) != 0 || register.recs[id].Status != before.Status {
-				t.Errorf("the consent changed: revoked %v, record %+v", register.revoked, register.recs[id])
+			if len(register.revokeCalls) != 0 || register.recs[id].Status != before.Status {
+				t.Errorf("revoke calls = %v, record %+v", register.revokeCalls, register.recs[id])
 			}
 		})
 	}
 }
 
-// Another citizen is refused as before, whatever the consent's status.
-func TestRevokeOfAnotherCitizensConsentIsForbidden(t *testing.T) {
+func TestRevokeHidesOtherCitizensConsents(t *testing.T) {
+	h, register := revokeHarness(t)
+	status, unknown := h.call(t, http.MethodDelete, "/portal/consents/c-unknown", citizenB, nil)
+	if status != http.StatusNotFound || decode(t, unknown)["reason"] != "CONSENT_NOT_FOUND" {
+		t.Errorf("unknown ID = %d %s, want 404 CONSENT_NOT_FOUND", status, unknown)
+	}
+
 	for _, id := range []string{"c-active", "c-expired", "c-revoked"} {
 		t.Run(id, func(t *testing.T) {
-			h, register := revokeHarness(t)
-
+			before := register.recs[id].Status
 			status, raw := h.call(t, http.MethodDelete, "/portal/consents/"+id, citizenB, nil)
-			if status != http.StatusForbidden {
-				t.Fatalf("status = %d, want 403; body %s", status, raw)
+			if status != http.StatusNotFound || !bytes.Equal(raw, unknown) {
+				t.Errorf("got %d %s, want the same 404 as an unknown ID: %s", status, raw, unknown)
 			}
-			if got := decode(t, raw)["reason"]; got != "consent_not_owned_by_caller" {
-				t.Errorf("reason = %v, want consent_not_owned_by_caller", got)
-			}
-			if len(register.revoked) != 0 {
-				t.Errorf("revoked = %v, want none", register.revoked)
+			if got := register.recs[id].Status; got != before {
+				t.Errorf("status changed from %s to %s", before, got)
 			}
 		})
+	}
+	if len(register.revokeCalls) != 0 {
+		t.Errorf("revoke calls = %v, want none", register.revokeCalls)
 	}
 }
