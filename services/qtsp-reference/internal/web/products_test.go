@@ -43,14 +43,15 @@ func TestRequestPageOffersProducts(t *testing.T) {
 		`<input type="file" id="file-standplaatsvergunning" name="document" form="upload-standplaatsvergunning"`,
 		`<form method="post" action="/start" novalidate>`,
 		`<form id="upload-standplaatsvergunning" method="post" action="/upload/standplaatsvergunning" enctype="multipart/form-data"`,
-		`name="f-address-street" value="Coolsingel"`, `name="f-address-house_number" value="12 B"`, `name="f-address-postal_code" value="3011 AD"`,
-		`name="f-address-city" value="Rotterdam"`, `name="f-address-country" value="NL"`,
+		`name="f-address-street" value=""`,
+		`data-example-for="f-address-street" value="Coolsingel"`,
+		"fictieve voorbeelden, niet opgehaald bij de bron",
 	} {
 		if resp.StatusCode != http.StatusOK || !strings.Contains(page, want) {
 			t.Errorf("request page lacks %q", want)
 		}
 	}
-	// The permit's fields appear only after its document is read.
+	// The permit's fields appear only after its document is uploaded.
 	for _, unwanted := range []string{`name="operation"`, "Ophalen", "<textarea", "Familienaam", `name="f-standplaatsvergunning-permit_number"`, "Binnenkort"} {
 		if strings.Contains(page, unwanted) {
 			t.Errorf("request page still has %q", unwanted)
@@ -89,12 +90,14 @@ func TestAddressWithAnEmptyRequiredField(t *testing.T) {
 			e, c := loggedInEnv(t)
 			form := address()
 			form.Set("f-address-"+field, " ")
-			resp, page := e.do(t, c, http.MethodPost, "/start", form)
 			id := "f-address-" + field
-			kept := `value="Rotterdam"`
+			keptID := "f-address-city"
 			if field == "city" {
-				kept = `value="Coolsingel"`
+				keptID = "f-address-street"
 			}
+			form.Set(keptID, "Handmatig ingevuld")
+			kept := `name="` + keptID + `" value="Handmatig ingevuld"`
+			resp, page := e.do(t, c, http.MethodPost, "/start", form)
 			for _, want := range []string{"Controleer het formulier", `href="#` + id + `"`, `id="m-` + id + `"`, `aria-invalid="true"`, kept} {
 				if resp.StatusCode != http.StatusBadRequest || !strings.Contains(page, want) {
 					t.Errorf("status %d, page lacks %q", resp.StatusCode, want)
@@ -203,15 +206,13 @@ func TestEnableUVerificationProducts(t *testing.T) {
 	}
 
 	who := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
-	prefilled := defaultForm(h.products, who, nil)
 	rec := httptest.NewRecorder()
-	h.renderForm(rec, http.StatusOK, prefilled, &who)
+	h.renderForm(rec, http.StatusOK, defaultForm(h.products, nil), &who)
 	page := rec.Body.String()
 	for _, want := range []string{
 		"Adres verifiëren (Enable-U)", "Persoonsgegevens verifiëren (Enable-U)",
 		"f-person-enable-u-family_name", "f-person-enable-u-given_name",
 		"f-person-enable-u-birth_date", "f-person-enable-u-nationalities",
-		"value=\x22Jansen\x22", "value=\x22Frouke\x22", "value=\x222000-03-24\x22", "value=\x22NL\x22",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
@@ -247,36 +248,46 @@ func TestEnableUVerificationProducts(t *testing.T) {
 	}
 }
 
-func TestEnableUMockPrefill(t *testing.T) {
+func TestVerificationExamplesAreNotPrefilled(t *testing.T) {
 	h := newHandler(nil, DemoAttributes, "https://qtsp.test", nil)
 	WithVerificationEndpoints("https://asip.test/brp/authsrc-api", "https://asip.test/enable-u/authsrc-api")(h)
 
-	check := func(form productForm, product string, want map[string]string) {
-		t.Helper()
-		for field, value := range want {
-			if got := form.Values[fieldID(product, field)]; got != value {
-				t.Errorf("%s %s = %q, want %q", product, field, got, value)
+	examples := map[string]map[string]string{
+		"address": {
+			"street": "Coolsingel", "house_number": "12 B", "postal_code": "3011 AD", "city": "Rotterdam", "country": "NL",
+		},
+		enableUAddressProduct: {
+			"street": "Groenewoudsedijk", "house_number": "51", "postal_code": "3528BG", "city": "Utrecht", "country": "NL",
+		},
+		enableUPersonalProduct: {
+			"family_name": "Jansen", "given_name": "Frouke", "birth_date": "2000-03-24", "nationalities": "NL",
+		},
+		"standplaatsvergunning": permitExamples,
+	}
+	for _, means := range []string{login.MeansMock, login.MeansWallet, login.MeansEUDIWallet} {
+		t.Run(means, func(t *testing.T) {
+			who := login.Identity{
+				FamilyName: "Andere naam", GivenName: "Eva", Birthdate: "2002-04-04",
+				Nationalities: []string{"BE"}, Means: means,
 			}
-		}
-	}
-	who := login.Identity{
-		FamilyName: "Andere naam", GivenName: "Eva", Birthdate: "2002-04-04",
-		Nationalities: []string{"BE"}, Means: login.MeansMock,
-	}
-	form := defaultForm(h.products, who, nil)
-	check(form, "address", map[string]string{
-		"street": "Coolsingel", "house_number": "12 B", "postal_code": "3011 AD", "city": "Rotterdam", "country": "NL",
-	})
-	check(form, "address-enable-u", map[string]string{
-		"street": "Groenewoudsedijk", "house_number": "51", "postal_code": "3528BG", "city": "Utrecht", "country": "NL",
-	})
-	check(form, "person-enable-u", map[string]string{
-		"family_name": "Jansen", "given_name": "Frouke", "birth_date": "2000-03-24", "nationalities": "NL",
-	})
-	for _, means := range []string{login.MeansWallet, login.MeansEUDIWallet} {
-		who.Means = means
-		check(defaultForm(h.products, who, nil), "person-enable-u", map[string]string{
-			"family_name": "Andere naam", "given_name": "Eva", "birth_date": "2002-04-04", "nationalities": "BE",
+			f := defaultForm(h.products, map[string]bool{"standplaatsvergunning": true})
+			rec := httptest.NewRecorder()
+			h.renderForm(rec, http.StatusOK, f, &who)
+			page := rec.Body.String()
+			for product, fields := range examples {
+				for name, example := range fields {
+					id := fieldID(product, name)
+					for _, want := range []string{
+						`<label for="` + id + `"`,
+						`<button type="button" class="qp-example" data-example-for="` + id + `" value="` + example + `"`,
+						`<input type="text" id="` + id + `" name="` + id + `" value=""`,
+					} {
+						if !strings.Contains(page, want) {
+							t.Errorf("page lacks %q", want)
+						}
+					}
+				}
+			}
 		})
 	}
 }

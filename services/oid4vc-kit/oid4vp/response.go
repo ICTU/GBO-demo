@@ -46,13 +46,27 @@ type Verifier struct {
 	// in Disclosure.Status, for a verifier that records what a wallet
 	// presents. Without it, both are refused.
 	ReportStatus bool
+	// AcceptShortLived accepts a credential without a status reference
+	// when it is valid for at most ShortLivedMax (nbf to exp), as ARF
+	// VCR_01b lets a short-lived attestation go without one, and reports
+	// it as StatusShortLived. A longer one without a status reference is
+	// still refused. For a verifier that records what a wallet presents;
+	// a verifier that relies on revocation leaves it off.
+	AcceptShortLived bool
 }
+
+// ShortLivedMax is the longest validity of a credential that may go without
+// a status reference (ARF VCR_01b: 24 hours).
+const ShortLivedMax = 24 * time.Hour
 
 // Status values of a Disclosure.
 const (
 	StatusValid   = "valid"
 	StatusRevoked = "revoked"
 	StatusExpired = "expired"
+	// StatusShortLived is a valid credential without a status reference,
+	// accepted with AcceptShortLived.
+	StatusShortLived = "short_lived"
 )
 
 // Disclosure is a verified presentation.
@@ -63,7 +77,8 @@ type Disclosure struct {
 	Anchor string
 	Issuer *x509.Certificate
 	// Status is StatusValid, or with ReportStatus StatusRevoked or
-	// StatusExpired; revoked wins over expired.
+	// StatusExpired; revoked wins over expired. With AcceptShortLived, a
+	// valid credential without a status reference is StatusShortLived.
 	Status string
 }
 
@@ -117,6 +132,15 @@ func (v Verifier) VerifyResponse(ctx context.Context, compact string, s Session,
 	status := StatusValid
 	if expired {
 		status = StatusExpired
+	}
+	if _, hasStatus := parsed.Claims["status"]; !hasStatus && v.AcceptShortLived {
+		if err := checkShortLived(parsed.Claims); err != nil {
+			return Disclosure{}, err
+		}
+		if !expired {
+			status = StatusShortLived
+		}
+		return Disclosure{Claims: parsed.Claims, Anchor: parsed.Anchor, Issuer: parsed.Issuer, Status: status}, nil
 	}
 	if err := v.checkStatus(ctx, parsed, now); errors.Is(err, ErrRevoked) && v.ReportStatus {
 		status = StatusRevoked
@@ -325,6 +349,23 @@ func present(obj map[string]any, path []string) bool {
 
 func prefix(p, of []string) bool {
 	return len(p) <= len(of) && slices.Equal(p, of[:len(p)])
+}
+
+// checkShortLived requires a credential without a status reference to be
+// valid for at most ShortLivedMax, from nbf to exp.
+func checkShortLived(claims map[string]any) error {
+	nbf, okNbf, err := numericDate(claims, "nbf")
+	if err != nil {
+		return err
+	}
+	exp, okExp, err := numericDate(claims, "exp")
+	if err != nil {
+		return err
+	}
+	if !okNbf || !okExp || exp.Sub(nbf) > ShortLivedMax {
+		return errors.New("oid4vp: the credential has no status list reference and is valid for more than 24 hours")
+	}
+	return nil
 }
 
 // checkStatus fetches the credential's status list, which must chain to

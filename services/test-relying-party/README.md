@@ -13,15 +13,18 @@ It is not a relying party of the GBO chain and not part of the issuer.
 
 | Event       | When                                                                                     | Holds                                                                                                                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `presented` | the presentation verified                                                                | relying party, attestation type, the claim names asked, key fingerprint, status (`valid`, `revoked`, `expired`)                                                                                                        |
+| `presented` | the presentation verified                                                                | relying party, attestation type, the claim names asked, key fingerprint, status (`valid`, `revoked`, `expired`, `short_lived`)                                                                                         |
 | `declined`  | the wallet answered with an error, for example `access_denied`                           | relying party, attestation type, claim names, the error code (one of OpenID4VP 1.0 section 8.5 or RFC 6749, otherwise `other`) with a description of the service's own; the wallet's free-text description is not kept |
 | `rejected`  | the presentation did not verify (signature, key binding, nonce, claims other than asked) | relying party, attestation type, claim names, the reason                                                                                                                                                               |
 
 A revoked or expired copy is recorded as presented, with its status: the point
 is to see what a wallet presents. The verifier of `oid4vc-kit` does this with
-`ReportStatus`; an unreachable status list is still a rejection. No event holds
-an attribute value, a token, a nonce or a full key: the disclosed values are
-dropped after verification. Events are kept in memory for 50 minutes.
+`ReportStatus`; an unreachable status list is still a rejection. A copy without
+a status reference is accepted when it is valid for at most 24 hours (ARF
+VCR_01b), as `short_lived`; a longer one is a rejection (`AcceptShortLived`).
+The issuer's PID check keeps both off. No event holds an attribute value, a
+token, a nonce or a full key: the disclosed values are dropped after
+verification. Events are kept in memory for 50 minutes.
 
 ## Endpoints
 

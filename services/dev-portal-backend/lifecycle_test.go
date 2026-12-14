@@ -27,9 +27,11 @@ func (f *fakeIssuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, f.answer)
 }
 
+// lifecycleMux has the block's routes over the real adapter, or none
+// without an issuer address, as main wires them.
 func lifecycleMux(issuerURL string) *http.ServeMux {
 	mux := http.NewServeMux()
-	registerLifecycle(mux, issuerURL)
+	registerLifecycle(mux, newLifecycleService(config{CredentialIssuerInternalURL: issuerURL}))
 	return mux
 }
 
@@ -47,6 +49,13 @@ func TestLifecyclePassesOn(t *testing.T) {
 		"reset provider":       {http.MethodDelete, "/credential-lifecycle/settings/providers/test-pid", "", "/demo/settings/providers/test-pid", http.StatusOK},
 		"reuse policy refused": {http.MethodPut, "/credential-lifecycle/settings/configurations/belastingdienst-inkomensverklaring_2024", `{"reuse_policy":{"method":"once_only","batch_size":1}}`, "/demo/settings/configurations/belastingdienst-inkomensverklaring_2024", http.StatusBadRequest},
 		"reset configuration":  {http.MethodDelete, "/credential-lifecycle/settings/configurations/test-pid-pid", "", "/demo/settings/configurations/test-pid-pid", http.StatusOK},
+		"validity":             {http.MethodPut, "/credential-lifecycle/settings/configurations/test-pid-pid/validity", `{"kind":"minutes","minutes":15}`, "/demo/settings/configurations/test-pid-pid/validity", http.StatusOK},
+		"validity refused":     {http.MethodPut, "/credential-lifecycle/settings/configurations/test-pid-pid/validity", `{"kind":"minutes","minutes":0}`, "/demo/settings/configurations/test-pid-pid/validity", http.StatusBadRequest},
+		"reset validity":       {http.MethodDelete, "/credential-lifecycle/settings/configurations/test-pid-pid/validity", "", "/demo/settings/configurations/test-pid-pid/validity", http.StatusOK},
+		"refresh":              {http.MethodPut, "/credential-lifecycle/settings/configurations/test-pid-pid/refresh", `{"enabled":true,"lifetime_seconds":3600}`, "/demo/settings/configurations/test-pid-pid/refresh", http.StatusOK},
+		"reset refresh":        {http.MethodDelete, "/credential-lifecycle/settings/configurations/test-pid-pid/refresh", "", "/demo/settings/configurations/test-pid-pid/refresh", http.StatusOK},
+		"test clock":           {http.MethodPut, "/credential-lifecycle/clock", `{"offset_seconds":7200}`, "/demo/clock", http.StatusOK},
+		"reset test clock":     {http.MethodDelete, "/credential-lifecycle/clock", "", "/demo/clock", http.StatusOK},
 	} {
 		t.Run(name, func(t *testing.T) {
 			issuer := &fakeIssuer{status: tc.status, answer: `{"from":"issuer"}`}
@@ -61,6 +70,18 @@ func TestLifecyclePassesOn(t *testing.T) {
 				t.Errorf("portal answered %d %s, want the issuer's %d answer", rec.Code, rec.Body.String(), tc.status)
 			}
 		})
+	}
+}
+
+// A setting the issuer's demo API does not have is refused without a call.
+func TestLifecycleUnknownSetting(t *testing.T) {
+	issuer := &fakeIssuer{status: http.StatusOK}
+	srv := httptest.NewServer(issuer)
+	defer srv.Close()
+	rec := httptest.NewRecorder()
+	lifecycleMux(srv.URL).ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/credential-lifecycle/settings/configurations/test-pid-pid/batch", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "unknown_change") || issuer.method != "" {
+		t.Errorf("%d %s, issuer got %q; want 404 unknown_change and no call", rec.Code, rec.Body.String(), issuer.method)
 	}
 }
 

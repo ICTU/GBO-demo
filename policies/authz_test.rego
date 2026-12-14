@@ -160,6 +160,17 @@ test_ldv_read_by_one_trace_id_allowed if {
 	}
 }
 
+test_simulation_register_can_read_one_belastingdienst_trace if {
+	authz.allow with input as ldv_read_input("0000009964GBOCR00000", "ldv-lezen-bd", "POST", "/data-processing-operations", json.marshal({"traceId": _trace_id}))
+}
+
+test_simulation_register_cannot_read_other_logbooks_or_filter_by_subject if {
+	every service in ["ldv-lezen-brp", "ldv-lezen-lvg"] {
+		not authz.allow with input as ldv_read_input("0000009964GBOCR00000", service, "POST", "/data-processing-operations", json.marshal({"traceId": _trace_id}))
+	}
+	not authz.allow with input as ldv_read_input("0000009964GBOCR00000", "ldv-lezen-bd", "POST", "/data-processing-operations", json.marshal({"traceId": _trace_id, "dpl": {"core": {"dataSubjectId": "LP-x"}}}))
+}
+
 test_ldv_read_without_a_trace_id_denied if {
 	every body in [
 		json.marshal({}),

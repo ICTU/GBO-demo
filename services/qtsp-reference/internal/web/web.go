@@ -206,24 +206,24 @@ func WithVerificationEndpoints(brp, enableU string) Option {
 		address.Label = "Adres verifiëren (Enable-U)"
 		address.Description = "We controleren het ingevulde adres. Het voorbeeld is voor fictief test-BSN 999991772."
 		address.Endpoint = enableU
-		// Copy the input definitions so these mock defaults do not replace the BRP example.
+		// Copy the input definitions so the Enable-U examples do not replace the BRP examples.
 		address.Fields = slices.Clone(address.Fields)
-		defaults := map[string]string{
+		examples := map[string]string{
 			"street": "Groenewoudsedijk", "house_number": "51", "postal_code": "3528BG",
 			"city": "Utrecht", "country": "NL",
 		}
 		for i := range address.Fields {
-			address.Fields[i].Default = defaults[address.Fields[i].Name]
+			address.Fields[i].Example = examples[address.Fields[i].Name]
 		}
 		h.products = append(products, address, Product{
 			ID: enableUPersonalProduct, Label: "Persoonsgegevens verifiëren (Enable-U)",
-			Description: "U kunt de ingevulde gegevens aanpassen. Bij de mock-login is het voorbeeld voor fictief test-BSN 999991772 ingevuld.",
+			Description: "We controleren de opgegeven persoonsgegevens. De voorbeelden horen bij fictief test-BSN 999991772.",
 			Endpoint:    enableU, PersonalData: true, VCT: issuance.PersonalDataVCT,
 			Fields: []Field{
-				{Name: "family_name", Label: "Familienaam", Default: "Jansen", Required: true},
-				{Name: "given_name", Label: "Voornamen", Default: "Frouke", Required: true},
-				{Name: "birth_date", Label: "Geboortedatum", Hint: "JJJJ-MM-DD", Default: "2000-03-24", Required: true},
-				{Name: "nationalities", Label: "Nationaliteiten", Hint: "landcodes gescheiden door komma's", Default: "NL", Required: true},
+				{Name: "family_name", Label: "Familienaam", Example: "Jansen", Required: true},
+				{Name: "given_name", Label: "Voornamen", Example: "Frouke", Required: true},
+				{Name: "birth_date", Label: "Geboortedatum", Hint: "JJJJ-MM-DD", Example: "2000-03-24", Required: true},
+				{Name: "nationalities", Label: "Nationaliteiten", Hint: "landcodes gescheiden door komma's", Example: "NL", Required: true},
 			},
 		})
 	}
@@ -265,13 +265,12 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
 		h.loginPage(w, http.StatusOK, "", "", loginHint{})
 		return
 	}
-	h.renderForm(w, http.StatusOK, defaultForm(h.products, *s.identity, s.uploads), s.identity)
+	h.renderForm(w, http.StatusOK, defaultForm(h.products, s.uploads), s.identity)
 }
 
-// upload reads the document of a product: the request page again, with the
-// fields the document holds. The demo does not open the file; it is removed
-// when the request ends. That the document was read is kept in the login,
-// not in the page.
+// upload accepts the product's document and shows its fields. The demo does
+// not open the file; it is removed when the request ends. The fact that a
+// document was uploaded is kept in the login, not in the page.
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	loginID, s, ok := h.loginOf(r)
 	if !ok || s.identity == nil {
@@ -288,7 +287,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	if r.MultipartForm != nil {
 		defer func() { _ = r.MultipartForm.RemoveAll() }()
 	}
-	f := defaultForm(h.products, *s.identity, s.uploads)
+	f := defaultForm(h.products, s.uploads)
 	f.Selected = product.ID
 	target := fileField(product.ID)
 	var tooLarge *http.MaxBytesError
@@ -307,8 +306,8 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setUploaded(loginID, product.ID, true)
-	f.read(*product)
-	f.Notice = noticeRead
+	f.Uploaded[product.ID] = true
+	f.Notice = noticeUploaded
 	h.renderForm(w, http.StatusOK, f, s.identity)
 }
 

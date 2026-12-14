@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
+
+	"gbo-demo/dev-portal-backend/internal/lifecycle"
 )
 
 // ── Credential lifecycle: batch settings and the timeline of the own
@@ -18,45 +20,83 @@ import (
 //	DELETE /credential-lifecycle/settings/providers/{p}
 //	PUT    /credential-lifecycle/settings/configurations/{id}    {reuse_policy}
 //	DELETE /credential-lifecycle/settings/configurations/{id}
+//	PUT    /credential-lifecycle/settings/configurations/{id}/validity  {kind, days | minutes}
+//	DELETE /credential-lifecycle/settings/configurations/{id}/validity
+//	PUT    /credential-lifecycle/settings/configurations/{id}/refresh   {enabled, lifetime_seconds}
+//	DELETE /credential-lifecycle/settings/configurations/{id}/refresh
+//	PUT    /credential-lifecycle/clock                          {offset_seconds}: the test clock
+//	DELETE /credential-lifecycle/clock                          → back to the real time
 //	GET    /credential-lifecycle/events                         → the events of the last 50 minutes
 //
-// The portal passes these on to the issuer's demo API (/demo/ on its
-// internal port) and changes nothing: the issuer decides what is valid and
-// answers with its own codes. Without CREDENTIAL_ISSUER_INTERNAL_URL none
-// of these exist, so the portal hides its block. When the issuer cannot be
-// reached the answer is 502 {error: issuer_unavailable}.
+// internal/lifecycle passes these on to the issuer's demo API (/demo/ on
+// its internal port) and changes nothing: the issuer decides what is valid
+// and answers with its own codes. Without CREDENTIAL_ISSUER_INTERNAL_URL
+// none of these exist, so the portal hides its block. When the issuer
+// cannot be reached the answer is 502 {error: issuer_unavailable}; a
+// setting other than validity or refresh is 404 {error: unknown_change}.
 
-// lifecycleBody bounds what the portal passes on and takes back.
+// lifecycleBody bounds what the portal passes on.
 const lifecycleBody = 1 << 20
 
-func registerLifecycle(mux *http.ServeMux, issuerInternalURL string) {
-	if issuerInternalURL == "" {
+// registerLifecycle adds the block's routes; without lc (no
+// CREDENTIAL_ISSUER_INTERNAL_URL) there are none.
+func registerLifecycle(mux *http.ServeMux, lc *lifecycle.Service) {
+	if lc == nil {
 		return
 	}
-	base := strings.TrimRight(issuerInternalURL, "/")
-	client := &http.Client{Timeout: 10 * time.Second}
-	forward := func(issuerPath func(*http.Request) string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			passOn(w, r, client, base+issuerPath(r))
-		}
+	type call func(r *http.Request, body []byte) (lifecycle.Answer, error)
+	handle := func(route string, c call) {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, lifecycleBody))
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+				return
+			}
+			answer, err := c(r, body)
+			switch {
+			case errors.Is(err, lifecycle.ErrUnknownChange):
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown_change"})
+				return
+			case errors.Is(err, lifecycle.ErrIssuerUnavailable):
+				slog.Warn("credential lifecycle: issuer unreachable", "err", err.Error())
+				writeJSON(w, http.StatusBadGateway, map[string]string{"error": "issuer_unavailable"})
+				return
+			case err != nil:
+				slog.Warn("credential lifecycle: issuer call failed", "err", err.Error())
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "issuer_error"})
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(answer.Status)
+			_, _ = w.Write(answer.Body)
+		})
 	}
-	fixed := func(p string) func(*http.Request) string { return func(*http.Request) string { return p } }
-	provider := func(r *http.Request) string {
-		return "/demo/settings/providers/" + url.PathEscape(r.PathValue("provider"))
+	handle("GET /credential-lifecycle/settings", func(r *http.Request, _ []byte) (lifecycle.Answer, error) {
+		return lc.Settings(r.Context())
+	})
+	handle("GET /credential-lifecycle/events", func(r *http.Request, _ []byte) (lifecycle.Answer, error) {
+		return lc.Events(r.Context())
+	})
+	provider := func(r *http.Request, body []byte) (lifecycle.Answer, error) {
+		return lc.Provider(r.Context(), r.Method, r.PathValue("provider"), body)
 	}
-	configuration := func(r *http.Request) string {
-		return "/demo/settings/configurations/" + url.PathEscape(r.PathValue("configuration"))
+	configuration := func(r *http.Request, body []byte) (lifecycle.Answer, error) {
+		return lc.Configuration(r.Context(), r.Method, r.PathValue("configuration"), r.PathValue("setting"), body)
 	}
-	mux.HandleFunc("GET /credential-lifecycle/settings", forward(fixed("/demo/settings")))
-	mux.HandleFunc("PUT /credential-lifecycle/settings/providers/{provider}", forward(provider))
-	mux.HandleFunc("DELETE /credential-lifecycle/settings/providers/{provider}", forward(provider))
-	mux.HandleFunc("PUT /credential-lifecycle/settings/configurations/{configuration}", forward(configuration))
-	mux.HandleFunc("DELETE /credential-lifecycle/settings/configurations/{configuration}", forward(configuration))
-	mux.HandleFunc("GET /credential-lifecycle/events", forward(fixed("/demo/events")))
+	clock := func(r *http.Request, body []byte) (lifecycle.Answer, error) {
+		return lc.Clock(r.Context(), r.Method, body)
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		handle(method+" /credential-lifecycle/settings/providers/{provider}", provider)
+		handle(method+" /credential-lifecycle/settings/configurations/{configuration}", configuration)
+		handle(method+" /credential-lifecycle/settings/configurations/{configuration}/{setting}", configuration)
+		handle(method+" /credential-lifecycle/clock", clock)
+	}
 }
 
 // passOn sends r's method and JSON body to target and copies the answer
-// back.
+// back, for the test relying party.
 func passOn(w http.ResponseWriter, r *http.Request, client *http.Client, target string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, lifecycleBody))
 	if err != nil {
