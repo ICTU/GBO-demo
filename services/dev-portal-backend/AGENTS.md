@@ -13,7 +13,7 @@ It does not proxy chain calls, so traces get no extra hop. A block whose
 configuration is missing answers empty or with its own error; the service still
 starts. The flat `package main` is not an exception to
 [../AGENTS.md](../AGENTS.md): a block that changes moves behind a port, as
-`internal/testpid` and `internal/revocation` did.
+`internal/testpid`, `internal/revocation` and `internal/lifecycle` did.
 
 ## Contracts
 

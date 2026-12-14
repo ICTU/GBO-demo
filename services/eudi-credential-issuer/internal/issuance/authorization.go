@@ -440,11 +440,17 @@ func walletLocation(redirectURI string, q url.Values) string {
 }
 
 func (s *Service) putPending(ctx context.Context, kind, secret string, v any, expires time.Time) error {
+	return s.putPendingUntil(ctx, kind, secret, v, expires, expires)
+}
+
+// putPendingUntil is putPending for an expiry by the test clock, with its
+// expiry in real time.
+func (s *Service) putPendingUntil(ctx context.Context, kind, secret string, v any, expires, realUntil time.Time) error {
 	payload, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return s.sessions.PutPending(ctx, PendingAuthorization{Kind: kind, ID: hash(secret), Payload: payload, ExpiresAt: expires})
+	return s.sessions.PutPending(ctx, PendingAuthorization{Kind: kind, ID: hash(secret), Payload: payload, ExpiresAt: expires, RealExpiresAt: realUntil})
 }
 
 // takePending takes the pending authorization of kind for secret into v; an

@@ -39,6 +39,8 @@ import (
 	"time"
 
 	"errors"
+	"gbo-demo/dev-portal-backend/internal/lifecycle"
+	"gbo-demo/dev-portal-backend/internal/lifecycle/demoapi"
 	"gbo-demo/dev-portal-backend/internal/revocation"
 	"gbo-demo/dev-portal-backend/internal/testpid"
 	"gbo-demo/dev-portal-backend/internal/testpid/issuerhttp"
@@ -1098,7 +1100,7 @@ func main() {
 	revocations := newRevocationService(cfg)
 	registerTestPID(mux, newTestPIDService(cfg), revocations)
 	registerRevocation(mux, revocations)
-	registerLifecycle(mux, cfg.CredentialIssuerInternalURL)
+	registerLifecycle(mux, newLifecycleService(cfg))
 	registerTestRP(mux, cfg.TestRPInternalURL)
 
 	// BaseContext gives every request a context this process can cancel, which
@@ -1137,6 +1139,14 @@ func loadTestPersons(cfg config) []testpid.Person {
 		fatal("test persons", err)
 	}
 	return persons
+}
+
+// newLifecycleService is nil without CREDENTIAL_ISSUER_INTERNAL_URL.
+func newLifecycleService(cfg config) *lifecycle.Service {
+	if cfg.CredentialIssuerInternalURL == "" {
+		return nil
+	}
+	return lifecycle.New(demoapi.New(cfg.CredentialIssuerInternalURL, 10*time.Second))
 }
 
 // newRevocationService is nil without CREDENTIAL_ISSUER_INTERNAL_URL. With
