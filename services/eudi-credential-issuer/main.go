@@ -121,7 +121,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	overrides := democontrol.NewOverrides(cfg, issuance.ConfiguredSettings(cfg))
 	cfg.Settings, cfg.TimerClock = overrides, overrides
 	if pgStore != nil {
-		go purge(ctx, log, pgStore, cfg.TokenTTL, overrides)
+		go purge(ctx, log, pgStore, cfg.TokenTTL)
 	}
 	var timelineStore democontrol.EventStore = &democontrol.MemoryEvents{}
 	if os.Getenv("ISSUER_STORE") != "memory" {
@@ -240,7 +240,7 @@ func pidStatusFetcher(base *http.Client) oid4vp.StatusFetcher {
 
 // purge removes expired state every minute. Every replica may run it; the
 // deletes are idempotent.
-func purge(ctx context.Context, log *slog.Logger, pg *postgres.Store, tokenTTL time.Duration, clock issuance.TimerClock) {
+func purge(ctx context.Context, log *slog.Logger, pg *postgres.Store, tokenTTL time.Duration) {
 	if tokenTTL == 0 {
 		tokenTTL = issuance.DefaultTokenTTL
 	}
@@ -251,7 +251,7 @@ func purge(ctx context.Context, log *slog.Logger, pg *postgres.Store, tokenTTL t
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			if err := pg.Purge(ctx, now, now.Add(clock.Offset()), tokenTTL); err != nil {
+			if err := pg.Purge(ctx, now, tokenTTL); err != nil {
 				log.Warn("purge failed", "error", err)
 			}
 		}

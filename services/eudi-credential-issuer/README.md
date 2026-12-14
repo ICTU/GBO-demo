@@ -106,16 +106,18 @@ at the provider and profile that handed it out.
   rounded to the minute, so the copies of a batch are set apart from those
   issued in other minutes. A real deployment keeps to days or 24 hours.
 - A test clock (`/demo/clock`) moves the issuer's own timers ahead: the expiry
-  of sessions, access tokens and refresh tokens, and the purge of them. The
-  wallet's proofs and attestations, the challenges and nonces and the validity
-  of credentials keep the real time, as wallets and verifiers do. It only moves
-  ahead; a reset brings it back to the real time. Each of those records also
-  keeps its expiry in real time, and has expired once either has passed: a
-  reset, an issuance that saves under the old offset, or a restart that loses
-  the clock cannot make it live longer than it was issued for. After a reset a
-  record the clock had expired early lives again until its real expiry. It holds
-  for every wallet on the issuer, and lives in memory per replica. A real
-  deployment has none (`issuance.TimerClock`).
+  of sessions, access tokens and refresh tokens. The wallet's proofs and
+  attestations, the challenges and nonces and the validity of credentials keep
+  the real time, as wallets and verifiers do. It only moves ahead; a reset
+  brings it back to the real time. Each of those records also keeps its expiry
+  in real time, and has expired once either has passed: a reset, an issuance
+  that saves under the old offset, or a restart that loses the clock cannot make
+  it live longer than it was issued for. After a reset a record the clock had
+  expired early lives again until its real expiry; the purge goes by the real
+  time only, so that holds whenever it ran. A row without a real expiry, written
+  by an issuer from before it, reads as its expiry, so a rollback needs no
+  database change. It holds for every wallet on the issuer, and lives in memory
+  per replica. A real deployment has none (`issuance.TimerClock`).
 - A timeline of the wallet sessions, for the developer portal: the core hands
   events to its `issuance.Events` port (session started, token issued, a refused
   refresh token, credential issued, deferred or refused, notification), and

@@ -128,12 +128,11 @@ func (s *Store) Migrate(ctx context.Context) error {
 
 // Purge removes expired state. Sessions hold personal data; they are kept
 // until their access tokens can no longer use them, and no longer.
-// Purge removes what expired by now, the real time, and what the issuer
-// stamps in the time of its timers (sessions, access tokens and refresh
-// tokens) by timers; without a test clock the two are the same. A refresh
-// token is kept issuance.ExpiredRefreshKept after it expired.
-func (s *Store) Purge(ctx context.Context, now, timers time.Time, tokenTTL time.Duration) error {
-	// What the test clock stamps goes once either of its expiries passed.
+// Purge goes by the real time only: a record the test clock expired early
+// stays until its real expiry, so a reset of the clock has the same outcome
+// whenever the purge ran. A refresh token is kept
+// issuance.ExpiredRefreshKept after it expired.
+func (s *Store) Purge(ctx context.Context, now time.Time, tokenTTL time.Duration) error {
 	kept := issuance.ExpiredRefreshKept
 	for _, q := range []struct {
 		sql  string
@@ -141,12 +140,12 @@ func (s *Store) Purge(ctx context.Context, now, timers time.Time, tokenTTL time.
 	}{
 		{`DELETE FROM one_time_values WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM seen_identifiers WHERE expires_at <= $1`, []any{now}},
-		{`DELETE FROM access_tokens WHERE expires_at <= $1 OR real_expires_at <= $2`, []any{timers, now}},
+		{`DELETE FROM access_tokens WHERE ` + realExpiry + ` <= $1`, []any{now}},
 		{`DELETE FROM disclosure_sessions WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM pending_authorizations WHERE kind <> '` + pendingRefresh + `' AND expires_at <= $1`, []any{now}},
-		{`DELETE FROM pending_authorizations WHERE kind = '` + pendingRefresh + `' AND (expires_at <= $1 OR real_expires_at <= $2)`, []any{timers.Add(-kept), now.Add(-kept)}},
-		{`DELETE FROM sessions WHERE (expires_at <= $1 OR real_expires_at <= $2)
-			AND NOT EXISTS (SELECT 1 FROM access_tokens t WHERE t.session_id = sessions.id)`, []any{timers.Add(-tokenTTL), now.Add(-tokenTTL)}},
+		{`DELETE FROM pending_authorizations WHERE kind = '` + pendingRefresh + `' AND ` + realExpiry + ` <= $1`, []any{now.Add(-kept)}},
+		{`DELETE FROM sessions WHERE ` + realExpiry + ` <= $1
+			AND NOT EXISTS (SELECT 1 FROM access_tokens t WHERE t.session_id = sessions.id)`, []any{now.Add(-tokenTTL)}},
 	} {
 		if _, err := s.pool.Exec(ctx, q.sql, q.args...); err != nil {
 			return err
@@ -154,6 +153,11 @@ func (s *Store) Purge(ctx context.Context, now, timers time.Time, tokenTTL time.
 	}
 	return nil
 }
+
+// realExpiry is the real expiry of a row. The column is empty in rows an
+// issuer from before it wrote, which a rollback can bring back; their
+// expiry is the real one.
+const realExpiry = `coalesce(real_expires_at, expires_at)`
 
 // realOr is the real expiry of a record: realExpires, or expires when it
 // has none.
@@ -198,7 +202,7 @@ func (s *Store) RedeemCode(ctx context.Context, provider, profile, codeHash, txC
 	defer func() { _ = tx.Rollback(ctx) }()
 	var sess issuance.Session
 	var docs, binding, pending []byte
-	err = tx.QueryRow(ctx, `SELECT id, provider, profile, code_hash, expires_at, real_expires_at, reference, documents, code_binding, tx_code_hash, pending_source
+	err = tx.QueryRow(ctx, `SELECT id, provider, profile, code_hash, expires_at, `+realExpiry+`, reference, documents, code_binding, tx_code_hash, pending_source
 		FROM sessions WHERE code_hash = $1 AND provider = $2 AND profile = $3 AND NOT code_used AND expires_at > $4
 		FOR UPDATE`, codeHash, provider, profile, now).
 		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending)
@@ -271,8 +275,8 @@ func (s *Store) Token(ctx context.Context, tokenHash string, now time.Time) (iss
 	var sess issuance.Session
 	var docs []byte
 	var pending []byte
-	err := s.pool.QueryRow(ctx, `SELECT t.session_id, t.jkt, t.client_id, t.wallet_provider, t.expires_at, t.real_expires_at,
-			s.id, s.provider, s.profile, s.code_hash, s.expires_at, s.real_expires_at, s.reference, s.documents, s.pending_source
+	err := s.pool.QueryRow(ctx, `SELECT t.session_id, t.jkt, t.client_id, t.wallet_provider, t.expires_at, coalesce(t.real_expires_at, t.expires_at),
+			s.id, s.provider, s.profile, s.code_hash, s.expires_at, coalesce(s.real_expires_at, s.expires_at), s.reference, s.documents, s.pending_source
 		FROM access_tokens t JOIN sessions s ON s.id = t.session_id
 		WHERE t.hash = $1 AND t.expires_at > $2`, tokenHash, now).
 		Scan(&t.SessionID, &t.JKT, &t.ClientID, &t.WalletProvider, &t.ExpiresAt, &t.RealExpiresAt, &sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &pending)
@@ -499,7 +503,7 @@ func (s *Store) PutPending(ctx context.Context, p issuance.PendingAuthorization)
 func (s *Store) TakePending(ctx context.Context, kind, id string, now time.Time) (issuance.PendingAuthorization, error) {
 	p := issuance.PendingAuthorization{Kind: kind, ID: id}
 	err := s.pool.QueryRow(ctx, `DELETE FROM pending_authorizations WHERE kind = $1 AND id = $2
-		RETURNING payload, expires_at, real_expires_at`, kind, id).Scan(&p.Payload, &p.ExpiresAt, &p.RealExpiresAt)
+		RETURNING payload, expires_at, `+realExpiry+``, kind, id).Scan(&p.Payload, &p.ExpiresAt, &p.RealExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.PendingAuthorization{}, issuance.ErrNotFound
 	}
@@ -514,7 +518,7 @@ func (s *Store) TakePending(ctx context.Context, kind, id string, now time.Time)
 
 func (s *Store) Pending(ctx context.Context, kind, id string, now time.Time) (issuance.PendingAuthorization, error) {
 	p := issuance.PendingAuthorization{Kind: kind, ID: id}
-	err := s.pool.QueryRow(ctx, `SELECT payload, expires_at, real_expires_at FROM pending_authorizations
+	err := s.pool.QueryRow(ctx, `SELECT payload, expires_at, `+realExpiry+` FROM pending_authorizations
 		WHERE kind = $1 AND id = $2 AND expires_at > $3`, kind, id, now).Scan(&p.Payload, &p.ExpiresAt, &p.RealExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.PendingAuthorization{}, issuance.ErrNotFound
@@ -528,7 +532,7 @@ func (s *Store) Pending(ctx context.Context, kind, id string, now time.Time) (is
 func (s *Store) Session(ctx context.Context, id string) (issuance.Session, error) {
 	var sess issuance.Session
 	var docs, binding, pending []byte
-	err := s.pool.QueryRow(ctx, `SELECT id, provider, profile, code_hash, expires_at, real_expires_at, reference, documents, code_binding, tx_code_hash, pending_source
+	err := s.pool.QueryRow(ctx, `SELECT id, provider, profile, code_hash, expires_at, `+realExpiry+`, reference, documents, code_binding, tx_code_hash, pending_source
 		FROM sessions WHERE id = $1`, id).
 		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -541,7 +545,7 @@ func (s *Store) Session(ctx context.Context, id string) (issuance.Session, error
 }
 
 func (s *Store) ExtendSession(ctx context.Context, id string, until, realUntil time.Time) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET expires_at = greatest(expires_at, $2), real_expires_at = greatest(real_expires_at, $3) WHERE id = $1`, id, until, realUntil)
+	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET expires_at = greatest(expires_at, $2), real_expires_at = greatest(`+realExpiry+`, $3) WHERE id = $1`, id, until, realUntil)
 	if err != nil {
 		return err
 	}

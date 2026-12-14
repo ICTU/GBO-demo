@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -84,7 +85,7 @@ func TestPurge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Purge(ctx, now, now, tokenTTL); err != nil {
+	if err := s.Purge(ctx, now, tokenTTL); err != nil {
 		t.Fatal(err)
 	}
 	count := func(table, where string) int {
@@ -115,38 +116,46 @@ func TestPurge(t *testing.T) {
 }
 
 // T4: with the test clock ahead, what the issuer stamps in the time of its
-// timers is purged by that time: sessions, access tokens and refresh tokens
-// (these a day after they expired). The rest keeps the real time.
-func TestPurgeByTheTestClock(t *testing.T) {
+// PU1-PU4: the purge goes by the real time only. A record the test clock
+// expired early stays until its real expiry; a refresh token stays a day
+// past its real expiry.
+func TestPurgeByRealTime(t *testing.T) {
 	s, admin, schema := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	timers := now.Add(2 * time.Hour)
 	tokenTTL := 10 * time.Minute
-	inAnHour := now.Add(time.Hour)
-	if err := s.CreateSession(ctx, issuance.Session{ID: "by-the-clock", Provider: "tax", Profile: "eudi", CodeHash: "c1", ExpiresAt: inAnHour}); err != nil {
-		t.Fatal(err)
+	kept := issuance.ExpiredRefreshKept
+	clockEarly, inAnHour := now.Add(-time.Hour), now.Add(time.Hour)
+	for _, sess := range []issuance.Session{
+		{ID: "live", CodeHash: "c1", ExpiresAt: inAnHour},
+		// PU1: expired by a clock ahead, not in real time.
+		{ID: "clock-early", CodeHash: "c2", ExpiresAt: clockEarly.Add(-tokenTTL), RealExpiresAt: inAnHour},
+		// PU3
+		{ID: "real-gone", CodeHash: "c3", ExpiresAt: inAnHour, RealExpiresAt: now.Add(-tokenTTL - time.Second)},
+		{ID: "real-recent", CodeHash: "c4", ExpiresAt: inAnHour, RealExpiresAt: now.Add(-tokenTTL + time.Minute)},
+	} {
+		sess.Provider, sess.Profile = "tax", "eudi"
+		if err := s.CreateSession(ctx, sess); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := s.CreateSession(ctx, issuance.Session{ID: "live", Provider: "tax", Profile: "eudi", CodeHash: "c2", ExpiresAt: timers.Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t-clock", SessionID: "live", ExpiresAt: inAnHour}); err != nil {
-		t.Fatal(err)
-	}
-	// K6: live by the clock, past their real expiry.
-	if err := s.CreateSession(ctx, issuance.Session{ID: "real-gone", Provider: "tax", Profile: "eudi", CodeHash: "c3",
-		ExpiresAt: timers.Add(time.Hour), RealExpiresAt: now.Add(-tokenTTL - time.Second)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t-real-gone", SessionID: "live", ExpiresAt: timers.Add(time.Hour), RealExpiresAt: now.Add(-time.Second)}); err != nil {
-		t.Fatal(err)
+	for _, tok := range []issuance.AccessToken{
+		{Hash: "t-clock-early", ExpiresAt: clockEarly, RealExpiresAt: inAnHour},          // PU1
+		{Hash: "t-real-gone", ExpiresAt: inAnHour, RealExpiresAt: now.Add(-time.Second)}, // PU2
+	} {
+		tok.SessionID = "live"
+		if err := s.SaveToken(ctx, tok); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, p := range []issuance.PendingAuthorization{
-		{Kind: "par", ID: "par-real", Payload: []byte(`{}`), ExpiresAt: inAnHour},
-		{Kind: issuance.PendingRefresh, ID: "refresh-recent", Payload: []byte(`{}`), ExpiresAt: inAnHour},
-		{Kind: issuance.PendingRefresh, ID: "refresh-old", Payload: []byte(`{}`), ExpiresAt: timers.Add(-issuance.ExpiredRefreshKept - time.Minute)},
-		{Kind: issuance.PendingRefresh, ID: "refresh-real-old", Payload: []byte(`{}`), ExpiresAt: timers.Add(time.Hour), RealExpiresAt: now.Add(-issuance.ExpiredRefreshKept - time.Minute)},
+		{Kind: "par", ID: "par-real", ExpiresAt: inAnHour},
+		// PU4
+		{Kind: issuance.PendingRefresh, ID: "refresh-clock-old", ExpiresAt: now.Add(-kept - time.Minute), RealExpiresAt: inAnHour},
+		{Kind: issuance.PendingRefresh, ID: "refresh-real-old", ExpiresAt: inAnHour, RealExpiresAt: now.Add(-kept - time.Minute)},
+		{Kind: issuance.PendingRefresh, ID: "refresh-real-recent", ExpiresAt: inAnHour, RealExpiresAt: now.Add(-kept + time.Minute)},
 	} {
+		p.Payload = []byte(`{}`)
 		if err := s.PutPending(ctx, p); err != nil {
 			t.Fatal(err)
 		}
@@ -154,34 +163,123 @@ func TestPurgeByTheTestClock(t *testing.T) {
 	if _, err := s.FirstUse(ctx, "nonce", "o-real", inAnHour, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Purge(ctx, now, timers, tokenTTL); err != nil {
+	if err := s.Purge(ctx, now, tokenTTL); err != nil {
 		t.Fatal(err)
 	}
-	count := func(table, where string) int {
+	expectRows(t, admin, schema, []rows{
+		{"sessions", "id = 'live'", 1},
+		{"sessions", "id = 'clock-early'", 1},
+		{"sessions", "id = 'real-gone'", 0},
+		{"sessions", "id = 'real-recent'", 1},
+		{"access_tokens", "hash = 't-clock-early'", 1},
+		{"access_tokens", "hash = 't-real-gone'", 0},
+		{"pending_authorizations", "id = 'par-real'", 1},
+		{"pending_authorizations", "id = 'refresh-clock-old'", 1},
+		{"pending_authorizations", "id = 'refresh-real-old'", 0},
+		{"pending_authorizations", "id = 'refresh-real-recent'", 1},
+		{"seen_identifiers", "id = 'o-real'", 1},
+	})
+}
+
+// PU5: a token the clock expired early is valid again after a reset until
+// its real expiry, also when the purge ran while the clock was ahead.
+func TestResetAfterPurge(t *testing.T) {
+	s, _, _ := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	inTenMinutes := now.Add(10 * time.Minute)
+	if err := s.CreateSession(ctx, issuance.Session{ID: "s", Provider: "tax", Profile: "eudi", CodeHash: "c", ExpiresAt: inTenMinutes}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t", SessionID: "s", ExpiresAt: inTenMinutes}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Token(ctx, "t", now.Add(2*time.Hour)); !errors.Is(err, issuance.ErrNotFound) {
+		t.Fatalf("under +2h: %v, want ErrNotFound", err)
+	}
+	if err := s.Purge(ctx, now, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Token(ctx, "t", now); err != nil {
+		t.Fatalf("after the reset: %v, want the token", err)
+	}
+}
+
+// R1: rows an issuer from before the real expiry writes, after a rollback,
+// are accepted and read with their expiry as the real one, and purged by it.
+func TestRowsWithoutRealExpiry(t *testing.T) {
+	s, admin, schema := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	tokenTTL := 10 * time.Minute
+	inAnHour, gone := now.Add(time.Hour), now.Add(-issuance.ExpiredRefreshKept-time.Minute)
+	table := func(name string) string { return pgx.Identifier{schema, name}.Sanitize() }
+	// The inserts of the previous issuer, which knows no real_expires_at.
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO ` + table("sessions") + ` (id, provider, profile, code_hash, expires_at, reference, documents, code_binding, tx_code_hash, pending_source)
+			VALUES ($1, 'tax', 'eudi', $2, $3, '', '[]', NULL, '', NULL)`, []any{"old", "c1", inAnHour}},
+		{`INSERT INTO ` + table("sessions") + ` (id, provider, profile, code_hash, expires_at, reference, documents, code_binding, tx_code_hash, pending_source)
+			VALUES ($1, 'tax', 'eudi', $2, $3, '', '[]', NULL, '', NULL)`, []any{"old-gone", "c2", now.Add(-tokenTTL - time.Second)}},
+		{`INSERT INTO ` + table("access_tokens") + ` (hash, session_id, jkt, client_id, wallet_provider, expires_at) VALUES ($1, 'old', '', '', '', $2)`, []any{"t-old", inAnHour}},
+		{`INSERT INTO ` + table("access_tokens") + ` (hash, session_id, jkt, client_id, wallet_provider, expires_at) VALUES ($1, 'old', '', '', '', $2)`, []any{"t-old-gone", now.Add(-time.Second)}},
+		{`INSERT INTO ` + table("pending_authorizations") + ` (kind, id, payload, expires_at) VALUES ($1, $2, '\x7b7d', $3)`, []any{issuance.PendingRefresh, "r-old", inAnHour}},
+		{`INSERT INTO ` + table("pending_authorizations") + ` (kind, id, payload, expires_at) VALUES ($1, $2, '\x7b7d', $3)`, []any{issuance.PendingRefresh, "r-old-gone", gone}},
+	} {
+		if _, err := admin.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("insert of the previous issuer: %v", err)
+		}
+	}
+	tok, sess, err := s.Token(ctx, "t-old", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tok.RealExpiresAt.Equal(inAnHour) || !sess.RealExpiresAt.Equal(inAnHour) {
+		t.Errorf("real expiry: token %v, session %v, want %v", tok.RealExpiresAt, sess.RealExpiresAt, inAnHour)
+	}
+	p, err := s.Pending(ctx, issuance.PendingRefresh, "r-old", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.RealExpiresAt.Equal(inAnHour) {
+		t.Errorf("refresh real expiry %v, want %v", p.RealExpiresAt, inAnHour)
+	}
+	if err := s.ExtendSession(ctx, "old", inAnHour.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if sess, err := s.Session(ctx, "old"); err != nil || !sess.RealExpiresAt.Equal(inAnHour) {
+		t.Errorf("a shorter real extension: %v, %v, want %v", sess.RealExpiresAt, err, inAnHour)
+	}
+	if err := s.Purge(ctx, now, tokenTTL); err != nil {
+		t.Fatal(err)
+	}
+	expectRows(t, admin, schema, []rows{
+		{"sessions", "id = 'old'", 1},
+		{"sessions", "id = 'old-gone'", 0},
+		{"access_tokens", "hash = 't-old'", 1},
+		{"access_tokens", "hash = 't-old-gone'", 0},
+		{"pending_authorizations", "id = 'r-old'", 1},
+		{"pending_authorizations", "id = 'r-old-gone'", 0},
+	})
+}
+
+type rows struct {
+	table, where string
+	want         int
+}
+
+func expectRows(t *testing.T, admin *pgxpool.Pool, schema string, want []rows) {
+	t.Helper()
+	for _, c := range want {
 		var n int
-		q := `SELECT count(*) FROM ` + pgx.Identifier{schema, table}.Sanitize() + ` WHERE ` + where
-		if err := admin.QueryRow(ctx, q).Scan(&n); err != nil {
+		q := `SELECT count(*) FROM ` + pgx.Identifier{schema, c.table}.Sanitize() + ` WHERE ` + c.where
+		if err := admin.QueryRow(context.Background(), q).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		return n
-	}
-	for _, c := range []struct {
-		table, where string
-		want         int
-	}{
-		{"sessions", "id = 'by-the-clock'", 0},
-		{"sessions", "id = 'live'", 1},
-		{"access_tokens", "hash = 't-clock'", 0},
-		{"pending_authorizations", "id = 'par-real'", 1},
-		{"pending_authorizations", "id = 'refresh-recent'", 1},
-		{"pending_authorizations", "id = 'refresh-old'", 0},
-		{"sessions", "id = 'real-gone'", 0},
-		{"access_tokens", "hash = 't-real-gone'", 0},
-		{"pending_authorizations", "id = 'refresh-real-old'", 0},
-		{"seen_identifiers", "id = 'o-real'", 1},
-	} {
-		if got := count(c.table, c.where); got != c.want {
-			t.Errorf("%s where %s: %d rows, want %d", c.table, c.where, got, c.want)
+		if n != c.want {
+			t.Errorf("%s where %s: %d rows, want %d", c.table, c.where, n, c.want)
 		}
 	}
 }
