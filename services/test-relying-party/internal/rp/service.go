@@ -102,7 +102,7 @@ type session struct {
 // credentials.
 func New(cfg Config, fetch oid4vp.StatusFetcher, now func() time.Time) *Service {
 	s := &Service{cfg: cfg, parties: map[string]Party{}, creds: map[string]Credential{}, now: now,
-		verifier: oid4vp.Verifier{Anchors: cfg.Anchors, FetchStatus: fetch, ReportStatus: true},
+		verifier: oid4vp.Verifier{Anchors: cfg.Anchors, FetchStatus: fetch, ReportStatus: true, AcceptShortLived: true},
 		sessions: map[string]*session{}}
 	for _, p := range cfg.Parties {
 		s.parties[p.ID] = p

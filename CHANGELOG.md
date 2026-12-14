@@ -10,6 +10,32 @@ and this project adheres to
 
 ### Added
 
+- **Validity, refresh and a test clock in the own credential issuer** (#733).
+  Per attestation type the developer portal sets the validity (days with a
+  status reference, 24 hours or minutes without one) and refresh (on or off,
+  with a lifetime). A session with more types gets the strictest refresh: a
+  refresh token only when each type has refresh on, with the shortest lifetime.
+  A re-issuance with a refresh token now gets the validity in force at the
+  refresh, counted from then; before, it kept the `nbf` and `exp` of the first
+  issuance. A test clock moves the issuer's own timers ahead (sessions, access
+  and refresh tokens); the wallet's proofs and the validity of credentials keep
+  the real time. The portal shows the clock in a bar with a reset, and each
+  event under a moved clock says so. Demo API:
+  `/demo/settings/configurations/{id}/validity`, `.../refresh` and
+  `/demo/clock`; the portal backend passes them on under
+  `/credential-lifecycle/...`, now through a port of its own
+  (`internal/lifecycle`). Sessions, access tokens and refresh tokens also keep
+  their expiry in real time, so a reset or a restart of the clock lets none live
+  longer than it was issued for; the purge goes by the real time. In PostgreSQL
+  `expires_at` keeps the real expiry and the new `clock_expires_at` the clock's
+  (migration `012_clock_expiry`), so the previous issuer still runs, with the
+  right expiries, on the migrated database. A credential past its `exp` is no
+  longer issued: the offer is refused at the token endpoint, the credential
+  request with `credential_request_denied`. The test relying party accepts a
+  credential without a status reference when it is valid for at most 24 hours
+  (ARF VCR_01b), as `short_lived` (`AcceptShortLived` in `oid4vc-kit`); the
+  issuer's PID check does not.
+
 - **Why a consent was used, in MijnOverheid** (#790). Each use of a consent has
   a "Details" section: what the citizen gave consent for, and per source
   organisation the processing activity of the delivery, with its purpose, legal
