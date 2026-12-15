@@ -6,7 +6,15 @@
    The backend has no lifecycle routes unless the deployment turns them on;
    then the block is not shown. */
 
-export type ReusePolicy = { method: string; batch_size: number; reissue_trigger_unused: number }
+/** A reuse policy of ARF Annex II (ETSI TS 119 472-3 clause 4.2.4.2): the
+    methods in order of preference, the base method last, and the fields
+    they need; the lifetime-left trigger in seconds. */
+export type ReusePolicy = {
+  methods: string[]
+  batch_size?: number
+  reissue_trigger_unused?: number
+  reissue_trigger_lifetime_left?: number
+}
 
 export type ProviderSettings = { name: string; batch_size: number; overridden: boolean }
 
@@ -103,11 +111,26 @@ export function lifecycleSettingsFrom(status: number | null, body: unknown): Lif
     return {
       enabled: true, error: '',
       providers: answer.providers as ProviderSettings[],
-      configurations: answer.configurations as ConfigurationSettings[],
+      configurations: (answer.configurations as ConfigurationSettings[]).map((c) => ({ ...c, reuse_policy: reusePolicyFrom(c.reuse_policy) })),
       clock: typeof offset === 'number' ? { offset_seconds: offset } : null,
     }
   }
   return { enabled: true, providers: [], configurations: [], clock: null, error: lifecycleMessage(status, body) }
+}
+
+/** A reuse policy as the issuer sends it. An issuer from before the other
+    reuse methods sends {method, batch_size, reissue_trigger_unused}; that is
+    read as a list of one method, so a portal ahead of its issuer still
+    shows the policy. A shape it does not know reads as no policy. */
+export function reusePolicyFrom(raw: unknown): ReusePolicy | null {
+  if (!raw || typeof raw !== 'object') return null
+  const p = raw as ReusePolicy & { method?: unknown }
+  if (Array.isArray(p.methods) && p.methods.every((m) => typeof m === 'string')) return p
+  if (typeof p.method === 'string') {
+    const { method, ...rest } = p
+    return { ...rest, methods: [method] }
+  }
+  return null
 }
 
 export function lifecycleEventsFrom(status: number | null, body: unknown): LifecycleEvent[] | { error: string } {
@@ -160,6 +183,90 @@ export function refreshBody(enabled: boolean, amount: string, unit: DurationUnit
   if (!enabled) return { enabled }
   const n = wholeNumber(amount, 0)
   return n === null ? null : { enabled, lifetime_seconds: n * DURATION_UNITS[unit] }
+}
+
+/** The base method of a reuse policy, which every wallet supports, or none. */
+export type ReuseBase = 'none' | 'once_only' | 'limited_time'
+/** The optional methods before the base method, in order of preference. */
+export const REUSE_EXTRAS = ['', 'rotating-batch', 'per-relying-party', 'rotating-batch,per-relying-party', 'per-relying-party,rotating-batch'] as const
+export type ReuseExtra = (typeof REUSE_EXTRAS)[number]
+
+/** The units of the trigger on lifetime left, which the issuer takes in
+    whole seconds. */
+export const LEFT_UNITS = { seconden: 1, ...DURATION_UNITS } as const
+export type LeftUnit = keyof typeof LEFT_UNITS
+
+// The largest unit that holds a lifetime left in whole numbers, so a saved
+// value comes back exactly.
+function leftFields(seconds: number): { left: string; unit: LeftUnit } {
+  for (const unit of ['dagen', 'uren', 'minuten', 'seconden'] as LeftUnit[]) {
+    if (seconds > 0 && seconds % LEFT_UNITS[unit] === 0) return { left: String(seconds / LEFT_UNITS[unit]), unit }
+  }
+  return { left: '1', unit: 'uren' }
+}
+
+/** The form fields of a type's reuse policy. */
+export type PolicyDraft = { base: ReuseBase; extra: ReuseExtra; batch: string; trigger: string; left: string; unit: LeftUnit }
+
+/** Which fields the methods need: batch size for once_only, rotating-batch
+    and per-relying-party; the trigger on unused credentials for once_only
+    and per-relying-party; the trigger on lifetime left for limited_time,
+    rotating-batch and per-relying-party. */
+export function reuseFields(methods: string[]): { batch: boolean; unused: boolean; left: boolean } {
+  const has = (m: string) => methods.includes(m)
+  const perRP = has('per-relying-party')
+  return {
+    batch: has('once_only') || has('rotating-batch') || perRP,
+    unused: has('once_only') || perRP,
+    left: has('limited_time') || has('rotating-batch') || perRP,
+  }
+}
+
+/** The methods of a draft: the optional ones first, the base method last. */
+export function draftMethods(d: PolicyDraft): string[] {
+  if (d.base === 'none') return []
+  return [...(d.extra ? d.extra.split(',') : []), d.base]
+}
+
+/** The form fields for the reuse policy the issuer has in force. */
+export function policyDraftOf(c: ConfigurationSettings): PolicyDraft {
+  const p = c.reuse_policy
+  if (!p) return { base: 'none', extra: '', batch: '3', trigger: '1', left: '1', unit: 'uren' }
+  const base = (p.methods[p.methods.length - 1] ?? 'none') as ReuseBase
+  const extra = p.methods.slice(0, -1).join(',')
+  return {
+    base,
+    extra: (REUSE_EXTRAS as readonly string[]).includes(extra) ? (extra as ReuseExtra) : '',
+    batch: p.batch_size === undefined ? '3' : String(p.batch_size),
+    trigger: p.reissue_trigger_unused === undefined ? '1' : String(p.reissue_trigger_unused),
+    ...leftFields(p.reissue_trigger_lifetime_left ?? 0),
+  }
+}
+
+/** The reuse policy the form asks for, with only the fields its methods
+    need; null for no policy or when a needed number is not whole. The
+    issuer decides the rest. */
+export function policyBody(d: PolicyDraft): ReusePolicy | null {
+  const methods = draftMethods(d)
+  if (methods.length === 0) return null
+  const need = reuseFields(methods)
+  const out: ReusePolicy = { methods }
+  if (need.batch) {
+    const n = wholeNumber(d.batch, 0)
+    if (n === null) return null
+    out.batch_size = n
+  }
+  if (need.unused) {
+    const n = wholeNumber(d.trigger, 0)
+    if (n === null) return null
+    out.reissue_trigger_unused = n
+  }
+  if (need.left) {
+    const n = wholeNumber(d.left, 0)
+    if (n === null) return null
+    out.reissue_trigger_lifetime_left = n * LEFT_UNITS[d.unit]
+  }
+  return out
 }
 
 /** Whether the issuer sends validity and refresh for every attestation
