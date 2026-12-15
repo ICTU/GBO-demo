@@ -21,6 +21,7 @@ import (
 
 	asimapping "gbo-demo/asi-mapping"
 	"gbo-demo/asi-provider/internal/accesstoken"
+	"gbo-demo/asi-provider/internal/asmetadata"
 	"gbo-demo/asi-provider/internal/tracing"
 	"gbo-demo/asi-provider/internal/verification"
 )
@@ -133,6 +134,25 @@ func TestASourceFailureIsAnErrorRun(t *testing.T) {
 		attrs := spanAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+"/retrieve", env.person(bsnFrouke), retrieveOne(idFamilyName), ""))
 		if attrs["gbo.run.outcome"] != "error" || attrs["gbo.run.reason_code"] != tc.code {
 			t.Errorf("%v: outcome, code = %q, %q; want error, %q", tc.err, attrs["gbo.run.outcome"], attrs["gbo.run.reason_code"], tc.code)
+		}
+	}
+}
+
+// When the keys of the authorization server cannot be obtained, no token
+// can be validated: that is an error of the ASIP's surroundings, not a
+// refusal of the caller, so the portal must not show it as a deny.
+func TestAnUnreachableAuthorizationServerIsAnErrorRun(t *testing.T) {
+	rec := recordSpans(t)
+	authz, qtsp := newTestAuthorizationServer(t), newTestQTSP(t)
+	env := newTestServerWithKeys(t, authz, qtsp, asmetadata.New("http://127.0.0.1:1", ""))
+	for _, tc := range []struct{ path, body, flow string }{
+		{"/verify", verifyBody(idFamilyName, `{"family_name":"Jansen"}`), "asi.verify"},
+		{"/retrieve", retrieveOne(idFamilyName), "asi.retrieve"},
+	} {
+		attrs := spanAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+tc.path, env.person(bsnFrouke), tc.body, ""))
+		if attrs["gbo.run.flow"] != tc.flow || attrs["gbo.run.outcome"] != "error" || attrs["gbo.run.reason_code"] != "auth_unavailable" {
+			t.Errorf("%s: flow, outcome, code = %q, %q, %q; want %q, error, auth_unavailable",
+				tc.path, attrs["gbo.run.flow"], attrs["gbo.run.outcome"], attrs["gbo.run.reason_code"], tc.flow)
 		}
 	}
 }
