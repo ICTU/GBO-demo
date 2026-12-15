@@ -271,10 +271,8 @@ func getEnv(k, fallback string) string {
 // puts a request under the consent regime, here as in the PDP.
 const consentTokenHeader = "X-GBO-Consent-Token"
 
-// consentTokenFrom reads the consent token from X-GBO-Consent-Token, or else
-// from `Authorization: Bearer` (scheme in any case). It must find a token
-// exactly when `consent.present` in policies/gbo/consent.rego does, or an
-// allowed request reaches the source with its placeholder.
+// consentTokenFrom must agree with consent.present in policies/gbo/consent.rego,
+// or an allowed request reaches the source with its placeholder.
 func consentTokenFrom(h http.Header) string {
 	if token := h.Get(consentTokenHeader); token != "" {
 		return token

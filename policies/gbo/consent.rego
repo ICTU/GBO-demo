@@ -42,11 +42,8 @@ config := {
 }
 
 # ── The token ───────────────────────────────────────────────────────────────
-# X-GBO-Consent-Token or `Authorization: Bearer` (NL GOV OAuth profile §4.2),
-# header name and scheme in any case. Two different tokens are rejected, not
-# resolved by picking one: which consent was judged would be ambiguous. Any
-# Bearer token counts, so a foreign one is refused. Keep in step with
-# consentTokenFrom in services/bron-sidecar.
+# Two different tokens are rejected: picking one makes the judged consent
+# ambiguous. Keep in step with consentTokenFrom in services/bron-sidecar.
 
 _token_values contains value if {
 	some name, value in object.get(input.context, "headers", {})
