@@ -36,6 +36,10 @@ function savedRun(): CardRun | null {
   }
 }
 
+/** How long Herstel waits for another tab that is setting or resetting the
+    card's settings, or for one that was reloaded halfway. */
+const SETTING_WAIT_MS = 20_000
+
 const time = (at: string) => new Date(at).toLocaleTimeString('nl-NL')
 
 /** Sends the setting steps in order; '' when the issuer took all, else why not. */
@@ -177,7 +181,9 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
     const resetClock = !!card(run.card).clockStep
     const error = await send(run.configuration, RESTORE_STEPS) || (resetClock ? await changeTestClock(null) : '')
     setMessage(error ? `Herstel niet gelukt: ${error}. Probeer Herstel opnieuw.` : `${run.configuration}: instellingen terug naar de configuratie${resetClock ? ', testklok naar de echte tijd' : ''}.`)
-    if (!error && savedRun()?.start === run.start) keep(null)
+    // Done: the run ends. Failed: it is no longer being restored, so Herstel
+    // can be tried again at once, here and in other tabs.
+    if (savedRun()?.start === run.start) keep(error ? { ...restoring, restoring: undefined } : null)
   })
 
   const moveClock = (seconds: number) => void act(async () => {
@@ -203,7 +209,17 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
 
   // Another tab may still be setting the card's settings: Herstel waits
   // for it (and after a reload halfway, a little while).
-  const settingElsewhere = !!(run?.starting || run?.restoring) && !busy && serverNow().getTime() - Date.parse(run.restoring ?? run.start) < 20_000
+  const settingSince = run?.starting || run?.restoring ? Date.parse(run.restoring ?? run.start) : null
+  const settingElsewhere = settingSince !== null && !busy && serverNow().getTime() - settingSince < SETTING_WAIT_MS
+  // Render again when the wait is over: without polling nothing else would.
+  const [, setWaited] = useState(0)
+  useEffect(() => {
+    if (settingSince === null) return
+    const left = settingSince + SETTING_WAIT_MS - serverNow().getTime()
+    if (left <= 0) return
+    const timer = window.setTimeout(() => setWaited((n) => n + 1), left + 100)
+    return () => window.clearTimeout(timer)
+  }, [settingSince])
   // A run still setting its settings, or resetting them, is not judged.
   const judged = run && !run.starting && !run.restoring ? run : null
   const result = judged ? evaluateCard({ run: judged, issuer: events, presentations, vct: vctOf(judged.configuration), now, timeline }) : null
