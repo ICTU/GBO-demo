@@ -131,7 +131,7 @@ func getDecisions(t *testing.T, srv *httptest.Server, query string) (int, decisi
 func TestDecisionsServesAuditAndEngineSeparately(t *testing.T) {
 	adl := &fakeADL{records: []adlRecord{{EventName: "adl.access_evaluation", Decision: ptr(false), Reason: "NO_APPLICABLE_RULE"}}}
 	cfg := config{VarDir: t.TempDir(), PredefinedDir: t.TempDir(), LokiURL: lokiWithDecision(t, "tx-1").URL}
-	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), adl))
+	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), adl, nil))
 	defer srv.Close()
 
 	status, out := getDecisions(t, srv, "?transaction_id=tx-1")
@@ -156,7 +156,7 @@ func TestDecisionsServesAuditAndEngineSeparately(t *testing.T) {
 // Without an ADL the audit block says so, and the engine detail still shows.
 func TestDecisionsReportsAnUnconfiguredADL(t *testing.T) {
 	cfg := config{VarDir: t.TempDir(), PredefinedDir: t.TempDir(), LokiURL: lokiWithDecision(t, "tx-1").URL}
-	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), nil))
+	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), nil, nil))
 	defer srv.Close()
 
 	_, out := getDecisions(t, srv, "?transaction_id=tx-1")
@@ -177,7 +177,7 @@ func TestDecisionsAuditPartSkipsLoki(t *testing.T) {
 	defer loki.Close()
 	adl := &fakeADL{records: []adlRecord{{EventName: "adl.access_evaluation", Decision: ptr(true)}}}
 	cfg := config{VarDir: t.TempDir(), PredefinedDir: t.TempDir(), LokiURL: loki.URL}
-	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), adl))
+	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), adl, nil))
 	defer srv.Close()
 
 	status, out := getDecisions(t, srv, "?transaction_id=tx-1&part=audit")
@@ -197,7 +197,7 @@ func TestDecisionsAuditPartSkipsLoki(t *testing.T) {
 func TestDecisionsEnginePartSkipsTheADL(t *testing.T) {
 	adl := &fakeADL{}
 	cfg := config{VarDir: t.TempDir(), PredefinedDir: t.TempDir(), LokiURL: lokiWithDecision(t, "tx-1").URL}
-	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), adl))
+	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), adl, nil))
 	defer srv.Close()
 
 	_, out := getDecisions(t, srv, "?transaction_id=tx-1&part=engine")
@@ -214,7 +214,7 @@ func TestDecisionsEnginePartSkipsTheADL(t *testing.T) {
 
 func TestDecisionsRequiresATransactionID(t *testing.T) {
 	cfg := config{VarDir: t.TempDir(), PredefinedDir: t.TempDir()}
-	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), nil))
+	srv := httptest.NewServer(newMux(cfg, newTraceHub(time.Minute), nil, nil))
 	defer srv.Close()
 
 	if status, _ := getDecisions(t, srv, ""); status != http.StatusBadRequest {
