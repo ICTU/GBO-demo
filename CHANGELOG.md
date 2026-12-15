@@ -10,6 +10,29 @@ and this project adheres to
 
 ### Added
 
+- **Scenario cards in the developer portal** (#738). Under the credential
+  lifecycle settings, a card sets the reuse policy, validity and refresh of one
+  attestation type after a confirmation that lists the changes, lists the steps
+  to take with a wallet and the test relying parties, and checks the timeline:
+  each expectation shows as open, passed or failed, and a verdict stays once
+  given. A refusal by the issuer that the wallet did not get past fails the
+  first open one with its reason; a rejected presentation, which the test
+  relying party cannot attribute to a wallet, is only noted. Cards: `once_only`
+  (A), `limited_time` with a 30-minute validity (B), `rotating-batch` or
+  `per-relying-party` before the base method (C, D: the card says which method
+  the wallet followed, falling back counts as passed), and a re-issuance after
+  the access token expired (R, which moves the test clock). "Herstel" resets the
+  type's settings and the test clock. A card counts the wallet of the first
+  issuance after its start, its refreshes and the copies it presented, shows
+  which issuance that is and can follow another wallet instead; it keeps that
+  wallet and its last result when the timeline drops them, and judges by the
+  server's clock. It does not start on a source batch below its own or, when it
+  presents, without the test relying parties, asks again when the type's
+  settings changed after the confirmation, puts the type's settings back when
+  the issuer refuses one halfway, and keeps a run that was still setting them,
+  so Herstel can undo them after a reload. Open tabs follow the same run. The
+  issuer's timeline now names the copies' `not_before` and `expires_at` and an
+  access token's `token_expires_at`.
 - **The other reuse methods in the own credential issuer** (#733). Besides
   `once_only`, a credential configuration's reuse policy can now be
   `limited_time`, with `rotating-batch` and/or `per-relying-party` before the
