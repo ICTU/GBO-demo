@@ -75,7 +75,7 @@ func (ti *TokenIssuer) issue(clientID, audience, scope string, detail *Authoriza
 		claims["given_name"] = id.GivenName
 		claims["birthdate"] = id.Birthdate
 		// A PID without a place of birth leaves the claim out of the token
-		// instead of carrying it as an empty object (#605).
+		// instead of carrying it as an empty object.
 		if id.PlaceOfBirth != (PlaceOfBirth{}) {
 			claims["place_of_birth"] = id.PlaceOfBirth
 		}

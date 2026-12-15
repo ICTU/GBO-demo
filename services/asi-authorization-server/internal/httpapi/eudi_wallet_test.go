@@ -114,7 +114,7 @@ func TestEUDIWalletLogin(t *testing.T) {
 		t.Errorf("amr = %v, want [eudi-wallet]", claims["amr"])
 	}
 	// The test PID has no place of birth; the token leaves the
-	// place_of_birth claim out entirely, as with the NL Wallet (#605).
+	// place_of_birth claim out entirely, as with the NL Wallet.
 	if pob, _ := claims["place_of_birth"].(map[string]any); len(pob) != 0 {
 		t.Errorf("place_of_birth = %v, want none", claims["place_of_birth"])
 	}
