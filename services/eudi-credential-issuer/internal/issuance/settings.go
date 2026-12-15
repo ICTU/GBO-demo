@@ -59,9 +59,9 @@ type ReusePolicy struct {
 	ReissueTriggerLifetimeLeft time.Duration
 }
 
-// fields is which fields the methods of p need.
-func (p ReusePolicy) fields() (batch, unused, lifetimeLeft bool) {
-	for _, m := range p.Methods {
+// ReuseFields is which fields of a reuse policy the methods need.
+func ReuseFields(methods []string) (batch, unused, lifetimeLeft bool) {
+	for _, m := range methods {
 		switch m {
 		case ReuseOnceOnly:
 			batch, unused = true, true
@@ -76,6 +76,16 @@ func (p ReusePolicy) fields() (batch, unused, lifetimeLeft bool) {
 	return batch, unused, lifetimeLeft
 }
 
+// fields is which fields the methods of p need.
+func (p ReusePolicy) fields() (batch, unused, lifetimeLeft bool) { return ReuseFields(p.Methods) }
+
+// The reasons to refuse a field the methods do not take.
+var (
+	ErrBatchSizeNotTaken    = fmt.Errorf("only %s, %s and %s take a batch size", ReuseOnceOnly, ReuseRotatingBatch, ReusePerRelyingParty)
+	ErrUnusedNotTaken       = fmt.Errorf("only %s and %s take a reissue trigger on unused credentials", ReuseOnceOnly, ReusePerRelyingParty)
+	ErrLifetimeLeftNotTaken = fmt.Errorf("only %s, %s and %s take a reissue trigger on lifetime left", ReuseLimitedTime, ReuseRotatingBatch, ReusePerRelyingParty)
+)
+
 // Validate checks p against ETSI TS 119 472-3 clauses 4.2.4.2-03 to
 // 4.2.4.2-13, clause 4.2.4.2-09 as amended by Regulation (EU) 2026/1731.
 func (p ReusePolicy) Validate() error {
@@ -87,17 +97,17 @@ func (p ReusePolicy) Validate() error {
 	case batch && p.BatchSize < 2:
 		return errors.New("the batch size of a reuse policy must be 2 or more")
 	case !batch && p.BatchSize != 0:
-		return fmt.Errorf("only %s, %s and %s take a batch size", ReuseOnceOnly, ReuseRotatingBatch, ReusePerRelyingParty)
+		return ErrBatchSizeNotTaken
 	case unused && p.ReissueTriggerUnused == nil:
 		return fmt.Errorf("%s and %s need a reissue trigger on unused credentials", ReuseOnceOnly, ReusePerRelyingParty)
 	case unused && (*p.ReissueTriggerUnused < 0 || *p.ReissueTriggerUnused >= p.BatchSize):
 		return errors.New("the reissue trigger on unused credentials must be 0 or more and lower than the batch size")
 	case !unused && p.ReissueTriggerUnused != nil:
-		return fmt.Errorf("only %s and %s take a reissue trigger on unused credentials", ReuseOnceOnly, ReusePerRelyingParty)
+		return ErrUnusedNotTaken
 	case lifetimeLeft && (p.ReissueTriggerLifetimeLeft < time.Second || p.ReissueTriggerLifetimeLeft > MaxReissueTriggerLifetimeLeft || p.ReissueTriggerLifetimeLeft%time.Second != 0):
 		return fmt.Errorf("%s, %s and %s need a reissue trigger on lifetime left of whole seconds from 1s to %v", ReuseLimitedTime, ReuseRotatingBatch, ReusePerRelyingParty, MaxReissueTriggerLifetimeLeft)
 	case !lifetimeLeft && p.ReissueTriggerLifetimeLeft != 0:
-		return fmt.Errorf("only %s, %s and %s take a reissue trigger on lifetime left", ReuseLimitedTime, ReuseRotatingBatch, ReusePerRelyingParty)
+		return ErrLifetimeLeftNotTaken
 	}
 	return nil
 }
@@ -160,11 +170,12 @@ func (p ReusePolicy) metadata() map[string]any {
 }
 
 // ValidateLifetimeLeft checks that a reuse policy's lifetime-left trigger
-// is shorter than the validity of its configuration: otherwise the wallet
-// would ask for a new credential as soon as it has one.
+// is shorter than the shortest validity a credential of its configuration
+// can get: otherwise the wallet would ask for a new credential as soon as
+// it has one.
 func ValidateLifetimeLeft(v Validity, p ReusePolicy) error {
-	if p.ReissueTriggerLifetimeLeft > 0 && p.ReissueTriggerLifetimeLeft >= v.Duration() {
-		return fmt.Errorf("the reissue trigger on lifetime left (%v) must be shorter than the validity (%v)", p.ReissueTriggerLifetimeLeft, v.Duration())
+	if shortest := v.Shortest(); p.ReissueTriggerLifetimeLeft > 0 && p.ReissueTriggerLifetimeLeft >= shortest {
+		return fmt.Errorf("the reissue trigger on lifetime left (%v) must be shorter than the shortest validity a credential of this type can get (%v)", p.ReissueTriggerLifetimeLeft, shortest)
 	}
 	return nil
 }
@@ -244,15 +255,17 @@ func (v Validity) Validate() error {
 	return nil
 }
 
-// Duration is the length of v as set: the days, 24 hours or the minutes.
-// A credential is valid from the start of its day, hour or minute, so one
-// issued later in it is valid for less.
-func (v Validity) Duration() time.Duration {
+// Shortest is the shortest validity a credential with v can get, as set:
+// in days, an offer without a revocation reference gives 24 hours (see
+// validity), and whether an offer has one is known only per offer. A
+// credential is valid from the start of its day, hour or minute, so one
+// issued later in it is valid for less still.
+func (v Validity) Shortest() time.Duration {
 	switch v.Kind {
 	case ValidityDays:
-		return time.Duration(v.Days) * 24 * time.Hour
+		return min(time.Duration(v.Days)*24*time.Hour, shortLived)
 	case ValidityShort:
-		return 24 * time.Hour
+		return shortLived
 	case ValidityMinutes:
 		return time.Duration(v.Minutes) * time.Minute
 	}

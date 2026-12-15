@@ -554,8 +554,9 @@ func TestReuseMethodsValidation(t *testing.T) {
 	}
 }
 
-// H8, H11: the trigger on lifetime left is shorter than the validity, or
-// the wallet would ask for a new credential as soon as it has one.
+// H8, H11: the trigger on lifetime left is shorter than the shortest
+// validity a credential of the type can get, or the wallet would ask for a
+// new credential as soon as it has one.
 func TestLifetimeLeftWithinValidity(t *testing.T) {
 	for name, tc := range map[string]struct {
 		validity issuance.Validity
@@ -567,7 +568,11 @@ func TestLifetimeLeftWithinValidity(t *testing.T) {
 		"H8 30 minutes, 30 minutes left": {issuance.Validity{Kind: issuance.ValidityMinutes, Minutes: 30}, 30 * time.Minute, false},
 		"30 minutes, 29 minutes left":    {issuance.Validity{Kind: issuance.ValidityMinutes, Minutes: 30}, 29 * time.Minute, true},
 		"H8 1 day, 2 days left":          {issuance.Validity{Kind: issuance.ValidityDays, Days: 1}, 48 * time.Hour, false},
-		"365 days, 7 days left":          {issuance.Validity{Kind: issuance.ValidityDays, Days: 365}, 7 * 24 * time.Hour, true},
+		// An offer without a revocation reference gives 24 hours, however
+		// many days.
+		"H8 7 days, 48h left":   {issuance.Validity{Kind: issuance.ValidityDays, Days: 7}, 48 * time.Hour, false},
+		"H8 365 days, 24h left": {issuance.Validity{Kind: issuance.ValidityDays, Days: 365}, 24 * time.Hour, false},
+		"365 days, 23h left":    {issuance.Validity{Kind: issuance.ValidityDays, Days: 365}, 23 * time.Hour, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := issuance.ValidateLifetimeLeft(tc.validity, *limitedTime(tc.left)); (err == nil) != tc.valid {

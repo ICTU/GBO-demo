@@ -17,16 +17,19 @@ and this project adheres to
   metadata carries the fields the methods need, including
   `reissue_trigger_lifetime_left`; with `limited_time` alone an EUDI wallet gets
   one credential per request. The issuer refuses a policy without exactly one
-  base method last, without a field its methods need, or with a trigger on
-  lifetime left that is not shorter than the validity, and a validity change
-  that would leave such a trigger behind. The developer portal sets the base
-  method, the preferred methods and their values per attestation type.
+  base method last, without a field its methods need or with one they do not
+  take, or with a trigger on lifetime left that is not shorter than the shortest
+  validity a credential of the type can get (in days 24 hours, for an offer
+  without a revocation reference), and a validity change that would leave such a
+  trigger behind. The developer portal sets the base method, the preferred
+  methods and their values per attestation type.
 
 ### Changed
 
 - The demo settings API takes and shows a reuse policy as
   `{methods, batch_size?, reissue_trigger_unused?, reissue_trigger_lifetime_left?}`
-  instead of `{method, batch_size, reissue_trigger_unused}`.
+  instead of `{method, batch_size, reissue_trigger_unused}`. The developer
+  portal still reads the old shape from an older issuer.
 
 ## [0.11.9] - 2026-12-14
 

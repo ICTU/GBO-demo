@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { policyBody, policyDraftOf, type ConfigurationSettings, type PolicyDraft, type ReusePolicy } from '../src/lib/lifecycle.ts'
+import {
+  lifecycleSettingsFrom, policyBody, policyDraftOf, reusePolicyFrom, type ConfigurationSettings, type PolicyDraft, type ReusePolicy,
+} from '../src/lib/lifecycle.ts'
 
 // #733: the other reuse methods. The form sends only the fields the chosen
 // methods need, the base method last; the issuer validates the rest.
@@ -42,4 +44,27 @@ test('the form shows the policy in force, the lifetime left in the largest whole
   assert.deepEqual(of({ methods: ['limited_time'], reissue_trigger_lifetime_left: 172800 }),
     { base: 'limited_time', extra: '', batch: '3', trigger: '1', left: '2', unit: 'dagen' })
   assert.equal(of(null).base, 'none')
+})
+
+test('a lifetime left in seconds comes back exactly, and is saved unchanged', () => {
+  const d = policyDraftOf({ reuse_policy: { methods: ['limited_time'], reissue_trigger_lifetime_left: 90 } } as ConfigurationSettings)
+  assert.deepEqual([d.left, d.unit], ['90', 'seconden'])
+  assert.deepEqual(policyBody(d), { methods: ['limited_time'], reissue_trigger_lifetime_left: 90 })
+  assert.deepEqual(policyBody(draft({ base: 'limited_time', left: '45', unit: 'seconden' })), { methods: ['limited_time'], reissue_trigger_lifetime_left: 45 })
+})
+
+test('an issuer from before the other methods sends one method; the portal reads it as a list of one', () => {
+  const older = { id: 'income-2024', provider: 'bd', name: '', batch_size: 3, overridden: true,
+    reuse_policy: { method: 'once_only', batch_size: 3, reissue_trigger_unused: 1 } }
+  const loaded = lifecycleSettingsFrom(200, { providers: [], configurations: [older] })
+  assert.ok(loaded.enabled)
+  const c = loaded.configurations[0]
+  assert.deepEqual(c.reuse_policy, { methods: ['once_only'], batch_size: 3, reissue_trigger_unused: 1 })
+  assert.deepEqual(policyDraftOf(c), { base: 'once_only', extra: '', batch: '3', trigger: '1', left: '1', unit: 'uren' })
+})
+
+test('a policy shape the portal does not know reads as no policy instead of breaking the panel', () => {
+  assert.equal(reusePolicyFrom({ details: ['once_only'] }), null)
+  assert.equal(reusePolicyFrom({ methods: [1] }), null)
+  assert.equal(reusePolicyFrom(null), null)
 })

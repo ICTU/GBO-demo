@@ -199,7 +199,7 @@ func TestPolicyWithinProviderBatch(t *testing.T) {
 
 // H2, H3, H4, H11: the other reuse methods are set over the API, with the
 // lifetime-left trigger in seconds, and shown with the most credentials a
-// wallet gets per request.
+// wallet gets per request and only the fields the methods take.
 func TestOtherReuseMethods(t *testing.T) {
 	o := newOverrides()
 	h := handler(o)
@@ -224,8 +224,11 @@ func TestOtherReuseMethods(t *testing.T) {
 				t.Fatalf("%d %v", status, body)
 			}
 			c := configuration(view(t, h), "income-2024")
-			if c.ReusePolicy == nil || !reflect.DeepEqual(c.ReusePolicy.Methods, tc.methods) || c.ReusePolicy.ReissueTriggerLifetimeLeft != tc.leftSecs || c.BatchSize != tc.perReq {
+			if c.ReusePolicy == nil || !reflect.DeepEqual(c.ReusePolicy.Methods, tc.methods) || c.ReusePolicy.ReissueTriggerLifetimeLeft == nil || *c.ReusePolicy.ReissueTriggerLifetimeLeft != tc.leftSecs || c.BatchSize != tc.perReq {
 				t.Errorf("income-2024 = %+v %+v, want %v, %ds left, %d per request", c, c.ReusePolicy, tc.methods, tc.leftSecs, tc.perReq)
+			}
+			if (c.ReusePolicy.BatchSize != nil) != (tc.perReq > 1) || (c.ReusePolicy.ReissueTriggerUnused != nil) != (tc.perReq > 1) {
+				t.Errorf("fields shown: batch_size %v, reissue_trigger_unused %v", c.ReusePolicy.BatchSize, c.ReusePolicy.ReissueTriggerUnused)
 			}
 			if p, _ := o.ReusePolicy("income-2024"); p.ReissueTriggerLifetimeLeft != time.Duration(tc.leftSecs)*time.Second {
 				t.Errorf("issuer policy lifetime left = %v, want %ds", p.ReissueTriggerLifetimeLeft, tc.leftSecs)
@@ -243,10 +246,14 @@ func TestOtherReuseMethodsRefused(t *testing.T) {
 		"H5 rotating-batch alone":                              `{"reuse_policy":{"methods":["rotating-batch"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
 		"H6 once_only and limited_time":                        `{"reuse_policy":{"methods":["once_only","limited_time"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":3600}}`,
 		"H7 per-relying-party without a trigger on unused":     `{"reuse_policy":{"methods":["per-relying-party","once_only"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
-		"H8 lifetime left equal to the validity of 365 days":   `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":31536000}}`,
+		"H8 lifetime left of 7 days of 365":                    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":604800}}`,
 		"H9 limited_time without a trigger on lifetime left":   `{"reuse_policy":{"methods":["limited_time"]}}`,
 		"H9 rotating-batch without a trigger on lifetime left": `{"reuse_policy":{"methods":["rotating-batch","once_only"],"batch_size":4,"reissue_trigger_unused":1}}`,
 		"lifetime left beyond any validity":                    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":9223372036854775807}}`,
+		"limited_time with an explicit batch size 0":           `{"reuse_policy":{"methods":["limited_time"],"batch_size":0,"reissue_trigger_lifetime_left":3600}}`,
+		"once_only with an explicit lifetime left 0":           `{"reuse_policy":{"methods":["once_only"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":0}}`,
+		"limited_time with an explicit trigger on unused 0":    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_unused":0,"reissue_trigger_lifetime_left":3600}}`,
+		"limited_time with lifetime left 0":                    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":0}}`,
 		"negative lifetime left":                               `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":-1}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -262,42 +269,57 @@ func TestOtherReuseMethodsRefused(t *testing.T) {
 }
 
 // H8: a validity change that would leave the lifetime-left trigger at or
-// beyond the validity is refused, and so is the reset to a configured
-// validity that is too short.
+// beyond the shortest validity is refused. In days that is 24 hours, the
+// validity of an offer without a revocation reference.
 func TestValidityKeepsThePolicyTrigger(t *testing.T) {
 	o := newOverrides()
 	h := handler(o)
-	// income-2025 is configured for 1 day.
-	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025/validity", `{"kind":"days","days":30}`); status != http.StatusOK {
-		t.Fatalf("30 days: %d %v", status, body)
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025/validity", `{"kind":"minutes","minutes":120}`); status != http.StatusOK {
+		t.Fatalf("120 minutes: %d %v", status, body)
 	}
 	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025",
-		`{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":172800}}`); status != http.StatusOK {
-		t.Fatalf("2 days left of 30: %d %v", status, body)
+		`{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":5400}}`); status != http.StatusOK {
+		t.Fatalf("90 minutes left of 120: %d %v", status, body)
 	}
-	for name, tc := range map[string]struct{ method, body string }{
-		"minutes":           {http.MethodPut, `{"kind":"minutes","minutes":60}`},
-		"short":             {http.MethodPut, `{"kind":"short"}`},
-		"2 days":            {http.MethodPut, `{"kind":"days","days":2}`},
-		"configured, 1 day": {http.MethodDelete, ""},
+	for name, body := range map[string]string{
+		"60 minutes": `{"kind":"minutes","minutes":60}`,
+		"90 minutes": `{"kind":"minutes","minutes":90}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			status, out := call(t, h, tc.method, "/demo/settings/configurations/income-2025/validity", tc.body)
+			status, out := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025/validity", body)
 			if status != http.StatusBadRequest || out["error"] != "invalid_setting" {
 				t.Errorf("%d %v, want invalid_setting", status, out)
 			}
 		})
 	}
-	if c := configuration(view(t, h), "income-2025"); c.Validity.Kind != "days" || c.Validity.Days != 30 {
+	if c := configuration(view(t, h), "income-2025"); c.Validity.Kind != "minutes" || c.Validity.Minutes != 120 {
 		t.Errorf("a refused validity was applied: %+v", c.Validity)
 	}
-	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025/validity", `{"kind":"days","days":3}`); status != http.StatusOK {
-		t.Errorf("3 days holds 2 days left: %d %v", status, body)
-	}
-	if status, body := call(t, h, http.MethodDelete, "/demo/settings/configurations/income-2025", ""); status != http.StatusOK {
-		t.Fatalf("no policy: %d %v", status, body)
+	for name, body := range map[string]string{
+		"91 minutes": `{"kind":"minutes","minutes":91}`,
+		"short":      `{"kind":"short"}`,
+		"30 days":    `{"kind":"days","days":30}`,
+	} {
+		if status, out := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025/validity", body); status != http.StatusOK {
+			t.Errorf("%s holds 90 minutes left: %d %v", name, status, out)
+		}
 	}
 	if status, body := call(t, h, http.MethodDelete, "/demo/settings/configurations/income-2025/validity", ""); status != http.StatusOK {
-		t.Errorf("without a policy the configured validity is back: %d %v", status, body)
+		t.Errorf("the configured day holds 90 minutes left: %d %v", status, body)
+	}
+}
+
+// H8: in days, the trigger is held to the 24 hours of an offer without a
+// revocation reference, however many days.
+func TestLifetimeLeftWithinADay(t *testing.T) {
+	o := newOverrides()
+	h := handler(o)
+	// income-2024 is configured for 365 days.
+	for left, want := range map[string]int{"86400": http.StatusBadRequest, "172800": http.StatusBadRequest, "82800": http.StatusOK} {
+		status, out := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024",
+			`{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":`+left+`}}`)
+		if status != want {
+			t.Errorf("%ss left of 365 days: %d %v, want %d", left, status, out, want)
+		}
 	}
 }

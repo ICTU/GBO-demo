@@ -3,7 +3,7 @@ import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loa
 import {
   byTime, clockNote, copyOrigin, describe, describeRP, draftMethods, durationText, hasLifetimeSettings, kindLabel, nextRPEvents, originChain,
   policyBody, policyDraftOf, pollOrder, reuseFields, sessionChains, wholeNumber, REUSE_EXTRAS,
-  type ConfigurationSettings, type DurationUnit, type LifecycleEvent, type LifecycleSettings, type PolicyDraft, type ProviderSettings,
+  type ConfigurationSettings, type LeftUnit, type LifecycleEvent, type LifecycleSettings, type PolicyDraft, type ProviderSettings,
   type ReuseBase, type ReuseExtra, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
 import { LifetimeTable, TestClockBar } from './LifetimeSettings'
@@ -53,13 +53,19 @@ const EXTRA_LABELS: Record<ReuseExtra, string> = {
   'per-relying-party,rotating-batch': 'D, dan C',
 }
 
-// A number field of the reuse policy with its label.
-function PolicyNumber({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+// A number field of the reuse policy with a short label; the accessible
+// name also names the attestation type.
+function PolicyNumber({ label, id, value, onChange, children }: {
+  label: string; id: string; value: string; onChange: (v: string) => void; children?: React.ReactNode
+}) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', fontSize: 11, color: 'var(--mute)' }}>
+    <span style={{ display: 'flex', flexDirection: 'column', fontSize: 11, color: 'var(--mute)' }}>
       {label}
-      <input aria-label={label} style={inputStyle} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} />
-    </label>
+      <span style={{ display: 'flex', gap: 4 }}>
+        <input aria-label={`${label} ${id}`} style={inputStyle} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} />
+        {children}
+      </span>
+    </span>
   )
 }
 
@@ -240,7 +246,7 @@ export default function CredentialLifecyclePanel() {
                         <option value="once_only">once_only (A)</option>
                         <option value="limited_time">limited_time (B)</option>
                       </select>
-                      <select aria-label={`voorkeur ${c.id}`} value={d.extra} disabled={d.base === 'none'} style={{ ...inputStyle, width: 170 }}
+                      <select aria-label={`voorkeur ${c.id}`} value={d.extra} disabled={d.base === 'none'} style={{ ...inputStyle, width: 210 }}
                         onChange={(e) => set({ extra: e.target.value as ReuseExtra })}>
                         {REUSE_EXTRAS.map((x) => <option key={x} value={x}>{EXTRA_LABELS[x]}</option>)}
                       </select>
@@ -250,19 +256,19 @@ export default function CredentialLifecyclePanel() {
                     {d.base === 'none' ? (
                       <span style={{ color: 'var(--mute)', fontSize: 12 }}>onbeperkt hergebruik · batch size van de bron</span>
                     ) : (
-                      <span style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                        {need.batch && <PolicyNumber label={`batch size ${c.id}`} value={d.batch} onChange={(v) => set({ batch: v })} />}
-                        {need.unused && <PolicyNumber label={`trigger ongebruikt ${c.id}`} value={d.trigger} onChange={(v) => set({ trigger: v })} />}
+                      <span style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                        {need.batch && <PolicyNumber label="batch size" id={c.id} value={d.batch} onChange={(v) => set({ batch: v })} />}
+                        {need.unused && <PolicyNumber label="trigger ongebruikt" id={c.id} value={d.trigger} onChange={(v) => set({ trigger: v })} />}
                         {need.left && (
-                          <span style={{ display: 'flex', gap: 4, alignItems: 'flex-end' }}>
-                            <PolicyNumber label={`trigger resterende looptijd ${c.id}`} value={d.left} onChange={(v) => set({ left: v })} />
-                            <select aria-label={`eenheid resterende looptijd ${c.id}`} value={d.unit} style={{ ...inputStyle, width: 90 }}
-                              onChange={(e) => set({ unit: e.target.value as DurationUnit })}>
+                          <PolicyNumber label="trigger resterende looptijd" id={c.id} value={d.left} onChange={(v) => set({ left: v })}>
+                            <select aria-label={`eenheid resterende looptijd ${c.id}`} value={d.unit} style={{ ...inputStyle, width: 104 }}
+                              onChange={(e) => set({ unit: e.target.value as LeftUnit })}>
+                              <option value="seconden">seconden</option>
                               <option value="minuten">minuten</option>
                               <option value="uren">uren</option>
                               <option value="dagen">dagen</option>
                             </select>
-                          </span>
+                          </PolicyNumber>
                         )}
                       </span>
                     )}

@@ -111,11 +111,26 @@ export function lifecycleSettingsFrom(status: number | null, body: unknown): Lif
     return {
       enabled: true, error: '',
       providers: answer.providers as ProviderSettings[],
-      configurations: answer.configurations as ConfigurationSettings[],
+      configurations: (answer.configurations as ConfigurationSettings[]).map((c) => ({ ...c, reuse_policy: reusePolicyFrom(c.reuse_policy) })),
       clock: typeof offset === 'number' ? { offset_seconds: offset } : null,
     }
   }
   return { enabled: true, providers: [], configurations: [], clock: null, error: lifecycleMessage(status, body) }
+}
+
+/** A reuse policy as the issuer sends it. An issuer from before the other
+    reuse methods sends {method, batch_size, reissue_trigger_unused}; that is
+    read as a list of one method, so a portal ahead of its issuer still
+    shows the policy. A shape it does not know reads as no policy. */
+export function reusePolicyFrom(raw: unknown): ReusePolicy | null {
+  if (!raw || typeof raw !== 'object') return null
+  const p = raw as ReusePolicy & { method?: unknown }
+  if (Array.isArray(p.methods) && p.methods.every((m) => typeof m === 'string')) return p
+  if (typeof p.method === 'string') {
+    const { method, ...rest } = p
+    return { ...rest, methods: [method] }
+  }
+  return null
 }
 
 export function lifecycleEventsFrom(status: number | null, body: unknown): LifecycleEvent[] | { error: string } {
@@ -176,8 +191,22 @@ export type ReuseBase = 'none' | 'once_only' | 'limited_time'
 export const REUSE_EXTRAS = ['', 'rotating-batch', 'per-relying-party', 'rotating-batch,per-relying-party', 'per-relying-party,rotating-batch'] as const
 export type ReuseExtra = (typeof REUSE_EXTRAS)[number]
 
+/** The units of the trigger on lifetime left, which the issuer takes in
+    whole seconds. */
+export const LEFT_UNITS = { seconden: 1, ...DURATION_UNITS } as const
+export type LeftUnit = keyof typeof LEFT_UNITS
+
+// The largest unit that holds a lifetime left in whole numbers, so a saved
+// value comes back exactly.
+function leftFields(seconds: number): { left: string; unit: LeftUnit } {
+  for (const unit of ['dagen', 'uren', 'minuten', 'seconden'] as LeftUnit[]) {
+    if (seconds > 0 && seconds % LEFT_UNITS[unit] === 0) return { left: String(seconds / LEFT_UNITS[unit]), unit }
+  }
+  return { left: '1', unit: 'uren' }
+}
+
 /** The form fields of a type's reuse policy. */
-export type PolicyDraft = { base: ReuseBase; extra: ReuseExtra; batch: string; trigger: string; left: string; unit: DurationUnit }
+export type PolicyDraft = { base: ReuseBase; extra: ReuseExtra; batch: string; trigger: string; left: string; unit: LeftUnit }
 
 /** Which fields the methods need: batch size for once_only, rotating-batch
     and per-relying-party; the trigger on unused credentials for once_only
@@ -205,14 +234,12 @@ export function policyDraftOf(c: ConfigurationSettings): PolicyDraft {
   if (!p) return { base: 'none', extra: '', batch: '3', trigger: '1', left: '1', unit: 'uren' }
   const base = (p.methods[p.methods.length - 1] ?? 'none') as ReuseBase
   const extra = p.methods.slice(0, -1).join(',')
-  const left = lifetimeFields(p.reissue_trigger_lifetime_left ?? 0)
   return {
     base,
     extra: (REUSE_EXTRAS as readonly string[]).includes(extra) ? (extra as ReuseExtra) : '',
     batch: p.batch_size === undefined ? '3' : String(p.batch_size),
     trigger: p.reissue_trigger_unused === undefined ? '1' : String(p.reissue_trigger_unused),
-    left: left.lifetime || '1',
-    unit: left.unit,
+    ...leftFields(p.reissue_trigger_lifetime_left ?? 0),
   }
 }
 
@@ -237,7 +264,7 @@ export function policyBody(d: PolicyDraft): ReusePolicy | null {
   if (need.left) {
     const n = wholeNumber(d.left, 0)
     if (n === null) return null
-    out.reissue_trigger_lifetime_left = n * DURATION_UNITS[d.unit]
+    out.reissue_trigger_lifetime_left = n * LEFT_UNITS[d.unit]
   }
   return out
 }

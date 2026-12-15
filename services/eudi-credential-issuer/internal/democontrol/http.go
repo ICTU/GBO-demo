@@ -11,12 +11,40 @@ import (
 )
 
 // reusePolicy is issuance.ReusePolicy in JSON, with the field names of
-// credential_reuse_policy; the lifetime-left trigger in seconds.
+// credential_reuse_policy; the lifetime-left trigger in seconds. A field is
+// present only when the methods take it, also when it is 0.
 type reusePolicy struct {
 	Methods                    []string `json:"methods"`
-	BatchSize                  int      `json:"batch_size,omitempty"`
+	BatchSize                  *int     `json:"batch_size,omitempty"`
 	ReissueTriggerUnused       *int     `json:"reissue_trigger_unused,omitempty"`
-	ReissueTriggerLifetimeLeft int64    `json:"reissue_trigger_lifetime_left,omitempty"`
+	ReissueTriggerLifetimeLeft *int64   `json:"reissue_trigger_lifetime_left,omitempty"`
+}
+
+// policy is rp as an issuance.ReusePolicy; a field the methods do not take
+// is refused when it is present, whatever its value.
+func (rp reusePolicy) policy() (issuance.ReusePolicy, error) {
+	batch, _, lifetimeLeft := issuance.ReuseFields(rp.Methods)
+	p := issuance.ReusePolicy{Methods: rp.Methods, ReissueTriggerUnused: rp.ReissueTriggerUnused}
+	if rp.BatchSize != nil {
+		if !batch {
+			return p, issuance.ErrBatchSizeNotTaken
+		}
+		p.BatchSize = *rp.BatchSize
+	}
+	if rp.ReissueTriggerLifetimeLeft != nil {
+		if !lifetimeLeft {
+			return p, issuance.ErrLifetimeLeftNotTaken
+		}
+		// Bounded before the conversion, so a large number cannot overflow
+		// into a valid duration.
+		if s := *rp.ReissueTriggerLifetimeLeft; s < 1 || s > int64(issuance.MaxReissueTriggerLifetimeLeft/time.Second) {
+			return p, fmt.Errorf("the reissue trigger on lifetime left must be whole seconds from 1 to %d", int64(issuance.MaxReissueTriggerLifetimeLeft/time.Second))
+		}
+		p.ReissueTriggerLifetimeLeft = time.Duration(*rp.ReissueTriggerLifetimeLeft) * time.Second
+	}
+	// The trigger on unused credentials is a pointer in the policy too, so
+	// Validate refuses it when present and not taken.
+	return p, nil
 }
 
 // validity is issuance.Validity in JSON.
@@ -41,8 +69,16 @@ func fromRefresh(r issuance.Refresh) refresh {
 }
 
 func fromPolicy(p issuance.ReusePolicy) *reusePolicy {
-	return &reusePolicy{Methods: p.Methods, BatchSize: p.BatchSize, ReissueTriggerUnused: p.ReissueTriggerUnused,
-		ReissueTriggerLifetimeLeft: int64(p.ReissueTriggerLifetimeLeft / time.Second)}
+	out := &reusePolicy{Methods: p.Methods, ReissueTriggerUnused: p.ReissueTriggerUnused}
+	batch, _, lifetimeLeft := issuance.ReuseFields(p.Methods)
+	if batch {
+		out.BatchSize = &p.BatchSize
+	}
+	if lifetimeLeft {
+		s := int64(p.ReissueTriggerLifetimeLeft / time.Second)
+		out.ReissueTriggerLifetimeLeft = &s
+	}
+	return out
 }
 
 // maxBody limits request bodies.
@@ -97,15 +133,11 @@ func Handler(o *Overrides, events *EventLog) http.Handler {
 			fail(w, http.StatusBadRequest, "invalid_setting", "reuse_policy is required")
 			return
 		}
-		rp := body.ReusePolicy
-		// Bounded before the conversion, so a large number cannot overflow
-		// into a valid duration.
-		if rp.ReissueTriggerLifetimeLeft < 0 || rp.ReissueTriggerLifetimeLeft > int64(issuance.MaxReissueTriggerLifetimeLeft/time.Second) {
-			fail(w, http.StatusBadRequest, "invalid_setting", fmt.Sprintf("the reissue trigger on lifetime left must be whole seconds up to %v", issuance.MaxReissueTriggerLifetimeLeft))
+		p, err := body.ReusePolicy.policy()
+		if err != nil {
+			fail(w, http.StatusBadRequest, "invalid_setting", err.Error())
 			return
 		}
-		p := issuance.ReusePolicy{Methods: rp.Methods, BatchSize: rp.BatchSize, ReissueTriggerUnused: rp.ReissueTriggerUnused,
-			ReissueTriggerLifetimeLeft: time.Duration(rp.ReissueTriggerLifetimeLeft) * time.Second}
 		answer(w, o, o.SetReusePolicy(r.PathValue("configuration"), p))
 	})
 	mux.HandleFunc("DELETE /demo/settings/configurations/{configuration}", func(w http.ResponseWriter, r *http.Request) {
