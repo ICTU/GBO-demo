@@ -45,7 +45,7 @@ func TestTheUsesEndpointChecksOwnership(t *testing.T) {
 		SubjectRefKeyVersion: "1",
 	}
 	hub := portalhttp.NewHub()
-	srv := httptest.NewServer(newMux(newPortal(cfg, hub, nil), hub))
+	srv := httptest.NewServer(portalhttp.NewMux(newPortal(cfg, hub, nil), hub))
 	defer srv.Close()
 
 	get := func(bsn string) (int, string) {

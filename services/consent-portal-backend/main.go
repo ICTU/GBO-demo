@@ -308,13 +308,6 @@ func newLogbook(cfg config, serviceName string) (consent.Logbook, *ldvclient.Cli
 	return writer, client, nil
 }
 
-// newMux builds the routing tree of the citizen's listener. Extracted from
-// main so integration tests can drive the real handlers through an
-// httptest.Server without starting the listener.
-func newMux(portal *consent.Portal, hub *portalhttp.Hub) *http.ServeMux {
-	return portalhttp.NewMux(portal, hub)
-}
-
 // ── OTel setup ────────────────────────────────────────────────────────────
 
 func initTracer() func(context.Context) error {
@@ -393,7 +386,7 @@ func main() {
 	portal := newPortal(cfg, hub, logbook)
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           otelhttp.NewHandler(portalhttp.WithDemoSession(logctx.WithAccessLog(newMux(portal, hub))), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
+		Handler:           otelhttp.NewHandler(portalhttp.WithDemoSession(logctx.WithAccessLog(portalhttp.NewMux(portal, hub))), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 		ReadHeaderTimeout: readHeaderTimeout,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
