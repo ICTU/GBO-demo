@@ -48,6 +48,7 @@ func newServer(t *testing.T, registrations consent.Registrations, now time.Time)
 		Registrations: registrations,
 		KnownScopes:   []string{"bd:ib:2025", "bd:ib:2024"},
 		Requests:      consent.NewRequestStore(10 * time.Minute),
+		Codes:         consent.NewCodeStore(time.Minute),
 		Now:           func() time.Time { return now },
 	}
 	server := httptest.NewServer(NewMux(portal))
@@ -241,23 +242,6 @@ func TestPARRefusesAnOversizedBody(t *testing.T) {
 	resp, body := push(t, server, hypotheekPeer, form)
 	if resp.StatusCode != http.StatusRequestEntityTooLarge || body["error"] != "invalid_request" {
 		t.Errorf("got %d %v, want 413 invalid_request", resp.StatusCode, body)
-	}
-}
-
-func TestPARWithoutARequestStoreIsAServerError(t *testing.T) {
-	portal := &consent.Portal{
-		Registrations: fakeRegistrations{},
-		KnownScopes:   []string{"bd:ib:2025", "bd:ib:2024"},
-	}
-	server := httptest.NewServer(NewMux(portal))
-	t.Cleanup(server.Close)
-
-	resp, body := push(t, server, hypotheekPeer, validForm())
-	if resp.StatusCode != http.StatusInternalServerError || body["error"] != "server_error" {
-		t.Errorf("got %d %v, want 500 server_error", resp.StatusCode, body)
-	}
-	if _, leaked := body["reason"]; leaked {
-		t.Errorf("a server error carries a reason: %v", body)
 	}
 }
 

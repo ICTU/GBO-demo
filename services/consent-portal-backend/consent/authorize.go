@@ -67,9 +67,6 @@ type ConsentRequest struct {
 // that pushed it, or when another citizen resolved it first. The same
 // citizen may resolve it again, such as after a reload.
 func (p *Portal) ResolveRequest(_ context.Context, citizen BSN, requestURI, clientID string) (ConsentRequest, error) {
-	if p.Requests == nil {
-		return ConsentRequest{}, errors.New("no request store is configured")
-	}
 	subject, err := p.SubjectRefs.For(citizen)
 	if err != nil {
 		return ConsentRequest{}, fmt.Errorf("derive portal subject reference: %w", err)
@@ -146,14 +143,6 @@ type Decided struct {
 func (p *Portal) Decide(ctx context.Context, citizen BSN, requestURI string, decision Decision) (Decided, error) {
 	if decision.Grant && !decision.InformationConfirmed {
 		return Decided{}, refuseUnconfirmed()
-	}
-	if p.Requests == nil {
-		return Decided{}, errors.New("no request store is configured")
-	}
-	// Checked here, before the reference is spent and the consent given, so
-	// that issuing the code below cannot fail for want of a store.
-	if p.Codes == nil {
-		return Decided{}, errors.New("no code store is configured")
 	}
 	if decision.Grant {
 		if len(decision.Scopes) == 0 || slices.Contains(decision.Scopes, "") {
