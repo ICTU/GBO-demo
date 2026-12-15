@@ -30,6 +30,16 @@ decide how to build it.
 Services use ports and adapters; see [services/AGENTS.md](services/AGENTS.md)
 before creating or restructuring a service.
 
+# Tests
+
+A test must be able to fail on a real bug. Do not add tests that assert a fake
+returns what the test set it up to return, that restate a constant, a label or
+the implementation, that check what the compiler or type checker already
+enforces, or that only check that code runs. Assert observable behaviour
+instead: an outcome, a refusal and its reason, what was sent or recorded, or a
+contract between two parts. When a test can only pass, strengthen it until a
+broken implementation makes it fail, or delete it.
+
 # Debugging the EUDI wallet flow
 
 Before debugging the EUDI wallet flow (a QR scan that does not produce a

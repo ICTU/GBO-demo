@@ -205,11 +205,23 @@ func TestADeliveryRecordThatCannotBeWrittenWithholdsTheData(t *testing.T) {
 	}
 }
 
-// Without the settings the sidecar records no deliveries and still delivers.
+// Without the settings the sidecar records no deliveries and still delivers:
+// the source's own logbook gets its forward record and no delivery record.
 func TestWithoutTheSettingsNoDeliveryIsRecorded(t *testing.T) {
-	c := sidecarUnderTest(t, ldvtest.New(t, decryptionActivity, forwardActivity))
-	if response := postQuery(t, c.url, consentHeaders(t), consentQuery); response.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d", response.StatusCode)
+	logbook := ldvtest.New(t, decryptionActivity, forwardActivity)
+	c := sidecarUnderTest(t, logbook)
+
+	response := postQuery(t, c.url, consentHeaders(t), consentQuery)
+	body, _ := io.ReadAll(response.Body)
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), demoBSN) {
+		t.Fatalf("status = %d, body = %s, want the source's answer", response.StatusCode, body)
+	}
+	records := logbook.Written()
+	if len(ldvtest.ByName(records, "dataverwerking.bronquery-doorgifte")) != 1 {
+		t.Fatalf("records = %+v, want one forward record", records)
+	}
+	if delivered := ldvtest.ByName(records, deliveryRecordName); len(delivered) != 0 {
+		t.Fatalf("without the settings %d delivery records were written: %+v", len(delivered), delivered)
 	}
 }
 
