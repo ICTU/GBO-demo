@@ -322,7 +322,8 @@ test('S25 B: a first copy with a longer validity than the card sets fails: the o
 })
 
 test('S26 a refusal for another type in the session does not fail the card', () => {
-  const other: LifecycleEvent = { at: at(1), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's1', configuration: 'other', error: 'no_data' }
+  // After the issuance of the run's type, so no issuance of it follows.
+  const other: LifecycleEvent = { at: at(3), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's1', configuration: 'other', error: 'no_data' }
   const r = run('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), other], [])
   assert.deepEqual(states(r), ['passed', 'open', 'open'])
 })
