@@ -77,6 +77,14 @@ at the provider and profile that handed it out.
   OID the draft still has as TBD. Wallets that find the status signer through
   `iss`, such as OID4VCgo, cannot check these status lists. The spec leaves key
   resolution to the ecosystem.
+- **A wallet that does not read `credential_reuse_policy` gets nothing for a
+  type whose policy allows fewer copies than its provider.** Such a wallet, for
+  example OID4VCgo (v0.56.0 and v0.98.0), asks for the batch size of
+  `batch_credential_issuance`, and the issuer refuses more keys than the
+  policy's batch size with `invalid_proof` (see below: refusing or capping is an
+  open question in the technical design). A wallet that follows ETSI TS 119
+  472-3 ignores `batch_credential_issuance` once a policy is published (clause
+  4.2.4.2-14).
 - **`/challenge` and `/nonce` take unauthenticated requests and store a row
   each.** Rate limiting belongs at the ingress.
 - **Each provider has its own status lists.** A list holds only the credentials
@@ -361,7 +369,10 @@ ISSUER_TEST_DATABASE_URL=postgres://... go test ./internal/postgres/
 
 Interoperability with an independent wallet: `interop/` is a separate module
 that drives the issuer with OID4VCgo (OpenID Certified wallet). It needs Go
-1.26.10 (`GOTOOLCHAIN=auto` fetches it) and runs in CI as a job of its own.
+1.26.10 (`GOTOOLCHAIN=auto` fetches it) and runs in CI as a job of its own. Per
+reuse policy (`reusepolicy_test.go`) the wallet asks for what a wallet that
+follows the policy would, since OID4VCgo does not read it; two cases leave it
+asking for the provider's batch size and expect the refusal above.
 
 ```bash
 cd services/eudi-credential-issuer/interop && go test ./...
