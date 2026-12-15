@@ -93,7 +93,7 @@ test('S5 R passes: after the access token expired, a refresh token continues the
 })
 
 test('S6 B passes on a new copy before the exp the issuer gave, and fails when none came in time', () => {
-  const first = issued(1, 's1', ['k1'], { expires_at: at(31) })
+  const first = issued(1, 's1', ['k1'], { not_before: at(1), expires_at: at(31) })
   const ok = run('B', [started(1, 's1'), granted(1, 's1'), first, refreshed(6, 's2', 's1'), issued(6, 's2', ['k2'])], [], at(10))
   assert.deepEqual(states(ok), ['passed', 'passed'])
   assert.equal(ok.checks[1].note, '25 minuten vóór het verlopen')
@@ -183,7 +183,7 @@ test('S13 D: presentations of copies the run\'s wallet was not issued do not cou
 
 test('S14 B: the exp fixed at the offer counts, not the time of the first issuance', () => {
   // Offer at 10:00:35, so exp 10:30:00; fetched at 10:02, again at 10:30:31.
-  const r = run('B', [started(0, 's1'), issued(2, 's1', ['k1'], { expires_at: at(30) }), refreshed(30, 's2', 's1'),
+  const r = run('B', [started(0, 's1'), issued(2, 's1', ['k1'], { not_before: at(0), expires_at: at(30) }), refreshed(30, 's2', 's1'),
     { ...issued(30, 's2', ['k2']), at: at(30, 31) }], [], at(31))
   assert.deepEqual(states(r), ['passed', 'failed'])
   assert.equal(r.checks[1].note, 'geen nieuwe uitgifte vóór het verlopen')
@@ -250,18 +250,18 @@ test('S19 after a refusal halfway the type gets its own overrides back, not the 
 
 test('S20 a run stays with its wallet after the timeline drops it, and shows its last result', () => {
   const runB = { card: 'B' as const, configuration: CONFIG, start: START }
-  const first = issued(1, 's1', ['k1'], { expires_at: at(31) })
+  const first = issued(1, 's1', ['k1'], { not_before: at(1), expires_at: at(31) })
   const failedB = evaluateCard({ run: runB, issuer: [started(1, 's1'), first], presentations: [], vct: VCT, now: new Date(at(32)), timeline: true })
   assert.deepEqual(failedB.checks.map((c) => c.state), ['passed', 'failed'])
   assert.equal(failedB.root?.session, 's1')
   // 50 minutes on: only another wallet's issuances are left.
-  const later = [started(40, 's9'), issued(40, 's9', ['x1'], { expires_at: at(70) }), issued(45, 's9', ['x2'], { expires_at: at(70) })]
+  const later = [started(40, 's9'), issued(40, 's9', ['x1'], { not_before: at(70 - 30), expires_at: at(70) }), issued(45, 's9', ['x2'], { not_before: at(70 - 30), expires_at: at(70) })]
   const kept = evaluateCard({ run: { ...runB, root: 's1', last: failedB }, issuer: later, presentations: [], vct: VCT, now: new Date(at(52)), timeline: true })
   assert.equal(kept.lost, true)
   assert.deepEqual(kept.checks.map((c) => c.state), ['passed', 'failed'])
   // With the root pinned, an issuance of another wallet that came first does
   // not become the run's.
-  const before = issued(0.5, 's9', ['x0'], { expires_at: at(30.5) })
+  const before = issued(0.5, 's9', ['x0'], { not_before: at(30.5 - 30), expires_at: at(30.5) })
   const unpinned = evaluateCard({ run: runB, issuer: [before, started(1, 's1'), first, ...later], presentations: [], vct: VCT, now: new Date(at(46)), timeline: true })
   assert.equal(unpinned.root?.session, 's9')
   const pinned = evaluateCard({ run: { ...runB, root: 's1' }, issuer: [before, started(1, 's1'), first, ...later], presentations: [], vct: VCT, now: new Date(at(46)), timeline: true })
@@ -270,7 +270,7 @@ test('S20 a run stays with its wallet after the timeline drops it, and shows its
   // the card shows the last result, and the other wallet does not count.
   const passedB = { checks: [{ state: 'passed' as const, note: '1 exemplaar' }, { state: 'passed' as const, note: '25 minuten vóór het verlopen' }], method: '' }
   const note: LifecycleEvent = { at: at(41), kind: 'notification_received', provider: 'pid', profile: 'eudi', session: 's1', notification: 'credential_accepted' }
-  const reissue = { ...issued(6, 's2', ['k2'], { expires_at: at(36) }), previous_session: 's1' }
+  const reissue = { ...issued(6, 's2', ['k2'], { not_before: at(36 - 30), expires_at: at(36) }), previous_session: 's1' }
   const partly = evaluateCard({ run: { ...runB, root: 's1', last: passedB }, issuer: [note, reissue, ...later], presentations: [], vct: VCT, now: new Date(at(52)), timeline: true })
   assert.equal(partly.lost, true)
   assert.deepEqual(partly.checks.map((c) => c.state), ['passed', 'passed'])
@@ -287,7 +287,7 @@ test('S21 a second refresh from the same earlier session belongs to the run', ()
 test('S22 a rejected presentation of another wallet, or of no known copy, does not fail the card', () => {
   const rejected = (minute: number, fp?: string): RPEvent =>
     ({ ...shown(minute, 'a', fp ?? ''), kind: 'rejected', key_fingerprint: fp, error: 'invalid_presentation' })
-  const b = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(31) })], [rejected(2, 'x1'), rejected(3)], at(10))
+  const b = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { not_before: at(1), expires_at: at(31) })], [rejected(2, 'x1'), rejected(3)], at(10))
   assert.deepEqual(states(b), ['passed', 'open'])
   const a = run('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])], [rejected(2, 'x1'), shown(3, 'a', 'k1')])
   assert.deepEqual(states(a), ['passed', 'open', 'open'])
@@ -317,7 +317,7 @@ test('S24 A: a batch before the 2nd presentation fails, once that presentation i
 })
 
 test('S25 B: a first copy with a longer validity than the card sets fails: the offer was made before Start', () => {
-  const r = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(60 * 24 * 365) })], [], at(5))
+  const r = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { not_before: at(0), expires_at: at(60 * 24 * 365) })], [], at(5))
   assert.deepEqual(states(r), ['passed', 'failed'])
 })
 
@@ -374,7 +374,7 @@ test('S29 a refusal the wallet got past does not fail the card; one it did not, 
 
 test('S30 after following another wallet, the set-aside one is not judged while the next is awaited', () => {
   const runB = { card: 'B' as const, configuration: CONFIG, start: START, skip: ['x1'] }
-  const events = [started(1, 'x1'), issued(1, 'x1', ['x'], { expires_at: at(31) })]
+  const events = [started(1, 'x1'), issued(1, 'x1', ['x'], { not_before: at(1), expires_at: at(31) })]
   const r = evaluateCard({ run: runB, issuer: events, presentations: [], vct: VCT, now: new Date(at(40)), timeline: true })
   assert.equal(r.root, undefined)
   assert.deepEqual(r.checks.map((c) => c.state), ['open', 'open'])
@@ -426,9 +426,20 @@ test('S35 D: copies of another type in the same offer, with the same VCT, do not
 
 test('S36 B: a copy with a shorter validity than the card sets fails too; an offer made after Start and scanned later passes', () => {
   // Offer made before Start, with 10 minutes: exp at minute 10.
-  const old = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(10) }), issued(3, 's1', ['k2'])], [], at(5))
+  const old = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { not_before: at(0), expires_at: at(10) }), issued(3, 's1', ['k2'])], [], at(5))
   assert.deepEqual(states(old), ['passed', 'failed'])
   // Offer made at minute 1, scanned at minute 9: exp at minute 31.
-  const late = run('B', [started(9, 's1'), issued(9, 's1', ['k1'], { expires_at: at(31) })], [], at(12))
+  const late = run('B', [started(9, 's1'), issued(9, 's1', ['k1'], { not_before: at(1), expires_at: at(31) })], [], at(12))
   assert.deepEqual(states(late), ['passed', 'open'])
+})
+
+test('S37 B: the validity is nbf to exp, so an offer made before Start with a validity close to 30 minutes fails', () => {
+  // Offer a minute before Start with 32 minutes: exp at minute 31, as a
+  // copy of an offer made after Start would have.
+  const r = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { not_before: at(-1), expires_at: at(31) }), issued(3, 's1', ['k2'])], [], at(5))
+  assert.deepEqual(states(r), ['passed', 'failed'])
+  // Without nbf the card cannot tell.
+  const unknown = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(31) })], [], at(5))
+  assert.deepEqual(states(unknown), ['passed', 'open'])
+  assert.equal(unknown.checks[1].note, 'de issuer gaf geen nbf en exp mee')
 })

@@ -66,7 +66,8 @@ export type LifecycleEvent = {
   batch_size_from?: string
   credentials?: number
   key_fingerprints?: string[]
-  /** credential_issued: the exp of the copies, RFC 3339. */
+  /** credential_issued: the nbf and exp of the copies, RFC 3339. */
+  not_before?: string
   expires_at?: string
   /** token_issued: when the access token expires by the issuer's test clock. */
   token_expires_at?: string

@@ -154,6 +154,9 @@ export type CardRun = {
   /** The settings are still being set: a reload in between leaves the run,
       so Herstel can undo what was set. */
   starting?: boolean
+  /** Since when Herstel is resetting the settings, RFC 3339: the run is not
+      over until it has, so no other card starts on the type meanwhile. */
+  restoring?: string
   /** The session of the run's first issuance, once seen: the run stays with
       that wallet, also when the timeline drops it. */
   root?: string
@@ -355,16 +358,11 @@ function repeated(shown: RPEvent[]): boolean {
 
 const ms = (t: string) => new Date(t).getTime()
 
-/** Whether a copy has the validity card B sets: its exp, fixed at the offer
-    as the offer's minute plus the validity, is not more than that after the
-    issuance (an older, longer validity) and not before the start's minute
-    plus it (an offer made before the start, with an older validity). Two
-    seconds' leeway for the server time read from the Date header. */
-function cardValidity(copy: LifecycleEvent, start: string): boolean {
-  const exp = ms(copy.expires_at!)
-  const minute = 60_000
-  const startMinute = Math.floor((ms(start) - 2_000) / minute) * minute
-  return exp - ms(copy.at) <= (B_VALIDITY_MINUTES + 1) * minute && exp >= startMinute + B_VALIDITY_MINUTES * minute
+/** Whether a copy has the validity card B sets: from its nbf to its exp,
+    both fixed at the offer. An offer made before the start keeps the
+    validity of then. */
+function cardValidity(copy: LifecycleEvent): boolean {
+  return ms(copy.expires_at!) - ms(copy.not_before!) === B_VALIDITY_MINUTES * 60_000
 }
 
 /** Whether the access token of token was expired at the real time at, by
@@ -392,12 +390,12 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
     }
   },
 
-  B: ({ issued, now, start }) => {
+  B: ({ issued, now }) => {
     const first = issued[0]
     let second: CheckState = open()
-    if (first && !first.expires_at) {
-      second = open('de issuer gaf geen exp mee')
-    } else if (first && !cardValidity(first, start)) {
+    if (first && (!first.expires_at || !first.not_before)) {
+      second = open('de issuer gaf geen nbf en exp mee')
+    } else if (first && !cardValidity(first)) {
       // The validity is fixed at the offer: one made before Start keeps the old one.
       second = failed(`het exemplaar heeft niet de ${B_VALIDITY_MINUTES} minuten geldigheid van de kaart: maak het aanbod na Start`)
     } else if (first) {

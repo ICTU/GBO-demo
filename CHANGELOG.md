@@ -31,8 +31,8 @@ and this project adheres to
   settings changed after the confirmation, puts the type's settings back when
   the issuer refuses one halfway, and keeps a run that was still setting them,
   so Herstel can undo them after a reload. Open tabs follow the same run. The
-  issuer's timeline now names the copies' `expires_at` and an access token's
-  `token_expires_at`.
+  issuer's timeline now names the copies' `not_before` and `expires_at` and an
+  access token's `token_expires_at`.
 - **The other reuse methods in the own credential issuer** (#733). Besides
   `once_only`, a credential configuration's reuse policy can now be
   `limited_time`, with `rotating-batch` and/or `per-relying-party` before the

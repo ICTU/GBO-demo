@@ -162,7 +162,7 @@ func TestCredentialRefusedEvent(t *testing.T) {
 		t.Fatalf("credential_refused events = %+v", refused)
 	}
 	r := refused[0]
-	if r.Session != session || r.Error != oid4vci.ErrInvalidProof || r.ErrorDescription == "" || r.Credentials != 0 || r.ExpiresAt != nil {
+	if r.Session != session || r.Error != oid4vci.ErrInvalidProof || r.ErrorDescription == "" || r.Credentials != 0 || r.NotBefore != nil || r.ExpiresAt != nil {
 		t.Errorf("credential_refused = %+v", r)
 	}
 	if r.KeysOffered != 4 || r.BatchSize != 3 || r.BatchSizeFrom != issuance.BatchSizeFromReusePolicy ||
@@ -201,8 +201,8 @@ func TestCredentialIssuedAndNotificationEvents(t *testing.T) {
 	}
 }
 
-// #738: an issuance names the exp of its copies, and a token when its
-// access token expires by the issuer's timers.
+// #738: an issuance names the nbf and exp of its copies, and a token when
+// its access token expires by the issuer's timers.
 func TestEventsNameTheExpiries(t *testing.T) {
 	before := time.Now()
 	e, events, _, tok, dpopKey := eudiSession(t)
@@ -212,10 +212,13 @@ func TestEventsNameTheExpiries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, exp := window(t, resp.Credentials[0].Credential)
+	nbf, exp := window(t, resp.Credentials[0].Credential)
 	issued := events.ofKind(issuance.EventCredentialIssued)
 	if len(issued) != 1 || issued[0].ExpiresAt == nil || !issued[0].ExpiresAt.Equal(exp) {
 		t.Errorf("credential_issued expires_at = %v, want the credential's exp %v", issued[0].ExpiresAt, exp)
+	}
+	if issued[0].NotBefore == nil || !issued[0].NotBefore.Equal(nbf) {
+		t.Errorf("credential_issued not_before = %v, want the credential's nbf %v", issued[0].NotBefore, nbf)
 	}
 	tk := events.ofKind(issuance.EventTokenIssued)[0]
 	if tk.TokenExpiresAt == nil || tk.TokenExpiresAt.Before(before.Add(issuance.DefaultTokenTTL)) || tk.TokenExpiresAt.After(after.Add(issuance.DefaultTokenTTL)) {

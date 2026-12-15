@@ -76,8 +76,9 @@ type Event struct {
 	BatchSizeFrom   string   `json:"batch_size_from,omitempty"`
 	Credentials     int      `json:"credentials,omitempty"`
 	KeyFingerprints []string `json:"key_fingerprints,omitempty"`
-	// ExpiresAt: credential_issued, the exp of the copies, fixed at the
-	// offer or the refresh.
+	// NotBefore and ExpiresAt: credential_issued, the nbf and exp of the
+	// copies, fixed at the offer or the refresh: together their validity.
+	NotBefore *time.Time `json:"not_before,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// TokenExpiresAt: token_issued, when the access token expires by the
 	// test clock of the issuer's timers; by the real time it expires as
@@ -138,10 +139,10 @@ func (s *Service) recordCredential(ctx context.Context, e Event, res CredentialR
 		e.Credentials = len(e.KeyFingerprints)
 	case errors.As(err, &refusal):
 		e.Kind, e.Error, e.ErrorDescription = EventCredentialRefused, refusal.Code, refusal.Description
-		e.Credentials, e.KeyFingerprints, e.ExpiresAt = 0, nil, nil
+		e.Credentials, e.KeyFingerprints, e.NotBefore, e.ExpiresAt = 0, nil, nil, nil
 	default:
 		e.Kind, e.Error = EventCredentialRefused, "server_error"
-		e.Credentials, e.KeyFingerprints, e.ExpiresAt = 0, nil, nil
+		e.Credentials, e.KeyFingerprints, e.NotBefore, e.ExpiresAt = 0, nil, nil, nil
 	}
 	s.record(ctx, e)
 }

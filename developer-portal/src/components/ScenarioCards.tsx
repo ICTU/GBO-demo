@@ -26,6 +26,7 @@ function savedRun(): CardRun | null {
     return {
       card: raw.card, configuration: raw.configuration, start: raw.start,
       starting: raw.starting === true || undefined,
+      restoring: typeof raw.restoring === 'string' ? raw.restoring : undefined,
       root: typeof raw.root === 'string' ? raw.root : undefined,
       skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === 'string') : undefined,
       last: raw.last && Array.isArray(raw.last.checks) && typeof raw.last.method === 'string' ? raw.last : undefined,
@@ -165,16 +166,18 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
 
   // Herstel resets the type, and for a card that moves the clock the clock,
   // by the clock the issuer reports now.
-  // The run is ended first, so a clock step still under way in another tab
-  // sees it has ended and puts the clock back itself.
+  // The run is marked as being restored first: a clock step still under
+  // way in another tab then puts the clock back itself, and no tab starts a
+  // card on the type until the run is over.
   const restore = () => void act(async () => {
     if (!run) return
-    keep(null)
+    const restoring: CardRun = { ...run, starting: undefined, restoring: serverNow().toISOString() }
+    keep(restoring)
     // A card that moves the clock always puts it back: resetting is harmless.
     const resetClock = !!card(run.card).clockStep
     const error = await send(run.configuration, RESTORE_STEPS) || (resetClock ? await changeTestClock(null) : '')
-    setMessage(error ? `Herstel niet gelukt: ${error}` : `${run.configuration}: instellingen terug naar de configuratie${resetClock ? ', testklok naar de echte tijd' : ''}.`)
-    if (error && !savedRun()) keep(run)
+    setMessage(error ? `Herstel niet gelukt: ${error}. Probeer Herstel opnieuw.` : `${run.configuration}: instellingen terug naar de configuratie${resetClock ? ', testklok naar de echte tijd' : ''}.`)
+    if (!error && savedRun()?.start === run.start) keep(null)
   })
 
   const moveClock = (seconds: number) => void act(async () => {
@@ -183,14 +186,16 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
       setMessage('De testklok van de issuer kon niet gelezen worden; niet verzet.')
       return
     }
-    const ours = () => !!run && savedRun()?.start === run.start
+    const ours = () => { const stored = savedRun(); return !!run && stored?.start === run.start && !stored.restoring }
     if (!ours()) return
     const error = await changeTestClock(fresh.clock.offset_seconds + seconds)
-    // Herstel in another tab may have ended the run meanwhile, and reset the
-    // clock before this step arrived: then put it back.
+    // Herstel in another tab may have begun meanwhile, and reset the clock
+    // before this step arrived: then put it back.
     if (!error && !ours()) {
-      await changeTestClock(null)
-      setMessage('De kaart is intussen hersteld; testklok teruggezet.')
+      const reset = await changeTestClock(null)
+      setMessage(reset
+        ? `De kaart wordt hersteld, maar de testklok terugzetten lukte niet (${reset}): de klok staat vooruit.`
+        : 'De kaart wordt hersteld; testklok teruggezet.')
       return
     }
     setMessage(error ? `Testklok niet verzet: ${error}` : '')
@@ -198,9 +203,9 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
 
   // Another tab may still be setting the card's settings: Herstel waits
   // for it (and after a reload halfway, a little while).
-  const settingElsewhere = !!run?.starting && !busy && serverNow().getTime() - Date.parse(run.start) < 20_000
-  // A run still setting its settings is not judged yet.
-  const judged = run && !run.starting ? run : null
+  const settingElsewhere = !!(run?.starting || run?.restoring) && !busy && serverNow().getTime() - Date.parse(run.restoring ?? run.start) < 20_000
+  // A run still setting its settings, or resetting them, is not judged.
+  const judged = run && !run.starting && !run.restoring ? run : null
   const result = judged ? evaluateCard({ run: judged, issuer: events, presentations, vct: vctOf(judged.configuration), now, timeline }) : null
   // Keep the run's wallet and its last result, so the run stays with that
   // wallet and shows its result after the timeline has dropped it. Only for
@@ -213,7 +218,7 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
   useEffect(() => {
     if (!judged || !lastSeen) return
     const stored = savedRun()
-    if (!stored || stored.start !== judged.start || stored.starting || JSON.stringify(stored.skip ?? []) !== JSON.stringify(judged.skip ?? [])) return
+    if (!stored || stored.start !== judged.start || stored.starting || stored.restoring || JSON.stringify(stored.skip ?? []) !== JSON.stringify(judged.skip ?? [])) return
     const root = stored.root ?? rootSeen
     if (root !== rootSeen) return
     const last = nextLast(stored.last, JSON.parse(lastSeen) as NonNullable<CardRun['last']>)
@@ -308,7 +313,9 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
             })}
           </ul>
           {run && <div style={{ color: 'var(--mute)', marginTop: 6 }}>
-            {run.starting
+            {run.restoring
+              ? <>Herstel zet {run.configuration} terug naar de configuratie. Blijft dit staan, dan is het herstel onderbroken: druk opnieuw op Herstel.</>
+              : run.starting
               ? <>De kaart werd gestart, maar de instellingen zijn misschien niet allemaal gezet. Herstel zet {run.configuration} terug naar de configuratie.</>
               : <>Gestart {time(run.start)} op {run.configuration}. Telt: de wallet van de eerste uitgifte daarna, zijn refreshes en de exemplaren die hij toonde.</>}
             {result?.root && <> Volgt de uitgifte van {time(result.root.at)}: {result.root.credentials ?? 0} ex., sessie <span className="mono">{result.root.session.slice(0, 8)}</span>.{' '}
@@ -316,7 +323,7 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
             {!result?.root && result && !result.lost && (run.skip?.length ?? 0) > 0 && <> Wacht op een uitgifte aan een andere wallet.</>}
             {result?.method && <> De wallet koos <span className="mono">{result.method}</span>.</>}
             {result?.lost && <> De eerste uitgifte staat niet meer in de tijdlijn (die bewaart 50 minuten en ten hoogste 1000 gebeurtenissen): dit is de laatste stand.</>}
-            {run && !run.starting && !timeline && <> De tijdlijn is (nog) niet gelezen: dit is de laatste stand.</>}
+            {run && !run.starting && !run.restoring && !timeline && <> De tijdlijn is (nog) niet gelezen: dit is de laatste stand.</>}
           </div>}
         </div>
       </div>
