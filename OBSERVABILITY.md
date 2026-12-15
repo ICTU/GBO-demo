@@ -33,44 +33,12 @@ which exists nowhere: the PDP exports no spans and
 [`policies/gbo/consent.rego`](policies/gbo/consent.rego) sends a fixed, made-up
 span id in its `traceparent`.
 
-The eudi-adapter records the activated `gbo.source_oin` and `gbo.type_id` on its
-request span. These values come from the onboarded source record, not from an
-adapter catalog. The bron services themselves are recognised by their
-`OTEL_SERVICE_NAME` (`bron-sidecar`/`graphql-server` versus
-`brp-sidecar`/`brp-graphql-server`).
-
-## Run attributes
-
-A reference component marks a request that is a run with attributes on its HTTP
-server span, the span `otelhttp` starts for the request. The developer portal
-turns a span with `gbo.run.flow` into one entry of its run overview; the
-components themselves have no link to the portal. Without an exporter the
-attributes are a no-op, so a party that takes a component over gets plain
-OpenTelemetry and has nothing to switch off.
-
-| Attribute                   | Who sets it                                     | Meaning                                                    |
-| --------------------------- | ----------------------------------------------- | ---------------------------------------------------------- |
-| `gbo.run.flow`              | the route of a run, when the request comes in   | the request is a run of this flow, e.g. `eudi.issuance`    |
-| `gbo.run.reason_code`       | the function that writes the error response     | why the run did not succeed; a fixed, low-cardinality code |
-| `gbo.run.outcome`           | only where the HTTP status does not tell it     | `deny` or `error`; overrides the outcome the status gives  |
-| `http.response.status_code` | `otelhttp` (standard HTTP semantic conventions) | the outcome otherwise                                      |
-
-The developer portal reads the outcome from the HTTP status: below 400 is
-`allow`, 4xx is `deny` (a refused request or no data, including a malformed
-request), and 5xx is `error`. That is the line OpenTelemetry itself draws for a
-server span: `otelhttp` sets the span status to `Error` for a 5xx only. Because
-the status is always on the span, a run cannot end without an outcome; at most
-its reason is missing.
-
-The attributes carry no personal data: no BSN, no claim value, no request or
-response body, no token, code or consent id.
-
-### eudi-adapter
-
-The route `POST /attestations/{sourceID}/{typeID}` sets `gbo.run.flow` =
-`eudi.issuance` as its first step, so every exit belongs to the run, including
-the two 503s the route answers before the attestation handler runs. Every error
-response goes through `fail`, which sets the reason code
+The eudi-adapter marks its issuance requests as runs, with the attributes of
+[Run attributes](#run-attributes). The route
+`POST /attestations/{sourceID}/{typeID}` sets `gbo.run.flow` = `eudi.issuance`
+as its first step, so every exit belongs to the run, including the two 503s the
+route answers before the attestation handler runs. Every error response goes
+through `fail`, which sets the reason code
 ([`services/eudi-adapter/run_attributes.go`](services/eudi-adapter/run_attributes.go)).
 The adapter never sets `gbo.run.outcome`. The outcome says whether the adapter
 made the attestation, not whether the wallet accepted it. The offers and the
@@ -87,6 +55,39 @@ type metadata the adapter publishes are not runs.
 | the source answer could not be projected onto the attestation | 502    | `error` | `projection_failed`     |
 | the source has no data for this subject and these parameters  | 404    | `deny`  | `no_data`               |
 | attestation made                                              | 200    | `allow` | —                       |
+
+The eudi-adapter records the activated `gbo.source_oin` and `gbo.type_id` on its
+request span. These values come from the onboarded source record, not from an
+adapter catalog. The bron services themselves are recognised by their
+`OTEL_SERVICE_NAME` (`bron-sidecar`/`graphql-server` versus
+`brp-sidecar`/`brp-graphql-server`).
+
+## Run attributes
+
+A reference component marks a request that is a run with attributes on its HTTP
+server span, the span `otelhttp` starts for the request. The developer portal
+turns a span with `gbo.run.flow` into one entry of its run overview; the
+components themselves have no link to the portal. Without an exporter the
+attributes are a no-op, so a party that takes a component over gets plain
+OpenTelemetry and has nothing to switch off.
+
+| Attribute                   | Who sets it                                                                                                     | Meaning                                                    |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `gbo.run.flow`              | the route of a run, when the request comes in                                                                   | the request is a run of this flow, e.g. `eudi.issuance`    |
+| `gbo.run.reason_code`       | the writer of the error response                                                                                | why the run did not succeed; a fixed, low-cardinality code |
+| `gbo.run.outcome`           | only where the HTTP status does not tell the outcome (the PAR decision answers 200 for grant, deny and failure) | `deny` or `error`                                          |
+| `http.response.status_code` | `otelhttp` (standard)                                                                                           | the outcome otherwise                                      |
+
+The developer portal reads the outcome of a run without `gbo.run.outcome` from
+its HTTP status: below 400 is `allow`, 4xx is `deny` (refused, or no data) and
+5xx is `error`. That is the line OpenTelemetry itself draws for a server span,
+whose status becomes `Error` on a 5xx only. A malformed request (400) therefore
+counts as `deny`; its reason code still says what went wrong. Because every
+response has a status, a run always has an outcome, even from an exit that names
+no reason.
+
+The attributes carry no personal data: no BSN, no claim value, no request or
+response body, no token, code or consent id.
 
 ## Runtime configuration
 
