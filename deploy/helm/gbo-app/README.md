@@ -135,7 +135,9 @@ mounts it at `/certs`; never put the private key in values or a ConfigMap.
 Set `GBO_CONSENT_URL` and `GBO_CONSENT_STATUS_URL` to the reachable consent
 register and PDP Outway addresses. Set `GBO_CONSENT_ISSUER` and
 `GBO_CONSENT_AUDIENCE` to the values the consent register uses when signing
-tokens. These are deployment-specific addresses and identifiers, not secrets.
+tokens. Give each source sidecar (`services/bron-sidecar`) the same
+`GBO_CONSENT_ISSUER`: it takes a Bearer token as consent token only from that
+issuer. These are deployment-specific addresses and identifiers, not secrets.
 The existing `PDP_ADL_PG_URL` comes from the `openftv-adl` Secret because it
 contains database credentials. Set the optional `PDP_BUNDLE_MANAGER` only when
 an OpenFTV Manager distributes policies; otherwise the image's `/policies`

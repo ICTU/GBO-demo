@@ -276,38 +276,65 @@ func getEnv(k, fallback string) string {
 // puts a request under the consent regime, here as in the PDP.
 const consentTokenHeader = "X-GBO-Consent-Token"
 
-// consentTokenFrom must pick the same token as consent.token in
-// policies/gbo/consent.rego, or the source gets the placeholder after an allow.
-// A Bearer token counts only if its unverified `iss` is the consent issuer.
+// consentTokenFrom picks the token consent.token in policies/gbo/consent.rego
+// picks. A token the PDP did not see would act here unverified; one only the
+// PDP sees leaves the placeholder, which names nobody at the source.
 func consentTokenFrom(h http.Header, issuer string) string {
-	if token := h.Get(consentTokenHeader); token != "" {
+	// Joined as the Inway joins them for the PDP.
+	if token := strings.Join(h.Values(consentTokenHeader), ","); token != "" {
 		return token
 	}
-	parts := strings.Split(strings.TrimSpace(h.Get("Authorization")), " ")
-	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") && issuer != "" && unverifiedIssuer(parts[1]) == issuer {
+	parts := strings.Split(strings.TrimSpace(strings.Join(h.Values("Authorization"), ",")), " ")
+	if len(parts) == 2 && strings.ToLower(parts[0]) == "bearer" && issuer != "" && unverifiedIssuer(parts[1]) == issuer {
 		return parts[1]
 	}
 	return ""
 }
 
-// unverifiedIssuer reads `iss` from a compact JWT without checking it; the PDP
-// verifies the token.
+// unverifiedIssuer reads `iss` from a compact JWT without checking its
+// signature, and only from a token OPA's io.jwt.decode accepts too.
 func unverifiedIssuer(token string) string {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return ""
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
-	if err != nil {
+	var header, claims map[string]json.RawMessage
+	if !decodeJSONSegment(parts[0], &header) || !decodeJSONSegment(parts[1], &claims) {
 		return ""
 	}
-	var claims struct {
-		Iss string `json:"iss"`
-	}
-	if json.Unmarshal(payload, &claims) != nil {
+	// OPA refuses enc (a JWE) and reads the payload of a cty JWT as a token.
+	if _, ok := header["enc"]; ok {
 		return ""
 	}
-	return claims.Iss
+	if _, ok := header["cty"]; ok {
+		return ""
+	}
+	if _, err := base64URLDecode(parts[2]); err != nil {
+		return ""
+	}
+	var iss string
+	if json.Unmarshal(claims["iss"], &iss) != nil {
+		return ""
+	}
+	return iss
+}
+
+func decodeJSONSegment(segment string, object *map[string]json.RawMessage) bool {
+	raw, err := base64URLDecode(segment)
+	return err == nil && json.Unmarshal(raw, object) == nil && *object != nil
+}
+
+// base64URLDecode is OPA's base64url.decode: padding is optional.
+func base64URLDecode(s string) ([]byte, error) {
+	if !strings.HasSuffix(s, "=") {
+		switch len(s) % 4 {
+		case 2:
+			s += "=="
+		case 3:
+			s += "="
+		}
+	}
+	return base64.URLEncoding.DecodeString(s)
 }
 
 // subjectVariables splits the configured list of subject variable names.

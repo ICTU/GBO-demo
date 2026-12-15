@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -157,48 +159,58 @@ func TestASourceDoesNotStartWithoutTheKeysItWasPointedAt(t *testing.T) {
 	}
 }
 
-// The same cases as the Bearer tests in policies/gbo/consent_test.rego.
-func TestTheConsentTokenIsReadFromEitherHeader(t *testing.T) {
-	own := consentTokenIssuedBy(t, ownOIN, consentIssuer)
-	foreign := consentTokenIssuedBy(t, ownOIN, "https://gateway.example")
-	// The sidecar does not verify: the PDP denies this one with
-	// CONSENT_SIGNATURE_INVALID, so the sidecar must pick it as the PDP does.
-	forged := strings.TrimSuffix(own, ".signature") + ".forged"
-	cases := []struct {
-		name    string
-		headers map[string]string
-		want    string
-	}{
-		{"none", nil, ""},
-		{"own header", map[string]string{"X-GBO-Consent-Token": "a.b.c"}, "a.b.c"},
-		{"bearer", map[string]string{"Authorization": "Bearer " + own}, own},
-		{"bearer in lower case", map[string]string{"Authorization": "bearer " + own}, own},
-		{"bearer with outer spaces", map[string]string{"Authorization": " Bearer " + own + " "}, own},
-		{"bearer with a bad signature", map[string]string{"Authorization": "Bearer " + forged}, forged},
-		{"bearer from another issuer", map[string]string{"Authorization": "Bearer " + foreign}, ""},
-		{"bearer that is no JWT", map[string]string{"Authorization": "Bearer ey.foreign.token"}, ""},
-		{"both, the same token", map[string]string{"X-GBO-Consent-Token": own, "Authorization": "Bearer " + own}, own},
-		{"both, own header wins", map[string]string{"X-GBO-Consent-Token": "a.b.c", "Authorization": "Bearer " + own}, "a.b.c"},
-		{"another scheme", map[string]string{"Authorization": "DPoP " + own}, ""},
-		{"basic", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, ""},
-		{"bearer without a token", map[string]string{"Authorization": "Bearer"}, ""},
-		{"bearer with two parts", map[string]string{"Authorization": "Bearer " + own + " d"}, ""},
+// The cases of policies/gbo/consent_test.rego, so the sidecar picks the token
+// the PDP verified. Each header value arrives as a header line of its own.
+func TestTheConsentTokenIsPickedAsThePDPPicksIt(t *testing.T) {
+	cases := tokenCasesFromPolicyTests(t)
+	if len(cases) < 20 {
+		t.Fatalf("read %d cases from the policy tests", len(cases))
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(c.Name, func(t *testing.T) {
 			h := http.Header{}
-			for k, v := range c.headers {
-				h.Set(k, v)
+			for name, values := range c.Headers {
+				for _, v := range values {
+					h.Add(name, v)
+				}
 			}
-			if got := consentTokenFrom(h, consentIssuer); got != c.want {
-				t.Errorf("consentTokenFrom = %q, want %q", got, c.want)
+			if got := consentTokenFrom(h, consentIssuer); got != c.Want {
+				t.Errorf("consentTokenFrom = %q, want %q", got, c.Want)
 			}
 		})
 	}
 	t.Run("the issuer is configuration", func(t *testing.T) {
+		own := consentTokenIssuedBy(t, ownOIN, consentIssuer)
 		h := http.Header{"Authorization": {"Bearer " + own}}
 		if got := consentTokenFrom(h, "https://other-register.example"); got != "" {
 			t.Errorf("consentTokenFrom = %q, want none", got)
 		}
 	})
+}
+
+type tokenCase struct {
+	Name    string              `json:"name"`
+	Headers map[string][]string `json:"headers"`
+	Want    string              `json:"want"`
+}
+
+// tokenCasesFromPolicyTests reads _token_cases, a JSON literal but for the
+// trailing commas opa fmt adds.
+func tokenCasesFromPolicyTests(t *testing.T) []tokenCase {
+	t.Helper()
+	source, err := os.ReadFile("../../policies/gbo/consent_test.rego")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(source), "# BEGIN consent token cases\n_token_cases := ")
+	table, _, ended := strings.Cut(rest, "# END consent token cases")
+	if !found || !ended {
+		t.Fatal("no consent token cases in the policy tests")
+	}
+	table = regexp.MustCompile(`,(\s*[\]}])`).ReplaceAllString(table, "$1")
+	var cases []tokenCase
+	if err := json.Unmarshal([]byte(table), &cases); err != nil {
+		t.Fatalf("consent token cases: %v", err)
+	}
+	return cases
 }

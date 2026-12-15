@@ -44,7 +44,8 @@ config := {
 # ── The token ───────────────────────────────────────────────────────────────
 # X-GBO-Consent-Token wins, as a gateway may set its own Authorization;
 # else a Bearer token issued by the consent register.
-# Keep in step with consentTokenFrom in services/bron-sidecar.
+# Keep in step with consentTokenFrom in services/bron-sidecar; both run
+# _token_cases in consent_test.rego.
 
 _header_tokens contains value if {
 	some name, value in object.get(input.context, "headers", {})

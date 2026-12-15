@@ -541,7 +541,10 @@ primaire header, voor partijen bij wie `Authorization` al een ander doel dient;
 Bearer is het standaardalternatief. Staan beide er, dan gaat
 `X-GBO-Consent-Token` voor. Een `Bearer`-token telt alleen als zijn `iss` de
 consent-issuer is (`GBO_CONSENT_ISSUER`); een ander token wordt genegeerd.
-Policy en sidecar (`consentTokenFrom`) kiezen met dezelfde regels het token.
+Meerdere `Authorization`-waarden tellen niet: de Inway voegt ze samen met `,`.
+Policy en sidecar (`consentTokenFrom`) kiezen met dezelfde regels het token, en
+draaien dezelfde testgevallen (`_token_cases` in
+`policies/gbo/consent_test.rego`).
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De

@@ -73,7 +73,7 @@ func consentTokenIssuedBy(t *testing.T, party, issuer string) string {
 		t.Fatalf("marshal token payload: %v", err)
 	}
 	encode := base64.RawURLEncoding.EncodeToString
-	return encode([]byte(`{"alg":"ES256","typ":"gbo-consent+jwt"}`)) + "." + encode(payload) + ".signature"
+	return encode([]byte(`{"alg":"ES256","typ":"gbo-consent+jwt"}`)) + "." + encode(payload) + "." + encode([]byte("signature"))
 }
 
 // chain is a sidecar under test with what stands around it: the source

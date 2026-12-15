@@ -31,9 +31,11 @@ forwarded.
   a token fails.
 - `consentTokenFrom` (`X-GBO-Consent-Token`, else an `Authorization: Bearer`
   token whose `iss` is `GBO_CONSENT_ISSUER`) must pick the token `consent.token`
-  in `policies/gbo/consent.rego` picks; change both at once, and give both the
-  same `GBO_CONSENT_ISSUER`, or an allowed request reaches the source with its
-  placeholder.
+  in `policies/gbo/consent.rego` picks, from the headers joined with `,` as the
+  Inway joins them for the PDP. A token only the sidecar sees would act
+  unverified; when unsure it sees none, and the placeholder names nobody at the
+  source. Both suites run `_token_cases` in `policies/gbo/consent_test.rego`:
+  change both at once, and give both the same `GBO_CONSENT_ISSUER`.
 - The placeholders are shared with `dienstverlener-backend`
   (`consumer/token.go`), `policies/gbo/lib.rego` and the developer portal;
   rename them everywhere at once.

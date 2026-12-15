@@ -43,7 +43,9 @@ and this project adheres to
   `X-GBO-Consent-Token` stays the primary header, for parties whose
   `Authorization` already serves another purpose; when both are present it wins.
   A Bearer token counts only if its `iss` is the consent register; any other is
-  ignored.
+  ignored, and so is `Authorization` sent more than once. Source sidecars now
+  read `GBO_CONSENT_ISSUER` (default `https://consent-register.gbo.test`); set
+  it to the PDP's value.
 
 ### Fixed
 
