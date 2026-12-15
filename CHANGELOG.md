@@ -38,6 +38,13 @@ and this project adheres to
   uses 16 bytes from `crypto/rand`, base64url without padding (22 characters),
   as the NL GOV Assurance profile for OAuth 2.0 asks. Nothing reads the `jti` as
   a UUID; the PDP only requires a non-empty string.
+- The provider backends' `POST /api/consent/start` and
+  `POST /api/consent/complete` answer `502` only when the consent portal is
+  unreachable. A refusal by the portal that the provider's own registration
+  causes (`unauthorized_client`, `invalid_client`, `RETURN_URL_NOT_REGISTERED`)
+  is now `500` instead of `502`, and a refused code exchange (`invalid_grant`)
+  is `400` instead of `502`. The demo frontends only show that the flow failed,
+  so nothing changes on screen.
 
 ### Fixed
 

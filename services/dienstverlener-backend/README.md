@@ -29,9 +29,9 @@ answer is
 `{"redirect_to": "<portal>/toestemming/start?client_id=…&request_uri=…"}`, and
 the response sets the session cookie. A refusal by the portal keeps its OAuth
 `error` and `reason`: `400` when the request is at fault (an unknown data set,
-an unregistered service, a missing field), `502` when the provider's own
+an unregistered service, a missing field), `500` when the provider's own
 registration or configuration is (`unauthorized_client`, `invalid_client`,
-`RETURN_URL_NOT_REGISTERED`), `503` for `temporarily_unavailable`. An
+`RETURN_URL_NOT_REGISTERED`), `503` for `temporarily_unavailable`. Only an
 unreachable portal is `502`.
 
 `POST /api/consent/complete` with `{"code": "…", "state": "…"}` or
@@ -43,7 +43,9 @@ expires (from `expires_in`), when the portal sends them. The answer is
 `{"outcome": "granted", "consent_id": "…", "scopes": [...]}`,
 `{"outcome": "denied"}` (`access_denied`) or `{"outcome": "failed"}`
 (`server_error` or any other error), each with `200`. A failed exchange is
-`502 code_exchange_failed`. No answer carries the consent token. A granted
+`code_exchange_failed`, with the portal's error as `reason`: refused by the
+portal, its status follows the start's rules (`invalid_grant` is `400`); an
+unreachable portal is `502`. No answer carries the consent token. A granted
 consent goes into a new session with a new cookie, and the old session is
 deleted, so an id known before the grant (a planted cookie, for example) never
 gets the token.

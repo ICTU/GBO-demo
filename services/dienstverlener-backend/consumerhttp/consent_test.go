@@ -238,7 +238,8 @@ func TestCompleteRefusals(t *testing.T) {
 		"state mismatch":     {started: true, body: map[string]any{"code": "c", "state": "other"}, status: 400, error: "state_mismatch"},
 		"no pending request": {body: map[string]any{"code": "c", "state": "s"}, status: 400, error: "no_pending_request"},
 		"no state":           {started: true, body: map[string]any{"code": "c"}, status: 400, error: "invalid_request"},
-		"refused exchange":   {started: true, exchErr: &consentrequest.Refusal{Code: "invalid_grant"}, status: 502, error: "code_exchange_failed"},
+		"refused exchange":   {started: true, exchErr: &consentrequest.Refusal{Code: "invalid_grant"}, status: 400, error: "code_exchange_failed"},
+		"unknown client":     {started: true, exchErr: &consentrequest.Refusal{Code: "invalid_client"}, status: 500, error: "code_exchange_failed"},
 		"portal unreachable": {started: true, exchErr: errors.New("dial tcp: refused"), status: 502, error: "code_exchange_failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -269,9 +270,9 @@ func TestStartRefusals(t *testing.T) {
 	}{
 		"refused":              {pushErr: &consentrequest.Refusal{Code: "invalid_scope", Reason: "UNKNOWN_SCOPE"}, status: 400, error: "invalid_scope", reason: "UNKNOWN_SCOPE"},
 		"unregistered service": {pushErr: &consentrequest.Refusal{Code: "invalid_request", Reason: "INITIATION_MISMATCH"}, status: 400, error: "invalid_request", reason: "INITIATION_MISMATCH"},
-		"inactive provider":    {pushErr: &consentrequest.Refusal{Code: "unauthorized_client", Reason: "PARTY_NOT_ACTIVE"}, status: 502, error: "unauthorized_client", reason: "PARTY_NOT_ACTIVE"},
-		"unknown client":       {pushErr: &consentrequest.Refusal{Code: "invalid_client"}, status: 502, error: "invalid_client"},
-		"return location":      {pushErr: &consentrequest.Refusal{Code: "invalid_request", Reason: "RETURN_URL_NOT_REGISTERED"}, status: 502, error: "invalid_request", reason: "RETURN_URL_NOT_REGISTERED"},
+		"inactive provider":    {pushErr: &consentrequest.Refusal{Code: "unauthorized_client", Reason: "PARTY_NOT_ACTIVE"}, status: 500, error: "unauthorized_client", reason: "PARTY_NOT_ACTIVE"},
+		"unknown client":       {pushErr: &consentrequest.Refusal{Code: "invalid_client"}, status: 500, error: "invalid_client"},
+		"return location":      {pushErr: &consentrequest.Refusal{Code: "invalid_request", Reason: "RETURN_URL_NOT_REGISTERED"}, status: 500, error: "invalid_request", reason: "RETURN_URL_NOT_REGISTERED"},
 		"register down":        {pushErr: &consentrequest.Refusal{Code: "temporarily_unavailable", Reason: "ADMISSION_REGISTER_UNAVAILABLE"}, status: 503, error: "temporarily_unavailable", reason: "ADMISSION_REGISTER_UNAVAILABLE"},
 		"unreachable":          {pushErr: errors.New("dial tcp: refused"), status: 502, error: "consent_portal_unavailable"},
 		"white space set":      {scopes: []string{"a b"}, status: 400, error: "invalid_request"},
