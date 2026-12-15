@@ -12,13 +12,13 @@ function formatValidUntil(iso?: string): string {
   return d.toLocaleDateString('nl-NL', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
-// How the asking party is registered, shown under its name (NL GOV OAuth
-// profile §3.1.4: the consent page tells the user the client's registration
-// type). Every client of the demo is registered statically by the GBO
-// administrator in the admission register; there is no dynamic registration
-// and no software statement, so this is a fixed text, not a backend field.
-const REGISTRATION_TYPE =
-  'Toegelaten door de beheerder van GBO, via het toelatingsregister (vaste registratie, geen zelfaanmelding)'
+// How the asking party got access, shown under its name (NL GOV OAuth profile
+// §3.1.4: the consent page tells the user how the client is registered). Every
+// client of the demo is registered statically: an administrator admits it
+// before it can ask for data, and there is no self-registration. The citizen
+// does not need the registration terms, only that the party was checked
+// beforehand, so this is a fixed plain-language line, not a backend field.
+const CLIENT_ADMISSION_NOTE = 'Vooraf gecontroleerde organisatie'
 
 type Props = {
   request: ConsentRequest
@@ -58,7 +58,7 @@ export default function ToestemmingConsent({ request, deciding, onGrant, onDeny 
           <div>
             <div className="summary-label">Wie vraagt</div>
             <div className="summary-value">{request.client_name}</div>
-            <div className="summary-note">{REGISTRATION_TYPE}</div>
+            <div className="summary-note">{CLIENT_ADMISSION_NOTE}</div>
           </div>
           <div>
             <div className="summary-label">Doel</div>

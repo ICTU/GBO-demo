@@ -23,13 +23,12 @@ and this project adheres to
   without a revocation reference), and a validity change that would leave such a
   trigger behind. The developer portal sets the base method, the preferred
   methods and their values per attestation type.
-- **Registration type on the consent page** (#794). Under the name of the party
-  that asks, the consent page in MijnOverheid says how that party is registered:
-  admitted by the GBO administrator through the admission register, a static
-  registration without self-registration. The NL GOV Assurance profile for OAuth
-  2.0 (§3.1.4) asks the authorization server to show the client's registration
-  type to the user. Every client of the demo is registered statically, so the
-  line is fixed text.
+- **Admission note on the consent page** (#794). Under the name of the party
+  that asks, the consent page in MijnOverheid says "Vooraf gecontroleerde
+  organisatie": an administrator admitted the party before it could ask for
+  data. The NL GOV Assurance profile for OAuth 2.0 (§3.1.4) asks the
+  authorization server to show the user how the client is registered. Every
+  client of the demo is registered statically, so the line is fixed text.
 
 ### Changed
 
