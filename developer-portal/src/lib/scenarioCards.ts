@@ -148,8 +148,19 @@ export type CheckState = { state: 'open' | 'passed' | 'failed'; note: string }
 export type CardRun = {
   card: CardId
   configuration: string
-  /** When the card was started, RFC 3339: only later events count. */
+  /** When the card was started, RFC 3339 by the issuer's clock: only later
+      events count. */
   start: string
+  /** The settings are still being set: a reload in between leaves the run,
+      so Herstel can undo what was set. */
+  starting?: boolean
+  /** The session of the run's first issuance, once seen: the run stays with
+      that wallet, also when the timeline drops it. */
+  root?: string
+  /** Sessions of wallets the user chose not to follow. */
+  skip?: string[]
+  /** The last result while the run's first issuance was in the timeline. */
+  last?: { checks: CheckState[]; method: string }
 }
 
 export type CardInput = {
@@ -159,7 +170,11 @@ export type CardInput = {
   /** The VCT of the run's configuration, to match presentations; without
       it the relying party's configuration must equal the run's. */
   vct?: string
+  /** Now by the issuer's clock. */
   now: Date
+  /** The timeline was read: false before the first answer and after a
+      failed poll, when issuer holds nothing to judge by. */
+  timeline: boolean
 }
 
 const open = (note = ''): CheckState => ({ state: 'open', note })
@@ -168,67 +183,138 @@ const failed = (note: string): CheckState => ({ state: 'failed', note })
 
 const copies = (n: number) => `${n} ${n === 1 ? 'exemplaar' : 'exemplaren'}`
 
-/** The run's wallet: the session chain of the first issuance of its type
-    after the start, and the sessions its refreshes continued it in. Events
-    of other wallets, in chains of their own, do not count. Before that
-    first issuance, the chain is unknown: the events of the type's sessions
-    after the start stand in, so a refused first request shows. */
-export function runEvents(run: CardRun, events: LifecycleEvent[]): LifecycleEvent[] {
-  const after = [...events].filter((e) => byTime(e.at, run.start) >= 0).sort((a, b) => byTime(a.at, b.at))
-  const root = after.find((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
-  const sessions = new Set<string>()
-  if (root) {
-    sessions.add(root.session)
-  } else {
-    for (const e of after) {
-      if (e.configuration === run.configuration || e.configurations?.includes(run.configuration)) sessions.add(e.session)
+/** The sessions of one wallet: root, the sessions it continues (a refresh
+    names the session it came from) and every session a refresh started
+    from any of those. The issuer keeps the refresh token across refreshes,
+    so two refreshes can continue the same earlier session. */
+export function lineage(root: string, events: LifecycleEvent[]): Set<string> {
+  const sessions = new Set([root])
+  for (let grew = true; grew;) {
+    grew = false
+    for (const e of events) {
+      if (!e.previous_session) continue
+      if (sessions.has(e.session) && !sessions.has(e.previous_session)) { sessions.add(e.previous_session); grew = true }
+      if (sessions.has(e.previous_session) && !sessions.has(e.session)) { sessions.add(e.session); grew = true }
     }
   }
-  for (const e of after) {
-    if (e.previous_session && sessions.has(e.previous_session)) sessions.add(e.session)
-  }
-  return after.filter((e) => sessions.has(e.session))
+  return sessions
 }
 
-/** The presentations of the run: answers of the test relying party after
-    its start, for the run's attestation type, of copies the run's wallet
-    was issued before. A rejection without a copy counts too: the relying
-    party could not tell which copy it was. */
+/** The first issuance of the run's type after its start, of a wallet the
+    user did not set aside. */
+function setAside(run: CardRun, sorted: LifecycleEvent[]): Set<string> {
+  const skipped = new Set<string>()
+  for (const s of run.skip ?? []) for (const x of lineage(s, sorted)) skipped.add(x)
+  return skipped
+}
+
+export function rootIssuance(run: CardRun, events: LifecycleEvent[]): LifecycleEvent | undefined {
+  const sorted = [...events].sort((a, b) => byTime(a.at, b.at))
+  const skipped = setAside(run, sorted)
+  return sorted.find((e) => e.kind === 'credential_issued' && e.configuration === run.configuration &&
+    byTime(e.at, run.start) >= 0 && (run.root ? e.session === run.root : !skipped.has(e.session)))
+}
+
+/** The issuer events of the run after its start: those of the lineage of
+    its first issuance. Before that issuance the wallet is unknown: events
+    of the type's sessions stand in (pending), so a refusal can be shown,
+    but they cannot fail the card. */
+export function runEvents(run: CardRun, events: LifecycleEvent[]): { events: LifecycleEvent[]; pending: boolean } {
+  const sorted = [...events].sort((a, b) => byTime(a.at, b.at))
+  const after = sorted.filter((e) => byTime(e.at, run.start) >= 0)
+  const root = run.root ?? rootIssuance(run, events)?.session
+  if (root) {
+    const sessions = lineage(root, sorted)
+    return { events: after.filter((e) => sessions.has(e.session)), pending: false }
+  }
+  const skipped = setAside(run, sorted)
+  const sessions = new Set(after.filter((e) => !skipped.has(e.session) &&
+    (e.configuration === run.configuration || e.configurations?.includes(run.configuration))).map((e) => e.session))
+  return { events: after.filter((e) => sessions.has(e.session)), pending: true }
+}
+
+const ofType = (run: CardRun, vct: string | undefined) => (e: RPEvent) =>
+  byTime(e.at, run.start) >= 0 && (vct ? e.vct === vct : e.configuration === run.configuration)
+
+/** The presentations of the run: copies the run's wallet was issued before,
+    shown after the start to a test relying party, of the run's type. */
 export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' | 'vct'>, events: LifecycleEvent[]): RPEvent[] {
   const { run, presentations, vct } = input
   const issued = events.filter((e) => e.kind === 'credential_issued')
-  const ours = (e: RPEvent) => e.key_fingerprint
-    ? issued.some((i) => (i.key_fingerprints ?? []).includes(e.key_fingerprint!) && byTime(i.at, e.at) <= 0)
-    : e.kind === 'rejected'
-  return presentations
-    .filter((e) => byTime(e.at, run.start) >= 0 && (vct ? e.vct === vct : e.configuration === run.configuration) && ours(e))
-    .sort((a, b) => byTime(a.at, b.at))
+  const ours = (e: RPEvent) => !!e.key_fingerprint &&
+    issued.some((i) => (i.key_fingerprints ?? []).includes(e.key_fingerprint!) && byTime(i.at, e.at) <= 0)
+  return presentations.filter((e) => e.kind === 'presented' && ofType(run, vct)(e) && ours(e)).sort((a, b) => byTime(a.at, b.at))
 }
 
-function refusalNote(e: LifecycleEvent | RPEvent): string {
+function refusalNote(e: LifecycleEvent): string {
   const reason = `${e.error ?? ''}${e.error_description ? `: ${e.error_description}` : ''}`
-  switch (e.kind) {
-    case 'credential_refused': return `credential geweigerd: ${reason}`
-    case 'token_refused': return `token geweigerd: ${reason}`
-    default: return `presentatie afgewezen: ${reason}`
-  }
+  return e.kind === 'token_refused' ? `token geweigerd: ${reason}` : `credential geweigerd: ${reason}`
 }
 
-/** Evaluates a card. A refusal by the issuer, or a presentation the test
-    relying party rejected, fails the first check that is still open. */
-export function evaluateCard(input: CardInput): { checks: CheckState[]; method: string } {
-  const events = runEvents(input.run, input.issuer)
-  const all = runPresentations(input, events)
-  const shown = all.filter((e) => e.kind === 'presented')
-  const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === input.run.configuration)
-  const result = CHECKS[input.run.card]({ events, issued, shown, now: input.now })
-  const refusal = [...events.filter((e) => e.kind === 'credential_refused' || e.kind === 'token_refused'),
-    ...all.filter((e) => e.kind === 'rejected')].sort((a, b) => byTime(a.at, b.at))[0]
+export type CardResult = {
+  checks: CheckState[]
+  method: string
+  /** The first issuance the run follows, to keep and to show. */
+  root?: LifecycleEvent
+  /** The first issuance has left the timeline: checks shows the last result. */
+  lost: boolean
+}
+
+/** Evaluates a card. A refusal by the issuer to the run's wallet, for the
+    run's type, that the wallet did not get past (no issuance of the type
+    after it in its lineage, a few polls later) fails the first check that
+    is still open; a wallet that retries with a new nonce, or refreshes
+    after a refusal, did get past it. A refusal before the run's first
+    issuance, which may be another wallet's, is only noted, as is a
+    rejected presentation of the type: the test relying party cannot say
+    whose copy it was. A check that passed or failed keeps its verdict. */
+export function evaluateCard(input: CardInput): CardResult {
+  const { run } = input
+  const blank = () => ({ checks: CHECKS[run.card]({ events: [], issued: [], shown: [], now: input.now }).checks, method: '' })
+  const root = rootIssuance(run, input.issuer)
+  if (!input.timeline) return { ...(run.last ?? blank()), root, lost: false }
+  if (run.root && !root) return { ...(run.last ?? blank()), root, lost: true }
+  const { events, pending } = runEvents(run, input.issuer)
+  const shown = runPresentations(input, events)
+  const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
+  const result = CHECKS[run.card]({ events, issued, shown, now: input.now })
+  const refusal = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
+    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0))[0]
+  const note = (i: number, text: string) => {
+    result.checks[i] = open(result.checks[i].note ? `${result.checks[i].note}; ${text}` : text)
+  }
   if (refusal) {
     const i = result.checks.findIndex((c) => c.state === 'open')
-    if (i >= 0) result.checks[i] = failed(refusalNote(refusal))
+    if (i >= 0) {
+      if (pending) note(i, `een wallet kreeg: ${refusalNote(refusal)}`)
+      else if (input.now.getTime() < ms(refusal.at) + POLL_GRACE_MS) note(i, refusalNote(refusal))
+      else result.checks[i] = failed(refusalNote(refusal))
+    }
   }
-  return result
+  const rejected = input.presentations.filter((e) => e.kind === 'rejected' && ofType(run, input.vct)(e)).pop()
+  if (rejected) {
+    const i = result.checks.findIndex((c) => c.state === 'open')
+    if (i >= 0) note(i, `een presentatie van dit type werd afgewezen: ${rejected.error_description ?? rejected.error ?? ''}`)
+  }
+  // A verdict, once given, stays: later events do not undo it.
+  const last = run.last
+  if (last && last.checks.length === result.checks.length) {
+    result.checks = result.checks.map((c, i) => last.checks[i].state === 'open' ? c : last.checks[i])
+    result.method = last.method || result.method
+  }
+  return { ...result, root, lost: false }
+}
+
+/** The result to store for a run: the stored verdicts, with the verdicts
+    this result adds, and its notes on what is still open. undefined when it
+    adds no verdict and the stored result exists: tabs then do not keep
+    overwriting each other's notes. */
+export function nextLast(stored: CardRun['last'], mine: { checks: CheckState[]; method: string }): CardRun['last'] | undefined {
+  if (!stored || stored.checks.length !== mine.checks.length) return { checks: mine.checks, method: mine.method }
+  const checks = mine.checks.map((c, i) => stored.checks[i].state === 'open' ? c : stored.checks[i])
+  const method = stored.method || mine.method
+  const adds = checks.some((c, i) => c.state !== stored.checks[i].state) || method !== stored.method
+  return adds ? { checks, method } : undefined
 }
 
 type Facts = { events: LifecycleEvent[]; issued: LifecycleEvent[]; shown: RPEvent[]; now: Date }
@@ -247,6 +333,17 @@ function issuanceAfter(issued: LifecycleEvent[], at: string | undefined, want: n
   const next = issued.slice(1).find((e) => byTime(e.at, at) >= 0)
   if (!next) return open()
   return next.credentials === want ? passed(copies(want)) : failed(`${copies(next.credentials ?? 0)}, verwacht ${want}`)
+}
+
+/** How long after a deadline the card waits for the timeline to show what
+    happened before it: a few polls. */
+const POLL_GRACE_MS = 15_000
+
+/** A new issuance before at. Only once at is known: the presentations and
+    the issuer's timeline are read apart, so a batch can show before the
+    presentation that came first. */
+function earlyBatch(issued: LifecycleEvent[], at: string | undefined): boolean {
+  return !!at && issued.slice(1).some((e) => byTime(e.at, at) < 0)
 }
 
 function repeated(shown: RPEvent[]): boolean {
@@ -276,7 +373,7 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
         repeated(shown) ? failed('een exemplaar werd opnieuw getoond')
           : sameParty > 0 ? failed(`presentatie ${sameParty + 1} ging naar dezelfde partij als de vorige`)
             : shown.length >= 3 ? passed('3 verschillende exemplaren, wisselende partijen') : open(`${shown.length} van 3 presentaties`),
-        issuanceAfter(issued, shown[1]?.at, 3),
+        earlyBatch(issued, shown[1]?.at) ? failed('een nieuwe batch kwam al vóór de 2e presentatie') : issuanceAfter(issued, shown[1]?.at, 3),
       ],
     }
   },
@@ -286,13 +383,18 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
     let second: CheckState = open()
     if (first && !first.expires_at) {
       second = open('de issuer gaf geen exp mee')
+    } else if (first && ms(first.expires_at!) - ms(first.at) > (B_VALIDITY_MINUTES + 1) * 60_000) {
+      // The validity is fixed at the offer: one made before Start keeps the old one.
+      second = failed(`het exemplaar is langer dan ${B_VALIDITY_MINUTES} minuten geldig: maak het aanbod na Start`)
     } else if (first) {
       const exp = ms(first.expires_at!)
       const next = issued[1]
       if (next && ms(next.at) < exp) {
         second = next.credentials === 1 ? passed(`${durationText(Math.round((exp - ms(next.at)) / 1000))} vóór het verlopen`)
           : failed(`${copies(next.credentials ?? 0)}, verwacht 1`)
-      } else if (next || now.getTime() >= exp) {
+      } else if (next || now.getTime() >= exp + POLL_GRACE_MS) {
+        // Not on the second of exp: a reissue just before it may not have
+        // been read yet.
         second = failed('geen nieuwe uitgifte vóór het verlopen')
       }
     }

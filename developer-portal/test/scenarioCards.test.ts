@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  card, cardBlockers, cardChanges, cardSteps, evaluateCard, RESTORE_STEPS, rollbackSteps, type CardId, type CardInput,
+  card, cardBlockers, cardChanges, cardSteps, evaluateCard, nextLast, RESTORE_STEPS, rollbackSteps, type CardId, type CardInput,
 } from '../src/lib/scenarioCards.ts'
 import type { ConfigurationSettings, LifecycleEvent, RPEvent } from '../src/lib/lifecycle.ts'
 
@@ -42,7 +42,7 @@ function shown(minute: number, party: 'a' | 'b', fp: string, extra: Partial<RPEv
 }
 
 function run(id: CardId, issuer: LifecycleEvent[], presentations: RPEvent[], now = at(60)): ReturnType<typeof evaluateCard> {
-  const input: CardInput = { run: { card: id, configuration: CONFIG, start: START }, issuer, presentations, vct: VCT, now: new Date(now) }
+  const input: CardInput = { run: { card: id, configuration: CONFIG, start: START }, issuer, presentations, vct: VCT, now: new Date(now), timeline: true }
   return evaluateCard(input)
 }
 
@@ -99,7 +99,10 @@ test('S6 B passes on a new copy before the exp the issuer gave, and fails when n
   assert.equal(ok.checks[1].note, '25 minuten vóór het verlopen')
   const waiting = run('B', [started(1, 's1'), first], [], at(20))
   assert.deepEqual(states(waiting), ['passed', 'open'])
-  const late = run('B', [started(1, 's1'), first], [], at(31))
+  // A reissue just before exp may not have been read yet: a few polls' grace.
+  const atExp = run('B', [started(1, 's1'), first], [], at(31))
+  assert.deepEqual(states(atExp), ['passed', 'open'])
+  const late = run('B', [started(1, 's1'), first], [], at(32))
   assert.deepEqual(states(late), ['passed', 'failed'])
 })
 
@@ -241,4 +244,152 @@ test('S19 after a refusal halfway the type gets its own overrides back, not the 
   assert.deepEqual(rollbackSteps(SETTINGS), [
     { setting: 'policy', value: null }, { setting: 'validity', value: null }, { setting: 'refresh', value: null },
   ])
+})
+
+// The cases of the second review of #828.
+
+test('S20 a run stays with its wallet after the timeline drops it, and shows its last result', () => {
+  const runB = { card: 'B' as const, configuration: CONFIG, start: START }
+  const first = issued(1, 's1', ['k1'], { expires_at: at(31) })
+  const failedB = evaluateCard({ run: runB, issuer: [started(1, 's1'), first], presentations: [], vct: VCT, now: new Date(at(32)), timeline: true })
+  assert.deepEqual(failedB.checks.map((c) => c.state), ['passed', 'failed'])
+  assert.equal(failedB.root?.session, 's1')
+  // 50 minutes on: only another wallet's issuances are left.
+  const later = [started(40, 's9'), issued(40, 's9', ['x1'], { expires_at: at(70) }), issued(45, 's9', ['x2'], { expires_at: at(70) })]
+  const kept = evaluateCard({ run: { ...runB, root: 's1', last: failedB }, issuer: later, presentations: [], vct: VCT, now: new Date(at(52)), timeline: true })
+  assert.equal(kept.lost, true)
+  assert.deepEqual(kept.checks.map((c) => c.state), ['passed', 'failed'])
+  // With the root pinned, an issuance of another wallet that came first does
+  // not become the run's.
+  const before = issued(0.5, 's9', ['x0'], { expires_at: at(30.5) })
+  const unpinned = evaluateCard({ run: runB, issuer: [before, started(1, 's1'), first, ...later], presentations: [], vct: VCT, now: new Date(at(46)), timeline: true })
+  assert.equal(unpinned.root?.session, 's9')
+  const pinned = evaluateCard({ run: { ...runB, root: 's1' }, issuer: [before, started(1, 's1'), first, ...later], presentations: [], vct: VCT, now: new Date(at(46)), timeline: true })
+  assert.equal(pinned.root?.session, 's1')
+  // The first issuance is gone but a later event of its session is not:
+  // the card shows the last result, and the other wallet does not count.
+  const passedB = { checks: [{ state: 'passed' as const, note: '1 exemplaar' }, { state: 'passed' as const, note: '25 minuten vóór het verlopen' }], method: '' }
+  const note: LifecycleEvent = { at: at(41), kind: 'notification_received', provider: 'pid', profile: 'eudi', session: 's1', notification: 'credential_accepted' }
+  const reissue = { ...issued(6, 's2', ['k2'], { expires_at: at(36) }), previous_session: 's1' }
+  const partly = evaluateCard({ run: { ...runB, root: 's1', last: passedB }, issuer: [note, reissue, ...later], presentations: [], vct: VCT, now: new Date(at(52)), timeline: true })
+  assert.equal(partly.lost, true)
+  assert.deepEqual(partly.checks.map((c) => c.state), ['passed', 'passed'])
+})
+
+test('S21 a second refresh from the same earlier session belongs to the run', () => {
+  // s1 before the start; its refresh s2 issues first after the start; the
+  // wallet refreshes again with the same refresh token: s1 → s3.
+  const r = run('R', [started(-20, 's1'), granted(-20, 's1'), refreshed(1, 's2', 's1'), issued(1, 's2', ['k1', 'k2', 'k3']),
+    refreshed(14, 's3', 's1'), issued(14, 's3', ['k4', 'k5', 'k6'])], [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
+  assert.deepEqual(states(r), ['passed', 'passed', 'passed'])
+})
+
+test('S22 a rejected presentation of another wallet, or of no known copy, does not fail the card', () => {
+  const rejected = (minute: number, fp?: string): RPEvent =>
+    ({ ...shown(minute, 'a', fp ?? ''), kind: 'rejected', key_fingerprint: fp, error: 'invalid_presentation' })
+  const b = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(31) })], [rejected(2, 'x1'), rejected(3)], at(10))
+  assert.deepEqual(states(b), ['passed', 'open'])
+  const a = run('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])], [rejected(2, 'x1'), shown(3, 'a', 'k1')])
+  assert.deepEqual(states(a), ['passed', 'open', 'open'])
+  // The test relying party cannot say whose copy a rejected one was: the
+  // card notes it on the first open check.
+  assert.equal(a.checks[1].note, '1 van 3 presentaties; een presentatie van dit type werd afgewezen: invalid_presentation')
+  // Even one that names a copy of the run is no presentation of it.
+  const own = run('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])], [rejected(2, 'k1')])
+  assert.deepEqual(states(own), ['passed', 'open', 'open'])
+  assert.equal(own.checks[1].note, '0 van 3 presentaties; een presentatie van dit type werd afgewezen: invalid_presentation')
+})
+
+test('S23 a refusal before the run\'s first issuance, perhaps another wallet\'s, is noted but fails nothing', () => {
+  const refused: LifecycleEvent = { at: at(1), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's9', configuration: CONFIG, error: 'invalid_proof' }
+  const r = run('A', [started(1, 's9'), refused], [])
+  assert.deepEqual(states(r), ['open', 'open', 'open'])
+  assert.equal(r.checks[0].note, 'een wallet kreeg: credential geweigerd: invalid_proof')
+})
+
+// The cases of the third review of #828.
+
+test('S24 A: a batch before the 2nd presentation fails, once that presentation is known', () => {
+  const issuance = [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), issued(3, 's1', ['k4', 'k5', 'k6'])]
+  // The batch shows before the 2nd presentation is read: not yet a verdict.
+  assert.deepEqual(states(run('A', issuance, [shown(2, 'a', 'k1')])), ['passed', 'open', 'open'])
+  assert.deepEqual(states(run('A', issuance, [shown(2, 'a', 'k1'), shown(4, 'b', 'k2')])), ['passed', 'open', 'failed'])
+})
+
+test('S25 B: a first copy with a longer validity than the card sets fails: the offer was made before Start', () => {
+  const r = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(60 * 24 * 365) })], [], at(5))
+  assert.deepEqual(states(r), ['passed', 'failed'])
+})
+
+test('S26 a refusal for another type in the session does not fail the card', () => {
+  const other: LifecycleEvent = { at: at(1), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's1', configuration: 'other', error: 'no_data' }
+  const r = run('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), other], [])
+  assert.deepEqual(states(r), ['passed', 'open', 'open'])
+})
+
+test('S27 a verdict stays: a later event does not undo it, and without the timeline the last result shows', () => {
+  const runA = { card: 'A' as const, configuration: CONFIG, start: START }
+  const events = [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), issued(5, 's1', ['k4', 'k5', 'k6'])]
+  const done = [shown(2, 'a', 'k1'), shown(3, 'b', 'k2'), shown(4, 'a', 'k3')]
+  const first = evaluateCard({ run: runA, issuer: events, presentations: done, vct: VCT, now: new Date(at(6)), timeline: true })
+  assert.deepEqual(first.checks.map((c) => c.state), ['passed', 'passed', 'passed'])
+  const last = { checks: first.checks, method: first.method }
+  const extra = evaluateCard({ run: { ...runA, root: 's1', last }, issuer: events, presentations: [...done, shown(7, 'b', 'k1')], vct: VCT, now: new Date(at(8)), timeline: true })
+  assert.deepEqual(extra.checks.map((c) => c.state), ['passed', 'passed', 'passed'])
+  const unread = evaluateCard({ run: { ...runA, root: 's1', last }, issuer: [], presentations: [], vct: VCT, now: new Date(at(8)), timeline: false })
+  assert.equal(unread.lost, false)
+  assert.deepEqual(unread.checks.map((c) => c.state), ['passed', 'passed', 'passed'])
+})
+
+test('S28 another wallet can be followed instead: the set-aside lineage no longer counts', () => {
+  const runA = { card: 'A' as const, configuration: CONFIG, start: START, skip: ['x1'] }
+  const events = [started(1, 'x1'), issued(1, 'x1', ['x', 'y']), refreshed(2, 'x2', 'x1'), issued(2, 'x2', ['z']),
+    started(3, 's1'), issued(3, 's1', ['k1', 'k2', 'k3'])]
+  const r = evaluateCard({ run: runA, issuer: events, presentations: [], vct: VCT, now: new Date(at(4)), timeline: true })
+  assert.equal(r.root?.session, 's1')
+  assert.deepEqual(r.checks.map((c) => c.state), ['passed', 'open', 'open'])
+})
+
+// The cases of the fourth review of #828.
+
+test('S29 a refusal the wallet got past does not fail the card; one it did not, after a few polls, does', () => {
+  const refused = (minute: number, session: string): LifecycleEvent =>
+    ({ at: at(minute), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session, configuration: CONFIG, error: 'invalid_nonce' })
+  const retried = [started(1, 's1'), refused(1, 's1'), issued(1.1, 's1', ['k1', 'k2', 'k3'])]
+  assert.deepEqual(states(run('A', retried, [], at(10))), ['passed', 'open', 'open'])
+  // A wallet that asks again with a valid access token, then refreshes.
+  const reissue = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), refused(4, 's1'),
+    refreshed(4.1, 's2', 's1'), issued(4.1, 's2', ['k4', 'k5', 'k6'])]
+  assert.deepEqual(states(run('A', reissue, [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')], at(10))), ['passed', 'open', 'passed'])
+  // Not got past: a note for a few polls, then a verdict.
+  const stuck = [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), refused(4, 's1')]
+  const soon = run('A', stuck, [], new Date(Date.parse(at(4)) + 5_000).toISOString())
+  assert.deepEqual(states(soon), ['passed', 'open', 'open'])
+  assert.equal(soon.checks[1].note, '0 van 3 presentaties; credential geweigerd: invalid_nonce')
+  assert.deepEqual(states(run('A', stuck, [], at(5))), ['passed', 'failed', 'open'])
+})
+
+test('S30 after following another wallet, the set-aside one is not judged while the next is awaited', () => {
+  const runB = { card: 'B' as const, configuration: CONFIG, start: START, skip: ['x1'] }
+  const events = [started(1, 'x1'), issued(1, 'x1', ['x'], { expires_at: at(31) })]
+  const r = evaluateCard({ run: runB, issuer: events, presentations: [], vct: VCT, now: new Date(at(40)), timeline: true })
+  assert.equal(r.root, undefined)
+  assert.deepEqual(r.checks.map((c) => c.state), ['open', 'open'])
+})
+
+test('S31 the stored result only grows: a tab adds verdicts, not notes', () => {
+  const stored = { checks: [{ state: 'passed' as const, note: '3 exemplaren' }, { state: 'open' as const, note: '1 van 3 presentaties' }, { state: 'open' as const, note: '' }], method: '' }
+  // Another tab, a poll behind: nothing to add.
+  assert.equal(nextLast(stored, { checks: [{ state: 'passed', note: '3 exemplaren' }, { state: 'open', note: '0 van 3 presentaties' }, { state: 'open', note: '' }], method: '' }), undefined)
+  // A tab ahead adds a verdict; a verdict stored stays.
+  const ahead = nextLast(stored, { checks: [{ state: 'open', note: '' }, { state: 'passed', note: 'klaar' }, { state: 'open', note: '' }], method: '' })
+  assert.deepEqual(ahead?.checks.map((c) => c.state), ['passed', 'passed', 'open'])
+  assert.deepEqual(nextLast(undefined, stored), stored)
+})
+
+test('S32 a rejected presentation is noted next to a refusal note', () => {
+  const refusedFirst: LifecycleEvent = { at: at(1), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's9', configuration: CONFIG, error: 'invalid_proof' }
+  const rejected: RPEvent = { ...shown(2, 'a', ''), kind: 'rejected', key_fingerprint: undefined, error: 'invalid_presentation' }
+  const r = run('A', [started(1, 's9'), refusedFirst], [rejected])
+  assert.equal(r.checks[0].note, 'een wallet kreeg: credential geweigerd: invalid_proof; een presentatie van dit type werd afgewezen: invalid_presentation')
 })

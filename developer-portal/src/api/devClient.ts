@@ -6,7 +6,7 @@ import {
   type AttestationOffer, type RevocationOffers, type RevokeOutcome, type StatusListView,
 } from '../lib/revocation'
 import {
-  lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, rpCatalogFrom, rpEventsFrom, rpRequestFrom,
+  lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, rpCatalogFrom, rpEventsFrom, rpRequestFrom, skewFrom,
   type LifecycleEvent, type LifecycleSettings, type Refresh, type ReusePolicy, type Validity, type RPCatalog, type RPEvent, type RPRequest,
 } from '../lib/lifecycle'
 
@@ -96,6 +96,17 @@ export async function revokeEntry(provider: string, list: string, index: number)
   return revokeEntryErrorFrom(answer.status, answer.body)
 }
 
+// How far the server's clock is ahead of the browser's, from the Date header
+// of its last answer: the scenario cards compare times with the issuer's.
+// The header is the portal backend's, or behind nginx nginx's; on the one
+// host they share with the issuer, the issuer's clock.
+let serverSkewMs = 0
+
+/** Now by the server's clock, to the second. */
+export function serverNow(): Date {
+  return new Date(Date.now() + serverSkewMs)
+}
+
 async function sendJson(method: string, path: string, body?: unknown): Promise<{ status: number | null; body: unknown }> {
   try {
     const res = await fetch(BASE + path, {
@@ -104,6 +115,7 @@ async function sendJson(method: string, path: string, body?: unknown): Promise<{
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
+    serverSkewMs = skewFrom(res.headers.get('Date'), Date.now(), serverSkewMs)
     return { status: res.status, body: await readJson(res) }
   } catch {
     return { status: null, body: undefined }

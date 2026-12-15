@@ -615,3 +615,14 @@ export function pollOrder(): { start: () => number; apply: (poll: number) => boo
 export function claimLabel(path: string[]): string {
   return path.join('.')
 }
+
+/** How far a server's clock is ahead of the local one, from its Date header
+    (whole seconds, so the skew is known to within a second); the previous
+    skew when the header is missing or unreadable. */
+export function skewFrom(dateHeader: string | null, localMs: number, previous: number): number {
+  const server = dateHeader ? Date.parse(dateHeader) : NaN
+  if (Number.isNaN(server)) return previous
+  const skew = server - localMs
+  // Within a second the header cannot tell: keep 0 rather than jitter.
+  return Math.abs(skew) < 1000 ? 0 : skew
+}

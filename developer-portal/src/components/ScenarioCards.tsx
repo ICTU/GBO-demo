@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { changeLifecycleSetting, changeLifetimeSetting, changeTestClock } from '../api/devClient'
+import { changeLifecycleSetting, changeLifetimeSetting, changeTestClock, loadLifecycleSettings, serverNow } from '../api/devClient'
 import { durationText, type ConfigurationSettings, type LifecycleEvent, type ProviderSettings, type RPEvent } from '../lib/lifecycle'
 import {
-  card, cardBlockers, cardChanges, cardSteps, CARDS, evaluateCard, policyText, RESTORE_STEPS, rollbackSteps,
+  card, cardBlockers, cardChanges, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps,
   type CardId, type CardRun, type CheckState, type SettingStep,
 } from '../lib/scenarioCards'
 
@@ -22,11 +22,20 @@ const selectStyle = {
 function savedRun(): CardRun | null {
   try {
     const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null') as CardRun | null
-    return raw && CARDS.some((c) => c.id === raw.card) && typeof raw.configuration === 'string' && typeof raw.start === 'string' ? raw : null
+    if (!raw || !CARDS.some((c) => c.id === raw.card) || typeof raw.configuration !== 'string' || typeof raw.start !== 'string') return null
+    return {
+      card: raw.card, configuration: raw.configuration, start: raw.start,
+      starting: raw.starting === true || undefined,
+      root: typeof raw.root === 'string' ? raw.root : undefined,
+      skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === 'string') : undefined,
+      last: raw.last && Array.isArray(raw.last.checks) && typeof raw.last.method === 'string' ? raw.last : undefined,
+    }
   } catch {
     return null
   }
 }
+
+const time = (at: string) => new Date(at).toLocaleTimeString('nl-NL')
 
 /** Sends the setting steps in order; '' when the issuer took all, else why not. */
 async function send(configuration: string, steps: SettingStep[]): Promise<string> {
@@ -42,7 +51,7 @@ async function send(configuration: string, steps: SettingStep[]): Promise<string
 // The scenario cards: a card sets the settings of one attestation type,
 // lists the steps to take with a wallet and checks the timeline against
 // what it expects. The run is kept in the browser, so a reload keeps it.
-export default function ScenarioCards({ configurations, providers, parties, clockOffset, events, presentations, vctOf, onChanged }: {
+export default function ScenarioCards({ configurations, providers, parties, clockOffset, events, timelineAt, presentations, vctOf, onChanged }: {
   configurations: ConfigurationSettings[]
   providers: ProviderSettings[]
   /** How many test relying parties there are; 0 without the test relying party. */
@@ -50,6 +59,9 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
   /** null when the issuer has no test clock. */
   clockOffset: number | null
   events: LifecycleEvent[]
+  /** When events was read, by the server's clock: the card judges by that
+      moment. null before the first answer and after a failed poll. */
+  timelineAt: Date | null
   presentations: RPEvent[]
   vctOf: (configuration: string) => string | undefined
   onChanged: () => Promise<unknown>
@@ -61,12 +73,10 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
   const [run, setRun] = useState<CardRun | null>(savedRun)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  // Ticks each 5 seconds: card B fails once the first copy has expired.
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 5000)
-    return () => window.clearInterval(timer)
-  }, [])
+  // The card judges by the moment the timeline was read, not by the clock:
+  // a deadline passes only in a timeline read after it.
+  const timeline = timelineAt !== null
+  const now = timelineAt ?? serverNow()
 
   const keep = (r: CardRun | null) => {
     setRun(r)
@@ -74,46 +84,128 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
     else window.localStorage.removeItem(STORAGE_KEY)
   }
 
+  // Another tab of the portal starts, follows or ends a run: follow it.
+  useEffect(() => {
+    const follow = (e: StorageEvent) => { if (e.key === STORAGE_KEY) setRun(savedRun()) }
+    window.addEventListener('storage', follow)
+    return () => window.removeEventListener('storage', follow)
+  }, [])
+
   const current = configurations.find((c) => c.id === configuration)
   const shownCard = card(run?.card ?? chosen)
 
-  const start = async () => {
-    if (!current || blockers.length) return
+  // Every action keeps the buttons busy until the settings are read back,
+  // so a second click never works from the values before the first.
+  const act = async (work: () => Promise<void>) => {
     setBusy(true)
-    const error = await send(current.id, cardSteps(shownCard))
-    // A refusal halfway: put the type back as it was, not as configured.
-    const undo = error ? await send(current.id, rollbackSteps(current)) : ''
-    setBusy(false)
+    try {
+      await work()
+    } finally {
+      await onChanged()
+      setBusy(false)
+    }
+  }
+
+  // Start reads the settings again before it shows what it changes, and
+  // again before it changes them: another tab may have changed them since.
+  const openConfirm = () => void act(async () => { setConfirming(true) })
+
+  const start = () => void act(async () => {
+    if (savedRun()) {
+      setRun(savedRun())
+      setMessage('In een ander tabblad loopt al een kaart.')
+      setConfirming(false)
+      return
+    }
+    const fresh = await loadLifecycleSettings()
+    const type = fresh.enabled ? fresh.configurations.find((c) => c.id === configuration) : undefined
+    if (!fresh.enabled || !type) {
+      setMessage('De instellingen van de issuer konden niet gelezen worden; kaart niet gestart.')
+      setConfirming(false)
+      return
+    }
+    if (savedRun()) {
+      setRun(savedRun())
+      setMessage('In een ander tabblad is net een kaart gestart.')
+      setConfirming(false)
+      return
+    }
+    const blocked = cardBlockers(shownCard, type, fresh.providers.find((p) => p.name === type.provider)?.batch_size,
+      { parties, knowsType: vctOf(type.id) !== undefined })
+    if (blocked.length) {
+      setMessage(blocked.join(' '))
+      setConfirming(false)
+      return
+    }
+    // The run is kept before the settings change: after a reload halfway,
+    // Herstel can still reset what was set.
+    const begun: CardRun = { card: shownCard.id, configuration: type.id, start: serverNow().toISOString(), starting: true }
+    keep(begun)
+    const error = await send(type.id, cardSteps(shownCard))
+    // A refusal halfway: put the type back as it was just now, not as configured.
+    const undo = error ? await send(type.id, rollbackSteps(type)) : ''
     setConfirming(false)
-    await onChanged()
     if (error) {
       setMessage(`Kaart ${shownCard.id} niet gestart: ${error}. ` +
-        (undo ? `Terugzetten lukte niet (${undo}): controleer de instellingen van ${current.id} hierboven.` : 'De vorige instellingen staan er weer.'))
+        (undo ? `Terugzetten lukte niet (${undo}): Herstel zet ${type.id} terug naar de configuratie.` : 'De vorige instellingen staan er weer.'))
+      keep(undo ? begun : null)
       return
     }
     setMessage('')
-    keep({ card: shownCard.id, configuration: current.id, start: new Date().toISOString() })
-  }
+    // Events count from when the card's settings are in place.
+    keep({ card: shownCard.id, configuration: type.id, start: serverNow().toISOString() })
+  })
 
-  const restore = async () => {
+  // Herstel resets the type, and for a card that moves the clock the clock,
+  // by the clock the issuer reports now.
+  const restore = () => void act(async () => {
     if (!run) return
-    setBusy(true)
-    const error = await send(run.configuration, RESTORE_STEPS) || (clockOffset ? await changeTestClock(null) : '')
-    setBusy(false)
-    await onChanged()
-    setMessage(error ? `Herstel niet gelukt: ${error}` : `${run.configuration}: instellingen terug naar de configuratie${clockOffset ? ', testklok naar de echte tijd' : ''}.`)
+    // A card that moves the clock always puts it back: resetting is harmless.
+    const resetClock = !!card(run.card).clockStep
+    const error = await send(run.configuration, RESTORE_STEPS) || (resetClock ? await changeTestClock(null) : '')
+    setMessage(error ? `Herstel niet gelukt: ${error}` : `${run.configuration}: instellingen terug naar de configuratie${resetClock ? ', testklok naar de echte tijd' : ''}.`)
     if (!error) keep(null)
-  }
+  })
 
-  const moveClock = async (seconds: number) => {
-    setBusy(true)
-    const error = await changeTestClock((clockOffset ?? 0) + seconds)
-    setBusy(false)
-    await onChanged()
+  const moveClock = (seconds: number) => void act(async () => {
+    const fresh = await loadLifecycleSettings()
+    if (!fresh.enabled || !fresh.clock) {
+      setMessage('De testklok van de issuer kon niet gelezen worden; niet verzet.')
+      return
+    }
+    const error = await changeTestClock(fresh.clock.offset_seconds + seconds)
     setMessage(error ? `Testklok niet verzet: ${error}` : '')
-  }
+  })
 
-  const result = run ? evaluateCard({ run, issuer: events, presentations, vct: vctOf(run.configuration), now }) : null
+  // Another tab may still be setting the card's settings: Herstel waits
+  // for it (and after a reload halfway, a little while).
+  const settingElsewhere = !!run?.starting && !busy && serverNow().getTime() - Date.parse(run.start) < 20_000
+  // A run still setting its settings is not judged yet.
+  const judged = run && !run.starting ? run : null
+  const result = judged ? evaluateCard({ run: judged, issuer: events, presentations, vct: vctOf(judged.configuration), now, timeline }) : null
+  // Keep the run's wallet and its last result, so the run stays with that
+  // wallet and shows its result after the timeline has dropped it. Only for
+  // the run this tab shows, and only while it is still the stored run.
+  const rootSeen = result && timeline && !result.lost ? result.root?.session : undefined
+  const lastSeen = result && timeline && !result.lost && result.root ? JSON.stringify({ checks: result.checks, method: result.method }) : ''
+  // Writes only what adds to the stored run (a wallet, a verdict), on the
+  // stored run itself, so tabs never undo each other's changes or keep
+  // overwriting each other.
+  useEffect(() => {
+    if (!judged || !lastSeen) return
+    const stored = savedRun()
+    if (!stored || stored.start !== judged.start || stored.starting || JSON.stringify(stored.skip ?? []) !== JSON.stringify(judged.skip ?? [])) return
+    const root = stored.root ?? rootSeen
+    if (root !== rootSeen) return
+    const last = nextLast(stored.last, JSON.parse(lastSeen) as NonNullable<CardRun['last']>)
+    if (root !== stored.root || last) keep({ ...stored, root, last: last ?? stored.last })
+  }, [judged, rootSeen, lastSeen])
+
+  // Follow the next wallet that gets the type instead of this one.
+  const followAnother = () => {
+    if (!run || !result?.root) return
+    keep({ card: run.card, configuration: run.configuration, start: run.start, skip: [...(run.skip ?? []), result.root.session] })
+  }
   const changes = current ? cardChanges(shownCard, current) : []
   const blockers = current && !run
     ? cardBlockers(shownCard, current, providers.find((p) => p.name === current.provider)?.batch_size,
@@ -133,8 +225,8 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
           {configurations.map((c) => <option key={c.id} value={c.id}>{c.name || c.id}</option>)}
         </select>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-          {!run && !confirming && <button className="btn mini" disabled={busy || !current || blockers.length > 0} onClick={() => setConfirming(true)}>Start</button>}
-          {run && <button className="btn mini" disabled={busy} onClick={() => void restore()}>Herstel</button>}
+          {!run && !confirming && <button className="btn mini" disabled={busy || !current || blockers.length > 0} onClick={openConfirm}>Start</button>}
+          {run && <button className="btn mini" disabled={busy || settingElsewhere} onClick={restore}>Herstel</button>}
         </span>
       </div>
 
@@ -159,7 +251,7 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
             </>
           ) : <div>{current?.name || configuration} heeft de instellingen van kaart {shownCard.id} al.</div>}
           <span style={{ display: 'flex', gap: 6 }}>
-            <button className="btn mini" disabled={busy} onClick={() => void start()}>Bevestig en start</button>
+            <button className="btn mini" disabled={busy} onClick={start}>Bevestig en start</button>
             <button className="btn mini" disabled={busy} onClick={() => setConfirming(false)}>Annuleer</button>
           </span>
         </div>
@@ -174,7 +266,7 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
           {run && shownCard.clockStep && (
             clockOffset === null
               ? <div style={{ color: 'var(--warn, #c80)', marginTop: 6 }}>Deze issuer heeft geen testklok: wacht de 10 minuten in echte tijd.</div>
-              : <button className="btn mini" style={{ marginTop: 6 }} disabled={busy} onClick={() => void moveClock(shownCard.clockStep!)}>
+              : <button className="btn mini" style={{ marginTop: 6 }} disabled={busy} onClick={() => moveClock(shownCard.clockStep!)}>
                   Testklok {durationText(shownCard.clockStep)} vooruit
                 </button>
           )}
@@ -197,8 +289,15 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
             })}
           </ul>
           {run && <div style={{ color: 'var(--mute)', marginTop: 6 }}>
-            Gestart {new Date(run.start).toLocaleTimeString('nl-NL')} op {run.configuration}. Telt: de wallet van de eerste uitgifte daarna, zijn refreshes en de exemplaren die hij toonde.
+            {run.starting
+              ? <>De kaart werd gestart, maar de instellingen zijn misschien niet allemaal gezet. Herstel zet {run.configuration} terug naar de configuratie.</>
+              : <>Gestart {time(run.start)} op {run.configuration}. Telt: de wallet van de eerste uitgifte daarna, zijn refreshes en de exemplaren die hij toonde.</>}
+            {result?.root && <> Volgt de uitgifte van {time(result.root.at)}: {result.root.credentials ?? 0} ex., sessie <span className="mono">{result.root.session.slice(0, 8)}</span>.{' '}
+              {!result.lost && <button className="btn mini" disabled={busy} onClick={followAnother}>Andere wallet volgen</button>}</>}
+            {!result?.root && result && !result.lost && (run.skip?.length ?? 0) > 0 && <> Wacht op een uitgifte aan een andere wallet.</>}
             {result?.method && <> De wallet koos <span className="mono">{result.method}</span>.</>}
+            {result?.lost && <> De eerste uitgifte staat niet meer in de tijdlijn (die bewaart 50 minuten en ten hoogste 1000 gebeurtenissen): dit is de laatste stand.</>}
+            {run && !run.starting && !timeline && <> De tijdlijn is (nog) niet gelezen: dit is de laatste stand.</>}
           </div>}
         </div>
       </div>
