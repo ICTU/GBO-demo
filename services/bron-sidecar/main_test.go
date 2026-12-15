@@ -157,9 +157,7 @@ func TestASourceDoesNotStartWithoutTheKeysItWasPointedAt(t *testing.T) {
 	}
 }
 
-// The token is found in X-GBO-Consent-Token or in Authorization with the
-// Bearer scheme, in any case; another scheme or a malformed value is no token.
-// The PDP decides presence by the same rules (policies/gbo/consent.rego).
+// The same cases as the Bearer tests in policies/gbo/consent_test.rego.
 func TestTheConsentTokenIsReadFromEitherHeader(t *testing.T) {
 	cases := []struct {
 		name    string

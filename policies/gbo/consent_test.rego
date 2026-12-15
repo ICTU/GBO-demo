@@ -70,7 +70,7 @@ _request(headers) := fx.request(
 	object.union(object.union(fx.headers, {"Fsc-Transaction-Id": "tx-330"}), headers),
 )
 
-_input(token) := _request({"X-Gbo-Consent-Token": token})
+_input(token) := _request({"X-GBO-Consent-Token": token})
 
 # ── The register, mocked at http.send ──────────────────────────────────────
 # The mocks answer only a request with a timeout and raise_error false, and
@@ -230,7 +230,7 @@ test_status_request_carries_the_transaction_id if {
 
 test_status_request_falls_back_to_the_request_id if {
 	req := consent._status_request with input as object.union(
-		_request({"X-Gbo-Consent-Token": _token}),
+		_request({"X-GBO-Consent-Token": _token}),
 		{"context": {"headers": {"Fsc-Transaction-Id": "", "X-Request-ID": "req-465"}}},
 	)
 		with opa.runtime as _env
@@ -256,7 +256,7 @@ _is_traceparent(tp) if regex.match(`^00-[0-9a-f]{32}-[0-9a-f]{16}-01$`, tp)
 
 test_status_request_takes_the_callers_trace if {
 	tp := _status_traceparent(_request({
-		"X-Gbo-Consent-Token": _token,
+		"X-GBO-Consent-Token": _token,
 		"Traceparent": sprintf("00-%s-%s-01", [_callers_trace, _callers_span]),
 	}))
 	_is_traceparent(tp)
@@ -266,7 +266,7 @@ test_status_request_takes_the_callers_trace if {
 
 test_status_request_takes_the_traceparent_openftv_lifted if {
 	tp := _status_traceparent(_traced(
-		{"X-Gbo-Consent-Token": _token},
+		{"X-GBO-Consent-Token": _token},
 		{"traceparent": sprintf("00-%s-%s-01", [_callers_trace, _callers_span])},
 	))
 	substring(tp, 3, 32) == _callers_trace
@@ -274,7 +274,7 @@ test_status_request_takes_the_traceparent_openftv_lifted if {
 
 test_status_request_falls_back_to_the_transaction_id if {
 	tp := _status_traceparent(_request({
-		"X-Gbo-Consent-Token": _token,
+		"X-GBO-Consent-Token": _token,
 		"Fsc-Transaction-Id": "0af76519-16cd-43dd-8448-eb211c80319c",
 	}))
 	_is_traceparent(tp)
@@ -282,7 +282,7 @@ test_status_request_falls_back_to_the_transaction_id if {
 }
 
 test_status_request_without_a_usable_trace_carries_none if {
-	req := consent._status_request with input as _request({"X-Gbo-Consent-Token": _token, "traceparent": "garbage"})
+	req := consent._status_request with input as _request({"X-GBO-Consent-Token": _token, "traceparent": "garbage"})
 		with opa.runtime as _env
 	not req.headers.traceparent
 	req.headers["Fsc-Transaction-Id"] == "tx-330"
@@ -454,13 +454,16 @@ test_single_audience_string_verifies if {
 
 # ── Finding the token ───────────────────────────────────────────────────────
 
+# The Inway passes header names in Go's canonical form (X-Gbo-Consent-Token).
 test_header_name_is_case_insensitive if {
 	c := consent.resolved with input as _request({"x-gbo-consent-token": _token}) with http.send as _register_active with opa.runtime as _env
 	c.context_valid == true
+	d := consent.resolved with input as _request({"X-Gbo-Consent-Token": _token}) with http.send as _register_active with opa.runtime as _env
+	d.context_valid == true
 }
 
 test_two_tokens_are_not_resolved_by_picking_one if {
-	c := consent.resolved with input as _request({"X-Gbo-Consent-Token": _token, "x-gbo-consent-token": "ey.other.token"}) with http.send as _register_active with opa.runtime as _env
+	c := consent.resolved with input as _request({"X-GBO-Consent-Token": _token, "x-gbo-consent-token": "ey.other.token"}) with http.send as _register_active with opa.runtime as _env
 	c.invalid_code == "CONSENT_CONTEXT_INVALID"
 }
 
@@ -469,7 +472,7 @@ test_no_token_resolves_no_consent if {
 }
 
 test_empty_token_is_not_consent_evidence if {
-	not consent.resolved with input as _request({"X-Gbo-Consent-Token": ""}) with http.send as _register_active with opa.runtime as _env
+	not consent.resolved with input as _request({"X-GBO-Consent-Token": ""}) with http.send as _register_active with opa.runtime as _env
 }
 
 # ── Configuration ───────────────────────────────────────────────────────────
@@ -484,7 +487,7 @@ test_register_location_is_operator_configuration if {
 	cfg.issuer == "https://consent-register.gbo.test"
 }
 
-# ── Authorization: Bearer (NL GOV OAuth profile §4.2) ──────────────────────
+# ── Authorization: Bearer ──────────────────────────────────────────────────
 
 _bearer(token) := concat(" ", ["Bearer", token])
 
@@ -503,14 +506,14 @@ test_bearer_scheme_and_header_name_in_any_case if {
 }
 
 test_same_token_in_both_headers_is_one_token if {
-	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-Gbo-Consent-Token": _token})
+	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": _token})
 		with http.send as _register_active
 		with opa.runtime as _env
 	c.context_valid
 }
 
 test_different_tokens_in_both_headers_are_rejected if {
-	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-Gbo-Consent-Token": "ey.other.token"})
+	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": "ey.other.token"})
 		with http.send as _register_active
 		with opa.runtime as _env
 	c.invalid_code == "CONSENT_CONTEXT_INVALID"

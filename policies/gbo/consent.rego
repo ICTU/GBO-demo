@@ -42,14 +42,11 @@ config := {
 }
 
 # ── The token ───────────────────────────────────────────────────────────────
-# X-GBO-Consent-Token, or Authorization with the Bearer scheme (NL GOV OAuth
-# profile §4.2), in any header-name and scheme case. The same token in both
-# headers is one token, because `_token_values` is a set. Two different tokens
-# are rejected, not resolved by picking one: which consent was judged would be
-# ambiguous. Every Bearer token counts as a consent token, so a foreign one is
-# refused rather than judged without consent; another scheme (DPoP, Basic) does
-# not count. services/bron-sidecar (consentTokenFrom) must find a token by the
-# same rules, or it would not fill in the subject after an allow.
+# X-GBO-Consent-Token or `Authorization: Bearer` (NL GOV OAuth profile §4.2),
+# header name and scheme in any case. Two different tokens are rejected, not
+# resolved by picking one: which consent was judged would be ambiguous. Any
+# Bearer token counts, so a foreign one is refused. Keep in step with
+# consentTokenFrom in services/bron-sidecar.
 
 _token_values contains value if {
 	some name, value in object.get(input.context, "headers", {})

@@ -268,18 +268,13 @@ func getEnv(k, fallback string) string {
 }
 
 // consentTokenHeader carries the signed consent token. Its presence is what
-// puts a request under the consent regime, here as in the PDP. The token may
-// also come as `Authorization: Bearer <token>` (NL GOV OAuth profile §4.2).
+// puts a request under the consent regime, here as in the PDP.
 const consentTokenHeader = "X-GBO-Consent-Token"
 
 // consentTokenFrom reads the consent token from X-GBO-Consent-Token, or else
-// from an Authorization header with the Bearer scheme (in any case). It must
-// find a token exactly when the PDP's `consent.present` does
-// (policies/gbo/consent.rego): otherwise an allowed request under a token
-// would reach the source with its placeholder, or a request the PDP judged
-// without a token would be read as one. Another scheme (DPoP, Basic) is not a
-// consent token. When both headers carry a token, the PDP has already
-// refused two different ones, so either is the same token.
+// from `Authorization: Bearer` (scheme in any case). It must find a token
+// exactly when `consent.present` in policies/gbo/consent.rego does, or an
+// allowed request reaches the source with its placeholder.
 func consentTokenFrom(h http.Header) string {
 	if token := h.Get(consentTokenHeader); token != "" {
 		return token

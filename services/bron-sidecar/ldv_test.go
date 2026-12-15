@@ -231,9 +231,7 @@ func TestUnderAConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
 	}
 }
 
-// The consent token in `Authorization: Bearer` puts the request under consent
-// just like X-GBO-Consent-Token: the source gets the BSN in the placeholder's
-// place.
+// A consent token in `Authorization: Bearer` works like X-GBO-Consent-Token.
 func TestUnderABearerConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
 	c := sidecarUnderTest(t, nil)
 

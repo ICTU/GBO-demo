@@ -535,19 +535,12 @@ sequenceDiagram
     end
 ```
 
-Het consent-token reist als OAuth bearer token: `Authorization: Bearer <token>`,
-zoals het NL GOV Assurance profile for OAuth 2.0 (§4.2) een resource server laat
-accepteren. FSC laat die header ongemoeid: de Outway zet alleen zijn eigen
-`Fsc-Authorization`, en de Inway stuurt alle headers door, naar de PDP in
-`context.headers` en na de `ALLOW` naar de sidecar. De bron accepteert het token
-ook nog in de oudere header `X-GBO-Consent-Token`. Staat hetzelfde token in
-beide headers, dan telt het als één token; twee verschillende tokens weigert de
-policy met `CONSENT_CONTEXT_INVALID`. Elk `Bearer`-token telt als consent-token,
-dus een vreemd token wordt geweigerd en valt niet terug op een route zonder
-consent. Een ander schema (`DPoP`, `Basic`) is geen consent-token. De policy
-(`policies/gbo/consent.rego`) en de sidecar (`consentTokenFrom` in
-`services/bron-sidecar`) bepalen met dezelfde regels of er een token is: anders
-vulde de sidecar na een `ALLOW` het subject niet in.
+Het consent-token reist als `Authorization: Bearer <token>` (NL GOV OAuth
+profile §4.2); FSC laat die header ongemoeid. De bron accepteert ook nog de
+oudere header `X-GBO-Consent-Token`. Twee verschillende tokens weigert de policy
+met `CONSENT_CONTEXT_INVALID`, en elk ander `Bearer`-token wordt als
+consent-token geweigerd. Policy en sidecar (`consentTokenFrom`) bepalen met
+dezelfde regels of er een token is.
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De

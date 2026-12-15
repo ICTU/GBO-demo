@@ -94,11 +94,8 @@ expiry, never a token.
 A consent without a refresh token or without `expires_in` (a portal that does
 not send them) is used as it is, until the source refuses it.
 
-The query goes to the source through the Outway with the consent token as
-`Authorization: Bearer <token>`, as the NL GOV Assurance profile for OAuth 2.0
-(§4.2) has a resource server accept it. FSC passes `Authorization` on unchanged:
-the Outway sets only its own `Fsc-Authorization`. The source still accepts the
-older header `X-GBO-Consent-Token` as well, for clients that send it.
+The consent token goes to the source as `Authorization: Bearer <token>` (NL GOV
+OAuth profile §4.2); FSC passes it on unchanged.
 
 Demo shortcuts:
 
