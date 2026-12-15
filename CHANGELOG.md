@@ -8,6 +8,32 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **The other reuse methods in the own credential issuer** (#733). Besides
+  `once_only`, a credential configuration's reuse policy can now be
+  `limited_time`, with `rotating-batch` and/or `per-relying-party` before the
+  base method in order of preference (ETSI TS 119 472-3 clause 4.2.4.2). The
+  metadata carries the fields the methods need, including
+  `reissue_trigger_lifetime_left`; with `limited_time` alone an EUDI wallet gets
+  one credential per request. The issuer refuses a policy without exactly one
+  base method last, without a field its methods need or with one they do not
+  take, or with a trigger on lifetime left that is not shorter than the shortest
+  validity a credential of the type can get (in days 24 hours, for an offer
+  without a revocation reference), and a validity change that would leave such a
+  trigger behind. The developer portal sets the base method, the preferred
+  methods and their values per attestation type.
+
+### Changed
+
+- The demo settings API takes and shows a reuse policy as
+  `{methods, batch_size?, reissue_trigger_unused?, reissue_trigger_lifetime_left?}`
+  instead of `{method, batch_size, reissue_trigger_unused}`. The developer
+  portal still reads the old shape from an older issuer.
+- A reuse policy's `reissue_trigger_unused` must be 1 or more, also for
+  `once_only`, which took 0 before: ETSI sets no lower bound, but wallets built
+  on the EUDI reference library for iOS ignore the whole policy at 0.
+
 ### Fixed
 
 - **Consent revocation no longer reveals whether another citizen's consent

@@ -1,6 +1,6 @@
 package httpapi
 
-// Logging in with the NL Wallet (#546, cases X1-X8), with a fake of the
+// Logging in with the NL Wallet (cases X1-X8), with a fake of the
 // verifier behind the core's SessionIdentifier port. X3 and X10 are in the
 // end-to-end tests, X9 is the recorded run with the real wallet.
 
@@ -264,6 +264,11 @@ func TestWalletLogin(t *testing.T) {
 	}
 	if n, _ := claims["nationalities"].([]any); len(n) != 2 {
 		t.Errorf("nationalities = %v, want [NL BE]", claims["nationalities"])
+	}
+	// The test PID has no place of birth, so the token leaves the
+	// claim out instead of carrying it as an empty object.
+	if v, ok := claims["place_of_birth"]; ok {
+		t.Errorf("place_of_birth = %v, want no place_of_birth claim for a PID without one", v)
 	}
 }
 

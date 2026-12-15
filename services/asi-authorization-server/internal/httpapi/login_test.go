@@ -1,6 +1,6 @@
 package httpapi
 
-// The request page and the DigiD mock of #544 (cases L1-L8). L4 is in
+// The request page and the DigiD mock (cases L1-L8). L4 is in
 // TestFullFlowIssuesDPoPBoundAccessToken, L5 and L10 in e2e_test.go, L9 in
 // the reference QTSP.
 
@@ -15,7 +15,7 @@ import (
 )
 
 // L1: one screen names the QTSP by its legal name, what it asks and at which
-// source, and offers DigiD (mock), the NL Wallet (#546) and deny.
+// source, and offers DigiD (mock), the NL Wallet and deny.
 func TestRequestPage(t *testing.T) {
 	as := newTestAS(t)
 	tx := as.startAuthorization(t, authorizeParams(newPKCE()))

@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// The market stall permit requires an upload (ICTU/GBO-demo#797). The demo
+// The market stall permit requires an upload. The demo
 // does not read the file or fill in the fields.
 
 const permitID = "https://gbo.example/attributes/market_stall_permit/1"

@@ -72,7 +72,7 @@ func TestRevokeAnActiveConsent(t *testing.T) {
 }
 
 // An expired or revoked consent is refused with CONSENT_NOT_REVOCABLE, and
-// the register is not asked to revoke it (#600).
+// the register is not asked to revoke it.
 func TestRevokeRefusesAConsentThatIsNotActive(t *testing.T) {
 	for _, id := range []string{"c-expired", "c-revoked"} {
 		t.Run(id, func(t *testing.T) {

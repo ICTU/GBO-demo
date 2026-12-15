@@ -2,7 +2,7 @@ package issuance_test
 
 // The events of a wallet session that the core hands to its Events port,
 // for the timeline in the developer portal. Cases C1 to C3 and C5 of the
-// batch-size slice of the credential lifecycle (#745); C4, how long they
+// batch-size slice of the credential lifecycle; C4, how long they
 // are kept, belongs to the store.
 
 import (

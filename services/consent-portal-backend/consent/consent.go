@@ -88,7 +88,7 @@ var (
 	// ErrNotRevocable is returned when a consent is no longer active: it was
 	// revoked already, or its validity has passed. Revoking it would turn an
 	// expired consent into a revoked one and log a withdrawal that never
-	// happened (#600).
+	// happened.
 	ErrNotRevocable = errors.New("consent is revoked or expired and cannot be revoked")
 )
 
@@ -123,7 +123,7 @@ type Draft struct {
 // Adapters fill ID/SubjectRef/Token/Status/ValidUntil/Raw. Only the core sets
 // Effective — computing it is a judgement, and judgements are core work.
 // Use is one moment a consent was used: a source delivered data under it to
-// the service provider it was given to (#687).
+// the service provider it was given to.
 type Use struct {
 	UsedAt             time.Time
 	ServiceProviderOIN string

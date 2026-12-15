@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents } from '../api/devClient'
 import {
-  byTime, clockNote, copyOrigin, describe, describeRP, durationText, hasLifetimeSettings, kindLabel, nextRPEvents, originChain, pollOrder, sessionChains, wholeNumber,
-  type ConfigurationSettings, type LifecycleEvent, type LifecycleSettings, type ProviderSettings, type RPCatalog, type RPEvent,
+  byTime, clockNote, copyOrigin, describe, describeRP, draftMethods, durationText, hasLifetimeSettings, kindLabel, nextRPEvents, originChain,
+  policyBody, policyDraftOf, pollOrder, reuseFields, sessionChains, wholeNumber, REUSE_EXTRAS,
+  type ConfigurationSettings, type LeftUnit, type LifecycleEvent, type LifecycleSettings, type PolicyDraft, type ProviderSettings,
+  type ReuseBase, type ReuseExtra, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
 import { LifetimeTable, TestClockBar } from './LifetimeSettings'
 import TestRelyingPartyForm from './TestRelyingPartyForm'
@@ -43,12 +45,28 @@ function FingerprintChip({ fp }: { fp: string }) {
   )
 }
 
-type PolicyDraft = { policy: 'none' | 'once_only'; batch: string; trigger: string }
+const EXTRA_LABELS: Record<ReuseExtra, string> = {
+  '': 'geen',
+  'rotating-batch': 'rotating-batch (C)',
+  'per-relying-party': 'per-relying-party (D)',
+  'rotating-batch,per-relying-party': 'C, dan D',
+  'per-relying-party,rotating-batch': 'D, dan C',
+}
 
-function policyDraft(c: ConfigurationSettings): PolicyDraft {
-  return c.reuse_policy
-    ? { policy: 'once_only', batch: String(c.reuse_policy.batch_size), trigger: String(c.reuse_policy.reissue_trigger_unused) }
-    : { policy: 'none', batch: '3', trigger: '1' }
+// A number field of the reuse policy with a short label; the accessible
+// name also names the attestation type.
+function PolicyNumber({ label, id, value, onChange, children }: {
+  label: string; id: string; value: string; onChange: (v: string) => void; children?: React.ReactNode
+}) {
+  return (
+    <span style={{ display: 'flex', flexDirection: 'column', fontSize: 11, color: 'var(--mute)' }}>
+      {label}
+      <span style={{ display: 'flex', gap: 4 }}>
+        <input aria-label={`${label} ${id}`} style={inputStyle} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} />
+        {children}
+      </span>
+    </span>
+  )
 }
 
 // The batch settings of the own credential issuer per source and per
@@ -75,7 +93,7 @@ export default function CredentialLifecyclePanel() {
     setSettings(loaded)
     if (loaded.enabled) {
       setBatchDrafts(Object.fromEntries(loaded.providers.map((p) => [p.name, String(p.batch_size)])))
-      setPolicyDrafts(Object.fromEntries(loaded.configurations.map((c) => [c.id, policyDraft(c)])))
+      setPolicyDrafts(Object.fromEntries(loaded.configurations.map((c) => [c.id, policyDraftOf(c)])))
     }
     return loaded.enabled
   }, [])
@@ -127,23 +145,22 @@ export default function CredentialLifecyclePanel() {
   }
 
   const savePolicy = (c: ConfigurationSettings) => {
-    const d = policyDrafts[c.id] ?? policyDraft(c)
-    if (d.policy === 'none') {
+    const d = policyDrafts[c.id] ?? policyDraftOf(c)
+    // No policy: the configuration has none, so this is the reset.
+    if (d.base === 'none') {
       void apply(`c:${c.id}`, c.name || c.id, () => changeLifecycleSetting({ configuration: c.id }, null))
       return
     }
-    const batch = wholeNumber(d.batch, 0)
-    const trigger = wholeNumber(d.trigger, 0)
-    if (batch === null || trigger === null) {
+    const policy = policyBody(d)
+    if (policy === null) {
       setMessage(`${c.name || c.id}: vul gehele getallen in.`)
       return
     }
-    void apply(`c:${c.id}`, c.name || c.id, () => changeLifecycleSetting({ configuration: c.id },
-      { reuse_policy: { method: 'once_only', batch_size: batch, reissue_trigger_unused: trigger } }))
+    void apply(`c:${c.id}`, c.name || c.id, () => changeLifecycleSetting({ configuration: c.id }, { reuse_policy: policy }))
   }
 
   const setDraft = (id: string, patch: Partial<PolicyDraft>, c: ConfigurationSettings) =>
-    setPolicyDrafts({ ...policyDrafts, [id]: { ...(policyDrafts[id] ?? policyDraft(c)), ...patch } })
+    setPolicyDrafts({ ...policyDrafts, [id]: { ...(policyDrafts[id] ?? policyDraftOf(c)), ...patch } })
 
   const chains = Array.isArray(events) ? sessionChains(events) : []
   // The VCT of each issuer configuration, from the test relying party's
@@ -169,8 +186,11 @@ export default function CredentialLifecyclePanel() {
         <div className="hint" style={{ fontSize: 12, color: 'var(--mute)' }}>
           Hoeveel exemplaren de eigen credential issuer per uitgifte geeft. Per bron publiceert de issuer
           <span className="mono"> batch_credential_issuance</span>; een attestatietype kan een eigen hergebruikbeleid krijgen
-          (<span className="mono">credential_reuse_policy</span>, <span className="mono">once_only</span>, ETSI TS 119 472-3), dat een
-          EUDI-wallet boven de batch size van de bron stelt. Het beleid staat niet op het nl-profiel. Demo-hulpmiddel:
+          (<span className="mono">credential_reuse_policy</span>, ETSI TS 119 472-3), dat een EUDI-wallet boven de batch size van
+          de bron stelt. Het beleid heeft één basismethode die elke wallet kent: <span className="mono">once_only</span> (A) of
+          {' '}<span className="mono">limited_time</span> (B, één exemplaar per verzoek). Daarvóór kunnen <span className="mono">rotating-batch</span> (C)
+          en <span className="mono">per-relying-party</span> (D) staan; die zijn voor wallets optioneel, en een wallet volgt de eerste
+          methode die hij kent. Het beleid staat niet op het nl-profiel. Demo-hulpmiddel:
           de issuer houdt wijzigingen in het geheugen; na een herstart gelden weer de geconfigureerde waarden.
         </div>
         {message && <div aria-live="polite" style={{ fontSize: 12 }}>{message}</div>}
@@ -205,12 +225,13 @@ export default function CredentialLifecyclePanel() {
 
         <table>
           <thead>
-            <tr><th>Attestatietype</th><th>Beleid</th><th>Batch size · trigger ongebruikt</th><th>Max. voor EUDI-wallet</th><th /></tr>
+            <tr><th>Attestatietype</th><th>Basismethode · voorkeur ervoor</th><th>Waarden</th><th>Max. per verzoek EUDI-wallet</th><th /></tr>
           </thead>
           <tbody>
             {settings.configurations.map((c) => {
-              const d = policyDrafts[c.id] ?? policyDraft(c)
-              const off = d.policy === 'none'
+              const d = policyDrafts[c.id] ?? policyDraftOf(c)
+              const need = reuseFields(draftMethods(d))
+              const set = (patch: Partial<PolicyDraft>) => setDraft(c.id, patch, c)
               return (
                 <tr key={c.id}>
                   <td>
@@ -218,22 +239,37 @@ export default function CredentialLifecyclePanel() {
                     <div className="mono" style={{ fontSize: 11, color: 'var(--mute)' }}>{c.id}</div>
                   </td>
                   <td>
-                    <select aria-label={`beleid ${c.id}`} value={d.policy} style={{ ...inputStyle, width: 110 }}
-                      onChange={(e) => setDraft(c.id, { policy: e.target.value as PolicyDraft['policy'] }, c)}>
-                      <option value="none">geen</option>
-                      <option value="once_only">once_only</option>
-                    </select>
+                    <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <select aria-label={`basismethode ${c.id}`} value={d.base} style={{ ...inputStyle, width: 140 }}
+                        onChange={(e) => set({ base: e.target.value as ReuseBase })}>
+                        <option value="none">geen beleid</option>
+                        <option value="once_only">once_only (A)</option>
+                        <option value="limited_time">limited_time (B)</option>
+                      </select>
+                      <select aria-label={`voorkeur ${c.id}`} value={d.extra} disabled={d.base === 'none'} style={{ ...inputStyle, width: 210 }}
+                        onChange={(e) => set({ extra: e.target.value as ReuseExtra })}>
+                        {REUSE_EXTRAS.map((x) => <option key={x} value={x}>{EXTRA_LABELS[x]}</option>)}
+                      </select>
+                    </span>
                   </td>
                   <td>
-                    {off ? (
-                      <span style={{ color: 'var(--mute)', fontSize: 12 }}>batch size van de bron</span>
+                    {d.base === 'none' ? (
+                      <span style={{ color: 'var(--mute)', fontSize: 12 }}>onbeperkt hergebruik · batch size van de bron</span>
                     ) : (
-                      <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        <input aria-label={`beleid batch size ${c.id}`} style={inputStyle} inputMode="numeric"
-                          value={d.batch} onChange={(e) => setDraft(c.id, { batch: e.target.value }, c)} />
-                        <span aria-hidden="true">·</span>
-                        <input aria-label={`trigger ongebruikt ${c.id}`} style={inputStyle} inputMode="numeric"
-                          value={d.trigger} onChange={(e) => setDraft(c.id, { trigger: e.target.value }, c)} />
+                      <span style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                        {need.batch && <PolicyNumber label="batch size" id={c.id} value={d.batch} onChange={(v) => set({ batch: v })} />}
+                        {need.unused && <PolicyNumber label="trigger ongebruikt" id={c.id} value={d.trigger} onChange={(v) => set({ trigger: v })} />}
+                        {need.left && (
+                          <PolicyNumber label="trigger resterende looptijd" id={c.id} value={d.left} onChange={(v) => set({ left: v })}>
+                            <select aria-label={`eenheid resterende looptijd ${c.id}`} value={d.unit} style={{ ...inputStyle, width: 104 }}
+                              onChange={(e) => set({ unit: e.target.value as LeftUnit })}>
+                              <option value="seconden">seconden</option>
+                              <option value="minuten">minuten</option>
+                              <option value="uren">uren</option>
+                              <option value="dagen">dagen</option>
+                            </select>
+                          </PolicyNumber>
+                        )}
                       </span>
                     )}
                   </td>

@@ -1,5 +1,5 @@
 // Package walletverifier connects the authorization server to the NL Wallet
-// through nl-wallet's verification_server (slice 7 of #336). This file is
+// through nl-wallet's verification_server. This file is
 // the provision-wallet-verifier command: it issues the reader certificate of
 // the usecase asi-login from the development reader CA (ca.gbo-reader, which
 // the test wallet trusts), and writes the verifier's configuration and the
@@ -40,8 +40,8 @@ const PIDType = "urn:eudi:pid:nl:1"
 var PIDClaims = []string{"bsn", "family_name", "given_name", "birthdate", "nationalities"}
 
 // QTSPUsecase is the usecase of the reference QTSP's login: a demo
-// shortcut, as the QTSP shares this verifier with the authorization server
-// (slice 14 of #336). It has its own reader certificate.
+// shortcut, as the QTSP shares this verifier with the authorization server.
+// It has its own reader certificate.
 const QTSPUsecase = "qtsp-login"
 
 // QTSPClaims are the PID claims the QTSP may ask: the mandatory PID

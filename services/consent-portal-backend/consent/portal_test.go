@@ -377,7 +377,7 @@ func TestRevokeUnknownConsentIsNotFound(t *testing.T) {
 	}
 }
 
-// Only an active consent can be revoked (#600). Revoking an expired one would
+// Only an active consent can be revoked. Revoking an expired one would
 // show it as revoked, and the register would log a withdrawal that never
 // happened.
 func TestRevokeRefusesAnExpiredConsent(t *testing.T) {
@@ -866,7 +866,7 @@ func TestUseCaseFollowsTheStatedPurpose(t *testing.T) {
 
 // A consent without a data set, with an unknown one, or without a purpose is
 // refused before BSNk is called or anything is recorded: no default purpose
-// fills the gap (#601).
+// fills the gap.
 func TestGiveConsentRefusesAnIncompleteScope(t *testing.T) {
 	for _, tc := range []struct {
 		name string

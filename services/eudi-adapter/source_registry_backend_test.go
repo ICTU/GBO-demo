@@ -71,7 +71,7 @@ func (r *candidateRegistry) PutCandidate(_ context.Context, candidate onboarding
 }
 
 // A source may not reuse a metadata version for different content, nor go
-// back to a version lower than the last validated one (issue #610).
+// back to a version lower than the last validated one.
 func TestActivateEnforcesTheMetadataVersionRule(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	registration := sourceRegistration{

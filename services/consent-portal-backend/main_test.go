@@ -578,7 +578,7 @@ func TestLoadConfigPushedRequests(t *testing.T) {
 // A consent sent to the portal directly, without the consent screen, is held
 // to the same rule as one the citizen grants there: without a known data set
 // or a purpose it is refused with CONSENT_SCOPE_MISSING, BSNk is not called
-// and the register records nothing (#601).
+// and the register records nothing.
 func TestGiveConsentWithoutScopeIsRefused(t *testing.T) {
 	var upstream atomic.Int32
 	count := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

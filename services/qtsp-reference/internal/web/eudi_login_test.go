@@ -1,7 +1,7 @@
 package web
 
 // Logging in at the QTSP with an EUDI wallet through eudi-wallet-verifier
-// (#639, cases QT1-QT7), with fakes of both verifiers. QT8 is the
+// (cases QT1-QT7), with fakes of both verifiers. QT8 is the
 // provisioning test in eudi-adapter, QL1 the live run.
 
 import (

@@ -201,7 +201,7 @@ func TestParseSources(t *testing.T) {
 	}
 }
 
-// #687: viewing the uses produces a record of the register's read activity,
+// Viewing the uses produces a record of the register's read activity,
 // naming the sources read and not the trace IDs; a source that cannot be
 // read gives its notice in the answer.
 func TestReadingTheSourcesIsLoggedWithoutTraceIDs(t *testing.T) {
