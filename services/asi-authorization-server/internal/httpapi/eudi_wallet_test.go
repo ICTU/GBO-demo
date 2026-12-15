@@ -1,6 +1,6 @@
 package httpapi
 
-// Logging in with an EUDI wallet through eudi-wallet-verifier (#639, cases
+// Logging in with an EUDI wallet through eudi-wallet-verifier (cases
 // T10-T16), with a fake of the verifier behind the core's SessionIdentifier
 // port. T1-T9 are the verifier's own tests; L1-L3 are live runs.
 

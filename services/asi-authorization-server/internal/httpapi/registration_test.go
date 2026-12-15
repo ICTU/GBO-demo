@@ -1,6 +1,6 @@
 package httpapi
 
-// Dynamic client registration of #503 (cases D1-D23): ETSI TS 119 478
+// Dynamic client registration (cases D1-D23): ETSI TS 119 478
 // clause 6.1.3.2 and RFC 7591. Case D2 through /verify is in e2e_test.go.
 
 import (
@@ -71,7 +71,7 @@ func TestRegisteredClientGetsAToken(t *testing.T) { // D2 (to the token)
 	p := newPKCE()
 	params := authorizeParams(p)
 	params.Set("client_id", id)
-	// The user sees the legal name of the register entry (#544).
+	// The user sees the legal name of the register entry.
 	if tx := as.startAuthorization(t, params); !strings.Contains(tx.page, "<h1>Toestemming voor Test QTSP</h1>") || strings.Contains(tx.page, id) {
 		t.Errorf("request page does not name the registered QTSP by its legal name:\n%s", tx.page)
 	}

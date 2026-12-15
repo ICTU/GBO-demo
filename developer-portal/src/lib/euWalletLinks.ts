@@ -1,5 +1,5 @@
 /* The fixed links of the own credential issuer's offers (GET
-   /disclosure-offers, #614): per offer the EU-wallet link that starts with a
+   /disclosure-offers): per offer the EU-wallet link that starts with a
    PID disclosure, and the login link of the authorization code flow, where
    the citizen logs in instead. */
 

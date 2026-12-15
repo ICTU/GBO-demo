@@ -102,7 +102,7 @@ type Handler struct {
 	secure bool
 	// publicURL is where the user reaches the QTSP: the base of start URLs.
 	publicURL string
-	// wallet is the NL Wallet as login means, eudi an EUDI wallet (#639);
+	// wallet is the NL Wallet as login means, eudi an EUDI wallet;
 	// each nil when it is not configured. Without either only the mock
 	// login is offered.
 	wallet   login.Wallet
@@ -145,8 +145,7 @@ func NewHandlerWithIssuance(client *qtsp.Client, attributes []Attribute, publicU
 // Option sets an optional part of the web side.
 type Option func(*Handler)
 
-// WithEUDIWallet offers an EUDI wallet as login means next to the NL Wallet
-// (#639).
+// WithEUDIWallet offers an EUDI wallet as login means next to the NL Wallet.
 func WithEUDIWallet(w login.Wallet) Option {
 	return func(h *Handler) { h.eudi = w }
 }
@@ -187,7 +186,7 @@ func WithProductStates(states map[string]bool) (Option, error) {
 }
 
 // brpAttributes are the attributes the BRP provides; the market stall permit
-// comes from the municipality's source (ICTU/GBO-demo#797).
+// comes from the municipality's source.
 var brpAttributes = []string{familyNameAttribute, givenNameAttribute, birthDateAttribute, nationalityAttribute, addressAttribute}
 
 // WithVerificationEndpoints adds the Enable-U choices while pinning the

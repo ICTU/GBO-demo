@@ -1,9 +1,8 @@
 package issuance_test
 
 // Validity and refresh per credential configuration, and the test clock of
-// the issuer's own timers: the S2 slice of the credential lifecycle (#733,
-// #745). Cases G (validity), H (re-issuance), R (refresh) and T (test
-// clock).
+// the issuer's own timers. Cases G (validity), H (re-issuance), R (refresh)
+// and T (test clock).
 
 import (
 	"context"

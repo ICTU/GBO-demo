@@ -61,9 +61,9 @@ SERVICE_INWAY_ADDRESS="${SERVICE_INWAY_ADDRESS:-https://bd-inway:443}"
 # They are part of the grant hash, so both peers countersign them, and the
 # provider Manager emits them in the access token as the `prp` claim.
 #
-# No grant carries any today. `flow` went first (#334): the authorization
-# regime follows from the evidence on the request. `subject_id_type` followed
-# (#473): the bron-sidecar takes the subject from the consent token, not from
+# No grant carries any today. `flow` went first: the authorization regime
+# follows from the evidence on the request. `subject_id_type` followed: the
+# bron-sidecar takes the subject from the consent token, not from
 # a declared identifier format. The parameter stays for properties to come.
 # Requires OpenFSC >= v2.0.0 on every peer on the contract; the demo pins
 # v2.4.0 (fsc-infra/docker-compose.yml).
@@ -125,7 +125,7 @@ service_body=$(jq -n \
 
 if echo "$existing_services" | jq -e --arg n "$SERVICE_NAME" \
    '.services[]? | select(.name == $n)' >/dev/null 2>&1; then
-  # A service registered before its endpoint moved (#700: the endpoint names
+  # A service registered before its endpoint moved (the endpoint now names
   # the service's alias on its Inway's network) is updated in place; the
   # contracts name the service, not the endpoint, so they stay valid.
   if echo "$existing_services" | jq -e --arg n "$SERVICE_NAME" \

@@ -21,7 +21,7 @@ const TransactionLifetime = 5 * time.Minute
 // Identity is the identification data of the user, as it goes into the
 // access token: the BSN, the means that identified the user, and the
 // mandatory PID attributes (CIR (EU) 2024/2977) when the means provides them.
-// DigiD provides the BSN only; the wallet (slice 7 of #336) the PID.
+// DigiD provides the BSN only; the wallet the PID.
 type Identity struct {
 	BSN string
 	// Means names the identification means; the token carries it as acr
@@ -44,7 +44,7 @@ type PlaceOfBirth struct {
 
 // Identifier is an identification means (REQ-AZSP-6.1.3.1-02): it turns what
 // the user presented into the identity of the user. The DigiD mock is one;
-// the wallet (slice 7 of #336) another. The core names the means in the
+// the wallet another. The core names the means in the
 // identity itself, so a means cannot claim to be another.
 type Identifier interface {
 	Identify(ctx context.Context, credential string) (Identity, error)

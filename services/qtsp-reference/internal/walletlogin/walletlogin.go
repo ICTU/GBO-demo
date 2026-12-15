@@ -32,7 +32,7 @@ var Claims = []string{"family_name", "given_name", "birthdate", "nationalities"}
 
 // Client is the adapter of the login.Wallet port, for a verifier with the
 // API of nl-wallet's verification_server: the NL Wallet's, or
-// eudi-wallet-verifier for the EUDI wallets (#639).
+// eudi-wallet-verifier for the EUDI wallets.
 type Client struct {
 	// Means names the wallet in the identity.
 	Means string

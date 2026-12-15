@@ -29,7 +29,7 @@ _source_metadata_request if {
 	input.resource.id == "/.well-known/gbo"
 }
 
-# LDV_READ_FSC (#686): the consent register reads the logbook of a source's
+# LDV_READ_FSC: the consent register reads the logbook of a source's
 # delivery logbook through the read extension, over FSC. Only the register's
 # peer, only on a read service of a component, only
 # POST /data-processing-operations, and only with a body that holds exactly

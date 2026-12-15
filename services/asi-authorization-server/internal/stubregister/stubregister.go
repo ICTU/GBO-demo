@@ -1,5 +1,5 @@
 // Package stubregister is a stub of the national register of wallet-relying
-// parties (CIR (EU) 2025/848; D9 in #336): entries from a JSON file, looked
+// parties (CIR (EU) 2025/848): entries from a JSON file, looked
 // up by registryURI. It implements authorization.Register.
 //
 // The national register and its API (ETSI/EUDI TS5) are not available to this

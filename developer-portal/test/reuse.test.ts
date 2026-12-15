@@ -4,7 +4,7 @@ import {
   lifecycleSettingsFrom, policyBody, policyDraftOf, reusePolicyFrom, type ConfigurationSettings, type PolicyDraft, type ReusePolicy,
 } from '../src/lib/lifecycle.ts'
 
-// #733: the other reuse methods. The form sends only the fields the chosen
+// The other reuse methods. The form sends only the fields the chosen
 // methods need, the base method last; the issuer validates the rest.
 
 const draft = (patch: Partial<PolicyDraft>): PolicyDraft =>

@@ -9,8 +9,8 @@ import (
 const permit = "https://gbo.example/attributes/market_stall_permit/1"
 
 // permitCapability is the asi capability of a municipal case system: it
-// answers a list of cases per person, and the ASIP compares the first
-// (ICTU/GBO-demo#797).
+// answers a list of cases per person, and the ASIP compares the
+// first.
 const permitCapability = `{
 	"version": "1.0",
 	"authentic_source": {"legal_name": "Gemeente", "country": "NL"},

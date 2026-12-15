@@ -13,7 +13,7 @@ import (
 )
 
 // NewFSCReadHandler serves the read extension for the consent register,
-// behind the source's Inway (#686). It is a listener of its own, next to the
+// behind the source's Inway. It is a listener of its own, next to the
 // one with the write endpoint and the token-protected read API:
 //
 //   - No bearer token. The Inway is the PEP: it checked the FSC contract and
@@ -26,7 +26,7 @@ import (
 //   - A reduced answer: traceId, spanId, name, status, startTime, endTime
 //     and the processing activity. No data subject, no resource, no other
 //     attributes. `name` is required by the response schema of OpenAPI
-//     1.1.0, so it stays although #686 does not list it.
+//     1.1.0, so it stays.
 func NewFSCReadHandler(logbook *ldv.Logbook, logbookID string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {

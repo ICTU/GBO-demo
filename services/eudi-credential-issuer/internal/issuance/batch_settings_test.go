@@ -4,7 +4,7 @@ package issuance_test
 // batch_credential_issuance, and a reuse policy per credential
 // configuration, published as credential_reuse_policy (ETSI TS 119 472-3
 // clause 4.2.4). Cases A (setting) and B (enforcing) of the batch-size slice
-// of the credential lifecycle (#745).
+// of the credential lifecycle.
 
 import (
 	"context"
@@ -423,7 +423,7 @@ func TestBatchMetadataCoversThePolicies(t *testing.T) {
 	}
 }
 
-// The other reuse methods of ARF Annex II (#733): limited_time,
+// The other reuse methods of ARF Annex II: limited_time,
 // rotating-batch and per-relying-party, cases H1 to H11.
 
 func limitedTime(left time.Duration) *issuance.ReusePolicy {

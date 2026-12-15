@@ -102,7 +102,7 @@ type config struct {
 	// FSCListenHost is the host the FSC listener binds to. Empty: every
 	// interface. In compose it names this container on the network it shares
 	// only with cr-inway, so nothing but the Inway reaches the listener
-	// (#700, docs/fsc-service-isolation.md).
+	// (docs/fsc-service-isolation.md).
 	FSCListenHost    string
 	BSNkURL          string
 	ConsentURL       string

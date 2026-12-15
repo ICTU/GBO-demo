@@ -1,6 +1,6 @@
 // Package login is the issuer as OAuth client of GBO's authorization server,
 // where the citizen logs in before a source's attestation is issued with the
-// authorization code flow (#614). Each provider is a client of its own,
+// authorization code flow. Each provider is a client of its own,
 // registered with its access certificate (RFC 7591 with a software
 // statement, as a QTSP registers for the ASI), authenticated with
 // private_key_jwt, and its tokens are DPoP-bound. The issuer is also the

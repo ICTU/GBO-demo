@@ -1,8 +1,7 @@
 // Package usage is the core of the data usage index: a list of pointers
 // that say "under this legal basis, this logbook recorded a delivery under
 // this trace". The index holds no personal data and nothing from the source;
-// what was delivered stays in the source's own logbook (#687, where the index
-// is called the trace index).
+// what was delivered stays in the source's own logbook.
 //
 // Two use cases: a source registers a trace it delivered under (Register),
 // and the consent register looks up the registrations of one consent
@@ -27,7 +26,7 @@ const GrondslagConsent = "consent"
 // Registration is one pointer. It is unique on logbook ID, trace ID and legal
 // basis, so a retry of the same registration finds the one already stored.
 //
-// No data subject fields: #687 lists them, but nothing can fill them until
+// No data subject fields: nothing can fill them until
 // BSNk pseudonyms reach the index, and an empty field invites a wrong
 // assumption about what the index holds.
 type Registration struct {

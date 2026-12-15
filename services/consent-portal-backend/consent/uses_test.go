@@ -26,7 +26,7 @@ func TestTheOwnerSeesTheUsesOfAConsent(t *testing.T) {
 	}
 }
 
-// Another citizen's consent is not found rather than forbidden (#602): the
+// Another citizen's consent is not found rather than forbidden: the
 // caller learns nothing about consent IDs that are not theirs.
 func TestTheUsesOfAnotherCitizensConsentAreNotFound(t *testing.T) {
 	p, _, store := testPortal(t, nil)

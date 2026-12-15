@@ -20,7 +20,7 @@ import (
 // timeLayout is fixed width, so ordering the text column orders the times.
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-// The primary key is the identity of a registration (#687): one source's
+// The primary key is the identity of a registration: one source's
 // record of one trace under one legal basis. It is what makes a retry return
 // the stored registration instead of adding a second one.
 const schema = `

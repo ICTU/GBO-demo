@@ -1,6 +1,6 @@
 // Package logbookreader reads the delivery logbook of a source for
 // the register, through the register's Outway (cr-outway) and the FSC read
-// service of that source (#686): POST /data-processing-operations with one
+// service of that source: POST /data-processing-operations with one
 // traceId, the reduced read API of ldv-logboek. The source's Inway puts the
 // request to the source's PDP (LDV_READ_FSC).
 package logbookreader
@@ -22,8 +22,8 @@ import (
 type Client struct {
 	// Services maps a logbook ID (peer ID plus read service name) to the
 	// Outway's grant link for that read service, for example
-	// http://cr-outway:8080/ldv-lezen-bd. No discovery: static, as #686
-	// says.
+	// http://cr-outway:8080/ldv-lezen-bd. No discovery: the map
+	// is static configuration.
 	Services map[string]string
 	HTTP     *http.Client
 }

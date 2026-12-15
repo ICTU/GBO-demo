@@ -1,6 +1,6 @@
 package login
 
-// The issuer as client of GBO's authorization server (#614, cases C1-C7):
+// The issuer as client of GBO's authorization server (cases C1-C7):
 // registration per provider with its access certificate, the authorization
 // request, the code exchange with private_key_jwt and DPoP, and the checks on
 // the access token before its BSN is used.

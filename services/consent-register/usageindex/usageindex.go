@@ -2,7 +2,7 @@
 // through the register's own Outway and the index's lookup service
 // (data-usage-lookup), which has a connection for the register's peer only.
 // Register and index are one organisation, but the lookup is an FSC service
-// like any other (#687), so there is no shared token.
+// like any other, so there is no shared token.
 package usageindex
 
 import (
