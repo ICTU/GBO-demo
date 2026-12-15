@@ -20,7 +20,12 @@ and this project adheres to
   `rotating-batch` or `per-relying-party` before the base method (C, D: the card
   says which method the wallet followed, falling back counts as passed), and a
   re-issuance after the access token expired (R, which moves the test clock).
-  "Herstel" resets the type's settings and the test clock.
+  "Herstel" resets the type's settings and the test clock. A card counts the
+  wallet of the first issuance after its start, its refreshes and the copies it
+  presented; it does not start on a source batch below its own or, when it
+  presents, without the test relying parties, and puts the type's settings back
+  when the issuer refuses one halfway. The issuer's timeline now names the
+  copies' `expires_at` and an access token's `token_expires_at`.
 - **The other reuse methods in the own credential issuer** (#733). Besides
   `once_only`, a credential configuration's reuse policy can now be
   `limited_time`, with `rotating-batch` and/or `per-relying-party` before the

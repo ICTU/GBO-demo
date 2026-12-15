@@ -288,7 +288,8 @@ export default function CredentialLifecyclePanel() {
 
         {hasLifetimeSettings(settings.configurations) && <LifetimeTable configurations={settings.configurations} onChanged={reloadSettings} />}
         {hasLifetimeSettings(settings.configurations) && (
-          <ScenarioCards configurations={settings.configurations} clockOffset={settings.clock?.offset_seconds ?? null}
+          <ScenarioCards configurations={settings.configurations} providers={settings.providers}
+            parties={rpCatalog.enabled ? rpCatalog.parties.length : 0} clockOffset={settings.clock?.offset_seconds ?? null}
             events={Array.isArray(events) ? events : []} presentations={rpEvents} vctOf={vctOf} onChanged={reloadSettings} />
         )}
         </>)}

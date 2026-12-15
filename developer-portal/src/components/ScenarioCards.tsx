@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { changeLifecycleSetting, changeLifetimeSetting, changeTestClock } from '../api/devClient'
-import { durationText, type ConfigurationSettings, type LifecycleEvent, type RPEvent } from '../lib/lifecycle'
+import { durationText, type ConfigurationSettings, type LifecycleEvent, type ProviderSettings, type RPEvent } from '../lib/lifecycle'
 import {
-  card, cardChanges, cardSteps, CARDS, evaluateCard, policyText, RESTORE_STEPS,
+  card, cardBlockers, cardChanges, cardSteps, CARDS, evaluateCard, policyText, RESTORE_STEPS, rollbackSteps,
   type CardId, type CardRun, type CheckState, type SettingStep,
 } from '../lib/scenarioCards'
 
@@ -42,8 +42,11 @@ async function send(configuration: string, steps: SettingStep[]): Promise<string
 // The scenario cards: a card sets the settings of one attestation type,
 // lists the steps to take with a wallet and checks the timeline against
 // what it expects. The run is kept in the browser, so a reload keeps it.
-export default function ScenarioCards({ configurations, clockOffset, events, presentations, vctOf, onChanged }: {
+export default function ScenarioCards({ configurations, providers, parties, clockOffset, events, presentations, vctOf, onChanged }: {
   configurations: ConfigurationSettings[]
+  providers: ProviderSettings[]
+  /** How many test relying parties there are; 0 without the test relying party. */
+  parties: number
   /** null when the issuer has no test clock. */
   clockOffset: number | null
   events: LifecycleEvent[]
@@ -75,14 +78,17 @@ export default function ScenarioCards({ configurations, clockOffset, events, pre
   const shownCard = card(run?.card ?? chosen)
 
   const start = async () => {
-    if (!current) return
+    if (!current || blockers.length) return
     setBusy(true)
     const error = await send(current.id, cardSteps(shownCard))
+    // A refusal halfway: put the type back as it was, not as configured.
+    const undo = error ? await send(current.id, rollbackSteps(current)) : ''
     setBusy(false)
     setConfirming(false)
     await onChanged()
     if (error) {
-      setMessage(`Kaart ${shownCard.id} niet gestart: ${error}`)
+      setMessage(`Kaart ${shownCard.id} niet gestart: ${error}. ` +
+        (undo ? `Terugzetten lukte niet (${undo}): controleer de instellingen van ${current.id} hierboven.` : 'De vorige instellingen staan er weer.'))
       return
     }
     setMessage('')
@@ -109,6 +115,10 @@ export default function ScenarioCards({ configurations, clockOffset, events, pre
 
   const result = run ? evaluateCard({ run, issuer: events, presentations, vct: vctOf(run.configuration), now }) : null
   const changes = current ? cardChanges(shownCard, current) : []
+  const blockers = current && !run
+    ? cardBlockers(shownCard, current, providers.find((p) => p.name === current.provider)?.batch_size,
+      { parties, knowsType: vctOf(current.id) !== undefined })
+    : []
 
   return (
     <section aria-label="Scenariokaarten" style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 10, fontSize: 12 }}>
@@ -123,7 +133,7 @@ export default function ScenarioCards({ configurations, clockOffset, events, pre
           {configurations.map((c) => <option key={c.id} value={c.id}>{c.name || c.id}</option>)}
         </select>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-          {!run && !confirming && <button className="btn mini" disabled={busy || !current} onClick={() => setConfirming(true)}>Start</button>}
+          {!run && !confirming && <button className="btn mini" disabled={busy || !current || blockers.length > 0} onClick={() => setConfirming(true)}>Start</button>}
           {run && <button className="btn mini" disabled={busy} onClick={() => void restore()}>Herstel</button>}
         </span>
       </div>
@@ -134,7 +144,13 @@ export default function ScenarioCards({ configurations, clockOffset, events, pre
         {' · refresh aan'}
       </div>
 
-      {confirming && !run && (
+      {blockers.length > 0 && (
+        <div role="status" style={{ color: 'var(--warn, #c80)', marginBottom: 6 }}>
+          {blockers.map((b) => <div key={b}>{b}</div>)}
+        </div>
+      )}
+
+      {confirming && !run && blockers.length === 0 && (
         <div role="alertdialog" aria-label="kaart starten" style={{ border: '1px solid var(--warn, #c80)', borderRadius: 4, padding: 8, marginBottom: 8 }}>
           {changes.length ? (
             <>
@@ -181,7 +197,7 @@ export default function ScenarioCards({ configurations, clockOffset, events, pre
             })}
           </ul>
           {run && <div style={{ color: 'var(--mute)', marginTop: 6 }}>
-            Gestart {new Date(run.start).toLocaleTimeString('nl-NL')} op {run.configuration}; alleen latere gebeurtenissen tellen.
+            Gestart {new Date(run.start).toLocaleTimeString('nl-NL')} op {run.configuration}. Telt: de wallet van de eerste uitgifte daarna, zijn refreshes en de exemplaren die hij toonde.
             {result?.method && <> De wallet koos <span className="mono">{result.method}</span>.</>}
           </div>}
         </div>

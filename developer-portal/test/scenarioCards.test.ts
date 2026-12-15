@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  card, cardChanges, cardSteps, evaluateCard, RESTORE_STEPS, type CardId, type CardInput,
+  card, cardBlockers, cardChanges, cardSteps, evaluateCard, RESTORE_STEPS, rollbackSteps, type CardId, type CardInput,
 } from '../src/lib/scenarioCards.ts'
 import type { ConfigurationSettings, LifecycleEvent, RPEvent } from '../src/lib/lifecycle.ts'
 
@@ -24,8 +24,15 @@ function issued(minute: number, session: string, fps: string[], extra: Partial<L
 const started = (minute: number, session: string): LifecycleEvent =>
   ({ at: at(minute), kind: 'session_started', provider: 'pid', profile: 'eudi', session, configurations: [CONFIG] })
 
-const refreshed = (minute: number, session: string, previous: string): LifecycleEvent =>
-  ({ at: at(minute), kind: 'token_issued', provider: 'pid', profile: 'eudi', session, previous_session: previous, grant_type: 'refresh_token' })
+// A token: its access token expires 10 minutes later by the issuer's clock,
+// which runs offset seconds ahead.
+const granted = (minute: number, session: string, offset = 0): LifecycleEvent =>
+  ({ at: at(minute), kind: 'token_issued', provider: 'pid', profile: 'eudi', session, grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
+    token_expires_at: at(minute + 10, offset), clock_offset_seconds: offset || undefined })
+
+const refreshed = (minute: number, session: string, previous: string, offset = 0): LifecycleEvent =>
+  ({ at: at(minute), kind: 'token_issued', provider: 'pid', profile: 'eudi', session, previous_session: previous, grant_type: 'refresh_token',
+    token_expires_at: at(minute + 10, offset), clock_offset_seconds: offset || undefined })
 
 function shown(minute: number, party: 'a' | 'b', fp: string, extra: Partial<RPEvent> = {}): RPEvent {
   return {
@@ -61,37 +68,38 @@ test('S3 A fails on a copy shown twice and on a first issuance of another size',
 
 test('S4 a refusal fails the first open check with the issuer\'s reason', () => {
   const refused: LifecycleEvent = {
-    at: at(4), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's2', configuration: CONFIG,
+    at: at(12), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's2', configuration: CONFIG,
     error: 'invalid_credential_request', error_description: 'name the credential_identifier',
   }
-  const r = run('R', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), refreshed(4, 's2', 's1'), refused],
-    [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')])
+  const r = run('R', [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), refreshed(12, 's2', 's1'), refused],
+    [shown(2, 'a', 'k1'), shown(11, 'b', 'k2')])
   assert.deepEqual(states(r), ['passed', 'passed', 'failed'])
   assert.equal(r.checks[2].note, 'credential geweigerd: invalid_credential_request: name the credential_identifier')
 })
 
-test('S5 R passes: a refresh token continues the session after the 2nd presentation, then a new batch of 3', () => {
-  const r = run('R', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), refreshed(14, 's2', 's1'), issued(14, 's2', ['k4', 'k5', 'k6'])],
-    [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
+test('S5 R passes: after the access token expired, a refresh token continues the session, then a new batch of 3', () => {
+  const base = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
+  const r = run('R', [...base, refreshed(14, 's2', 's1'), issued(14, 's2', ['k4', 'k5', 'k6'])], [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
   assert.deepEqual(states(r), ['passed', 'passed', 'passed'])
   // The refresh is seen before the new session issues anything.
-  const refreshOnly = run('R', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), refreshed(14, 's2', 's1')],
-    [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
+  const refreshOnly = run('R', [...base, refreshed(14, 's2', 's1')], [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
   assert.deepEqual(states(refreshOnly), ['passed', 'passed', 'open'])
   // A new session by pre-authorized code is not a refresh.
-  const newSession: LifecycleEvent = { ...refreshed(14, 's3', ''), previous_session: undefined, grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code' }
-  const r2 = run('R', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), started(14, 's3'), newSession],
-    [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
-  assert.deepEqual(states(r2), ['passed', 'open', 'open'])
+  const r2 = run('R', [...base, started(14, 's3'), granted(14, 's3')], [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
+  assert.deepEqual(states(r2), ['passed', 'open', 'open'])  // A refresh in the same session, as for a deferred issuance, re-issues nothing.
+  const sameSession: LifecycleEvent = { ...refreshed(14, 's1', ''), previous_session: undefined }
+  const r3 = run('R', [...base, sameSession], [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
+  assert.deepEqual(states(r3), ['passed', 'open', 'open'])
 })
 
-test('S6 B passes on a new copy before the first expires, and fails when none came in time', () => {
-  const ok = run('B', [started(1, 's1'), issued(1, 's1', ['k1']), refreshed(6, 's2', 's1'), issued(6, 's2', ['k2'])], [], at(10))
+test('S6 B passes on a new copy before the exp the issuer gave, and fails when none came in time', () => {
+  const first = issued(1, 's1', ['k1'], { expires_at: at(31) })
+  const ok = run('B', [started(1, 's1'), granted(1, 's1'), first, refreshed(6, 's2', 's1'), issued(6, 's2', ['k2'])], [], at(10))
   assert.deepEqual(states(ok), ['passed', 'passed'])
-  assert.equal(ok.checks[1].note, 'na 5 minuten')
-  const waiting = run('B', [started(1, 's1'), issued(1, 's1', ['k1'])], [], at(20))
+  assert.equal(ok.checks[1].note, '25 minuten vóór het verlopen')
+  const waiting = run('B', [started(1, 's1'), first], [], at(20))
   assert.deepEqual(states(waiting), ['passed', 'open'])
-  const late = run('B', [started(1, 's1'), issued(1, 's1', ['k1'])], [], at(31))
+  const late = run('B', [started(1, 's1'), first], [], at(31))
   assert.deepEqual(states(late), ['passed', 'failed'])
 })
 
@@ -150,4 +158,87 @@ test('S11 the confirmation lists what the card changes', () => {
     'refresh: uit → aan · 1 dag',
   ])
   assert.deepEqual(cardChanges(card('A'), { ...current, reuse_policy: card('A').settings.policy, refresh: { enabled: true, lifetime_seconds: 86400 } }), [])
+})
+
+// The cases of the review of #828.
+
+test('S12 R: a refresh without credentials and another wallet\'s batch do not pass', () => {
+  const r = run('R', [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), refreshed(14, 's2', 's1'),
+    started(15, 's9'), granted(15, 's9'), issued(15, 's9', ['x1', 'x2', 'x3'])], [shown(2, 'a', 'k1'), shown(13, 'b', 'k2')])
+  assert.deepEqual(states(r), ['passed', 'passed', 'open'])
+})
+
+test('S13 D: presentations of copies the run\'s wallet was not issued do not count', () => {
+  const earlier = issued(-5, 's0', ['k0', 'k8', 'k9'])
+  // The first issuance after the start is the run's wallet; a later one is another wallet.
+  const other = issued(3, 's9', ['x1', 'x2', 'x3'])
+  const r = run('D', [earlier, started(1, 's1'), issued(2, 's1', ['k1', 'k2', 'k3']), started(3, 's9'), other],
+    [shown(3, 'a', 'k0'), shown(4, 'a', 'k0'), shown(5, 'b', 'x1')])
+  assert.deepEqual(states(r), ['passed', 'open'])
+  assert.equal(r.checks[1].note, '0 van 3 presentaties')
+})
+
+test('S14 B: the exp fixed at the offer counts, not the time of the first issuance', () => {
+  // Offer at 10:00:35, so exp 10:30:00; fetched at 10:02, again at 10:30:31.
+  const r = run('B', [started(0, 's1'), issued(2, 's1', ['k1'], { expires_at: at(30) }), refreshed(30, 's2', 's1'),
+    { ...issued(30, 's2', ['k2']), at: at(30, 31) }], [], at(31))
+  assert.deepEqual(states(r), ['passed', 'failed'])
+  assert.equal(r.checks[1].note, 'geen nieuwe uitgifte vóór het verlopen')
+})
+
+test('S15 R: a refresh while the access token was still valid fails; the test clock may expire it', () => {
+  const base = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
+  const early = run('R', [...base, refreshed(2, 's2', 's1'), issued(2, 's2', ['k4', 'k5', 'k6'])], [shown(1, 'a', 'k1'), shown(2, 'b', 'k2')])
+  assert.deepEqual(states(early), ['passed', 'failed', 'open'])
+  assert.equal(early.checks[1].note, 'refresh terwijl het access token nog geldig was: zet de testklok vooruit')
+  const clock = run('R', [...base, refreshed(3, 's2', 's1', 660), issued(3, 's2', ['k4', 'k5', 'k6'])], [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')])
+  assert.deepEqual(states(clock), ['passed', 'passed', 'passed'])
+})
+
+test('S16 A: three presentations to the same party fail', () => {
+  const r = run('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])], [shown(2, 'a', 'k1'), shown(3, 'a', 'k2'), shown(4, 'a', 'k3')])
+  assert.deepEqual(states(r), ['passed', 'failed', 'open'])
+  assert.equal(r.checks[1].note, 'presentatie 2 ging naar dezelfde partij als de vorige')
+})
+
+test('S17 C: a new batch before the 2nd presentation is a new batch too', () => {
+  const r = run('C', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), issued(2, 's1', ['k4', 'k5', 'k6'])],
+    [shown(2, 'a', 'k1'), shown(3, 'b', 'k4'), shown(4, 'a', 'k4'), shown(5, 'b', 'k5')])
+  assert.deepEqual(states(r), ['passed', 'failed'])
+  assert.equal(r.checks[1].note, 'een exemplaar hergebruikt én een nieuwe batch')
+})
+
+const SETTINGS: ConfigurationSettings = {
+  id: CONFIG, provider: 'test-pid', name: 'GBO test-PID', reuse_policy: null, batch_size: 4, overridden: false,
+  validity: { kind: 'days', days: 365 }, validity_overridden: false, refresh: { enabled: true, lifetime_seconds: 2592000 }, refresh_overridden: false,
+}
+
+test('S18 a card does not start on a source batch below its own, or without test relying parties when it presents', () => {
+  const rp = { parties: 2, knowsType: true }
+  assert.deepEqual(cardBlockers(card('A'), SETTINGS, 2, rp),
+    ['De bron test-pid heeft batch size 2; kaart A vraagt 3. Zet de bron eerst op 3 of meer.'])
+  assert.deepEqual(cardBlockers(card('A'), SETTINGS, 3, rp), [])
+  assert.deepEqual(cardBlockers(card('B'), SETTINGS, 1, { parties: 0, knowsType: false }), [])
+  for (const id of ['A', 'C', 'D', 'R'] as const) {
+    assert.deepEqual(cardBlockers(card(id), SETTINGS, 4, { parties: 0, knowsType: false }),
+      [`Kaart ${id} heeft twee testpartijen nodig; de testpartij is niet geconfigureerd of heeft er minder.`])
+  }
+  assert.deepEqual(cardBlockers(card('A'), SETTINGS, 4, { parties: 2, knowsType: false }),
+    ['De testpartijen zijn niet geregistreerd voor GBO test-PID.'])
+})
+
+test('S19 after a refusal halfway the type gets its own overrides back, not the configuration', () => {
+  const before: ConfigurationSettings = {
+    ...SETTINGS, reuse_policy: { methods: ['limited_time'], reissue_trigger_lifetime_left: 600 }, overridden: true,
+    validity: { kind: 'minutes', minutes: 60 }, validity_overridden: true,
+  }
+  assert.deepEqual(rollbackSteps(before), [
+    { setting: 'policy', value: null },
+    { setting: 'validity', value: { kind: 'minutes', minutes: 60 } },
+    { setting: 'refresh', value: null },
+    { setting: 'policy', value: { methods: ['limited_time'], reissue_trigger_lifetime_left: 600 } },
+  ])
+  assert.deepEqual(rollbackSteps(SETTINGS), [
+    { setting: 'policy', value: null }, { setting: 'validity', value: null }, { setting: 'refresh', value: null },
+  ])
 })

@@ -279,6 +279,7 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	notBefore, expires, withoutStatus := validity(now, s.validityOf(c), session.Reference)
 	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: fetched[0].Attributes,
 		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus}
+	ev.ExpiresAt = &expires
 	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now)
 	if err != nil {
 		return CredentialResult{}, err

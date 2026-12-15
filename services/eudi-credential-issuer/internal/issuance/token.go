@@ -130,16 +130,17 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 
 	resp, err := s.grant(ctx, req.Target, p, session, att, proof.JKT, now, nil, "")
 	if err == nil {
-		s.recordToken(ctx, req, p, session.ID, "", att)
+		s.recordToken(ctx, req, p, session.ID, "", att, now)
 	}
 	return resp, err
 }
 
 // recordToken records a token issued in session; previous is the session a
 // refresh continues, if it is another.
-func (s *Service) recordToken(ctx context.Context, req TokenRequest, p Profile, session, previous string, att clientattest.Verified) {
+func (s *Service) recordToken(ctx context.Context, req TokenRequest, p Profile, session, previous string, att clientattest.Verified, now time.Time) {
+	expires := s.timers(now).Add(s.cfg.TokenTTL)
 	e := Event{Kind: EventTokenIssued, Provider: req.Target.Provider, Profile: p.Name, Session: sessionLabel(session),
-		GrantType: req.GrantType, WalletProvider: att.Anchor}
+		GrantType: req.GrantType, WalletProvider: att.Anchor, TokenExpiresAt: &expires}
 	if previous != "" {
 		e.PreviousSession = sessionLabel(previous)
 	}
@@ -309,7 +310,7 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 		}
 		resp, err := s.grant(ctx, req.Target, p, old, att, jkt, now, &rec, req.RefreshToken)
 		if err == nil {
-			s.recordToken(ctx, req, p, old.ID, "", att)
+			s.recordToken(ctx, req, p, old.ID, "", att, now)
 		}
 		return resp, err
 	}
@@ -339,7 +340,7 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	}
 	resp, err := s.grant(ctx, req.Target, p, next, att, jkt, now, &rec, req.RefreshToken)
 	if err == nil {
-		s.recordToken(ctx, req, p, next.ID, old.ID, att)
+		s.recordToken(ctx, req, p, next.ID, old.ID, att, now)
 	}
 	return resp, err
 }

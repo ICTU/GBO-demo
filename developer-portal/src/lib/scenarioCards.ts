@@ -168,13 +168,21 @@ const failed = (note: string): CheckState => ({ state: 'failed', note })
 
 const copies = (n: number) => `${n} ${n === 1 ? 'exemplaar' : 'exemplaren'}`
 
-/** The issuer events of the run: those after its start in the sessions of
-    its configuration and the sessions their refreshes started. */
+/** The run's wallet: the session chain of the first issuance of its type
+    after the start, and the sessions its refreshes continued it in. Events
+    of other wallets, in chains of their own, do not count. Before that
+    first issuance, the chain is unknown: the events of the type's sessions
+    after the start stand in, so a refused first request shows. */
 export function runEvents(run: CardRun, events: LifecycleEvent[]): LifecycleEvent[] {
   const after = [...events].filter((e) => byTime(e.at, run.start) >= 0).sort((a, b) => byTime(a.at, b.at))
+  const root = after.find((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
   const sessions = new Set<string>()
-  for (const e of after) {
-    if (e.configuration === run.configuration || e.configurations?.includes(run.configuration)) sessions.add(e.session)
+  if (root) {
+    sessions.add(root.session)
+  } else {
+    for (const e of after) {
+      if (e.configuration === run.configuration || e.configurations?.includes(run.configuration)) sessions.add(e.session)
+    }
   }
   for (const e of after) {
     if (e.previous_session && sessions.has(e.previous_session)) sessions.add(e.session)
@@ -183,11 +191,17 @@ export function runEvents(run: CardRun, events: LifecycleEvent[]): LifecycleEven
 }
 
 /** The presentations of the run: answers of the test relying party after
-    its start for the run's attestation type. */
-export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' | 'vct'>): RPEvent[] {
+    its start, for the run's attestation type, of copies the run's wallet
+    was issued before. A rejection without a copy counts too: the relying
+    party could not tell which copy it was. */
+export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' | 'vct'>, events: LifecycleEvent[]): RPEvent[] {
   const { run, presentations, vct } = input
+  const issued = events.filter((e) => e.kind === 'credential_issued')
+  const ours = (e: RPEvent) => e.key_fingerprint
+    ? issued.some((i) => (i.key_fingerprints ?? []).includes(e.key_fingerprint!) && byTime(i.at, e.at) <= 0)
+    : e.kind === 'rejected'
   return presentations
-    .filter((e) => byTime(e.at, run.start) >= 0 && (vct ? e.vct === vct : e.configuration === run.configuration))
+    .filter((e) => byTime(e.at, run.start) >= 0 && (vct ? e.vct === vct : e.configuration === run.configuration) && ours(e))
     .sort((a, b) => byTime(a.at, b.at))
 }
 
@@ -204,7 +218,7 @@ function refusalNote(e: LifecycleEvent | RPEvent): string {
     relying party rejected, fails the first check that is still open. */
 export function evaluateCard(input: CardInput): { checks: CheckState[]; method: string } {
   const events = runEvents(input.run, input.issuer)
-  const all = runPresentations(input)
+  const all = runPresentations(input, events)
   const shown = all.filter((e) => e.kind === 'presented')
   const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === input.run.configuration)
   const result = CHECKS[input.run.card]({ events, issued, shown, now: input.now })
@@ -240,25 +254,43 @@ function repeated(shown: RPEvent[]): boolean {
   return new Set(fps).size < fps.length
 }
 
+const ms = (t: string) => new Date(t).getTime()
+
+/** Whether the access token of token was expired at the real time at, by
+    the issuer's test clock or by the real time, whichever came first. */
+export function tokenExpired(token: LifecycleEvent, at: string, offsetAt: number): boolean {
+  if (!token.token_expires_at) return false
+  const clockExpiry = ms(token.token_expires_at)
+  const lifetime = clockExpiry - (ms(token.at) + (token.clock_offset_seconds ?? 0) * 1000)
+  return ms(at) + offsetAt * 1000 >= clockExpiry || ms(at) >= ms(token.at) + lifetime
+}
+
 const CHECKS: Record<CardId, (f: Facts) => Result> = {
-  A: ({ issued, shown }) => ({
-    method: '',
-    checks: [
-      firstIssuance(issued, 3),
-      repeated(shown) ? failed('een exemplaar werd opnieuw getoond')
-        : shown.length >= 3 ? passed('3 verschillende exemplaren') : open(`${shown.length} van 3 presentaties`),
-      issuanceAfter(issued, shown[1]?.at, 3),
-    ],
-  }),
+  A: ({ issued, shown }) => {
+    const first3 = shown.slice(0, 3)
+    const sameParty = first3.findIndex((e, i) => i > 0 && e.relying_party === first3[i - 1].relying_party)
+    return {
+      method: '',
+      checks: [
+        firstIssuance(issued, 3),
+        repeated(shown) ? failed('een exemplaar werd opnieuw getoond')
+          : sameParty > 0 ? failed(`presentatie ${sameParty + 1} ging naar dezelfde partij als de vorige`)
+            : shown.length >= 3 ? passed('3 verschillende exemplaren, wisselende partijen') : open(`${shown.length} van 3 presentaties`),
+        issuanceAfter(issued, shown[1]?.at, 3),
+      ],
+    }
+  },
 
   B: ({ issued, now }) => {
     const first = issued[0]
     let second: CheckState = open()
-    if (first) {
-      const exp = new Date(first.at).getTime() + B_VALIDITY_MINUTES * 60_000
+    if (first && !first.expires_at) {
+      second = open('de issuer gaf geen exp mee')
+    } else if (first) {
+      const exp = ms(first.expires_at!)
       const next = issued[1]
-      if (next && new Date(next.at).getTime() < exp) {
-        second = next.credentials === 1 ? passed(`na ${durationText(Math.round((new Date(next.at).getTime() - new Date(first.at).getTime()) / 1000))}`)
+      if (next && ms(next.at) < exp) {
+        second = next.credentials === 1 ? passed(`${durationText(Math.round((exp - ms(next.at)) / 1000))} vóór het verlopen`)
           : failed(`${copies(next.credentials ?? 0)}, verwacht 1`)
       } else if (next || now.getTime() >= exp) {
         second = failed('geen nieuwe uitgifte vóór het verlopen')
@@ -272,7 +304,8 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
     let second: CheckState = open(`${Math.min(shown.length, 4)} van 4 presentaties`)
     if (shown.length >= 4) {
       const firstFour = shown.slice(0, 4)
-      const reissued = issued.slice(1).some((e) => byTime(e.at, shown[1].at) >= 0 && byTime(e.at, shown[3].at) <= 0)
+      // Any new batch up to the 4th presentation, also one before the 2nd.
+      const reissued = issued.slice(1).some((e) => byTime(e.at, shown[3].at) <= 0)
       if (repeated(firstFour) && !reissued) {
         method = 'rotating-batch'
         second = passed('rotating-batch: een exemplaar hergebruikt, geen nieuwe batch')
@@ -312,11 +345,51 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
 
   R: ({ events, issued, shown }) => {
     const p2 = shown[1]?.at
-    const token = p2 ? events.find((e) => e.kind === 'token_issued' && e.grant_type === 'refresh_token' && e.previous_session &&
+    const refresh = p2 ? events.find((e) => e.kind === 'token_issued' && e.grant_type === 'refresh_token' && e.previous_session &&
       byTime(e.at, p2) >= 0) : undefined
+    let second: CheckState = open()
+    if (refresh) {
+      // The token the wallet used until the refresh: the latest one before it.
+      const used = events.filter((e) => e.kind === 'token_issued' && byTime(e.at, refresh.at) < 0).pop()
+      second = !used ? failed('geen eerder token in deze sessieketen')
+        : !used.token_expires_at ? open('de issuer gaf geen verlooptijd van het token mee')
+          : tokenExpired(used, refresh.at, refresh.clock_offset_seconds ?? 0) ? passed('access token verlopen, sessie voortgezet')
+            : failed('refresh terwijl het access token nog geldig was: zet de testklok vooruit')
+    }
     return {
       method: '',
-      checks: [firstIssuance(issued, 3), token ? passed('sessie voortgezet') : open(), issuanceAfter(issued, token?.at, 3)],
+      checks: [firstIssuance(issued, 3), second, issuanceAfter(issued, second.state === 'passed' ? refresh?.at : undefined, 3)],
     }
   },
+}
+
+/* ── Starting safely ─────────────────────────────────────────────────── */
+
+/** Why a card cannot start on a type: a source batch below the card's
+    batch size, which the issuer would refuse halfway, or no test relying
+    parties for a card that presents. Empty when it can. */
+export function cardBlockers(c: ScenarioCard, current: ConfigurationSettings, providerBatch: number | undefined,
+  rp: { parties: number; knowsType: boolean }): string[] {
+  const out: string[] = []
+  const batch = c.settings.policy.batch_size
+  if (batch !== undefined && providerBatch !== undefined && providerBatch < batch) {
+    out.push(`De bron ${current.provider} heeft batch size ${providerBatch}; kaart ${c.id} vraagt ${batch}. Zet de bron eerst op ${batch} of meer.`)
+  }
+  if (c.steps.some((s) => s.includes('testpartij'))) {
+    if (rp.parties < 2) out.push(`Kaart ${c.id} heeft twee testpartijen nodig; de testpartij is niet geconfigureerd of heeft er minder.`)
+    else if (!rp.knowsType) out.push(`De testpartijen zijn niet geregistreerd voor ${current.name || current.id}.`)
+  }
+  return out
+}
+
+/** The steps that put a type back as it was before a card started: its
+    own overrides, not the configuration, so a failed start leaves nothing
+    behind. */
+export function rollbackSteps(before: ConfigurationSettings): SettingStep[] {
+  return [
+    { setting: 'policy', value: null },
+    { setting: 'validity', value: before.validity_overridden ? before.validity : null },
+    { setting: 'refresh', value: before.refresh_overridden ? before.refresh : null },
+    ...(before.reuse_policy && before.overridden ? [{ setting: 'policy' as const, value: before.reuse_policy }] : []),
+  ]
 }
