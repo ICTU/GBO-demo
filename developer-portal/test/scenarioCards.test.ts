@@ -335,8 +335,10 @@ test('S27 a verdict stays: a later event does not undo it, and without the timel
   const first = evaluateCard({ run: runA, issuer: events, presentations: done, vct: VCT, now: new Date(at(6)), timeline: true })
   assert.deepEqual(first.checks.map((c) => c.state), ['passed', 'passed', 'passed'])
   const last = { checks: first.checks, method: first.method }
-  const extra = evaluateCard({ run: { ...runA, root: 's1', last }, issuer: events, presentations: [...done, shown(7, 'b', 'k1')], vct: VCT, now: new Date(at(8)), timeline: true })
-  assert.deepEqual(extra.checks.map((c) => c.state), ['passed', 'passed', 'passed'])
+  // The test relying party no longer has the presentations; the issuer still
+  // has its timeline: the checks that needed them keep their verdict.
+  const gone = evaluateCard({ run: { ...runA, root: 's1', last }, issuer: events, presentations: [], vct: VCT, now: new Date(at(8)), timeline: true })
+  assert.deepEqual(gone.checks.map((c) => c.state), ['passed', 'passed', 'passed'])
   const unread = evaluateCard({ run: { ...runA, root: 's1', last }, issuer: [], presentations: [], vct: VCT, now: new Date(at(8)), timeline: false })
   assert.equal(unread.lost, false)
   assert.deepEqual(unread.checks.map((c) => c.state), ['passed', 'passed', 'passed'])
