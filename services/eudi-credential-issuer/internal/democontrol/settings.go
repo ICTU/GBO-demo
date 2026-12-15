@@ -111,7 +111,8 @@ func (o *Overrides) Offset() time.Duration {
 // SetValidity sets the validity of a credential configuration; the issuer
 // decides what is valid.
 func (o *Overrides) SetValidity(configurationID string, v issuance.Validity) error {
-	if _, ok := o.config(configurationID); !ok {
+	c, ok := o.config(configurationID)
+	if !ok {
 		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
 	}
 	if err := v.Validate(); err != nil {
@@ -119,6 +120,9 @@ func (o *Overrides) SetValidity(configurationID string, v issuance.Validity) err
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := o.policyFitsLocked(c, v); err != nil {
+		return err
+	}
 	o.validity[configurationID] = v
 	return nil
 }
@@ -126,11 +130,15 @@ func (o *Overrides) SetValidity(configurationID string, v issuance.Validity) err
 // ResetValidity gives a credential configuration its configured validity
 // back.
 func (o *Overrides) ResetValidity(configurationID string) error {
-	if _, ok := o.config(configurationID); !ok {
+	c, ok := o.config(configurationID)
+	if !ok {
 		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := o.policyFitsLocked(c, o.configuredValidity(c)); err != nil {
+		return err
+	}
 	delete(o.validity, configurationID)
 	return nil
 }
@@ -233,7 +241,43 @@ func (o *Overrides) SetReusePolicy(configurationID string, p issuance.ReusePolic
 	if err := issuance.ValidatePolicyWithin(o.providerBatchLocked(c.Provider), p); err != nil {
 		return err
 	}
+	if err := issuance.ValidateLifetimeLeft(o.validityLocked(c), p); err != nil {
+		return err
+	}
 	o.policies[configurationID] = p
+	return nil
+}
+
+// configuredValidity is the validity of c without an override.
+func (o *Overrides) configuredValidity(c issuance.CredentialConfiguration) issuance.Validity {
+	if v, ok := o.base.Validity(c.ID); ok {
+		return v
+	}
+	return issuance.Validity{Kind: issuance.ValidityDays, Days: c.ValidDays}
+}
+
+// validityLocked is the validity in force for c; o.mu is held.
+func (o *Overrides) validityLocked(c issuance.CredentialConfiguration) issuance.Validity {
+	if v, ok := o.validity[c.ID]; ok {
+		return v
+	}
+	return o.configuredValidity(c)
+}
+
+// policyLocked is the reuse policy in force for c, if any; o.mu is held.
+func (o *Overrides) policyLocked(c issuance.CredentialConfiguration) (issuance.ReusePolicy, bool) {
+	if p, ok := o.policies[c.ID]; ok {
+		return p, true
+	}
+	return o.base.ReusePolicy(c.ID)
+}
+
+// policyFitsLocked checks that the reuse policy of c, if any, fits a
+// validity of v; o.mu is held.
+func (o *Overrides) policyFitsLocked(c issuance.CredentialConfiguration, v issuance.Validity) error {
+	if p, ok := o.policyLocked(c); ok {
+		return issuance.ValidateLifetimeLeft(v, p)
+	}
 	return nil
 }
 
@@ -252,11 +296,7 @@ func (o *Overrides) policiesWithinLocked(provider string, n int) error {
 		if c.Provider != provider {
 			continue
 		}
-		p, ok := o.policies[c.ID]
-		if !ok {
-			p, ok = o.base.ReusePolicy(c.ID)
-		}
-		if ok {
+		if p, ok := o.policyLocked(c); ok {
 			if err := issuance.ValidatePolicyWithin(n, p); err != nil {
 				return fmt.Errorf("%s: %w", c.ID, err)
 			}
@@ -293,8 +333,8 @@ type ConfigurationSettings struct {
 	// Name is the first display name of the configuration.
 	Name        string       `json:"name"`
 	ReusePolicy *reusePolicy `json:"reuse_policy"`
-	// BatchSize is the batch size in force for the EUDI wallets: the
-	// policy's, or the provider's.
+	// BatchSize is the most credentials per request for the EUDI wallets:
+	// the policy's, or the provider's.
 	BatchSize  int  `json:"batch_size"`
 	Overridden bool `json:"overridden"`
 	// Validity and Refresh are in force for the configuration; each
@@ -335,28 +375,17 @@ func (o *Overrides) View() View {
 		if len(c.Display) > 0 {
 			cs.Name = c.Display[0].Name
 		}
-		p, overridden := o.policies[c.ID]
-		ok := overridden
-		if !ok {
-			p, ok = o.base.ReusePolicy(c.ID)
-		}
-		cs.Overridden = overridden
-		if ok {
+		_, cs.Overridden = o.policies[c.ID]
+		if p, ok := o.policyLocked(c); ok {
 			cs.ReusePolicy = fromPolicy(p)
-			cs.BatchSize = p.BatchSize
+			cs.BatchSize = p.MaxPerRequest()
 		} else if n, set := o.batch[c.Provider]; set {
 			cs.BatchSize = n
 		} else {
 			cs.BatchSize = o.base.BatchSize(c.Provider)
 		}
-		val, set := o.validity[c.ID]
-		cs.ValidityOverridden = set
-		if !set {
-			if val, set = o.base.Validity(c.ID); !set {
-				val = issuance.Validity{Kind: issuance.ValidityDays, Days: c.ValidDays}
-			}
-		}
-		cs.Validity = fromValidity(val)
+		_, cs.ValidityOverridden = o.validity[c.ID]
+		cs.Validity = fromValidity(o.validityLocked(c))
 		r, set := o.refresh[c.ID]
 		cs.RefreshOverridden = set
 		if !set {

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +19,8 @@ func config() issuance.Config {
 		BatchSize: 4,
 		Providers: []issuance.Provider{{Name: "tax"}, {Name: "civil"}},
 		Configurations: []issuance.CredentialConfiguration{
-			{ID: "income-2024", Provider: "tax", Display: []issuance.Display{{Name: "Inkomensverklaring 2024", Locale: "nl"}}},
-			{ID: "income-2025", Provider: "tax", Display: []issuance.Display{{Name: "Inkomensverklaring 2025", Locale: "nl"}}},
+			{ID: "income-2024", Provider: "tax", ValidDays: 365, Display: []issuance.Display{{Name: "Inkomensverklaring 2024", Locale: "nl"}}},
+			{ID: "income-2025", Provider: "tax", ValidDays: 1, Display: []issuance.Display{{Name: "Inkomensverklaring 2025", Locale: "nl"}}},
 			{ID: "death", Provider: "civil"},
 		},
 	}
@@ -98,11 +99,11 @@ func TestChangeSettings(t *testing.T) {
 	}
 
 	status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024",
-		`{"reuse_policy":{"method":"once_only","batch_size":3,"reissue_trigger_unused":1}}`)
+		`{"reuse_policy":{"methods":["once_only"],"batch_size":3,"reissue_trigger_unused":1}}`)
 	if status != http.StatusOK {
 		t.Fatalf("A3: %d %v", status, body)
 	}
-	if p, ok := o.ReusePolicy("income-2024"); !ok || p.BatchSize != 3 || p.ReissueTriggerUnused != 1 || p.Method != issuance.ReuseOnceOnly {
+	if p, ok := o.ReusePolicy("income-2024"); !ok || p.BatchSize != 3 || p.ReissueTriggerUnused == nil || *p.ReissueTriggerUnused != 1 || !reflect.DeepEqual(p.Methods, []string{issuance.ReuseOnceOnly}) {
 		t.Errorf("A3: income-2024 policy = %+v %v", p, ok)
 	}
 	if _, ok := o.ReusePolicy("income-2025"); ok {
@@ -133,19 +134,19 @@ func TestInvalidSettingsAreRefused(t *testing.T) {
 		code               string
 	}{
 		"policy batch size below 2": {http.MethodPut, "/demo/settings/configurations/income-2024",
-			`{"reuse_policy":{"method":"once_only","batch_size":1,"reissue_trigger_unused":0}}`, http.StatusBadRequest, "invalid_setting"},
+			`{"reuse_policy":{"methods":["once_only"],"batch_size":1,"reissue_trigger_unused":0}}`, http.StatusBadRequest, "invalid_setting"},
 		"negative trigger": {http.MethodPut, "/demo/settings/configurations/income-2024",
-			`{"reuse_policy":{"method":"once_only","batch_size":3,"reissue_trigger_unused":-1}}`, http.StatusBadRequest, "invalid_setting"},
+			`{"reuse_policy":{"methods":["once_only"],"batch_size":3,"reissue_trigger_unused":-1}}`, http.StatusBadRequest, "invalid_setting"},
 		"trigger equal to the batch size": {http.MethodPut, "/demo/settings/configurations/income-2024",
-			`{"reuse_policy":{"method":"once_only","batch_size":3,"reissue_trigger_unused":3}}`, http.StatusBadRequest, "invalid_setting"},
+			`{"reuse_policy":{"methods":["once_only"],"batch_size":3,"reissue_trigger_unused":3}}`, http.StatusBadRequest, "invalid_setting"},
 		"unsupported method": {http.MethodPut, "/demo/settings/configurations/income-2024",
-			`{"reuse_policy":{"method":"rotating-batch","batch_size":3}}`, http.StatusBadRequest, "invalid_setting"},
+			`{"reuse_policy":{"methods":["twice_only"],"batch_size":3}}`, http.StatusBadRequest, "invalid_setting"},
 		"provider batch size 0": {http.MethodPut, "/demo/settings/providers/tax", `{"batch_size":0}`, http.StatusBadRequest, "invalid_setting"},
 		"no batch size":         {http.MethodPut, "/demo/settings/providers/tax", `{}`, http.StatusBadRequest, "invalid_setting"},
 		"unknown field":         {http.MethodPut, "/demo/settings/providers/tax", `{"batch":6}`, http.StatusBadRequest, "invalid_request"},
 		"unknown provider":      {http.MethodPut, "/demo/settings/providers/nobody", `{"batch_size":6}`, http.StatusNotFound, "unknown_provider"},
 		"unknown configuration": {http.MethodPut, "/demo/settings/configurations/nothing",
-			`{"reuse_policy":{"method":"once_only","batch_size":3,"reissue_trigger_unused":1}}`, http.StatusNotFound, "unknown_configuration"},
+			`{"reuse_policy":{"methods":["once_only"],"batch_size":3,"reissue_trigger_unused":1}}`, http.StatusNotFound, "unknown_configuration"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, body := call(t, h, tc.method, tc.path, tc.body)
@@ -167,14 +168,14 @@ func handler(o *democontrol.Overrides) http.Handler {
 	return democontrol.Handler(o, democontrol.NewEventLog(&democontrol.MemoryEvents{}, time.Now, slog.Default()))
 }
 
-// A policy's batch size stays within its provider's, so the issuer never
+// H10: a policy's batch size stays within its provider's, so the issuer never
 // advertises a smaller batch than a policy prescribes: a larger policy is
 // refused, and so is a provider batch below an existing policy.
 func TestPolicyWithinProviderBatch(t *testing.T) {
 	o := newOverrides()
 	h := handler(o)
 	policy := func(batch string) string {
-		return `{"reuse_policy":{"method":"once_only","batch_size":` + batch + `,"reissue_trigger_unused":1}}`
+		return `{"reuse_policy":{"methods":["once_only"],"batch_size":` + batch + `,"reissue_trigger_unused":1}}`
 	}
 	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024", policy("5")); status != http.StatusBadRequest || body["error"] != "invalid_setting" {
 		t.Errorf("a policy of 5 over a provider of 4: %d %v, want invalid_setting", status, body)
@@ -193,5 +194,110 @@ func TestPolicyWithinProviderBatch(t *testing.T) {
 	}
 	if o.BatchSize("tax") != 6 {
 		t.Errorf("provider batch %d, want 6", o.BatchSize("tax"))
+	}
+}
+
+// H2, H3, H4, H11: the other reuse methods are set over the API, with the
+// lifetime-left trigger in seconds, and shown with the most credentials a
+// wallet gets per request.
+func TestOtherReuseMethods(t *testing.T) {
+	o := newOverrides()
+	h := handler(o)
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024/validity", `{"kind":"short"}`); status != http.StatusOK {
+		t.Fatalf("short validity: %d %v", status, body)
+	}
+	for name, tc := range map[string]struct {
+		body     string
+		methods  []string
+		perReq   int
+		leftSecs int64
+	}{
+		"H11 limited_time, 1h left of a short validity": {`{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":3600}}`,
+			[]string{"limited_time"}, 1, 3600},
+		"H3 rotating-batch before once_only": {`{"reuse_policy":{"methods":["rotating-batch","once_only"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":3600}}`,
+			[]string{"rotating-batch", "once_only"}, 4, 3600},
+		"H4 per-relying-party before limited_time": {`{"reuse_policy":{"methods":["per-relying-party","limited_time"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":3600}}`,
+			[]string{"per-relying-party", "limited_time"}, 4, 3600},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024", tc.body); status != http.StatusOK {
+				t.Fatalf("%d %v", status, body)
+			}
+			c := configuration(view(t, h), "income-2024")
+			if c.ReusePolicy == nil || !reflect.DeepEqual(c.ReusePolicy.Methods, tc.methods) || c.ReusePolicy.ReissueTriggerLifetimeLeft != tc.leftSecs || c.BatchSize != tc.perReq {
+				t.Errorf("income-2024 = %+v %+v, want %v, %ds left, %d per request", c, c.ReusePolicy, tc.methods, tc.leftSecs, tc.perReq)
+			}
+			if p, _ := o.ReusePolicy("income-2024"); p.ReissueTriggerLifetimeLeft != time.Duration(tc.leftSecs)*time.Second {
+				t.Errorf("issuer policy lifetime left = %v, want %ds", p.ReissueTriggerLifetimeLeft, tc.leftSecs)
+			}
+		})
+	}
+}
+
+// H5 to H9 over the API: the issuer refuses the policy and says why;
+// nothing changes.
+func TestOtherReuseMethodsRefused(t *testing.T) {
+	o := newOverrides()
+	h := handler(o)
+	for name, body := range map[string]string{
+		"H5 rotating-batch alone":                              `{"reuse_policy":{"methods":["rotating-batch"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
+		"H6 once_only and limited_time":                        `{"reuse_policy":{"methods":["once_only","limited_time"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":3600}}`,
+		"H7 per-relying-party without a trigger on unused":     `{"reuse_policy":{"methods":["per-relying-party","once_only"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
+		"H8 lifetime left equal to the validity of 365 days":   `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":31536000}}`,
+		"H9 limited_time without a trigger on lifetime left":   `{"reuse_policy":{"methods":["limited_time"]}}`,
+		"H9 rotating-batch without a trigger on lifetime left": `{"reuse_policy":{"methods":["rotating-batch","once_only"],"batch_size":4,"reissue_trigger_unused":1}}`,
+		"lifetime left beyond any validity":                    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":9223372036854775807}}`,
+		"negative lifetime left":                               `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":-1}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, out := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024", body)
+			if status != http.StatusBadRequest || out["error"] != "invalid_setting" || out["error_description"] == "" {
+				t.Errorf("%d %v, want invalid_setting with a reason", status, out)
+			}
+		})
+	}
+	if c := configuration(view(t, h), "income-2024"); c.ReusePolicy != nil {
+		t.Errorf("a refused policy was applied: %+v", c.ReusePolicy)
+	}
+}
+
+// H8: a validity change that would leave the lifetime-left trigger at or
+// beyond the validity is refused, and so is the reset to a configured
+// validity that is too short.
+func TestValidityKeepsThePolicyTrigger(t *testing.T) {
+	o := newOverrides()
+	h := handler(o)
+	// income-2025 is configured for 1 day.
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025/validity", `{"kind":"days","days":30}`); status != http.StatusOK {
+		t.Fatalf("30 days: %d %v", status, body)
+	}
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025",
+		`{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":172800}}`); status != http.StatusOK {
+		t.Fatalf("2 days left of 30: %d %v", status, body)
+	}
+	for name, tc := range map[string]struct{ method, body string }{
+		"minutes":           {http.MethodPut, `{"kind":"minutes","minutes":60}`},
+		"short":             {http.MethodPut, `{"kind":"short"}`},
+		"2 days":            {http.MethodPut, `{"kind":"days","days":2}`},
+		"configured, 1 day": {http.MethodDelete, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, out := call(t, h, tc.method, "/demo/settings/configurations/income-2025/validity", tc.body)
+			if status != http.StatusBadRequest || out["error"] != "invalid_setting" {
+				t.Errorf("%d %v, want invalid_setting", status, out)
+			}
+		})
+	}
+	if c := configuration(view(t, h), "income-2025"); c.Validity.Kind != "days" || c.Validity.Days != 30 {
+		t.Errorf("a refused validity was applied: %+v", c.Validity)
+	}
+	if status, body := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2025/validity", `{"kind":"days","days":3}`); status != http.StatusOK {
+		t.Errorf("3 days holds 2 days left: %d %v", status, body)
+	}
+	if status, body := call(t, h, http.MethodDelete, "/demo/settings/configurations/income-2025", ""); status != http.StatusOK {
+		t.Fatalf("no policy: %d %v", status, body)
+	}
+	if status, body := call(t, h, http.MethodDelete, "/demo/settings/configurations/income-2025/validity", ""); status != http.StatusOK {
+		t.Errorf("without a policy the configured validity is back: %d %v", status, body)
 	}
 }

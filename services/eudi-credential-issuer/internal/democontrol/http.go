@@ -10,11 +10,13 @@ import (
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 )
 
-// reusePolicy is issuance.ReusePolicy in JSON.
+// reusePolicy is issuance.ReusePolicy in JSON, with the field names of
+// credential_reuse_policy; the lifetime-left trigger in seconds.
 type reusePolicy struct {
-	Method               string `json:"method"`
-	BatchSize            int    `json:"batch_size"`
-	ReissueTriggerUnused int    `json:"reissue_trigger_unused"`
+	Methods                    []string `json:"methods"`
+	BatchSize                  int      `json:"batch_size,omitempty"`
+	ReissueTriggerUnused       *int     `json:"reissue_trigger_unused,omitempty"`
+	ReissueTriggerLifetimeLeft int64    `json:"reissue_trigger_lifetime_left,omitempty"`
 }
 
 // validity is issuance.Validity in JSON.
@@ -39,7 +41,8 @@ func fromRefresh(r issuance.Refresh) refresh {
 }
 
 func fromPolicy(p issuance.ReusePolicy) *reusePolicy {
-	return &reusePolicy{Method: p.Method, BatchSize: p.BatchSize, ReissueTriggerUnused: p.ReissueTriggerUnused}
+	return &reusePolicy{Methods: p.Methods, BatchSize: p.BatchSize, ReissueTriggerUnused: p.ReissueTriggerUnused,
+		ReissueTriggerLifetimeLeft: int64(p.ReissueTriggerLifetimeLeft / time.Second)}
 }
 
 // maxBody limits request bodies.
@@ -94,8 +97,15 @@ func Handler(o *Overrides, events *EventLog) http.Handler {
 			fail(w, http.StatusBadRequest, "invalid_setting", "reuse_policy is required")
 			return
 		}
-		p := issuance.ReusePolicy{Method: body.ReusePolicy.Method, BatchSize: body.ReusePolicy.BatchSize,
-			ReissueTriggerUnused: body.ReusePolicy.ReissueTriggerUnused}
+		rp := body.ReusePolicy
+		// Bounded before the conversion, so a large number cannot overflow
+		// into a valid duration.
+		if rp.ReissueTriggerLifetimeLeft < 0 || rp.ReissueTriggerLifetimeLeft > int64(issuance.MaxReissueTriggerLifetimeLeft/time.Second) {
+			fail(w, http.StatusBadRequest, "invalid_setting", fmt.Sprintf("the reissue trigger on lifetime left must be whole seconds up to %v", issuance.MaxReissueTriggerLifetimeLeft))
+			return
+		}
+		p := issuance.ReusePolicy{Methods: rp.Methods, BatchSize: rp.BatchSize, ReissueTriggerUnused: rp.ReissueTriggerUnused,
+			ReissueTriggerLifetimeLeft: time.Duration(rp.ReissueTriggerLifetimeLeft) * time.Second}
 		answer(w, o, o.SetReusePolicy(r.PathValue("configuration"), p))
 	})
 	mux.HandleFunc("DELETE /demo/settings/configurations/{configuration}", func(w http.ResponseWriter, r *http.Request) {
