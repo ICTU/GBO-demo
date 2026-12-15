@@ -39,49 +39,38 @@ adapter catalog. The bron services themselves are recognised by their
 `OTEL_SERVICE_NAME` (`bron-sidecar`/`graphql-server` versus
 `brp-sidecar`/`brp-graphql-server`).
 
-## Runtime configuration
+## Run outcome attributes
 
-The production developer-portal image accepts these runtime variables:
+A reference component records how a request ended as attributes on its HTTP
+server span, the span `otelhttp` starts for the request. The developer portal
+turns a span with `gbo.run.outcome` into one entry of its run overview; the
+components themselves have no link to the portal. Without an exporter the
+attributes are a no-op, so a party that takes a component over gets plain
+OpenTelemetry and has nothing to switch off.
 
-| Variable                | Purpose                                                                                   |
-| ----------------------- | ----------------------------------------------------------------------------------------- |
-| `JAEGER_PUBLIC_URL`     | Public Jaeger UI used by trace links                                                      |
-| `GRAFANA_PUBLIC_URL`    | Public Grafana UI used by log links                                                       |
-| `EUDI_PUBLIC_URL`       | Public issuance-server URL                                                                |
-| `OWN_ISSUER_PUBLIC_URL` | Public URL of the own credential issuer, whose disclosure offers give the EU-wallet links |
+| Attribute             | Type   | Values                                                                         |
+| --------------------- | ------ | ------------------------------------------------------------------------------ |
+| `gbo.run.flow`        | string | the flow the request belongs to, e.g. `eudi.issuance`                          |
+| `gbo.run.outcome`     | string | `allow`, `deny` (refused, or no data), `error`                                 |
+| `gbo.run.reason_code` | string | a fixed, low-cardinality code; only with `deny` or `error`, never with `allow` |
 
-`dev-portal-backend` accepts:
+The attributes carry no personal data: no BSN, no claim value, no request or
+response body, no token, code or consent id.
 
-| Variable                      | Purpose                                                  |
-| ----------------------------- | -------------------------------------------------------- |
-| `ADL_DATABASE_URL`            | Authorization Decision Log, read with a SELECT-only role |
-| `LOKI_URL`                    | Loki base URL                                            |
-| `LOKI_DECISION_QUERY`         | LogQL selector for the engine's console decision log     |
-| `FSC_TXLOG_*_URL/CERT/KEY/CA` | Local txlog-api or remote Manager logging source         |
+### consent-portal-backend
 
-`BD_HV`, `BD_EDI` and `BD_ASIP` are optional provider-log sources. They allow
-the same provider Manager to be queried from the authorized perspective of the
-DvTP, EUDI and ASIP consumer peers respectively.
+Deciding on a request, issuing a consent and revoking one each set the three
+attributes, with `gbo.run.flow` = `dvtp.consent_decision`,
+`dvtp.consent_issuance` or `dvtp.consent_revocation`. Three more attributes tell
+runs apart:
 
-## Run outcomes of the consent portal
+| Attribute                  | Value                                                                   |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `gbo.consent.scopes`       | data sets: given on a grant or issuance, requested on a denied decision |
+| `gbo.consent.client_name`  | the provider's registered name (decision)                               |
+| `gbo.consent.consumer_oin` | the provider's OIN (issuance)                                           |
 
-`consent-portal-backend` records how each citizen action ended on its HTTP
-server span, the span otelhttp starts for the request. A trace reader, such as
-the developer portal, can then show the outcome without a separate channel to
-the portal. Without a trace exporter these attributes cost nothing.
-
-| Attribute                  | Value                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------- |
-| `gbo.run.flow`             | `dvtp.consent_decision`, `dvtp.consent_issuance` or `dvtp.consent_revocation` |
-| `gbo.run.outcome`          | `allow`, `deny` or `error`                                                    |
-| `gbo.run.reason_code`      | a fixed code, only with `deny` or `error`                                     |
-| `gbo.consent.scopes`       | data sets: given on a grant or issuance, requested on a denied decision       |
-| `gbo.consent.client_name`  | the provider's registered name (decision)                                     |
-| `gbo.consent.consumer_oin` | the provider's OIN (issuance)                                                 |
-
-The reason codes:
-
-| Exit                                                                        | Outcome | Code                                             |
+| Exit                                                                        | Outcome | Reason code                                      |
 | --------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
 | The citizen denies the request                                              | `deny`  | `access_denied`                                  |
 | The consent could not be given after a grant                                | `error` | `server_error`                                   |
@@ -105,6 +94,36 @@ can tell one developer's run from another's. The browser sets the header, so
 anyone can forge it; nothing grants access on it and no consent rule reads it. A
 real deployment of the consent portal leaves `WithDemoSession` out of its
 handler chain, and `X-Demo-Session` out of its CORS headers.
+
+### asi-provider
+
+`asi-provider` documents its flows, exits and reason codes with the rest of its
+tracing, in
+[`services/asi-provider/README.md`](services/asi-provider/README.md#run-outcome-on-the-server-span).
+
+## Runtime configuration
+
+The production developer-portal image accepts these runtime variables:
+
+| Variable                | Purpose                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `JAEGER_PUBLIC_URL`     | Public Jaeger UI used by trace links                                                      |
+| `GRAFANA_PUBLIC_URL`    | Public Grafana UI used by log links                                                       |
+| `EUDI_PUBLIC_URL`       | Public issuance-server URL                                                                |
+| `OWN_ISSUER_PUBLIC_URL` | Public URL of the own credential issuer, whose disclosure offers give the EU-wallet links |
+
+`dev-portal-backend` accepts:
+
+| Variable                      | Purpose                                                  |
+| ----------------------------- | -------------------------------------------------------- |
+| `ADL_DATABASE_URL`            | Authorization Decision Log, read with a SELECT-only role |
+| `LOKI_URL`                    | Loki base URL                                            |
+| `LOKI_DECISION_QUERY`         | LogQL selector for the engine's console decision log     |
+| `FSC_TXLOG_*_URL/CERT/KEY/CA` | Local txlog-api or remote Manager logging source         |
+
+`BD_HV`, `BD_EDI` and `BD_ASIP` are optional provider-log sources. They allow
+the same provider Manager to be queried from the authorized perspective of the
+DvTP, EUDI and ASIP consumer peers respectively.
 
 ## Data handling
 

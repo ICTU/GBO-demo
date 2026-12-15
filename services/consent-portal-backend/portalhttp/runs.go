@@ -12,9 +12,10 @@ import (
 
 // Run attributes: how a decision, an issuance or a revocation ended, set on
 // the server span so that whoever reads the traces sees the outcome without
-// a separate channel. They follow OBSERVABILITY.md ("Run outcome
-// attributes"). Values are low-cardinality codes and names only: never a
-// BSN, a consent ID, a token or an authorization code.
+// a separate channel. OBSERVABILITY.md describes them under "Run outcome
+// attributes", subsection consent-portal-backend. Values are low-cardinality
+// codes and names only: never a BSN, a consent ID, a token or an
+// authorization code.
 const (
 	attrRunFlow       = attribute.Key("gbo.run.flow")
 	attrRunOutcome    = attribute.Key("gbo.run.outcome")
