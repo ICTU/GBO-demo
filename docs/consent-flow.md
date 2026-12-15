@@ -535,24 +535,20 @@ sequenceDiagram
     end
 ```
 
-Het consent-token reist als `Authorization: Bearer <token>` (NL GOV OAuth
-profile §4.2); FSC laat die header ongemoeid. `X-GBO-Consent-Token` blijft de
-primaire header, voor partijen bij wie `Authorization` al een ander doel dient;
-Bearer is het standaardalternatief. Een `Bearer`-token telt alleen als zijn
-`iss` de consent-issuer is (`GBO_CONSENT_ISSUER`); een ander token wordt
-genegeerd. Zo gaat `X-GBO-Consent-Token` voor op een `Authorization` van een
-gateway. Meerdere `Authorization`-waarden tellen niet: de Inway voegt ze samen
-met `,`, en zonder header valt het verzoek dan onder het PID-regime.
+Het consent-token reist alleen als `Authorization: Bearer <token>` (NL GOV OAuth
+profile §4.2, RFC 6750); FSC laat die header ongemoeid. Elk Bearer-token brengt
+het verzoek onder het consent-regime, dus een Bearer-token dat geen geldig
+consent-token is, weigert de policy (bijvoorbeeld met
+`CONSENT_SIGNATURE_INVALID`). Twee `Authorization`-waarden voegt de Inway samen
+met `,`; zo'n waarde is nooit een geldig token.
 
-Twee verschillende consent-tokens (de header en een Bearer-token van de
-consent-issuer) weigert de policy met `CONSENT_CONTEXT_INVALID`; hetzelfde token
-in beide telt één keer. Zonder die weigering zouden PDP en sidecar elk een ander
-token kunnen gebruiken: de Inway geeft de PDP alle headers, en haalt daarna voor
-het doorsturen elke header weg die in `Connection` genoemd staat. Twee
-`X-GBO-Consent-Token`-waarden voegt de Inway samen tot één waarde met `,`; dat
-is geen JWT, dus `CONSENT_SIGNATURE_INVALID`. Policy en sidecar
-(`consentTokenFrom`) kiezen met dezelfde regels het token, en draaien dezelfde
-testgevallen (`_token_cases` in `policies/gbo/consent_test.rego`).
+PDP en sidecar moeten hetzelfde token gebruiken: anders zou de sidecar een token
+lezen dat de PDP nooit controleerde. Policy en sidecar (`consentTokenFrom`)
+lezen het daarom met dezelfde regels uit dezelfde samengevoegde header, en
+draaien dezelfde testgevallen (`_token_cases` in
+`policies/gbo/consent_test.rego`). Noemt de aanvrager `Authorization` in
+`Connection`, dan haalt de Inway die header na de PDP weg; de sidecar ziet dan
+geen token, en de plaatshouder die de bron krijgt, noemt niemand.
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De

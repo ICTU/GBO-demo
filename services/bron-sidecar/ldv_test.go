@@ -23,9 +23,7 @@ const (
 	// The BSN the encrypted identity in the consent token decrypts to. It
 	// must never appear in a record, in either flow.
 	demoBSN = "123456789"
-	// The consent register's `iss`, as the sidecar is configured with it.
-	consentIssuer = "https://consent-register.gbo.test"
-	ownOIN        = "99999999900000000200"
+	ownOIN  = "99999999900000000200"
 	// A key file of this source, as the key request hands it over.
 	keyFile = "-----BEGIN BSNK MOCK DV KEY-----\nRecipient: " + ownOIN + "\nType: EI Decryption\n\nbm8ga2V5IG1hdGVyaWFs\n-----END BSNK MOCK DV KEY-----\n"
 	// The query a consent-based consumer sends: the subject is the placeholder.
@@ -53,14 +51,7 @@ func callerToken(t *testing.T) string {
 // the Inway proxied.
 func consentToken(t *testing.T, party string) string {
 	t.Helper()
-	return consentTokenIssuedBy(t, party, consentIssuer)
-}
-
-// consentTokenIssuedBy is consentToken with another issuer.
-func consentTokenIssuedBy(t *testing.T, party, issuer string) string {
-	t.Helper()
 	payload, err := json.Marshal(map[string]any{
-		"iss":        issuer,
 		"consent_id": "c-7f3a",
 		"encrypted_subject": map[string]any{
 			party: map[string]any{
@@ -73,7 +64,7 @@ func consentTokenIssuedBy(t *testing.T, party, issuer string) string {
 		t.Fatalf("marshal token payload: %v", err)
 	}
 	encode := base64.RawURLEncoding.EncodeToString
-	return encode([]byte(`{"alg":"ES256","typ":"gbo-consent+jwt"}`)) + "." + encode(payload) + "." + encode([]byte("signature"))
+	return encode([]byte(`{"alg":"ES256","typ":"gbo-consent+jwt"}`)) + "." + encode(payload) + ".signature"
 }
 
 // chain is a sidecar under test with what stands around it: the source
@@ -164,7 +155,6 @@ func sidecarUnderTest(t *testing.T, logbook *ldvtest.Logbook, configure ...func(
 		PseudonymVars:         "bsn",
 		LDVDecryptionActivity: decryptionActivity,
 		LDVForwardActivity:    forwardActivity,
-		ConsentIssuer:         consentIssuer,
 	}
 	for _, apply := range configure {
 		apply(&cfg)
@@ -204,8 +194,8 @@ func TestUnderAConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
 	c := sidecarUnderTest(t, nil)
 
 	response := postQuery(t, c.url, map[string]string{
-		"Fsc-Authorization":   callerToken(t),
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Fsc-Authorization": callerToken(t),
+		"Authorization":     "Bearer " + consentToken(t, ownOIN),
 	}, consentQuery)
 	if response.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(response.Body)
@@ -241,55 +231,6 @@ func TestUnderAConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
 	}
 }
 
-func TestUnderABearerConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
-	c := sidecarUnderTest(t, nil)
-
-	response := postQuery(t, c.url, map[string]string{
-		"Fsc-Authorization": callerToken(t),
-		"Authorization":     "Bearer " + consentToken(t, ownOIN),
-	}, consentQuery)
-	if response.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(response.Body)
-		t.Fatalf("status = %d, body = %s", response.StatusCode, body)
-	}
-	if len(c.upstreamBodies) != 1 {
-		t.Fatalf("the source was called %d times, want 1", len(c.upstreamBodies))
-	}
-	var forwarded struct {
-		Variables map[string]any `json:"variables"`
-	}
-	if err := json.Unmarshal([]byte(c.upstreamBodies[0]), &forwarded); err != nil {
-		t.Fatalf("forwarded body: %v", err)
-	}
-	if forwarded.Variables["bsn"] != demoBSN {
-		t.Errorf("the source received %v, want the BSN in the placeholder's place", forwarded.Variables)
-	}
-	if len(c.decryptionRequests) != 1 {
-		t.Fatalf("the decryption component was called %d times, want 1", len(c.decryptionRequests))
-	}
-}
-
-// A Bearer token from another issuer is not a consent token: the request
-// passes as one without consent, and nothing is decrypted.
-func TestABearerTokenFromAnotherIssuerIsIgnored(t *testing.T) {
-	c := sidecarUnderTest(t, nil)
-
-	response := postQuery(t, c.url, map[string]string{
-		"Fsc-Authorization": callerToken(t),
-		"Authorization":     "Bearer " + consentTokenIssuedBy(t, ownOIN, "https://gateway.example"),
-	}, consentQuery)
-	if response.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(response.Body)
-		t.Fatalf("status = %d, body = %s", response.StatusCode, body)
-	}
-	if len(c.decryptionRequests) != 0 {
-		t.Fatalf("the decryption component was called %d times, want 0", len(c.decryptionRequests))
-	}
-	if len(c.upstreamBodies) != 1 || c.upstreamBodies[0] != consentQuery {
-		t.Errorf("the source received %v, want the query unchanged", c.upstreamBodies)
-	}
-}
-
 // Under a consent token, a query to an API that takes the source's own
 // pseudonym gets it in the placeholder's place, read from the pseudonym the
 // token carries for this source. The identity is not read, and the records
@@ -300,8 +241,8 @@ func TestUnderAConsentTokenThePseudonymPlaceholderBecomesTheSourcesPseudonym(t *
 	c := sidecarUnderTest(t, logbook)
 
 	response := postQuery(t, c.url, map[string]string{
-		"Fsc-Authorization":   callerToken(t),
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Fsc-Authorization": callerToken(t),
+		"Authorization":     "Bearer " + consentToken(t, ownOIN),
 	}, pseudonymQuery)
 	if response.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(response.Body)
@@ -348,7 +289,7 @@ func TestAValueForAnotherPartyDoesNotReachTheSource(t *testing.T) {
 	c := sidecarUnderTest(t, nil)
 
 	response := postQuery(t, c.url, map[string]string{
-		"X-GBO-Consent-Token": consentToken(t, "99999999900000000210"),
+		"Authorization": "Bearer " + consentToken(t, "99999999900000000210"),
 	}, consentQuery)
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", response.StatusCode)
@@ -364,7 +305,7 @@ func TestALiteralSubjectUnderAConsentTokenDoesNotReachTheSource(t *testing.T) {
 	c := sidecarUnderTest(t, nil)
 
 	response := postQuery(t, c.url, map[string]string{
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Authorization": "Bearer " + consentToken(t, ownOIN),
 	}, `{"query":"query($bsn: BSN!){ingeschrevenPersoon(bsn:$bsn){bsn}}","variables":{"bsn":"`+demoBSN+`"}}`)
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", response.StatusCode)
@@ -381,9 +322,9 @@ func TestConsentFlowLogsBothDataverwerkingen(t *testing.T) {
 	c := sidecarUnderTest(t, logbook)
 
 	response := postQuery(t, c.url, map[string]string{
-		"Fsc-Authorization":   callerToken(t),
-		"Fsc-Transaction-Id":  "0af76519-16cd-43dd-8448-eb211c80319c",
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Fsc-Authorization":  callerToken(t),
+		"Fsc-Transaction-Id": "0af76519-16cd-43dd-8448-eb211c80319c",
+		"Authorization":      "Bearer " + consentToken(t, ownOIN),
 	}, consentQuery)
 	if response.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(response.Body)
@@ -458,7 +399,7 @@ func TestAFailedDecryptionIsLoggedAndDoesNotReachTheSource(t *testing.T) {
 	c.refuseDecryption = true
 
 	response := postQuery(t, c.url, map[string]string{
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Authorization": "Bearer " + consentToken(t, ownOIN),
 	}, consentQuery)
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", response.StatusCode)
@@ -490,10 +431,10 @@ func TestACallersTraceparentIsTakenOver(t *testing.T) {
 	c := sidecarUnderTest(t, logbook)
 
 	response := postQuery(t, c.url, map[string]string{
-		"Fsc-Authorization":   callerToken(t),
-		"Fsc-Transaction-Id":  "0af76519-16cd-43dd-8448-eb211c80319c",
-		"traceparent":         "00-" + callersTrace + "-" + callersSpan + "-01",
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Fsc-Authorization":  callerToken(t),
+		"Fsc-Transaction-Id": "0af76519-16cd-43dd-8448-eb211c80319c",
+		"traceparent":        "00-" + callersTrace + "-" + callersSpan + "-01",
+		"Authorization":      "Bearer " + consentToken(t, ownOIN),
 	}, consentQuery)
 	if response.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(response.Body)
@@ -569,7 +510,7 @@ func TestADecryptionThatCannotBeLoggedDoesNotReachTheSource(t *testing.T) {
 	logbook.RefuseEverything()
 
 	response := postQuery(t, c.url, map[string]string{
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Authorization": "Bearer " + consentToken(t, ownOIN),
 	}, consentQuery)
 	if response.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", response.StatusCode)
@@ -586,8 +527,8 @@ func TestTheSidecarPassesTraceMetadataToTheSource(t *testing.T) {
 	c := sidecarUnderTest(t, logbook)
 
 	postQuery(t, c.url, map[string]string{
-		"Fsc-Authorization":   callerToken(t),
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Fsc-Authorization": callerToken(t),
+		"Authorization":     "Bearer " + consentToken(t, ownOIN),
 	}, consentQuery)
 	if len(c.upstreamHeaders) != 1 {
 		t.Fatalf("the source was called %d times, want 1", len(c.upstreamHeaders))

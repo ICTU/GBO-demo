@@ -151,8 +151,7 @@ services:
       # own Outway (#383, make fsc-seed-consent-status).
       - GBO_CONSENT_URL=http://consent-register:4002
       - GBO_CONSENT_STATUS_URL=http://pdp-outway:8080/consent-status
-      # The source sidecars take the same value (*consent-issuer).
-      - &consent-issuer GBO_CONSENT_ISSUER=https://consent-register.gbo.test
+      - GBO_CONSENT_ISSUER=https://consent-register.gbo.test
       - GBO_CONSENT_AUDIENCE=gbo:dvtp:pdp
       # Empty by default: the PDP then loads policies from /policies and
       # skips bundle retrieval entirely (apps/pdp/server/router.go). Set it
@@ -983,8 +982,6 @@ services:
       # sources' OIN are in the image; a deployment mounts its own.
       - SUBJECT_KEYS_DIR=/app/config/demo-keys
       - OWN_PEER_OIN=99999999900000000200
-      # Only a Bearer token from this issuer is a consent token, as in the PDP.
-      - *consent-issuer
       - PSEUDONYM_VARS=bsn
       # LDV: the sidecar's two Dataverwerkingen — reading the encrypted
       # identity and the forward — go to the Belastingdienst's logboek.
@@ -1055,8 +1052,6 @@ services:
       # sources' OIN are in the image; a deployment mounts its own.
       - SUBJECT_KEYS_DIR=/app/config/demo-keys
       - OWN_PEER_OIN=99999999900000000200
-      # Only a Bearer token from this issuer is a consent token, as in the PDP.
-      - *consent-issuer
       - PSEUDONYM_VARS=bsn
       # LDV: the same sidecar image in front of the BRP bron writes to RvIG's
       # logboek, under RvIG's own verwerkingsactiviteiten.
@@ -1163,8 +1158,6 @@ services:
       # sources' OIN are in the image; a deployment mounts its own.
       - SUBJECT_KEYS_DIR=/app/config/demo-keys
       - OWN_PEER_OIN=99999999900000000200
-      # Only a Bearer token from this issuer is a consent token, as in the PDP.
-      - *consent-issuer
       - PSEUDONYM_VARS=bsn
       - LDV_LOGBOOK_URL=http://logboek-lvg:4016
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}

@@ -163,7 +163,7 @@ func TestASourceDoesNotStartWithoutTheKeysItWasPointedAt(t *testing.T) {
 // the PDP verified. Each header value arrives as a header line of its own.
 func TestTheConsentTokenIsPickedAsThePDPPicksIt(t *testing.T) {
 	cases := tokenCasesFromPolicyTests(t)
-	if len(cases) < 20 {
+	if len(cases) < 10 {
 		t.Fatalf("read %d cases from the policy tests", len(cases))
 	}
 	for _, c := range cases {
@@ -174,28 +174,17 @@ func TestTheConsentTokenIsPickedAsThePDPPicksIt(t *testing.T) {
 					h.Add(name, v)
 				}
 			}
-			if c.Refused && c.Want != "" {
-				t.Fatal("a refused case picks no token")
-			}
-			if got := consentTokenFrom(h, consentIssuer); got != c.Want {
+			if got := consentTokenFrom(h); got != c.Want {
 				t.Errorf("consentTokenFrom = %q, want %q", got, c.Want)
 			}
 		})
 	}
-	t.Run("the issuer is configuration", func(t *testing.T) {
-		own := consentTokenIssuedBy(t, ownOIN, consentIssuer)
-		h := http.Header{"Authorization": {"Bearer " + own}}
-		if got := consentTokenFrom(h, "https://other-register.example"); got != "" {
-			t.Errorf("consentTokenFrom = %q, want none", got)
-		}
-	})
 }
 
 type tokenCase struct {
 	Name    string              `json:"name"`
 	Headers map[string][]string `json:"headers"`
 	Want    string              `json:"want"`
-	Refused bool                `json:"refused"`
 }
 
 // tokenCasesFromPolicyTests reads _token_cases, a JSON literal but for the

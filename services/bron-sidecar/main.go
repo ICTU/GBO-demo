@@ -37,7 +37,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"gbo-demo/bron-sidecar/decryption"
@@ -110,9 +109,6 @@ type config struct {
 	LDVForwardActivity    string
 	// GraphQLPath is the one path GraphQL is served on (transport.go).
 	GraphQLPath string
-	// ConsentIssuer is the consent register's `iss`, as GBO_CONSENT_ISSUER is
-	// for the PDP: only a Bearer token from it is a consent token.
-	ConsentIssuer string
 	// Deliveries under a consent. After a 200 on a request with
 	// a consent token the sidecar registers the trace at the data usage
 	// index and writes a delivery record in a logbook of its own, apart from
@@ -148,7 +144,6 @@ func loadConfig() config {
 		LDVDecryptionActivity: getEnv("LDV_DECRYPTION_ACTIVITY", ""),
 		LDVForwardActivity:    getEnv("LDV_FORWARD_ACTIVITY", ""),
 		GraphQLPath:           getEnv("GRAPHQL_PATH", defaultGraphQLPath),
-		ConsentIssuer:         getEnv("GBO_CONSENT_ISSUER", "https://consent-register.gbo.test"),
 		UsageIndexURL:         os.Getenv("DATA_USAGE_INDEX_URL"),
 		UsageLogbookID:        os.Getenv("DATA_USAGE_LOGBOOK_ID"),
 		DeliveryLogbookURL:    os.Getenv("DELIVERY_LOGBOOK_URL"),
@@ -272,84 +267,14 @@ func getEnv(k, fallback string) string {
 	return fallback
 }
 
-// consentTokenHeader carries the signed consent token. It, or a Bearer token
-// from the consent register, puts a request under the consent regime, here as
-// in the PDP.
-const consentTokenHeader = "X-GBO-Consent-Token"
-
-// consentTokenFrom picks the token consent.token in policies/gbo/consent.rego
-// picks. A token the PDP did not see would act here unverified; one only the
-// PDP sees leaves the placeholder, which names nobody at the source.
-func consentTokenFrom(h http.Header, issuer string) string {
-	// Joined as the Inway joins them for the PDP.
-	header := strings.Join(h.Values(consentTokenHeader), ",")
-	bearer := consentBearerFrom(h, issuer)
-	// Two different consent tokens: the PDP refuses them, and the Inway may
-	// have dropped the header it judged (one named in Connection).
-	if header != "" && bearer != "" && header != bearer {
+// consentTokenFrom reads the Bearer token in Authorization as consent.token in
+// policies/gbo/consent.rego does, from the values joined as the Inway joins them.
+func consentTokenFrom(h http.Header) string {
+	scheme, token, _ := strings.Cut(strings.TrimSpace(strings.Join(h.Values("Authorization"), ",")), " ")
+	if strings.ToLower(scheme) != "bearer" {
 		return ""
 	}
-	if header != "" {
-		return header
-	}
-	return bearer
-}
-
-// consentBearerFrom returns the Bearer token in Authorization when the consent
-// register issued it, read as the PDP reads it.
-func consentBearerFrom(h http.Header, issuer string) string {
-	parts := strings.Split(strings.TrimSpace(strings.Join(h.Values("Authorization"), ",")), " ")
-	if len(parts) == 2 && strings.ToLower(parts[0]) == "bearer" && issuer != "" && unverifiedIssuer(parts[1]) == issuer {
-		return parts[1]
-	}
-	return ""
-}
-
-// unverifiedIssuer reads `iss` from a compact JWT without checking its
-// signature, and only from a token OPA's io.jwt.decode accepts too.
-func unverifiedIssuer(token string) string {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return ""
-	}
-	var header, claims map[string]json.RawMessage
-	if !decodeJSONSegment(parts[0], &header) || !decodeJSONSegment(parts[1], &claims) {
-		return ""
-	}
-	// OPA refuses enc (a JWE) and decodes the payload of a "cty": "JWT" token
-	// as a nested token. Any cty is refused here, which leaves the placeholder.
-	if _, ok := header["enc"]; ok {
-		return ""
-	}
-	if _, ok := header["cty"]; ok {
-		return ""
-	}
-	if _, err := base64URLDecode(parts[2]); err != nil {
-		return ""
-	}
-	var iss string
-	if json.Unmarshal(claims["iss"], &iss) != nil {
-		return ""
-	}
-	return iss
-}
-
-func decodeJSONSegment(segment string, object *map[string]json.RawMessage) bool {
-	raw, err := base64URLDecode(segment)
-	return err == nil && json.Unmarshal(raw, object) == nil && *object != nil
-}
-
-// base64URLDecode is OPA's base64url.decode: padding is optional.
-func base64URLDecode(s string) ([]byte, error) {
-	if !strings.HasSuffix(s, "=") {
-		switch len(s) % 4 {
-		case 2:
-			s += "=="
-		case 3:
-			s += "="
-		}
-	}
-	return base64.URLEncoding.DecodeString(s)
+	return token
 }
 
 // subjectVariables splits the configured list of subject variable names.
@@ -416,7 +341,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 
 		// The evidence decides, not a contract property: a consent token
 		// means the subject is to be taken from it.
-		consentToken := consentTokenFrom(r.Header, cfg.ConsentIssuer)
+		consentToken := consentTokenFrom(r.Header)
 		underConsent := consentToken != ""
 		span.SetAttributes(attribute.Bool("gbo.sidecar.consent_token", underConsent))
 

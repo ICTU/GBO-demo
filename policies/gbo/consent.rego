@@ -42,41 +42,19 @@ config := {
 }
 
 # ── The token ───────────────────────────────────────────────────────────────
-# X-GBO-Consent-Token, or a Bearer token issued by the consent register. The
-# header wins over any other Authorization, as a gateway may set its own. Two
-# different consent tokens are refused, so the PDP and the sidecar can never
-# each act on another one (an Inway drops a header named in Connection after
-# the PDP saw it).
-# Keep in step with consentTokenFrom in services/bron-sidecar; both run
-# _token_cases in consent_test.rego.
+# Authorization: Bearer <token> (RFC 6750), name and scheme in any case. Any
+# Bearer token puts the request under the consent regime and must verify below.
+# services/bron-sidecar (consentTokenFrom) reads it alike; both run _token_cases.
 
-_header_tokens contains value if {
-	some name, value in object.get(input.context, "headers", {})
-	lower(name) == "x-gbo-consent-token"
-	is_string(value)
-	value != ""
-}
-
-_bearer_tokens contains value if {
+_token_values contains value if {
 	some name, header in object.get(input.context, "headers", {})
 	lower(name) == "authorization"
 	is_string(header)
 	parts := split(trim_space(header), " ")
-	count(parts) == 2
 	lower(parts[0]) == "bearer"
-	value := parts[1]
-	_from_consent_issuer(value)
+	value := concat(" ", array.slice(parts, 1, count(parts)))
+	value != ""
 }
-
-# Peeked unverified: a Bearer token from anyone else (a gateway's) is ignored.
-# The full verification below still runs on the token that counts.
-_from_consent_issuer(value) if {
-	[_, claims, _] := io.jwt.decode(value)
-	claims.iss == config.issuer
-}
-
-# The same token in both counts once; two different ones are refused below.
-_token_values := _header_tokens | _bearer_tokens
 
 # Without a token the request is not under the consent regime and `resolved`
 # stays undefined.

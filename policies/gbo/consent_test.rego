@@ -70,7 +70,9 @@ _request(headers) := fx.request(
 	object.union(object.union(fx.headers, {"Fsc-Transaction-Id": "tx-330"}), headers),
 )
 
-_input(token) := _request({"X-GBO-Consent-Token": token})
+_bearer(token) := concat(" ", ["Bearer", token])
+
+_input(token) := _request({"Authorization": _bearer(token)})
 
 # ── The register, mocked at http.send ──────────────────────────────────────
 # The mocks answer only a request with a timeout and raise_error false, and
@@ -230,7 +232,7 @@ test_status_request_carries_the_transaction_id if {
 
 test_status_request_falls_back_to_the_request_id if {
 	req := consent._status_request with input as object.union(
-		_request({"X-GBO-Consent-Token": _token}),
+		_input(_token),
 		{"context": {"headers": {"Fsc-Transaction-Id": "", "X-Request-ID": "req-465"}}},
 	)
 		with opa.runtime as _env
@@ -256,7 +258,7 @@ _is_traceparent(tp) if regex.match(`^00-[0-9a-f]{32}-[0-9a-f]{16}-01$`, tp)
 
 test_status_request_takes_the_callers_trace if {
 	tp := _status_traceparent(_request({
-		"X-GBO-Consent-Token": _token,
+		"Authorization": _bearer(_token),
 		"Traceparent": sprintf("00-%s-%s-01", [_callers_trace, _callers_span]),
 	}))
 	_is_traceparent(tp)
@@ -266,7 +268,7 @@ test_status_request_takes_the_callers_trace if {
 
 test_status_request_takes_the_traceparent_openftv_lifted if {
 	tp := _status_traceparent(_traced(
-		{"X-GBO-Consent-Token": _token},
+		{"Authorization": _bearer(_token)},
 		{"traceparent": sprintf("00-%s-%s-01", [_callers_trace, _callers_span])},
 	))
 	substring(tp, 3, 32) == _callers_trace
@@ -274,7 +276,7 @@ test_status_request_takes_the_traceparent_openftv_lifted if {
 
 test_status_request_falls_back_to_the_transaction_id if {
 	tp := _status_traceparent(_request({
-		"X-GBO-Consent-Token": _token,
+		"Authorization": _bearer(_token),
 		"Fsc-Transaction-Id": "0af76519-16cd-43dd-8448-eb211c80319c",
 	}))
 	_is_traceparent(tp)
@@ -282,7 +284,7 @@ test_status_request_falls_back_to_the_transaction_id if {
 }
 
 test_status_request_without_a_usable_trace_carries_none if {
-	req := consent._status_request with input as _request({"X-GBO-Consent-Token": _token, "traceparent": "garbage"})
+	req := consent._status_request with input as _request({"Authorization": _bearer(_token), "traceparent": "garbage"})
 		with opa.runtime as _env
 	not req.headers.traceparent
 	req.headers["Fsc-Transaction-Id"] == "tx-330"
@@ -454,18 +456,28 @@ test_single_audience_string_verifies if {
 
 # ── Finding the token ───────────────────────────────────────────────────────
 
-# The Inway passes header names in Go's canonical form (X-Gbo-Consent-Token).
-test_header_name_is_case_insensitive if {
-	c := consent.resolved with input as _request({"x-gbo-consent-token": _token}) with http.send as _register_active with opa.runtime as _env
-	c.context_valid == true
-	d := consent.resolved with input as _request({"X-Gbo-Consent-Token": _token}) with http.send as _register_active with opa.runtime as _env
-	d.context_valid == true
+test_header_name_and_scheme_are_case_insensitive if {
+	every headers in [
+		{"authorization": _bearer(_token)},
+		{"AUTHORIZATION": concat(" ", ["bEaReR", _token])},
+	] {
+		c := consent.resolved with input as _request(headers) with http.send as _register_active with opa.runtime as _env
+		c.context_valid
+	}
 }
 
-# The Inway joins two header values with ",", which is no JWT.
-test_two_header_values_are_not_resolved_by_picking_one if {
+# Not reachable through an Inway, which sends Go's canonical header names.
+test_two_tokens_are_not_resolved_by_picking_one if {
 	other := _sign(_header, object.union(_claims, {"jti": "jti-2"}))
-	c := consent.resolved with input as _request({"X-Gbo-Consent-Token": concat(",", [_token, other])}) with http.send as _register_active with opa.runtime as _env
+	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "authorization": _bearer(other)}) with http.send as _register_active with opa.runtime as _env
+	c.invalid_code == "CONSENT_CONTEXT_INVALID"
+	c.invalid_reason == "more than one consent token"
+}
+
+# The Inway joins two Authorization values with ",", which is no JWT.
+test_two_authorization_values_are_not_resolved_by_picking_one if {
+	other := _sign(_header, object.union(_claims, {"jti": "jti-2"}))
+	c := consent.resolved with input as _request({"Authorization": concat(",", [_bearer(_token), _bearer(other)])}) with http.send as _register_active with opa.runtime as _env
 	not c.context_valid
 	c.invalid_code == "CONSENT_SIGNATURE_INVALID"
 }
@@ -475,7 +487,32 @@ test_no_token_resolves_no_consent if {
 }
 
 test_empty_token_is_not_consent_evidence if {
-	not consent.resolved with input as _request({"X-GBO-Consent-Token": ""}) with http.send as _register_active with opa.runtime as _env
+	every value in ["Bearer", "Bearer ", ""] {
+		not consent.resolved with input as _request({"Authorization": value}) with http.send as _register_active with opa.runtime as _env
+	}
+}
+
+test_other_auth_scheme_is_not_a_consent if {
+	every value in [concat(" ", ["DPoP", _token]), "Basic dXNlcjpwYXNz"] {
+		not consent.resolved with input as _request({"Authorization": value}) with http.send as _register_active with opa.runtime as _env
+	}
+}
+
+# The former consent header no longer counts: the request is judged without
+# consent.
+test_the_former_consent_header_is_no_consent if {
+	not consent.resolved with input as _request({"X-GBO-Consent-Token": _token}) with http.send as _register_active with opa.runtime as _env
+}
+
+# Any Bearer token is taken as the consent token, so one that is none is
+# denied, not passed on as a request without consent.
+test_a_bearer_token_that_is_no_consent_token_is_denied if {
+	foreign := io.jwt.encode_sign(_header, object.union(_claims, {"iss": "https://gateway.example"}), _forger_key)
+	every token in ["ey.foreign.token", foreign, concat(" ", [_token, "d"])] {
+		c := consent.resolved with input as _request({"Authorization": _bearer(token)}) with http.send as _register_active with opa.runtime as _env
+		not c.context_valid
+		c.invalid_code == "CONSENT_SIGNATURE_INVALID"
+	}
 }
 
 # ── Configuration ───────────────────────────────────────────────────────────
@@ -490,135 +527,27 @@ test_register_location_is_operator_configuration if {
 	cfg.issuer == "https://consent-register.gbo.test"
 }
 
-# ── Authorization: Bearer ──────────────────────────────────────────────────
-
-_bearer(token) := concat(" ", ["Bearer", token])
-
-test_bearer_header_is_accepted if {
-	c := consent.resolved with input as _request({"Authorization": _bearer(_token)})
-		with http.send as _register_active
-		with opa.runtime as _env
-	c.context_valid
-}
-
-test_bearer_scheme_and_header_name_in_any_case if {
-	c := consent.resolved with input as _request({"AUTHORIZATION": concat(" ", ["bEaReR", _token])})
-		with http.send as _register_active
-		with opa.runtime as _env
-	c.context_valid
-}
-
-test_consent_header_wins_over_a_foreign_bearer if {
-	c := consent.resolved with input as _request({"Authorization": _bearer("ey.gateway.token"), "X-GBO-Consent-Token": _token})
-		with http.send as _register_active
-		with opa.runtime as _env
-	c.context_valid
-}
-
-# Neither wins: an Inway drops a header named in Connection after the PDP saw
-# it, so the sidecar could act on the other token.
-test_two_different_consent_tokens_are_refused if {
-	other := _sign(_header, object.union(_claims, {"jti": "jti-2"}))
-	c := consent.resolved with input as _request({"Authorization": _bearer(other), "X-GBO-Consent-Token": _token})
-		with http.send as _register_active
-		with opa.runtime as _env
-	not c.context_valid
-	c.invalid_code == "CONSENT_CONTEXT_INVALID"
-	c.invalid_reason == "more than one consent token"
-	d := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": "ey.other.token"})
-		with http.send as _register_active
-		with opa.runtime as _env
-	d.invalid_code == "CONSENT_CONTEXT_INVALID"
-}
-
-test_the_same_consent_token_in_both_counts_once if {
-	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": _token})
-		with http.send as _register_active
-		with opa.runtime as _env
-	c.context_valid
-}
-
-# A gateway's own Bearer token leaves the request outside the consent regime.
-test_foreign_bearer_token_is_ignored if {
-	not consent.present with input as _request({"Authorization": _bearer("ey.foreign.token")})
-		with opa.runtime as _env
-	foreign := _sign(_header, object.union(_claims, {"iss": "https://gateway.example"}))
-	not consent.present with input as _request({"Authorization": _bearer(foreign)})
-		with opa.runtime as _env
-	not consent.resolved with input as _request({"Authorization": _bearer(foreign)})
-		with http.send as _register_active
-		with opa.runtime as _env
-}
-
-test_bearer_issuer_is_the_configured_one if {
-	not consent.present with input as _request({"Authorization": _bearer(_token)})
-		with opa.runtime as {"env": {"GBO_CONSENT_ISSUER": "https://other-register.example"}}
-}
-
-# The issuer is only peeked: a forgery naming it is still verified and denied.
-test_bearer_from_the_consent_issuer_with_a_bad_signature_is_denied if {
-	forged := io.jwt.encode_sign(_header, _claims, _forger_key)
-	c := consent.resolved with input as _request({"Authorization": _bearer(forged)})
-		with http.send as _register_active
-		with opa.runtime as _env
-	not c.context_valid
-	c.invalid_code == "CONSENT_SIGNATURE_INVALID"
-}
-
-test_other_auth_scheme_is_not_a_consent if {
-	not consent.present with input as _request({"Authorization": concat(" ", ["DPoP", _token])})
-		with opa.runtime as _env
-	not consent.present with input as _request({"Authorization": "Basic dXNlcjpwYXNz"})
-		with opa.runtime as _env
-}
-
-test_malformed_bearer_is_not_a_consent if {
-	not consent.present with input as _request({"Authorization": "Bearer"})
-		with opa.runtime as _env
-	not consent.present with input as _request({"Authorization": concat(" ", ["Bearer", _token, "d"])})
-		with opa.runtime as _env
-}
-
 # ── Which token, PDP and sidecar alike ─────────────────────────────────────
-# Each case gives the headers as the source's Inway receives them, and the
-# token that counts ("" for none). "refused": the request carries consent
-# tokens but none counts, so the PDP denies and the sidecar picks none. The Inway hands the PDP each header's
-# values joined with ",". services/bron-sidecar reads this same table
-# (main_test.go), so keep it plain JSON between the markers.
+# Headers as the source's Inway receives them, and the token the PDP verifies
+# and the sidecar uses ("" for none). The Inway hands the PDP each header's
+# values joined with ",". services/bron-sidecar reads this table (main_test.go):
+# keep it plain JSON between the markers.
 
 # BEGIN consent token cases
 _token_cases := [
-	{"name": "a Bearer token from the consent register", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"},
-	{"name": "the scheme in lower case", "headers": {"Authorization": ["bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"},
-	{"name": "spaces around the value", "headers": {"Authorization": [" Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln "]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"},
+	{"name": "a Bearer token", "headers": {"Authorization": ["Bearer a.b.c"]}, "want": "a.b.c"},
+	{"name": "the scheme in another case", "headers": {"Authorization": ["bEARER a.b.c"]}, "want": "a.b.c"},
+	{"name": "spaces around the value", "headers": {"Authorization": [" Bearer a.b.c "]}, "want": "a.b.c"},
 	{"name": "no token", "headers": {}, "want": ""},
-	{"name": "a Bearer token from another issuer", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": ""},
-	{"name": "another scheme", "headers": {"Authorization": ["DPoP eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
+	{"name": "an empty Authorization", "headers": {"Authorization": [""]}, "want": ""},
+	{"name": "another scheme", "headers": {"Authorization": ["DPoP a.b.c"]}, "want": ""},
 	{"name": "Bearer without a token", "headers": {"Authorization": ["Bearer"]}, "want": ""},
-	{"name": "Bearer with a third part", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln d"]}, "want": ""},
-	{"name": "two Authorization values, the consent token first", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln", "Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": ""},
-	{"name": "two Authorization values, the consent token last", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln", "Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "a signature that is not base64url", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln,extra"]}, "want": ""},
-	{"name": "a header that is not base64url", "headers": {"Authorization": ["Bearer e!J.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "a header that is not JSON", "headers": {"Authorization": ["Bearer bm9qc29u.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "a header that is null", "headers": {"Authorization": ["Bearer bnVsbA.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "four segments", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln.c2ln"]}, "want": ""},
-	{"name": "a header that is no JSON object", "headers": {"Authorization": ["Bearer WyJhbGciXQ.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "a JWE header", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiIsImVuYyI6IkExMjhHQ00ifQ.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "a nested-token header", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "a payload that is not JSON", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.bm9qc29u.c2ln"]}, "want": ""},
-	{"name": "the claim in capitals", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJJU1MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": ""},
-	{"name": "iss and ISS, iss from the consent register", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QiLCJJU1MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QiLCJJU1MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"},
-	{"name": "iss twice, the consent register last", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSIsImlzcyI6Imh0dHBzOi8vY29uc2VudC1yZWdpc3Rlci5nYm8udGVzdCJ9.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSIsImlzcyI6Imh0dHBzOi8vY29uc2VudC1yZWdpc3Rlci5nYm8udGVzdCJ9.c2ln"},
-	{"name": "iss twice, the consent register first", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QiLCJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": ""},
-	{"name": "a padded payload", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ==.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ==.c2ln"},
-	{"name": "a payload with too little padding", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ=.c2ln"]}, "want": ""},
-	{"name": "the consent header and a different Bearer token from the consent register", "headers": {"X-Gbo-Consent-Token": ["a.b.c"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "", "refused": true},
-	{"name": "the consent header and the same Bearer token", "headers": {"X-Gbo-Consent-Token": ["eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"},
-	{"name": "the consent header wins over a Bearer token from another issuer", "headers": {"X-Gbo-Consent-Token": ["a.b.c"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": "a.b.c"},
-	{"name": "the consent header wins over two Authorization values", "headers": {"X-Gbo-Consent-Token": ["a.b.c"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln", "Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": "a.b.c"},
-	{"name": "an empty consent header", "headers": {"X-Gbo-Consent-Token": [""], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"},
-	{"name": "two consent header values", "headers": {"X-Gbo-Consent-Token": ["a.b.c", "d.e.f"]}, "want": "a.b.c,d.e.f"},
+	{"name": "a tab after the scheme", "headers": {"Authorization": ["Bearer\ta.b.c"]}, "want": ""},
+	{"name": "two spaces after the scheme", "headers": {"Authorization": ["Bearer  a.b.c"]}, "want": " a.b.c"},
+	{"name": "Bearer with a third part", "headers": {"Authorization": ["Bearer a.b.c d"]}, "want": "a.b.c d"},
+	{"name": "two Authorization values", "headers": {"Authorization": ["Bearer a.b.c", "Bearer d.e.f"]}, "want": "a.b.c,Bearer d.e.f"},
+	{"name": "only the former X-GBO-Consent-Token header", "headers": {"X-Gbo-Consent-Token": ["a.b.c"]}, "want": ""},
+	{"name": "the former header beside a Bearer token", "headers": {"X-Gbo-Consent-Token": ["d.e.f"], "Authorization": ["Bearer a.b.c"]}, "want": "a.b.c"},
 ]
 
 # END consent token cases
@@ -627,18 +556,13 @@ _inway_headers(headers) := {name: concat(",", values) | some name, values in hea
 
 test_the_token_cases if {
 	every c in _token_cases {
-		_picks(_inway_headers(c.headers), c.want, object.get(c, "refused", false))
+		_picks(_inway_headers(c.headers), c.want)
 	}
 }
 
-_picks(headers, "", false) if not consent.present with input as _request(headers) with opa.runtime as _env
+_picks(headers, "") if not consent.present with input as _request(headers) with opa.runtime as _env
 
-_picks(headers, "", true) if {
-	consent.present with input as _request(headers) with opa.runtime as _env
-	not consent.token with input as _request(headers) with opa.runtime as _env
-}
-
-_picks(headers, want, false) if {
+_picks(headers, want) if {
 	want != ""
 	consent.token == want with input as _request(headers) with opa.runtime as _env
 }

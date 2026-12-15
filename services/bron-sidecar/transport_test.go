@@ -91,7 +91,7 @@ func TestARefusedRequestDecryptsNothing(t *testing.T) {
 	handler := mustMux(t, cfg, &http.Client{Timeout: 5 * time.Second}, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/graphql?query=x", nil)
-	req.Header.Set(consentTokenHeader, "a.b.c")
+	req.Header.Set("Authorization", "Bearer a.b.c")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 

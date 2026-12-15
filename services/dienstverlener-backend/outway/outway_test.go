@@ -63,9 +63,6 @@ func TestAQuestionReachesTheOutwayAsGraphQL(t *testing.T) {
 	if header.Get("Authorization") != "Bearer a.b.c" {
 		t.Errorf("headers = %v, want the consent token as a bearer token", header)
 	}
-	if header.Get("X-GBO-Consent-Token") != "" {
-		t.Errorf("headers = %v, want the consent token only in Authorization", header)
-	}
 	if header.Get("X-GBO-Scope") != "" {
 		t.Errorf("headers = %v, want no declared scope", header)
 	}
