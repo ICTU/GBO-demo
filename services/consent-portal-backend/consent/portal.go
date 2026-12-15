@@ -315,9 +315,8 @@ func (p *Portal) ListConsents(ctx context.Context, citizen BSN) ([]Record, error
 	return recs, nil
 }
 
-// RevokeConsent revokes a consent after verifying it belongs to the caller.
-// Only an active consent can be revoked: one that is revoked already or has
-// expired gives ErrNotRevocable, and the register is not asked.
+// RevokeConsent revokes only the caller's active consents. An expired or
+// already revoked consent of the caller gives ErrNotRevocable.
 func (p *Portal) RevokeConsent(ctx context.Context, citizen BSN, consentID string) error {
 	emit := p.stepEmitter(ctx, "revoke_consent")
 	emit("portal_received", "toestemmingsportaal", map[string]any{"consent_id": consentID})
@@ -330,10 +329,10 @@ func (p *Portal) RevokeConsent(ctx context.Context, citizen BSN, consentID strin
 	if err != nil {
 		return err // already wraps ErrNotFound on 404
 	}
-	// Ownership is an authorization rule about the citizen, so it lives here.
-	// The register adapter cannot see who is calling, and must not.
+	// Only the portal knows the caller. Check ownership before status so
+	// neither the existence nor the status of another citizen's consent leaks (#602).
 	if rec.SubjectRef != subjectRef {
-		return ErrNotOwned
+		return ErrNotFound
 	}
 	if rec.EffectiveStatus(p.now()) != StatusActive {
 		return ErrNotRevocable

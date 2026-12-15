@@ -34,6 +34,13 @@ and this project adheres to
   `once_only`, which took 0 before: ETSI sets no lower bound, but wallets built
   on the EUDI reference library for iOS ignore the whole policy at 0.
 
+### Fixed
+
+- **Consent revocation no longer reveals whether another citizen's consent
+  exists** (#602). `DELETE /portal/consents/{id}` returns the same
+  `404 CONSENT_NOT_FOUND` for another citizen's consent and an unknown ID. Both
+  leave the register unchanged.
+
 ## [0.11.9] - 2026-12-14
 
 No changelog entries were recorded for this release.
