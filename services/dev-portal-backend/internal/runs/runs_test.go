@@ -140,6 +140,16 @@ func TestSubscribeBeyondTheLastSeqResets(t *testing.T) {
 	if atEnd.Reset || len(atEnd.Backlog) != 0 {
 		t.Fatalf("cursor at the last seq: reset %v backlog %v, want neither", atEnd.Reset, runIDs(atEnd.Backlog))
 	}
+	// Seq 3 was never handed out by this store, so a client that saw it
+	// saw an older store: the first cursor past the end already resets.
+	justPast, cancel4 := svc.Subscribe(Filter{}, 3)
+	defer cancel4()
+	if !justPast.Reset {
+		t.Fatal("cursor 3 with last seq 2 did not reset")
+	}
+	if got, want := runIDs(justPast.Backlog), []string{"a@1", "b@2"}; !equal(got, want) {
+		t.Fatalf("backlog after reset at cursor 3 = %v, want %v", got, want)
+	}
 }
 
 func TestBacklogIsTheLastHundredRecords(t *testing.T) {

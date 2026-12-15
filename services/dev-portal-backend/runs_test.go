@@ -160,6 +160,119 @@ func TestSpanWithRunOutcomeBecomesARecord(t *testing.T) {
 	}
 }
 
+// producersExport holds one server span of each other producer, with the
+// attribute names as those services set them: an ASI retrieve
+// (asi-provider), an EUDI issuance (eudi-adapter) and a consent issuance
+// (consent-portal-backend).
+func producersExport() string {
+	return `{"resourceSpans":[
+ {"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"asi-provider"}}]},
+  "scopeSpans":[{"spans":[
+    {"traceId":"` + asiTrace + `","spanId":"` + asiSpan + `","name":"POST /retrieve","kind":2,
+     "startTimeUnixNano":"1765793000000000000","endTimeUnixNano":"1765793000040000000",
+     "attributes":[
+       {"key":"gbo.run.flow","value":{"stringValue":"asi.retrieve"}},
+       {"key":"gbo.run.outcome","value":{"stringValue":"allow"}},
+       {"key":"gbo.fsc.transaction_id","value":{"stringValue":"0198c0de-7a11-7000-8000-00000000a51a"}},
+       {"key":"gbo.asi.data_service","value":{"stringValue":"rdw-kentekens"}}
+     ],"status":{}}]}]},
+ {"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"eudi-adapter"}}]},
+  "scopeSpans":[{"spans":[
+    {"traceId":"` + eudiTrace + `","spanId":"` + eudiRunSpan + `","name":"POST /source-attestation","kind":2,
+     "startTimeUnixNano":"1765793100000000000","endTimeUnixNano":"1765793100070000000",
+     "attributes":[
+       {"key":"gbo.demo.session","value":{"stringValue":"k7"}},
+       {"key":"gbo.run.flow","value":{"stringValue":"eudi.issuance"}},
+       {"key":"gbo.run.outcome","value":{"stringValue":"deny"}},
+       {"key":"gbo.run.reason_code","value":{"stringValue":"no_data"}},
+       {"key":"dpl.gbo.sourceId","value":{"stringValue":"brp"}},
+       {"key":"dpl.gbo.typeId","value":{"stringValue":"pid"}}
+     ],"status":{}}]}]},
+ {"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"consent-portal-backend"}}]},
+  "scopeSpans":[{"spans":[
+    {"traceId":"` + issueTrace + `","spanId":"` + issueSpan + `","name":"POST /consents","kind":2,
+     "startTimeUnixNano":"1765793200000000000","endTimeUnixNano":"1765793200030000000",
+     "attributes":[
+       {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_issuance"}},
+       {"key":"gbo.run.outcome","value":{"stringValue":"allow"}},
+       {"key":"gbo.consent.consumer_oin","value":{"stringValue":"00000001234567890000"}},
+       {"key":"gbo.consent.scopes","value":{"arrayValue":{"values":[{"stringValue":"bd:ib:2025"}]}}}
+     ],"status":{}}]}]}
+]}`
+}
+
+const (
+	asiTrace    = "5c1f0a9e3b7d4e2f8a6b0c4d2e1f3a5b"
+	asiSpan     = "c3d2e1f0a9b8c7d6"
+	eudiTrace   = "6d2e1b0f4c8e5f3a9b7c1d5e3f2a4b6c"
+	eudiRunSpan = "d4e3f2a1b0c9d8e7"
+	issueTrace  = "7e3f2c1a5d9f6a4b0c8d2e6f4a3b5c7d"
+	issueSpan   = "e5f4a3b2c1d0e9f8"
+)
+
+// Each producer's own attributes reach the run record under the names that
+// producer sets: the FSC transaction id and data service of ASI, the source
+// and type of EUDI, the consumer OIN of a consent issuance. The developer
+// portal reads the transaction id from the record, so a misspelled name in
+// runFromSpan would break it without an error anywhere.
+func TestProducerAttributesReachTheRecord(t *testing.T) {
+	srv, svc := newRunsServer(t)
+	exportTraces(t, srv, producersExport())
+
+	want := []runs.Record{{
+		Seq:              1,
+		RunID:            asiTrace + "-" + asiSpan,
+		TraceID:          asiTrace,
+		Flow:             "asi.retrieve",
+		Service:          "asi-provider",
+		Origin:           runs.OriginSpan,
+		Outcome:          "allow",
+		FscTransactionID: "0198c0de-7a11-7000-8000-00000000a51a",
+		StartedAt:        time.Date(2025, 12, 15, 10, 3, 20, 0, time.UTC),
+		FinishedAt:       time.Date(2025, 12, 15, 10, 3, 20, 40_000_000, time.UTC),
+		Label:            "ASI retrieve · rdw-kentekens",
+		Payload:          json.RawMessage(`{"data_service":"rdw-kentekens"}`),
+	}, {
+		Seq:         2,
+		RunID:       eudiTrace + "-" + eudiRunSpan,
+		TraceID:     eudiTrace,
+		Flow:        "eudi.issuance",
+		Service:     "eudi-adapter",
+		Origin:      runs.OriginSpan,
+		Outcome:     "deny",
+		ReasonCode:  "no_data",
+		DemoSession: "k7",
+		StartedAt:   time.Date(2025, 12, 15, 10, 5, 0, 0, time.UTC),
+		FinishedAt:  time.Date(2025, 12, 15, 10, 5, 0, 70_000_000, time.UTC),
+		Label:       "EUDI-uitgifte · brp/pid",
+		Payload:     json.RawMessage(`{"source_id":"brp","type_id":"pid"}`),
+	}, {
+		Seq:        3,
+		RunID:      issueTrace + "-" + issueSpan,
+		TraceID:    issueTrace,
+		Flow:       "dvtp.consent_issuance",
+		Service:    "consent-portal-backend",
+		Origin:     runs.OriginSpan,
+		Outcome:    "allow",
+		StartedAt:  time.Date(2025, 12, 15, 10, 6, 40, 0, time.UTC),
+		FinishedAt: time.Date(2025, 12, 15, 10, 6, 40, 30_000_000, time.UTC),
+		Label:      "Uitgifte toestemming · bd:ib:2025",
+		Payload:    json.RawMessage(`{"consumer_oin":"00000001234567890000","scopes":["bd:ib:2025"]}`),
+	}}
+
+	got := allRuns(t, svc)
+	if len(got) != len(want) {
+		t.Fatalf("got %d runs, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		gotJSON, _ := json.Marshal(got[i])
+		wantJSON, _ := json.Marshal(want[i])
+		if string(gotJSON) != string(wantJSON) {
+			t.Errorf("run %d\n got  %s\n want %s", i+1, gotJSON, wantJSON)
+		}
+	}
+}
+
 func TestRunLabelWithoutDetailsShowsTheReason(t *testing.T) {
 	cases := []struct {
 		flow, reason string
