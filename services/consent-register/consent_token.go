@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 )
 
 const consentTokenType = "gbo-consent+jwt"
@@ -149,6 +148,10 @@ func (i *ConsentIssuer) Sign(consent Consent, subject map[string]EncryptedSubjec
 	}
 	// A JWT carries whole seconds; the expiry returned is the one signed.
 	expiresAt = expiresAt.Truncate(time.Second)
+	jti, err := newTokenID()
+	if err != nil {
+		return "", time.Time{}, err
+	}
 	claims := ConsentClaims{
 		ConsentID:        consent.ConsentID,
 		EncryptedSubject: subject,
@@ -162,7 +165,7 @@ func (i *ConsentIssuer) Sign(consent Consent, subject map[string]EncryptedSubjec
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
 			NotBefore: jwt.NewNumericDate(now),
 			IssuedAt:  jwt.NewNumericDate(now),
-			ID:        uuid.NewString(),
+			ID:        jti,
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
@@ -173,6 +176,20 @@ func (i *ConsentIssuer) Sign(consent Consent, subject map[string]EncryptedSubjec
 		return "", time.Time{}, err
 	}
 	return signed, expiresAt, nil
+}
+
+// tokenIDBytes is the number of random bytes in a proof's jti: 128 bits, the
+// minimum entropy the NL GOV Assurance profile for OAuth 2.0 asks of a jti.
+const tokenIDBytes = 16
+
+// newTokenID returns a fresh jti: tokenIDBytes from crypto/rand, base64url
+// without padding (22 characters).
+func newTokenID() (string, error) {
+	random := make([]byte, tokenIDBytes)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(random), nil
 }
 
 func (i *ConsentIssuer) JWKS() map[string]any {

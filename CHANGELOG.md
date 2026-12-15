@@ -33,6 +33,11 @@ and this project adheres to
 - A reuse policy's `reissue_trigger_unused` must be 1 or more, also for
   `once_only`, which took 0 before: ETSI sets no lower bound, but wallets built
   on the EUDI reference library for iOS ignore the whole policy at 0.
+- **The consent proof's `jti` carries 128 random bits** (#794). The consent
+  register used a random UUID (122 random bits) as the proof's `jti`; it now
+  uses 16 bytes from `crypto/rand`, base64url without padding (22 characters),
+  as the NL GOV Assurance profile for OAuth 2.0 asks. Nothing reads the `jti` as
+  a UUID; the PDP only requires a non-empty string.
 
 ### Fixed
 

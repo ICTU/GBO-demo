@@ -271,7 +271,9 @@ location:
 
 Het token bevat de bindings waarop de PDP later beslist:
 
-- `consent_id` en `jti`;
+- `consent_id` en `jti`. De `jti` is 16 willekeurige bytes als base64url zonder
+  padding: 128 bits, de minimale entropie die het NL GOV Assurance profile for
+  OAuth 2.0 vraagt;
 - `encrypted_subject`: per bron, onder haar OIN, een versleuteld pseudoniem
   (`pseudonym`) en, als de bron op de Autorisatielijst BSN staat, een
   versleutelde identiteit (`identity`), elk met de sleutelversie;
