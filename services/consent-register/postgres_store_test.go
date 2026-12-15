@@ -246,7 +246,7 @@ func TestPostgreSQLStoreKeepsThePolymorphicValues(t *testing.T) {
 	}
 }
 
-// Only an active consent is revoked (#600): an expired or revoked one keeps
+// Only an active consent is revoked: an expired or revoked one keeps
 // its status, its record is not written, and an unknown one is not found.
 func TestPostgreSQLStoreRevokesOnlyAnActiveConsent(t *testing.T) {
 	databaseURL := os.Getenv("TEST_DATABASE_URL")

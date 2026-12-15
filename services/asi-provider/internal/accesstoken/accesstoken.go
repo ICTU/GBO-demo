@@ -19,7 +19,8 @@ import (
 
 const (
 	// BSNClaim carries the identification data of the user: the BSN in plain
-	// text until slice 9 of #336 (D3). Provisional namespace (D8).
+	// text, accepted for test persons only (TODO(#595): protect it).
+	// Provisional namespace, until a Dutch attribute catalogue exists.
 	BSNClaim                 = "https://gbo.example/claims/bsn"
 	AuthorizationDetailsType = "https://gbo.example/authorization-details/authentic-source-attributes"
 

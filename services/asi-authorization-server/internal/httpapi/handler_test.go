@@ -1,8 +1,8 @@
 package httpapi
 
-// Cases of slice 2 (#503) for the authorization server of ETSI TS 119 478
-// clause 6.1.3. The numbers refer to the case table of #503; case 24
-// through /verify and case 37 are in e2e_test.go.
+// Cases for the authorization server of ETSI TS 119 478 clause 6.1.3, one
+// test per agreed case, by its number; case 24 through /verify and case 37
+// are in e2e_test.go.
 
 import (
 	"encoding/json"

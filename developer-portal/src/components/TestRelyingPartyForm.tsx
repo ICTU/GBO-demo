@@ -14,7 +14,7 @@ const selectStyle = {
 
 type Catalog = Extract<RPCatalog, { enabled: true }>
 
-// The presentation form of the test relying party (#737): choose a relying
+// The presentation form of the test relying party: choose a relying
 // party, an attestation type and its claims, and get an openid4vp:// link
 // as a QR code and as a link for the same device.
 export default function TestRelyingPartyForm({ catalog, events }: { catalog: Catalog; events: RPEvent[] }) {

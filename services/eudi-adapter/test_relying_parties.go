@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// The test relying parties of the developer portal (GBO-demo#737): two
+// The test relying parties of the developer portal: two
 // fictional parties registered as Service_Provider for every attestation
 // type of the own credential issuer, with all its claims, so the portal
 // can ask a wallet for any of them and show which copy was presented to

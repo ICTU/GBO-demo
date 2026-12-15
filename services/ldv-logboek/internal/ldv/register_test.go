@@ -121,7 +121,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 			references: []string{
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-identiteit-ontsleuteling/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
-				// The delivery record the sidecar writes to its delivery logbook (#689).
+				// The delivery record the sidecar writes to its delivery logbook.
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2025/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2024/v1",
@@ -132,7 +132,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 			references: []string{
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-identiteit-ontsleuteling/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-bronquery-doorgifte/v1",
-				// The delivery record the sidecar writes to its delivery logbook (#689).
+				// The delivery record the sidecar writes to its delivery logbook.
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-levering-onder-toestemming/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-akte-overlijden/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/brp-persoonsgegevens-verstrekking/v1",
@@ -168,9 +168,9 @@ func TestShippedRegistersLoad(t *testing.T) {
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-intrekken/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-status/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-inzage/v1",
-				// The register reading the sources' logbooks back (#687).
+				// The register reading the sources' logbooks back.
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1",
-				// Signing a new proof on a refresh (#647).
+				// Signing a new proof on a refresh.
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemmingsbewijs-vernieuwen/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-pseudonimisering/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1",

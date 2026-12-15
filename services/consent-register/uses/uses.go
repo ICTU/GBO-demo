@@ -1,8 +1,8 @@
 // Package uses answers when a consent was used: the core of
-// GET /consents/{id}/uses (#687).
+// GET /consents/{id}/uses.
 //
 // A use is a delivery a source registered at the data usage index under
-// this consent, read back from that source's logbook (#687): the register
+// this consent, read back from that source's logbook: the register
 // looks up the registrations, reads each trace in the source's delivery
 // logbook over FSC, and shows one use per record it finds there, at the
 // record's start time. A registration without a record gives no use.
@@ -84,13 +84,13 @@ const DefaultReadsPerSource = 8
 
 // Use is one moment the consent was used, as the citizen sees it.
 type Use struct {
-	// UsedAt is the start time of the record read back from the source
-	// (#687).
+	// UsedAt is the start time of the record read back from the
+	// source.
 	UsedAt time.Time
 	// ServiceProviderOIN is the party the consent was given to. A
 	// registration does not name it; the consent does.
 	ServiceProviderOIN string
-	// ServiceProvider is its name, ready to show (#687: the frontend does
+	// ServiceProvider is its name, ready to show (the frontend does
 	// no derivation). The OIN when the name is not configured.
 	ServiceProvider string
 	// Source is the name of the source that delivered, from the logbook ID.
@@ -277,7 +277,7 @@ type readResult struct {
 // readBack reads every registration's trace at its source. Sources are read
 // in parallel, each within one deadline (ReadTimeout), so one slow source
 // cannot hold the page. Within a source at most ReadsPerSource reads run at
-// once: the read API takes one traceId per request (#686), and a consent
+// once: the read API takes one traceId per request, and a consent
 // with many uses would otherwise open hundreds of FSC requests at the same
 // Inway at once, which it refuses (TRANSACTION_LOG_WRITE_ERROR). A read the
 // deadline cuts off counts as the source being unavailable.

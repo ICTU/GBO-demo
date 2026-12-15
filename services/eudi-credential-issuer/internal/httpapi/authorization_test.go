@@ -1,7 +1,7 @@
 package httpapi_test
 
-// The authorization code flow with a login at GBO's authorization server
-// (#614, phase 3, F4): PAR, the authorization request, the login callback,
+// The authorization code flow with a login at GBO's authorization server:
+// PAR, the authorization request, the login callback,
 // the token request with the code, and the pages a citizen sees when the
 // source has no data or is unavailable (cases P1-P19, C5, C8-C11).
 

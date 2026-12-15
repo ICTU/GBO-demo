@@ -1,6 +1,6 @@
 package httpapi
 
-// Case 24 through /verify and case 37 of #503: the whole flow across both
+// Case 24 through /verify and case 37: the whole flow across both
 // services. The test builds services/asi-provider and starts it as a process;
 // this test plays the QTSP, and a fake Outway the BRP behind it.
 

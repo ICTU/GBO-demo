@@ -1,7 +1,7 @@
 package httpapi_test
 
 // Re-issuance with a refresh token (RFC 6749 section 6, OpenID4VCI 1.0
-// section 6; HAIP 1.0 section 4.4 recommends it), #614 phase 4, F8. The
+// section 6; HAIP 1.0 section 4.4 recommends it). The
 // re-issued credential has the claims of the first issuance (R2): the issuer
 // keeps no BSN and does not ask the source again. The refresh token is not
 // rotated (FAPI 2.0 section 5.3.2.1): it works until it expires. Cases F-1

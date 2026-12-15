@@ -27,7 +27,7 @@ func revoke(t *testing.T, url, consentID string) (int, map[string]string) {
 	return response.StatusCode, body
 }
 
-// Only an active consent can be revoked (#600). An expired or revoked one
+// Only an active consent can be revoked. An expired or revoked one
 // keeps its status, and no withdrawal is logged for it.
 func TestRevokingAConsentThatIsNotActiveIsRefused(t *testing.T) {
 	tests := []struct {

@@ -1,6 +1,6 @@
 package rp_test
 
-// Cases D1 to D8 of the test relying party (#737): a wallet asked through
+// Cases D1 to D8 of the test relying party: a wallet asked through
 // the portal presents a copy of an attestation to one of two relying
 // parties, and the timeline records which copy, to whom, with which status.
 

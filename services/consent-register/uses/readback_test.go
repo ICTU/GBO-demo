@@ -61,7 +61,7 @@ func TestAUseIsARecordReadBackAtItsStartTime(t *testing.T) {
 	}
 }
 
-// #687: a registration without a record gives no use.
+// A registration without a record gives no use.
 func TestARegistrationWithoutARecordIsNoUse(t *testing.T) {
 	service := Service{
 		Index: fakeIndex{registrations: map[string][]Registration{"c-1": {

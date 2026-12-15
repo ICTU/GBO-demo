@@ -18,7 +18,7 @@ import (
 	"gbo-demo/asi-provider/internal/verification"
 )
 
-// Discovery records of slice 6a (#533): one dataService per attribute and
+// Discovery records: one dataService per attribute and
 // data service, valid against the ETSI schema, pointing at the data
 // service's endpoint and contract.
 

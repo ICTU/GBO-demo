@@ -1,6 +1,6 @@
 package httpapi
 
-// Logging in with the NL Wallet (#546, cases X1-X8), with a fake of the
+// Logging in with the NL Wallet (cases X1-X8), with a fake of the
 // verifier behind the core's SessionIdentifier port. X3 and X10 are in the
 // end-to-end tests, X9 is the recorded run with the real wallet.
 

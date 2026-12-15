@@ -446,7 +446,7 @@ export function describe(e: LifecycleEvent): string {
   }
 }
 
-/* ── Test relying party (#737) ───────────────────────────────────────────
+/* ── Test relying party ──────────────────────────────────────────────────
    Two fictional relying parties ask a wallet for an attestation of the own
    issuer. Each presentation names the copy by the fingerprint of its
    holder key, so the block can put it next to the issuance it came from. */

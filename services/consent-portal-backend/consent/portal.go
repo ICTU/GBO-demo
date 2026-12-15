@@ -349,7 +349,7 @@ func (p *Portal) RevokeConsent(ctx context.Context, citizen BSN, consentID strin
 
 // ConsentUses returns when the caller's consent was used. A consent of
 // another citizen is reported as not found, not as forbidden: whether a
-// consent ID exists is not the caller's to learn (#602).
+// consent ID exists is not the caller's to learn.
 func (p *Portal) ConsentUses(ctx context.Context, citizen BSN, consentID string) (Usage, error) {
 	subjectRef, err := p.subjectRefFor(ctx, citizen, "toestemming-gebruik-inzien")
 	if err != nil {

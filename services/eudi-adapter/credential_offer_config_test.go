@@ -1,6 +1,6 @@
 package main
 
-// B26 (#614): one credential configuration per source offer, so a wallet
+// One credential configuration per source offer, so a wallet
 // that starts at the issuer names an offer by its scope (HAIP 1.0 section
 // 4.1 asks a scope for every configuration). Cases M1-M7.
 

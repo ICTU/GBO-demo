@@ -18,7 +18,7 @@ func asiVerifierFixture(t *testing.T, asURL string) (credentialIssuerFixture, as
 	return f, options
 }
 
-// P1 of #639: the authorization server is registered as a Service_Provider
+// P1: the authorization server is registered as a Service_Provider
 // that asks the five PID claims of its login, with the purpose decided for
 // it, and the verifier's configuration names its WRPAC, WRPRC, PID trust
 // and a same-device return for an https authorization server.
@@ -114,7 +114,7 @@ func TestASIWalletVerifierLocalHTTP(t *testing.T) {
 	}
 }
 
-// QT8 of #639: with the reference QTSP registered, the verifier gets usecase
+// QT8: with the reference QTSP registered, the verifier gets usecase
 // qtsp-login with exactly the QTSP's WRPAC (the leaf the iOS build pins), a
 // WRPRC as Service_Provider and private party for the four claims of its
 // login, and no same-device return; a second run keeps the QTSP's WRPAC.

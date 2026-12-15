@@ -18,8 +18,8 @@ import (
 	"time"
 )
 
-// The ASI authorization server as a relying party of the EUDI wallets
-// (#639): it has the citizen log in by disclosing the PID through
+// The ASI authorization server as a relying party of the EUDI wallets:
+// it has the citizen log in by disclosing the PID through
 // eudi-wallet-verifier. It is registered like a source, but only in the
 // verifier role: a WRPAC under the reader root and a WRPRC with the
 // Service_Provider entitlement for the PID claims of its login. This

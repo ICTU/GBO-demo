@@ -20,7 +20,7 @@ import (
 const Means = "nl-wallet"
 
 // EUDIMeans is the name the core gives an EUDI wallet, logged in through
-// eudi-wallet-verifier, which offers the same API (#639).
+// eudi-wallet-verifier, which offers the same API.
 const EUDIMeans = "eudi-wallet"
 
 // Client is the adapter of the core's SessionIdentifier port for a wallet

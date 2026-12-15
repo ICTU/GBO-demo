@@ -13,7 +13,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 )
 
-// The DIP stub of slice 6a (#533), cases R1–R7. The sources are fake ASIP
+// The DIP stub, cases R1–R7. The sources are fake ASIP
 // data services; every response is checked against the Annex A OpenAPI.
 
 const (

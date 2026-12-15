@@ -92,8 +92,8 @@ type config struct {
 	// and revokes them. Empty, the default, leaves the portal without its
 	// revocation panel: the API lets anyone revoke anything.
 	CredentialIssuerInternalURL string
-	// TestRPInternalURL is the internal API of the test relying party
-	// (#737). Empty, the default, leaves the lifecycle block without its
+	// TestRPInternalURL is the internal API of the test relying party.
+	// Empty, the default, leaves the lifecycle block without its
 	// presentation form.
 	TestRPInternalURL string
 	// CredentialIssuerStatusURL is where that issuer serves its status

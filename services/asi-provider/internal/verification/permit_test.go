@@ -8,7 +8,7 @@ import (
 	asimapping "gbo-demo/asi-mapping"
 )
 
-// The market stall permit of a municipal case source (ICTU/GBO-demo#797):
+// The market stall permit of a municipal case source:
 // the first case of the person, as the source answers it for Frouke Jansen.
 
 const idPermit = attributes + "market_stall_permit/1"

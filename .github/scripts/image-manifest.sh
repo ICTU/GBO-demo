@@ -115,10 +115,10 @@ IMAGES
 # Every image the tree can build is either published above or listed here
 # as deliberately unpublished. Without this a new service would be left
 # out of every release, silently and permanently. The own credential issuer
-# is built and tested locally until it replaces eudi-issuance-server (#614);
+# is built and tested locally until it replaces eudi-issuance-server;
 # test-pid-source is its local test fixture; eudi-wallet-verifier is the
-# EUDI-wallet login of the authorization server, local until #639 is live;
-# test-relying-party is a demo tool of the developer portal (#737).
+# EUDI-wallet login of the authorization server, local until that login is
+# live; test-relying-party is a demo tool of the developer portal.
 while read -r unpublished; do
   covered_paths+=("${unpublished}")
 done <<'UNPUBLISHED'

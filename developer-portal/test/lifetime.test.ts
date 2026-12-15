@@ -4,7 +4,7 @@ import {
   clockNote, durationText, hasLifetimeSettings, lifecycleSettingsFrom, lifetimeDraftOf, mergeLifetimeDrafts, refreshBody, refreshText, validityBody, validityText,
 } from '../src/lib/lifecycle.ts'
 
-// #733: validity and refresh per attestation type, and the test clock.
+// Validity and refresh per attestation type, and the test clock.
 
 test('P1: the settings carry the test clock', () => {
   const body = { providers: [], configurations: [], clock: { offset_seconds: 7200 } }

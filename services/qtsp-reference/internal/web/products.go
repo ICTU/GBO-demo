@@ -64,7 +64,7 @@ type productVerification struct {
 // fields are those of the ASIP's address attribute. All are required: the
 // ASIP compares the whole address, so a missing field can never match. The
 // address and market stall permit examples are for test person Frouke Jansen.
-// The permit date follows the source's format (ICTU/GBO-demo#797).
+// The permit date follows the source's format.
 var DemoProducts = []Product{
 	{
 		ID: "address", Label: "Adres", Description: "We laten bij de bron controleren of dit adres klopt.",

@@ -1,6 +1,6 @@
 package main
 
-// The request API of the web side (slice 6b-3 of #533): the developer portal
+// The request API of the web side: the developer portal
 // lays a request down, opens the start URL in a browser, and follows the
 // outcome. Cases Q1-Q8.
 

@@ -295,7 +295,7 @@ func loadSigningKey(path string) (*ecdsa.PrivateKey, error) {
 // wallet API, where the session status is) and the API key in
 // <prefix>_API_KEY_FILE. The NL Wallet's prefix is AZSP_WALLET_VERIFIER
 // (asi-wallet-verifier), the EUDI wallets' AZSP_EUDI_WALLET_VERIFIER
-// (eudi-wallet-verifier, #639). Without the key file the wallet is not
+// (eudi-wallet-verifier). Without the key file the wallet is not
 // offered.
 func walletVerifier(prefix, defaultKeyFile, name string) (*walletverifier.Client, error) {
 	internal := os.Getenv(prefix + "_URL")
