@@ -39,6 +39,45 @@ adapter catalog. The bron services themselves are recognised by their
 `OTEL_SERVICE_NAME` (`bron-sidecar`/`graphql-server` versus
 `brp-sidecar`/`brp-graphql-server`).
 
+## Run outcome attributes
+
+A reference component records how a request ended as attributes on its HTTP
+server span, the span `otelhttp` starts for the request. The developer portal
+turns a span with `gbo.run.outcome` into one entry of its run overview; the
+components themselves have no link to the portal. Without an exporter the
+attributes are a no-op, so a party that takes a component over gets plain
+OpenTelemetry and has nothing to switch off.
+
+| Attribute             | Type   | Values                                                                         |
+| --------------------- | ------ | ------------------------------------------------------------------------------ |
+| `gbo.run.flow`        | string | the flow the request belongs to, e.g. `eudi.issuance`                          |
+| `gbo.run.outcome`     | string | `allow`, `deny` (refused, or no data), `error`                                 |
+| `gbo.run.reason_code` | string | a fixed, low-cardinality code; only with `deny` or `error`, never with `allow` |
+
+The attributes carry no personal data: no BSN, no claim value, no request or
+response body, no token, code or consent id.
+
+### eudi-adapter
+
+Every exit of `POST /attestations/{sourceID}/{typeID}` sets the three
+attributes, with `gbo.run.flow` = `eudi.issuance`. That includes the two 503s
+the route answers before the attestation handler runs
+([`services/eudi-adapter/run_outcome.go`](services/eudi-adapter/run_outcome.go)).
+The outcome says whether the adapter made the attestation, not whether the
+wallet accepted it.
+
+| Exit                                                          | Outcome | Reason code             |
+| ------------------------------------------------------------- | ------- | ----------------------- |
+| no source activations or source metadata available            | `error` | `metadata_unavailable`  |
+| source or type unknown to the active release                  | `error` | `unknown_source_type`   |
+| request body unreadable, or without a subject or BSN          | `error` | `invalid_request`       |
+| parameters outside the published offers                       | `error` | `invalid_parameters`    |
+| the Logboek Dataverwerkingen did not confirm a record         | `error` | `ldv_unavailable`       |
+| the source call failed or was refused                         | `error` | `source_request_failed` |
+| the source answer could not be projected onto the attestation | `error` | `projection_failed`     |
+| the source has no data for this subject and these parameters  | `deny`  | `no_data`               |
+| attestation made                                              | `allow` | —                       |
+
 ## Runtime configuration
 
 The production developer-portal image accepts these runtime variables:
