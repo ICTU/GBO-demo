@@ -92,9 +92,13 @@ type citizenFunc func(ctx context.Context, citizen consent.BSN, r *http.Request)
 type httpError struct {
 	Status int
 	Body   map[string]any
+	// Err is the domain error behind the answer, if any.
+	Err error
 }
 
 func (e *httpError) Error() string { return fmt.Sprint(e.Body["error"]) }
+
+func (e *httpError) Unwrap() error { return e.Err }
 
 // statusFor maps domain errors to status codes. This is the one legitimate
 // translation between a domain outcome and a transport concern.
@@ -153,6 +157,11 @@ func citizen(method, op string, fn citizenFunc) http.HandlerFunc {
 			return
 		}
 
+		flow, isRun := runFlows[op]
+		if isRun {
+			serverSpan(r).SetAttributes(attrRunFlow.String(flow))
+		}
+
 		ctx, span := otel.Tracer("consent-portal-backend").Start(r.Context(), "portal."+op)
 		defer span.End()
 
@@ -165,25 +174,34 @@ func citizen(method, op string, fn citizenFunc) http.HandlerFunc {
 
 		res, err := fn(ctx, consent.BSN(bsn), r)
 		if err != nil {
-			var he *httpError
-			if errors.As(err, &he) {
-				writeJSON(w, he.Status, he.Body)
-				return
+			status, body := failure(ctx, op, err)
+			if isRun {
+				outcome, code := runFailure(err, status, body)
+				markRun(r, outcome, code)
 			}
-			body := map[string]any{"error": err.Error()}
-			switch {
-			case op == revokeConsentOp && errors.Is(err, consent.ErrNotFound):
-				body["error"] = consent.ErrNotFound.Error()
-				body["reason"] = "CONSENT_NOT_FOUND"
-			case errors.Is(err, consent.ErrNotRevocable):
-				body["reason"] = "CONSENT_NOT_REVOCABLE"
-			}
-			logctx.From(ctx).Error("portal."+op+" failed", "err", err.Error())
-			writeJSON(w, statusFor(err), body)
+			writeJSON(w, status, body)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
 	}
+}
+
+// failure is the status and body a portal endpoint answers err with.
+func failure(ctx context.Context, op string, err error) (int, map[string]any) {
+	var he *httpError
+	if errors.As(err, &he) {
+		return he.Status, he.Body
+	}
+	body := map[string]any{"error": err.Error()}
+	switch {
+	case op == revokeConsentOp && errors.Is(err, consent.ErrNotFound):
+		body["error"] = consent.ErrNotFound.Error()
+		body["reason"] = "CONSENT_NOT_FOUND"
+	case errors.Is(err, consent.ErrNotRevocable):
+		body["reason"] = "CONSENT_NOT_REVOCABLE"
+	}
+	logctx.From(ctx).Error("portal."+op+" failed", "err", err.Error())
+	return statusFor(err), body
 }
 
 // ── Handlers ──────────────────────────────────────────────────────────────
@@ -223,7 +241,7 @@ func handleLogin() http.HandlerFunc {
 }
 
 func handleGiveConsent(p *consent.Portal) http.HandlerFunc {
-	return citizen(http.MethodPost, "give_consent",
+	return citizen(http.MethodPost, giveConsentOp,
 		func(ctx context.Context, citizen consent.BSN, r *http.Request) (any, error) {
 			var req GiveConsentRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -241,6 +259,11 @@ func handleGiveConsent(p *consent.Portal) http.HandlerFunc {
 				Trigger:              r.Header.Get("X-Demo-Source"),
 				InformationConfirmed: req.InformationConfirmed,
 			}
+			// Set before the core runs, so a refused issuance names them too.
+			serverSpan(r).SetAttributes(
+				attrConsentScopes.StringSlice(in.Scopes),
+				attrConsentOIN.String(in.DienstverlenerOIN),
+			)
 
 			granted, err := p.GiveConsent(ctx, citizen, in)
 			var refusal *consent.Refusal
@@ -252,6 +275,7 @@ func handleGiveConsent(p *consent.Portal) http.HandlerFunc {
 				return nil, &httpError{
 					Status: statusFor(err),
 					Body:   map[string]any{"error": err.Error(), "api_calls": callsFrom(ctx)},
+					Err:    err,
 				}
 			}
 
@@ -282,6 +306,7 @@ func handleGiveConsent(p *consent.Portal) http.HandlerFunc {
 					DemoSession:       r.Header.Get("X-Demo-Session"),
 				},
 			})
+			markRun(r, runAllow, "")
 			return resp, nil
 		})
 }
@@ -308,7 +333,11 @@ func handleListConsents(p *consent.Portal) http.HandlerFunc {
 		})
 }
 
-const revokeConsentOp = "revoke_consent"
+const (
+	giveConsentOp   = "give_consent"
+	decideRequestOp = "decide_request"
+	revokeConsentOp = "revoke_consent"
+)
 
 func handleRevoke(p *consent.Portal) http.HandlerFunc {
 	return citizen(http.MethodDelete, revokeConsentOp,
@@ -328,6 +357,7 @@ func handleRevoke(p *consent.Portal) http.HandlerFunc {
 				Step: "flow_complete",
 				Data: map[string]any{"trace_id": traceIDFrom(ctx)},
 			})
+			markRun(r, runAllow, "")
 			return map[string]string{"status": "REVOKED"}, nil
 		})
 }
