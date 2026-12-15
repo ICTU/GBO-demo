@@ -35,9 +35,12 @@ type runCase struct {
 	body        string
 	source      func() (*http.Response, error)
 	refuseLDV   bool
-	wantStatus  int
-	wantOutcome string
-	wantReason  string
+	// refuseAssemblyLDV makes the logbook accept the first record and
+	// refuse the assembly record, which is written after the source answered.
+	refuseAssemblyLDV bool
+	wantStatus        int
+	wantOutcome       string
+	wantReason        string
 }
 
 func sourceAnswers(status int, body string) func() (*http.Response, error) {
@@ -86,6 +89,11 @@ func TestEveryIssuanceExitMarksTheServerSpan(t *testing.T) {
 			wantStatus: http.StatusInternalServerError, wantOutcome: "error", wantReason: "ldv_unavailable",
 		},
 		{
+			name: "logbook refuses the assembly record", body: subject, refuseAssemblyLDV: true,
+			source:     sourceAnswers(http.StatusOK, `{"data":{"example":[{"value":"`+runTestClaimValue+`"}]}}`),
+			wantStatus: http.StatusInternalServerError, wantOutcome: "error", wantReason: "ldv_unavailable",
+		},
+		{
 			name: "source fails", body: subject, source: sourceAnswers(http.StatusInternalServerError, `boom`),
 			wantStatus: http.StatusBadGateway, wantOutcome: "error", wantReason: "source_request_failed",
 		},
@@ -111,6 +119,9 @@ func TestEveryIssuanceExitMarksTheServerSpan(t *testing.T) {
 			}
 			if status != tc.wantStatus {
 				t.Fatalf("status = %d, want %d (body %q)", status, tc.wantStatus, body)
+			}
+			if tc.refuseAssemblyLDV && strings.Contains(body, runTestClaimValue) {
+				t.Fatalf("the answer was sent although its assembly could not be logged: %q", body)
 			}
 			if tc.wantOutcome == "allow" && !strings.Contains(body, runTestClaimValue) {
 				t.Fatalf("the attestation lacks the source's claim; the case does not reach the success exit: %q", body)
@@ -160,6 +171,11 @@ func issueThroughServer(t *testing.T, tc runCase) (spans []sdktrace.ReadOnlySpan
 	if tc.refuseLDV {
 		ldvLogbook := ldvtest.New(t, allGBOActivities()...)
 		ldvLogbook.RefuseEverything()
+		logbook = newIssuanceLogbook(ldvLogbook.Client(t, "eudi-adapter"), nil)
+	}
+	if tc.refuseAssemblyLDV {
+		// The fake refuses a record whose activity its register lacks.
+		ldvLogbook := ldvtest.New(t, pidExtractionActivity, subjectReceiptActivity, loginSubjectActivity)
 		logbook = newIssuanceLogbook(ldvLogbook.Client(t, "eudi-adapter"), nil)
 	}
 
