@@ -10,6 +10,17 @@ and this project adheres to
 
 ### Added
 
+- **Scenario cards in the developer portal** (#738). Under the credential
+  lifecycle settings, a card sets the reuse policy, validity and refresh of one
+  attestation type after a confirmation that lists the changes, lists the steps
+  to take with a wallet and the test relying parties, and checks the timeline:
+  each expectation shows as open, passed or failed, and a refusal by the issuer
+  or the test relying party fails the first open one with its reason. Cards:
+  `once_only` (A), `limited_time` with a 30-minute validity (B),
+  `rotating-batch` or `per-relying-party` before the base method (C, D: the card
+  says which method the wallet followed, falling back counts as passed), and a
+  re-issuance after the access token expired (R, which moves the test clock).
+  "Herstel" resets the type's settings and the test clock.
 - **The other reuse methods in the own credential issuer** (#733). Besides
   `once_only`, a credential configuration's reuse policy can now be
   `limited_time`, with `rotating-batch` and/or `per-relying-party` before the

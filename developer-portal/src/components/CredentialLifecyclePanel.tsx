@@ -8,6 +8,7 @@ import {
 } from '../lib/lifecycle'
 import { LifetimeTable, TestClockBar } from './LifetimeSettings'
 import TestRelyingPartyForm from './TestRelyingPartyForm'
+import ScenarioCards from './ScenarioCards'
 
 // The inputs as the revocation block styles them.
 const inputStyle = {
@@ -286,6 +287,10 @@ export default function CredentialLifecyclePanel() {
         </table>
 
         {hasLifetimeSettings(settings.configurations) && <LifetimeTable configurations={settings.configurations} onChanged={reloadSettings} />}
+        {hasLifetimeSettings(settings.configurations) && (
+          <ScenarioCards configurations={settings.configurations} clockOffset={settings.clock?.offset_seconds ?? null}
+            events={Array.isArray(events) ? events : []} presentations={rpEvents} vctOf={vctOf} onChanged={reloadSettings} />
+        )}
         </>)}
 
         {rpCatalog.enabled && <TestRelyingPartyForm catalog={rpCatalog} events={rpEvents} />}
