@@ -282,11 +282,13 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		}
 		if err != nil {
 			logSourceAttestationError(r, "metadata", err)
+			markRun(r, runOutcomeError, runReasonMetadataUnavailable)
 			http.Error(w, "source metadata unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		if r.PathValue("sourceID") != metadata.SourceID || r.PathValue("typeID") != metadata.TypeID {
 			// A configuration out of step, not a person without data.
+			markRun(r, runOutcomeError, runReasonUnknownSourceType)
 			http.Error(w, "unknown source or type", http.StatusServiceUnavailable)
 			return
 		}
@@ -296,12 +298,14 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 		if err != nil {
 			logSourceAttestationError(r, "read_request", err)
+			markRun(r, runOutcomeError, runReasonInvalidRequest)
 			http.Error(w, "invalid issuance request", http.StatusBadRequest)
 			return
 		}
 		bsn, origin, err := decodeIssuanceSubject(body)
 		if err != nil {
 			logSourceAttestationError(r, "decode_request", err)
+			markRun(r, runOutcomeError, runReasonInvalidRequest)
 			http.Error(w, "invalid issuance request: "+err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -318,6 +322,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 				recording, err = logbook.logPIDExtraction(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
 			}
 			if err != nil {
+				markRun(r, runOutcomeError, runReasonLDVUnavailable)
 				http.Error(w, "the issuance request could not be logged; refusing it", http.StatusInternalServerError)
 				return
 			}
@@ -325,6 +330,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		plan, err := metadata.queryPlan(bsn, r.URL.Query())
 		if err != nil {
 			logSourceAttestationError(r, "parameters", err)
+			markRun(r, runOutcomeError, runReasonInvalidParameters)
 			http.Error(w, "invalid attestation parameters", http.StatusBadRequest)
 			return
 		}
@@ -348,6 +354,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 			}
 			if err := logbook.logAttestationAssembly(r.Context(), recording, assemblyStart,
 				metadata.SourceID, metadata.TypeID, metadata.SourceOIN, claims, failure); err != nil {
+				markRun(r, runOutcomeError, runReasonLDVUnavailable)
 				http.Error(w, "the attestation request could not be logged; withholding the answer", http.StatusInternalServerError)
 				return false
 			}
@@ -357,6 +364,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		if err != nil {
 			logSourceAttestationError(r, "source_request", err)
 			if logAssembly(0, err) {
+				markRun(r, runOutcomeError, runReasonSourceRequestFailed)
 				http.Error(w, "source request failed", http.StatusBadGateway)
 			}
 			return
@@ -365,6 +373,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		if err != nil {
 			logSourceAttestationError(r, "projection", err)
 			if logAssembly(0, err) {
+				markRun(r, runOutcomeError, runReasonProjectionFailed)
 				http.Error(w, "source response could not be projected", http.StatusBadGateway)
 			}
 			return
@@ -372,6 +381,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		if projection.Outcome == gbosimplev1.OutcomeNoData {
 			// Asked and answered: the processing happened and produced nothing.
 			if logAssembly(0, nil) {
+				markRun(r, runOutcomeDeny, runReasonNoData)
 				http.Error(w, "source has no data for this subject and parameters", http.StatusNotFound)
 			}
 			return
@@ -390,6 +400,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 			Format:          "dc+sd-jwt",
 			ID:              uuid.NewString(),
 		}}
+		markRun(r, runOutcomeAllow, "")
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(documents); err != nil {
 			slog.Error("encode source attestation response", "err", err.Error())
@@ -455,6 +466,15 @@ func withFscTraceContext(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// serverHandler wraps the runtime mux in the adapter's tracing. Middleware
+// order: withFscTraceContext wraps otelhttp — the header mutation must happen
+// before otelhttp extracts the parent context. The server span otelhttp starts
+// is the one markRun writes the run outcome on.
+func serverHandler(runtimeHandler http.Handler, options ...otelhttp.Option) http.Handler {
+	options = append([]otelhttp.Option{otelhttp.WithFilter(filters.Not(filters.Path("/health")))}, options...)
+	return withFscTraceContext(otelhttp.NewHandler(runtimeHandler, "eudi-adapter", options...))
 }
 
 // randomSpanIDHex returns 8 bytes of hex — a valid OTel span-id.
@@ -771,11 +791,9 @@ func main() {
 	}
 
 	runtimeHandler := http.Handler(newSourceReleaseRuntimeMux(ctx, cfg, client, registry, logbook))
-	// Middleware order: withFscTraceContext wraps otelhttp — the header
-	// mutation must happen before otelhttp extracts the parent context.
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           withFscTraceContext(otelhttp.NewHandler(runtimeHandler, "eudi-adapter", otelhttp.WithFilter(filters.Not(filters.Path("/health"))))),
+		Handler:           serverHandler(runtimeHandler),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	slog.Info("eudi-adapter starting", "addr", srv.Addr, "outway", cfg.OutwayURL)
