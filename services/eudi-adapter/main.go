@@ -282,14 +282,12 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		}
 		if err != nil {
 			logSourceAttestationError(r, "metadata", err)
-			markRun(r, runOutcomeError, runReasonMetadataUnavailable)
-			http.Error(w, "source metadata unavailable", http.StatusServiceUnavailable)
+			fail(w, r, http.StatusServiceUnavailable, runReasonMetadataUnavailable, "source metadata unavailable")
 			return
 		}
 		if r.PathValue("sourceID") != metadata.SourceID || r.PathValue("typeID") != metadata.TypeID {
 			// A configuration out of step, not a person without data.
-			markRun(r, runOutcomeError, runReasonUnknownSourceType)
-			http.Error(w, "unknown source or type", http.StatusServiceUnavailable)
+			fail(w, r, http.StatusServiceUnavailable, runReasonUnknownSourceType, "unknown source or type")
 			return
 		}
 		if metadata.CacheState != "" {
@@ -298,15 +296,13 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 		if err != nil {
 			logSourceAttestationError(r, "read_request", err)
-			markRun(r, runOutcomeError, runReasonInvalidRequest)
-			http.Error(w, "invalid issuance request", http.StatusBadRequest)
+			fail(w, r, http.StatusBadRequest, runReasonInvalidRequest, "invalid issuance request")
 			return
 		}
 		bsn, origin, err := decodeIssuanceSubject(body)
 		if err != nil {
 			logSourceAttestationError(r, "decode_request", err)
-			markRun(r, runOutcomeError, runReasonInvalidRequest)
-			http.Error(w, "invalid issuance request: "+err.Error(), http.StatusBadRequest)
+			fail(w, r, http.StatusBadRequest, runReasonInvalidRequest, "invalid issuance request: "+err.Error())
 			return
 		}
 		// Logged before the source is called: a request that cannot be logged
@@ -322,16 +318,14 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 				recording, err = logbook.logPIDExtraction(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
 			}
 			if err != nil {
-				markRun(r, runOutcomeError, runReasonLDVUnavailable)
-				http.Error(w, "the issuance request could not be logged; refusing it", http.StatusInternalServerError)
+				fail(w, r, http.StatusInternalServerError, runReasonLDVUnavailable, "the issuance request could not be logged; refusing it")
 				return
 			}
 		}
 		plan, err := metadata.queryPlan(bsn, r.URL.Query())
 		if err != nil {
 			logSourceAttestationError(r, "parameters", err)
-			markRun(r, runOutcomeError, runReasonInvalidParameters)
-			http.Error(w, "invalid attestation parameters", http.StatusBadRequest)
+			fail(w, r, http.StatusBadRequest, runReasonInvalidParameters, "invalid attestation parameters")
 			return
 		}
 		trace.SpanFromContext(r.Context()).SetAttributes(
@@ -354,8 +348,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 			}
 			if err := logbook.logAttestationAssembly(r.Context(), recording, assemblyStart,
 				metadata.SourceID, metadata.TypeID, metadata.SourceOIN, claims, failure); err != nil {
-				markRun(r, runOutcomeError, runReasonLDVUnavailable)
-				http.Error(w, "the attestation request could not be logged; withholding the answer", http.StatusInternalServerError)
+				fail(w, r, http.StatusInternalServerError, runReasonLDVUnavailable, "the attestation request could not be logged; withholding the answer")
 				return false
 			}
 			return true
@@ -364,8 +357,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		if err != nil {
 			logSourceAttestationError(r, "source_request", err)
 			if logAssembly(0, err) {
-				markRun(r, runOutcomeError, runReasonSourceRequestFailed)
-				http.Error(w, "source request failed", http.StatusBadGateway)
+				fail(w, r, http.StatusBadGateway, runReasonSourceRequestFailed, "source request failed")
 			}
 			return
 		}
@@ -373,16 +365,14 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		if err != nil {
 			logSourceAttestationError(r, "projection", err)
 			if logAssembly(0, err) {
-				markRun(r, runOutcomeError, runReasonProjectionFailed)
-				http.Error(w, "source response could not be projected", http.StatusBadGateway)
+				fail(w, r, http.StatusBadGateway, runReasonProjectionFailed, "source response could not be projected")
 			}
 			return
 		}
 		if projection.Outcome == gbosimplev1.OutcomeNoData {
 			// Asked and answered: the processing happened and produced nothing.
 			if logAssembly(0, nil) {
-				markRun(r, runOutcomeDeny, runReasonNoData)
-				http.Error(w, "source has no data for this subject and parameters", http.StatusNotFound)
+				fail(w, r, http.StatusNotFound, runReasonNoData, "source has no data for this subject and parameters")
 			}
 			return
 		}
@@ -400,7 +390,6 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 			Format:          "dc+sd-jwt",
 			ID:              uuid.NewString(),
 		}}
-		markRun(r, runOutcomeAllow, "")
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(documents); err != nil {
 			slog.Error("encode source attestation response", "err", err.Error())
@@ -471,7 +460,7 @@ func withFscTraceContext(next http.Handler) http.Handler {
 // serverHandler wraps the runtime mux in the adapter's tracing. Middleware
 // order: withFscTraceContext wraps otelhttp — the header mutation must happen
 // before otelhttp extracts the parent context. The server span otelhttp starts
-// is the one markRun writes the run outcome on.
+// is the one the run attributes go on.
 func serverHandler(runtimeHandler http.Handler, options ...otelhttp.Option) http.Handler {
 	options = append([]otelhttp.Option{otelhttp.WithFilter(filters.Not(filters.Path("/health")))}, options...)
 	return withFscTraceContext(otelhttp.NewHandler(runtimeHandler, "eudi-adapter", options...))

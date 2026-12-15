@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Personal data the run outcome must never carry: the subject's BSN and a
+// Personal data the run attributes must never carry: the subject's BSN and a
 // claim value the source returns for it.
 const (
 	runTestBSN        = "999990019"
@@ -27,10 +28,11 @@ const (
 )
 
 // runCase is one issuance request through the adapter's real mux and
-// tracing, and the run outcome its server span must carry.
+// tracing, and the status and run attributes its server span must carry.
 type runCase struct {
 	name        string
 	registryErr error
+	method      string // POST when empty
 	path        string
 	body        string
 	source      func() (*http.Response, error)
@@ -39,8 +41,8 @@ type runCase struct {
 	// refuse the assembly record, which is written after the source answered.
 	refuseAssemblyLDV bool
 	wantStatus        int
-	wantOutcome       string
-	wantReason        string
+	// wantReason is the gbo.run.reason_code; empty for an attestation.
+	wantReason string
 }
 
 func sourceAnswers(status int, body string) func() (*http.Response, error) {
@@ -53,62 +55,60 @@ func sourceAnswers(status int, body string) func() (*http.Response, error) {
 	}
 }
 
-// Every exit of an issuance request leaves its outcome on the server span:
-// the 503s of the route, before the request reaches the attestation handler,
-// as well as the handler's own exits. A run with no outcome would leave the
-// developer portal waiting for a wallet that never gets an attestation.
+// Every exit of an issuance request leaves a run on the server span: the flow,
+// the reason when no attestation was made, and the HTTP status the developer
+// portal reads the outcome from (below 400 allow, 4xx deny, 5xx error). That
+// includes the 503s of the route, before the request reaches the attestation
+// handler. A run without a flow would leave the developer portal waiting for a
+// wallet that never gets an attestation.
 func TestEveryIssuanceExitMarksTheServerSpan(t *testing.T) {
 	subject := `{"subject":{"bsn":"` + runTestBSN + `"}}`
 	cases := []runCase{
 		{
 			name: "activations unavailable", registryErr: errors.New("database unavailable"),
-			body: subject, wantStatus: http.StatusServiceUnavailable,
-			wantOutcome: "error", wantReason: "metadata_unavailable",
+			body: subject, wantStatus: http.StatusServiceUnavailable, wantReason: "metadata_unavailable",
 		},
 		{
 			name: "unknown source", path: "/attestations/rvig/example",
-			body: subject, wantStatus: http.StatusServiceUnavailable,
-			wantOutcome: "error", wantReason: "unknown_source_type",
+			body: subject, wantStatus: http.StatusServiceUnavailable, wantReason: "unknown_source_type",
 		},
 		{
 			name: "unknown type", path: "/attestations/belastingdienst/unknown",
-			body: subject, wantStatus: http.StatusServiceUnavailable,
-			wantOutcome: "error", wantReason: "unknown_source_type",
+			body: subject, wantStatus: http.StatusServiceUnavailable, wantReason: "unknown_source_type",
 		},
 		{
 			name: "request without subject", body: `{"subject":{}}`,
-			wantStatus: http.StatusBadRequest, wantOutcome: "error", wantReason: "invalid_request",
+			wantStatus: http.StatusBadRequest, wantReason: "invalid_request",
 		},
 		{
 			name: "parameter outside the offers", path: "/attestations/belastingdienst/example?jaar=2025",
-			body: subject, wantStatus: http.StatusBadRequest,
-			wantOutcome: "error", wantReason: "invalid_parameters",
+			body: subject, wantStatus: http.StatusBadRequest, wantReason: "invalid_parameters",
 		},
 		{
 			name: "logbook refuses", body: subject, refuseLDV: true,
-			wantStatus: http.StatusInternalServerError, wantOutcome: "error", wantReason: "ldv_unavailable",
+			wantStatus: http.StatusInternalServerError, wantReason: "ldv_unavailable",
 		},
 		{
 			name: "logbook refuses the assembly record", body: subject, refuseAssemblyLDV: true,
 			source:     sourceAnswers(http.StatusOK, `{"data":{"example":[{"value":"`+runTestClaimValue+`"}]}}`),
-			wantStatus: http.StatusInternalServerError, wantOutcome: "error", wantReason: "ldv_unavailable",
+			wantStatus: http.StatusInternalServerError, wantReason: "ldv_unavailable",
 		},
 		{
 			name: "source fails", body: subject, source: sourceAnswers(http.StatusInternalServerError, `boom`),
-			wantStatus: http.StatusBadGateway, wantOutcome: "error", wantReason: "source_request_failed",
+			wantStatus: http.StatusBadGateway, wantReason: "source_request_failed",
 		},
 		{
 			name: "source answer does not project", body: subject, source: sourceAnswers(http.StatusOK, `{"data":{}}`),
-			wantStatus: http.StatusBadGateway, wantOutcome: "error", wantReason: "projection_failed",
+			wantStatus: http.StatusBadGateway, wantReason: "projection_failed",
 		},
 		{
 			name: "no data", body: subject, source: sourceAnswers(http.StatusOK, `{"data":{"example":[]}}`),
-			wantStatus: http.StatusNotFound, wantOutcome: "deny", wantReason: "no_data",
+			wantStatus: http.StatusNotFound, wantReason: "no_data",
 		},
 		{
 			name: "attestation made", body: subject,
 			source:     sourceAnswers(http.StatusOK, `{"data":{"example":[{"value":"`+runTestClaimValue+`"}]}}`),
-			wantStatus: http.StatusOK, wantOutcome: "allow",
+			wantStatus: http.StatusOK,
 		},
 	}
 	for _, tc := range cases {
@@ -123,13 +123,15 @@ func TestEveryIssuanceExitMarksTheServerSpan(t *testing.T) {
 			if tc.refuseAssemblyLDV && strings.Contains(body, runTestClaimValue) {
 				t.Fatalf("the answer was sent although its assembly could not be logged: %q", body)
 			}
-			if tc.wantOutcome == "allow" && !strings.Contains(body, runTestClaimValue) {
+			if tc.wantReason == "" && !strings.Contains(body, runTestClaimValue) {
 				t.Fatalf("the attestation lacks the source's claim; the case does not reach the success exit: %q", body)
 			}
 			server := serverSpan(t, spans)
 			got := server.Attributes()
 			assertAttribute(t, got, "gbo.run.flow", "eudi.issuance")
-			assertAttribute(t, got, "gbo.run.outcome", tc.wantOutcome)
+			// The status on the span, under the key dev-portal-backend reads,
+			// is the outcome of the run.
+			assertAttribute(t, got, "http.response.status_code", strconv.Itoa(tc.wantStatus))
 			if tc.wantReason == "" {
 				if value, ok := attributeValue(got, "gbo.run.reason_code"); ok {
 					t.Errorf("gbo.run.reason_code = %q on an allowed run, want none", value)
@@ -141,11 +143,44 @@ func TestEveryIssuanceExitMarksTheServerSpan(t *testing.T) {
 				if span.SpanContext().SpanID() == server.SpanContext().SpanID() {
 					continue
 				}
-				if _, ok := attributeValue(span.Attributes(), "gbo.run.outcome"); ok {
-					t.Errorf("span %q also carries gbo.run.outcome; only the server span may", span.Name())
+				for _, key := range []string{"gbo.run.flow", "gbo.run.reason_code"} {
+					if _, ok := attributeValue(span.Attributes(), key); ok {
+						t.Errorf("span %q also carries %s; only the server span may", span.Name(), key)
+					}
 				}
 			}
+			// The status tells the outcome; an explicit one could contradict it.
+			if value, ok := attributeValue(got, "gbo.run.outcome"); ok {
+				t.Errorf("gbo.run.outcome = %q on the server span, want none", value)
+			}
 			assertNoPersonalData(t, spans)
+		})
+	}
+}
+
+// Only an issuance request is a run. The adapter's publications (the offers
+// and the type metadata) are fetched by the issuer and wallet around a run;
+// as runs they would fill the developer portal's overview with entries that
+// did not issue anything.
+func TestPublicationsAreNotRuns(t *testing.T) {
+	cases := []runCase{
+		{name: "offers", method: http.MethodGet, path: "/eudi-offers.json", wantStatus: http.StatusOK},
+		{name: "unknown type metadata", method: http.MethodGet, path: "/types/unknown", wantStatus: http.StatusNotFound},
+		{
+			name: "offers without a release", method: http.MethodGet, path: "/eudi-offers.json",
+			registryErr: errors.New("database unavailable"), wantStatus: http.StatusServiceUnavailable,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spans, status, body, _ := issueThroughServer(t, tc)
+			if status != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (body %q)", status, tc.wantStatus, body)
+			}
+			got := serverSpan(t, spans).Attributes()
+			if value, ok := attributeValue(got, "gbo.run.flow"); ok {
+				t.Errorf("gbo.run.flow = %q on %s, want none", value, tc.path)
+			}
 		})
 	}
 }
@@ -185,12 +220,15 @@ func issueThroughServer(t *testing.T, tc runCase) (spans []sdktrace.ReadOnlySpan
 	handler := serverHandler(newSourceReleaseRuntimeMux(t.Context(), config{}, client, registry, logbook),
 		otelhttp.WithTracerProvider(provider))
 
-	path := tc.path
+	method, path := tc.method, tc.path
+	if method == "" {
+		method = http.MethodPost
+	}
 	if path == "" {
 		path = "/attestations/belastingdienst/example"
 	}
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.body)))
+	handler.ServeHTTP(response, httptest.NewRequest(method, path, strings.NewReader(tc.body)))
 	return recorder.Ended(), response.Code, response.Body.String(), sourceCalls
 }
 

@@ -98,10 +98,10 @@ func newSourceReleaseRuntimeMux(ctx context.Context, cfg config, client *http.Cl
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	mux.HandleFunc("POST /attestations/{sourceID}/{typeID}", func(w http.ResponseWriter, request *http.Request) {
+		markIssuanceRun(request)
 		snapshot, err := runtime.current(request.Context(), time.Now())
 		if err != nil {
-			markRun(request, runOutcomeError, runReasonMetadataUnavailable)
-			http.Error(w, "source activations unavailable", http.StatusServiceUnavailable)
+			fail(w, request, http.StatusServiceUnavailable, runReasonMetadataUnavailable, "source activations unavailable")
 			return
 		}
 		binding := snapshot.bindings[request.PathValue("sourceID")+"\x00"+request.PathValue("typeID")]
@@ -109,8 +109,7 @@ func newSourceReleaseRuntimeMux(ctx context.Context, cfg config, client *http.Cl
 			// Not a person without data (404) but a caller configured for
 			// another release: the issuer must not tell the citizen there is
 			// nothing.
-			markRun(request, runOutcomeError, runReasonUnknownSourceType)
-			http.Error(w, "unknown source or type", http.StatusServiceUnavailable)
+			fail(w, request, http.StatusServiceUnavailable, runReasonUnknownSourceType, "unknown source or type")
 			return
 		}
 		handleSourceAttestation(binding.config, client, binding.runtime, logbook).ServeHTTP(w, request)
