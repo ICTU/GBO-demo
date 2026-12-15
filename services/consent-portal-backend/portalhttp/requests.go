@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"gbo-demo/consent-portal-backend/consent"
 	"gbo-demo/consent-portal-backend/logctx"
 )
@@ -99,7 +101,8 @@ func handleDecision(p *consent.Portal) http.HandlerFunc {
 
 			params := url.Values{"state": {decided.State}}
 			// A grant names the data sets given, a refusal those asked for.
-			outcome, code, scopes := runAllow, "", req.Scopes
+			// outcome and code stay empty for a grant.
+			outcome, code, scopes := "", "", req.Scopes
 			switch decided.Outcome {
 			case consent.OutcomeGranted:
 				params.Set("code", decided.Code)
@@ -120,10 +123,18 @@ func handleDecision(p *consent.Portal) http.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
-			markRun(r, outcome, code,
+			// The decision answers 200 whatever the citizen chose: the
+			// outcome goes to the provider in redirect_to, so a refusal or a
+			// failure goes on the span explicitly. Set after withQuery, so
+			// that its error does not leave a contradicting outcome behind.
+			attrs := []attribute.KeyValue{
 				attrConsentScopes.StringSlice(scopes),
 				attrConsentClient.String(decided.ClientName),
-			)
+			}
+			if outcome != "" {
+				attrs = append(attrs, attrRunOutcome.String(outcome), attrRunReasonCode.String(code))
+			}
+			serverSpan(r).SetAttributes(attrs...)
 			return DecisionResponse{
 				Outcome:    string(decided.Outcome),
 				ClientName: decided.ClientName,

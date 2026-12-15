@@ -10,12 +10,14 @@ import (
 	"gbo-demo/consent-portal-backend/consent"
 )
 
-// Run attributes: how a decision, an issuance or a revocation ended, set on
-// the server span so that whoever reads the traces sees the outcome without
-// a separate channel. OBSERVABILITY.md describes them under "Run outcome
-// attributes", subsection consent-portal-backend. Values are low-cardinality
-// codes and names only: never a BSN, a consent ID, a token or an
-// authorization code.
+// Run attributes, set on the server span so that whoever reads the traces
+// sees each run without a separate channel. OBSERVABILITY.md describes them
+// under "Run attributes". A run route sets gbo.run.flow when the request
+// comes in, and the error path names gbo.run.reason_code. How the run ended
+// is the HTTP status otelhttp records on the same span. Only the PAR
+// decision, which answers 200 whatever the citizen chose, sets
+// gbo.run.outcome explicitly. Values are low-cardinality codes and names
+// only: never a BSN, a consent ID, a token or an authorization code.
 const (
 	attrRunFlow       = attribute.Key("gbo.run.flow")
 	attrRunOutcome    = attribute.Key("gbo.run.outcome")
@@ -25,15 +27,16 @@ const (
 	attrConsentOIN    = attribute.Key("gbo.consent.consumer_oin")
 )
 
+// The outcomes the PAR decision sets explicitly. A grant sets none: its
+// 200 says it.
 const (
-	runAllow = "allow"
 	runDeny  = "deny"
 	runError = "error"
 )
 
 // runFlows names the flow of each portal operation that is a run. Other
 // operations (resolving a request, listing consents, reading uses) carry
-// no run attributes.
+// no gbo.run.flow.
 var runFlows = map[string]string{
 	decideRequestOp: "dvtp.consent_decision",
 	giveConsentOp:   "dvtp.consent_issuance",
@@ -47,30 +50,21 @@ func serverSpan(r *http.Request) trace.Span {
 	return trace.SpanFromContext(r.Context())
 }
 
-// markRun records how the run behind r ended. code is empty for allow.
-func markRun(r *http.Request, outcome, code string, extra ...attribute.KeyValue) {
-	attrs := append([]attribute.KeyValue{attrRunOutcome.String(outcome)}, extra...)
-	if code != "" {
-		attrs = append(attrs, attrRunReasonCode.String(code))
-	}
-	serverSpan(r).SetAttributes(attrs...)
-}
-
-// runFailure says how a failed run ended, from the error the handler
-// returned and the status and body citizen answers with: a refusal with a
-// reason code is a deny with that code, a decision that cannot be carried
-// out or a request that cannot be read is an error with its own code, and
-// anything else is a server error.
-func runFailure(err error, status int, body map[string]any) (outcome, code string) {
+// runReason names why a portal request failed, from the error the handler
+// returned and the status and body citizen answers with: the reason code
+// of a refusal, invalid_decision for a decision the request does not
+// allow, invalid_request for any other request that cannot be read, and
+// server_error for anything else.
+func runReason(err error, status int, body map[string]any) string {
 	if reason, _ := body["reason"].(string); reason != "" {
-		return runDeny, reason
+		return reason
 	}
 	switch {
 	case errors.Is(err, consent.ErrInvalidDecision):
-		return runError, "invalid_decision"
+		return "invalid_decision"
 	case status == http.StatusBadRequest:
-		return runError, "invalid_request"
+		return "invalid_request"
 	default:
-		return runError, "server_error"
+		return "server_error"
 	}
 }

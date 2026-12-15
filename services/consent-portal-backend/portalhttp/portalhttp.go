@@ -160,8 +160,9 @@ func citizen(method, op string, fn citizenFunc) http.HandlerFunc {
 			return
 		}
 
-		flow, isRun := runFlows[op]
-		if isRun {
+		// A run marks itself here: every answer from now on, success or
+		// failure, ends it, and its HTTP status tells how.
+		if flow, isRun := runFlows[op]; isRun {
 			serverSpan(r).SetAttributes(attrRunFlow.String(flow))
 		}
 
@@ -178,10 +179,7 @@ func citizen(method, op string, fn citizenFunc) http.HandlerFunc {
 		res, err := fn(ctx, consent.BSN(bsn), r)
 		if err != nil {
 			status, body := failure(ctx, op, err)
-			if isRun {
-				outcome, code := runFailure(err, status, body)
-				markRun(r, outcome, code)
-			}
+			serverSpan(r).SetAttributes(attrRunReasonCode.String(runReason(err, status, body)))
 			writeJSON(w, status, body)
 			return
 		}
@@ -309,7 +307,6 @@ func handleGiveConsent(p *consent.Portal) http.HandlerFunc {
 					DemoSession:       r.Header.Get("X-Demo-Session"),
 				},
 			})
-			markRun(r, runAllow, "")
 			return resp, nil
 		})
 }
@@ -360,7 +357,6 @@ func handleRevoke(p *consent.Portal) http.HandlerFunc {
 				Step: "flow_complete",
 				Data: map[string]any{"trace_id": traceIDFrom(ctx)},
 			})
-			markRun(r, runAllow, "")
 			return map[string]string{"status": "REVOKED"}, nil
 		})
 }

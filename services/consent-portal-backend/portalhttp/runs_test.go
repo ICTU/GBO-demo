@@ -99,9 +99,11 @@ func gboAttrs(s sdktrace.ReadOnlySpan) map[string]string {
 }
 
 // TestRunAttributesOnTheServerSpan drives each run through the real mux
-// under otelhttp and reads how it ended from the server span: the span
-// that also carries gbo.demo.session and the HTTP status. The child span
-// citizen starts carries none of it.
+// under otelhttp and reads it from the server span, the span that also
+// carries gbo.demo.session: its flow, the reason of a failure, the HTTP
+// status that tells the outcome, and the explicit outcome of a decision
+// that answers 200 without a grant. The child span citizen starts carries
+// none of it.
 func TestRunAttributesOnTheServerSpan(t *testing.T) {
 	const both = "bd:ib:2025,bd:ib:2024"
 	client := "Demo Hypotheekverlener BV"
@@ -121,7 +123,7 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				return w, spans, append(codeOf(t, w), uri, "c-1", "signed-consent-token")
 			},
 			want: map[string]string{
-				"gbo.run.flow": "dvtp.consent_decision", "gbo.run.outcome": "allow",
+				"gbo.run.flow":       "dvtp.consent_decision",
 				"gbo.consent.scopes": both, "gbo.consent.client_name": client,
 			},
 		},
@@ -161,7 +163,7 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				return w, spans, []string{uri}
 			},
 			want: map[string]string{
-				"gbo.run.flow": "dvtp.consent_decision", "gbo.run.outcome": "deny",
+				"gbo.run.flow":        "dvtp.consent_decision",
 				"gbo.run.reason_code": string(consent.ReasonRequestURIExpired),
 			},
 		},
@@ -173,7 +175,7 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				return w, spans, []string{uri}
 			},
 			want: map[string]string{
-				"gbo.run.flow": "dvtp.consent_decision", "gbo.run.outcome": "error",
+				"gbo.run.flow":        "dvtp.consent_decision",
 				"gbo.run.reason_code": "invalid_request",
 			},
 		},
@@ -186,7 +188,7 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				return w, spans, []string{uri}
 			},
 			want: map[string]string{
-				"gbo.run.flow": "dvtp.consent_decision", "gbo.run.outcome": "error",
+				"gbo.run.flow":        "dvtp.consent_decision",
 				"gbo.run.reason_code": "invalid_decision",
 			},
 		},
@@ -200,7 +202,7 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				return w, spans, []string{"c-1", "signed-consent-token"}
 			},
 			want: map[string]string{
-				"gbo.run.flow": "dvtp.consent_issuance", "gbo.run.outcome": "allow",
+				"gbo.run.flow":       "dvtp.consent_issuance",
 				"gbo.consent.scopes": "bd:ib:2025", "gbo.consent.consumer_oin": hypotheekPeer,
 			},
 		},
@@ -213,7 +215,7 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				return w, spans, nil
 			},
 			want: map[string]string{
-				"gbo.run.flow": "dvtp.consent_issuance", "gbo.run.outcome": "deny",
+				"gbo.run.flow":        "dvtp.consent_issuance",
 				"gbo.run.reason_code": string(consent.ReasonConfirmationMissing),
 				"gbo.consent.scopes":  "bd:ib:2025", "gbo.consent.consumer_oin": hypotheekPeer,
 			},
@@ -224,7 +226,7 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				w, spans := tracedRun(t, revokable(t, h), http.MethodDelete, "/portal/consents/c-active", citizenA, nil)
 				return w, spans, []string{"c-active"}
 			},
-			want: map[string]string{"gbo.run.flow": "dvtp.consent_revocation", "gbo.run.outcome": "allow"},
+			want: map[string]string{"gbo.run.flow": "dvtp.consent_revocation"},
 		},
 		{
 			name: "revocation of an unknown consent", op: revokeConsentOp, status: http.StatusNotFound,
@@ -233,8 +235,33 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				return w, spans, []string{"c-unknown"}
 			},
 			want: map[string]string{
-				"gbo.run.flow": "dvtp.consent_revocation", "gbo.run.outcome": "deny",
+				"gbo.run.flow":        "dvtp.consent_revocation",
 				"gbo.run.reason_code": "CONSENT_NOT_FOUND",
+			},
+		},
+		{
+			name: "issuance the register cannot record", op: giveConsentOp, status: http.StatusBadGateway,
+			run: func(t *testing.T, h *harness) (*httptest.ResponseRecorder, []sdktrace.ReadOnlySpan, []string) {
+				h.register.err = errors.New("register down")
+				w, spans := tracedRun(t, h, http.MethodPost, "/portal/consents", citizenA, map[string]any{
+					"dienstverlener_oin": hypotheekPeer, "scopes": []string{"bd:ib:2025"}, "use_case": "Hypotheek-aanvraag",
+					"information_confirmed": true,
+				})
+				return w, spans, nil
+			},
+			want: map[string]string{
+				"gbo.run.flow": "dvtp.consent_issuance", "gbo.run.reason_code": "server_error",
+				"gbo.consent.scopes": "bd:ib:2025", "gbo.consent.consumer_oin": hypotheekPeer,
+			},
+		},
+		{
+			name: "revocation of a revoked consent", op: revokeConsentOp, status: http.StatusConflict,
+			run: func(t *testing.T, h *harness) (*httptest.ResponseRecorder, []sdktrace.ReadOnlySpan, []string) {
+				w, spans := tracedRun(t, revokable(t, h), http.MethodDelete, "/portal/consents/c-revoked", citizenA, nil)
+				return w, spans, []string{"c-revoked"}
+			},
+			want: map[string]string{
+				"gbo.run.flow": "dvtp.consent_revocation", "gbo.run.reason_code": "CONSENT_NOT_REVOCABLE",
 			},
 		},
 		{
@@ -247,6 +274,15 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 			},
 			want: map[string]string{},
 		},
+		{
+			name: "a failed resolve names its reason but is no run", op: "resolve_request", status: http.StatusNotFound,
+			run: func(t *testing.T, h *harness) (*httptest.ResponseRecorder, []sdktrace.ReadOnlySpan, []string) {
+				w, spans := tracedRun(t, h, http.MethodGet,
+					"/portal/requests/"+url.PathEscape("urn:ietf:params:oauth:request_uri:unknown")+"?client_id="+url.QueryEscape(hypotheekPeer), citizenA, nil)
+				return w, spans, nil
+			},
+			want: map[string]string{"gbo.run.reason_code": string(consent.ReasonRequestURIUnknown)},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -256,6 +292,11 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body %s", w.Code, tc.status, w.Body)
 			}
 			server, child := runSpans(t, spans, tc.op)
+			// The status on the server span is how dev-portal-backend reads
+			// the outcome of a run without gbo.run.outcome: pin the key.
+			if got := statusOnSpan(server); got != int64(tc.status) {
+				t.Errorf("server span %s = %d, want %d", semconvStatusKey, got, tc.status)
+			}
 
 			got := gboAttrs(server)
 			if got["gbo.demo.session"] != "demo-session-1" {
@@ -283,6 +324,19 @@ func TestRunAttributesOnTheServerSpan(t *testing.T) {
 			}
 		})
 	}
+}
+
+// semconvStatusKey is the attribute otelhttp records the response status
+// under, and that dev-portal-backend reads a run's outcome from.
+const semconvStatusKey = "http.response.status_code"
+
+func statusOnSpan(s sdktrace.ReadOnlySpan) int64 {
+	for _, kv := range s.Attributes() {
+		if string(kv.Key) == semconvStatusKey {
+			return kv.Value.AsInt64()
+		}
+	}
+	return 0
 }
 
 func equalAttrs(got, want map[string]string) bool {
