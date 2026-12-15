@@ -4,7 +4,6 @@ import test from 'node:test'
 import { ownershipConsentRequest } from '../src/lib/portal.ts'
 import {
   completeConsent,
-  ConsentFlowError,
   consentEnded,
   portalAddress,
   readPortalReturn,
@@ -36,16 +35,13 @@ test('start asks the backend to push the request and answers with the portal add
 })
 
 test('a refused start or a portal address that is not http(s) is an error, not a redirect', async () => {
-  const refused = fakeFetch([{ status: 400, body: { error: 'invalid_scope', reason: 'UNKNOWN_SCOPE' } }])
-  await assert.rejects(startConsent({ service: 's', scopes: ['x'] }, refused.fetchImpl), (err) => {
-    assert.ok(err instanceof ConsentFlowError)
-    assert.equal(err.status, 400)
-    assert.equal(err.code, 'invalid_scope')
-    return true
+  const refused = fakeFetch([{ status: 502, body: { error: 'invalid_scope', reason: 'UNKNOWN_SCOPE' } }])
+  await assert.rejects(startConsent({ service: 's', scopes: ['x'] }, refused.fetchImpl), {
+    message: 'consent flow failed (502: invalid_scope)',
   })
   for (const redirect_to of ['javascript:alert(1)', '/toestemming/start', '', undefined]) {
     const broken = fakeFetch([{ body: { redirect_to } }])
-    await assert.rejects(startConsent({ service: 's', scopes: ['x'] }, broken.fetchImpl), ConsentFlowError)
+    await assert.rejects(startConsent({ service: 's', scopes: ['x'] }, broken.fetchImpl), /invalid_redirect/)
   }
   assert.equal(portalAddress('http://localhost:9002/toestemming/start'), 'http://localhost:9002/toestemming/start')
 })
@@ -74,7 +70,7 @@ test('complete hands the code and state to the backend, which keeps the token', 
   const odd = fakeFetch([{ body: { outcome: 'something' } }])
   assert.equal((await completeConsent({ error: 'server_error', state: 's-1' }, odd.fetchImpl)).outcome, 'failed')
   const mismatch = fakeFetch([{ status: 400, body: { error: 'state_mismatch' } }])
-  await assert.rejects(completeConsent({ code: 'c', state: 'other' }, mismatch.fetchImpl), ConsentFlowError)
+  await assert.rejects(completeConsent({ code: 'c', state: 'other' }, mismatch.fetchImpl), /state_mismatch/)
 })
 
 test('IR asks consent for the LVG ownership check, for a year', () => {

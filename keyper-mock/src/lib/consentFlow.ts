@@ -21,15 +21,10 @@ export type Completion = { outcome: Outcome; consent_id?: string; scopes?: strin
 
 type Fetch = typeof fetch
 
-export class ConsentFlowError extends Error {
-  readonly status: number
-  readonly code: string
-
-  constructor(status: number, code: string) {
-    super(`consent flow failed (${status}${code ? `: ${code}` : ''})`)
-    this.status = status
-    this.code = code
-  }
+// flowError carries the status and the backend's error code, for the devtools
+// console; the pages only show that the flow failed.
+function flowError(status: number, code: string): Error {
+  return new Error(`consent flow failed (${status}${code ? `: ${code}` : ''})`)
 }
 
 async function postJSON(fetchImpl: Fetch, path: string, body: unknown): Promise<unknown> {
@@ -41,7 +36,7 @@ async function postJSON(fetchImpl: Fetch, path: string, body: unknown): Promise<
   })
   const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok) {
-    throw new ConsentFlowError(res.status, typeof answer.error === 'string' ? answer.error : '')
+    throw flowError(res.status, typeof answer.error === 'string' ? answer.error : '')
   }
   return answer
 }
@@ -63,7 +58,7 @@ export function portalAddress(value: unknown): string | null {
 export async function startConsent(request: ConsentRequest, fetchImpl: Fetch = fetch): Promise<string> {
   const answer = (await postJSON(fetchImpl, '/api/consent/start', request)) as { redirect_to?: unknown }
   const to = portalAddress(answer.redirect_to)
-  if (!to) throw new ConsentFlowError(502, 'invalid_redirect')
+  if (!to) throw flowError(502, 'invalid_redirect')
   return to
 }
 
