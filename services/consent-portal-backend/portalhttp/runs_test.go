@@ -93,7 +93,7 @@ func gboAttrs(s sdktrace.ReadOnlySpan) map[string]string {
 			out[string(kv.Key)] = strings.Join(kv.Value.AsStringSlice(), ",")
 			continue
 		}
-		out[string(kv.Key)] = kv.Value.Emit()
+		out[string(kv.Key)] = kv.Value.String()
 	}
 	return out
 }
