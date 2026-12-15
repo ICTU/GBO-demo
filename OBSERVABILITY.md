@@ -63,6 +63,49 @@ The production developer-portal image accepts these runtime variables:
 the same provider Manager to be queried from the authorized perspective of the
 DvTP, EUDI and ASIP consumer peers respectively.
 
+## Run outcomes of the consent portal
+
+`consent-portal-backend` records how each citizen action ended on its HTTP
+server span, the span otelhttp starts for the request. A trace reader, such as
+the developer portal, can then show the outcome without a separate channel to
+the portal. Without a trace exporter these attributes cost nothing.
+
+| Attribute                  | Value                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `gbo.run.flow`             | `dvtp.consent_decision`, `dvtp.consent_issuance` or `dvtp.consent_revocation` |
+| `gbo.run.outcome`          | `allow`, `deny` or `error`                                                    |
+| `gbo.run.reason_code`      | a fixed code, only with `deny` or `error`                                     |
+| `gbo.consent.scopes`       | data sets: given on a grant or issuance, requested on a denied decision       |
+| `gbo.consent.client_name`  | the provider's registered name (decision)                                     |
+| `gbo.consent.consumer_oin` | the provider's OIN (issuance)                                                 |
+
+The reason codes:
+
+| Exit                                                                        | Outcome | Code                                             |
+| --------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
+| The citizen denies the request                                              | `deny`  | `access_denied`                                  |
+| The consent could not be given after a grant                                | `error` | `server_error`                                   |
+| A refused reference or consent (unknown, expired, spent, unconfirmed, ...)  | `deny`  | the refusal's reason, e.g. `REQUEST_URI_EXPIRED` |
+| Revoking a consent the citizen does not have, or one no longer active       | `deny`  | `CONSENT_NOT_FOUND`, `CONSENT_NOT_REVOCABLE`     |
+| A decision that cannot be carried out, such as data sets beyond the request | `error` | `invalid_decision`                               |
+| A body that cannot be read                                                  | `error` | `invalid_request`                                |
+| Any other failure                                                           | `error` | `server_error`                                   |
+
+Only deciding, issuing and revoking are runs. Resolving a request, listing
+consents and reading their uses carry no run attributes, and neither does a
+request without a valid portal token. No attribute holds a BSN, a consent id, a
+request URI, a token or an authorization code. The consent id does reach the
+span in `url.path` when a consent is revoked (`DELETE /portal/consents/<id>`):
+that is otelhttp's own attribute, not a run attribute.
+
+**Demo shortcut: `gbo.demo.session`.** `WithDemoSession` in
+[`services/consent-portal-backend/portalhttp/portalhttp.go`](services/consent-portal-backend/portalhttp/portalhttp.go)
+copies the `X-Demo-Session` header onto the server span, so the developer portal
+can tell one developer's run from another's. The browser sets the header, so
+anyone can forge it; nothing grants access on it and no consent rule reads it. A
+real deployment of the consent portal leaves `WithDemoSession` out of its
+handler chain, and `X-Demo-Session` out of its CORS headers.
+
 ## Data handling
 
 The OpenFTV PDP has no OpenTelemetry instrumentation of its own. It writes what

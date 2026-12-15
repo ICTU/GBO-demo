@@ -33,6 +33,9 @@ func corsHeaders(w http.ResponseWriter) {
 // WithDemoSession copies X-Demo-Session onto the server span, which is how
 // the dev-portal's watch-mode tells one developer's run from another's. No
 // consent rule reads it. Wrap INSIDE otelhttp, or there is no span yet.
+//
+// Demo shortcut: the browser sets the header, so it can be forged. A real
+// deployment leaves this middleware out (see OBSERVABILITY.md).
 func WithDemoSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s := r.Header.Get("X-Demo-Session"); s != "" {
