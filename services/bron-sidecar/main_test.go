@@ -93,6 +93,51 @@ func TestWithoutAConsentTokenTheRequestIsForwardedUnchanged(t *testing.T) {
 	}
 }
 
+// A placeholder without a consent token is refused and never reaches the
+// source: the PDP only allows a placeholder with a token, so the token was
+// removed on the way (a header the caller listed in Connection is dropped by
+// the Inway after the PDP has seen it).
+func TestAPlaceholderWithoutAConsentTokenIsRefused(t *testing.T) {
+	for _, placeholder := range []string{"consent:identity", "consent:pseudonym"} {
+		t.Run(placeholder, func(t *testing.T) {
+			forwarded := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				forwarded++
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":{"ingeschrevenPersoon":null}}`))
+			}))
+			defer upstream.Close()
+
+			cfg := config{
+				Port:          "0",
+				UpstreamURL:   upstream.URL,
+				DecryptionURL: "http://unused.invalid",
+				OwnPeerOIN:    "99999999900000000200",
+				PseudonymVars: "bsn",
+			}
+			srv := httptest.NewServer(mustMux(t, cfg, &http.Client{Timeout: 5 * time.Second}, nil))
+			defer srv.Close()
+
+			body := `{"query":"query($bsn: BSN!) { ingeschrevenPersoon(bsn: $bsn) { burgerservicenummer } }","variables":{"bsn":"` + placeholder + `"}}`
+			resp, err := http.Post(srv.URL+"/graphql", "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatalf("post: %v", err)
+			}
+			defer resp.Body.Close()
+			out, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%s", resp.StatusCode, out)
+			}
+			if !strings.Contains(string(out), "no consent token") {
+				t.Errorf("body = %q, want the missing consent token named", out)
+			}
+			if forwarded != 0 {
+				t.Errorf("the request reached the source %d times", forwarded)
+			}
+		})
+	}
+}
+
 func TestHealth(t *testing.T) {
 	cfg := config{UpstreamURL: "http://unused.invalid", DecryptionURL: "http://unused.invalid", PseudonymVars: "bsn"}
 	srv := httptest.NewServer(mustMux(t, cfg, &http.Client{Timeout: time.Second}, nil))

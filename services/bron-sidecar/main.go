@@ -383,7 +383,17 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 		// The consent the token is for, once it has been read.
 		consentID := ""
 		if !underConsent {
-			for _, subject := range subjects {
+			for name, subject := range subjects {
+				// A placeholder asks for the citizen of a consent, so it
+				// needs the token the PDP allowed it with. Without one,
+				// the token was removed after the PDP (as a hop-by-hop
+				// header listed in Connection): forwarding would give the
+				// source a placeholder and the caller an empty answer.
+				if subject == substitution.IdentityPlaceholder || subject == substitution.PseudonymPlaceholder {
+					slog.Error("placeholder subject without a consent token", "variable", name)
+					http.Error(w, "the subject is a consent placeholder, but the request carries no consent token", http.StatusBadRequest)
+					return
+				}
 				filled[subject] = subject
 			}
 		}

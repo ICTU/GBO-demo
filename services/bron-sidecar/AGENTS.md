@@ -9,8 +9,9 @@ settings. Under a consent token (DvTP) it puts the BSN or the source's own
 pseudonym in place of the placeholder `consent:identity` or `consent:pseudonym`,
 read from the token's value for `OWN_PEER_OIN` by the decryption component
 (`DECRYPTION_URL`) with the keys in `SUBJECT_KEYS_DIR`. Without a token (EUDI,
-ASI) it passes the request on. It decides nothing: the PDP did, before the Inway
-forwarded.
+ASI) it passes the request on, unless a subject variable holds a placeholder:
+that request lost its token after the PDP and is refused with `400`. It decides
+nothing: the PDP did, before the Inway forwarded.
 
 ## Contracts
 
