@@ -162,7 +162,7 @@ func TestCredentialRefusedEvent(t *testing.T) {
 		t.Fatalf("credential_refused events = %+v", refused)
 	}
 	r := refused[0]
-	if r.Session != session || r.Error != oid4vci.ErrInvalidProof || r.ErrorDescription == "" || r.Credentials != 0 {
+	if r.Session != session || r.Error != oid4vci.ErrInvalidProof || r.ErrorDescription == "" || r.Credentials != 0 || r.NotBefore != nil || r.ExpiresAt != nil {
 		t.Errorf("credential_refused = %+v", r)
 	}
 	if r.KeysOffered != 4 || r.BatchSize != 3 || r.BatchSizeFrom != issuance.BatchSizeFromReusePolicy ||
@@ -198,6 +198,35 @@ func TestCredentialIssuedAndNotificationEvents(t *testing.T) {
 	notes := events.ofKind(issuance.EventNotificationReceived)
 	if len(notes) != 1 || notes[0].Session != session || notes[0].Notification != oid4vci.EventCredentialAccepted {
 		t.Errorf("notification_received = %+v", notes)
+	}
+}
+
+// #738: an issuance names the nbf and exp of its copies, and a token when
+// its access token expires by the issuer's timers.
+func TestEventsNameTheExpiries(t *testing.T) {
+	before := time.Now()
+	e, events, _, tok, dpopKey := eudiSession(t)
+	after := time.Now()
+	target := tax("eudi")
+	resp, err := credentialAt(t, e, target, tok, dpopKey, attestedProof(t, e, target, newKeys(t, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nbf, exp := window(t, resp.Credentials[0].Credential)
+	issued := events.ofKind(issuance.EventCredentialIssued)
+	if len(issued) != 1 || issued[0].ExpiresAt == nil || !issued[0].ExpiresAt.Equal(exp) {
+		t.Errorf("credential_issued expires_at = %v, want the credential's exp %v", issued[0].ExpiresAt, exp)
+	}
+	if issued[0].NotBefore == nil || !issued[0].NotBefore.Equal(nbf) {
+		t.Errorf("credential_issued not_before = %v, want the credential's nbf %v", issued[0].NotBefore, nbf)
+	}
+	tk := events.ofKind(issuance.EventTokenIssued)[0]
+	if tk.TokenExpiresAt == nil || tk.TokenExpiresAt.Before(before.Add(issuance.DefaultTokenTTL)) || tk.TokenExpiresAt.After(after.Add(issuance.DefaultTokenTTL)) {
+		t.Errorf("token_issued token_expires_at = %v, want %v after the token", tk.TokenExpiresAt, issuance.DefaultTokenTTL)
+	}
+	refused := events.ofKind(issuance.EventCredentialRefused)
+	if len(refused) != 0 {
+		t.Fatalf("credential_refused = %+v", refused)
 	}
 }
 

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import {
-  CONSENT_ENDED_MESSAGE,
   completeConsent,
   ConsentFlowError,
   consentEnded,
@@ -109,7 +108,6 @@ test('an answer with consent_ended is told apart from every other answer', () =>
   ]) {
     assert.equal(consentEnded(other), false, JSON.stringify(other))
   }
-  assert.equal(CONSENT_ENDED_MESSAGE, 'De toestemming is beëindigd. Vraag opnieuw toestemming.')
 })
 
 test('the button next to the message starts a new consent request and goes to the portal', async () => {

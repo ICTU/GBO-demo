@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents } from '../api/devClient'
+import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents, serverNow } from '../api/devClient'
 import {
   byTime, clockNote, copyOrigin, describe, describeRP, draftMethods, durationText, hasLifetimeSettings, kindLabel, nextRPEvents, originChain,
   policyBody, policyDraftOf, pollOrder, reuseFields, sessionChains, wholeNumber, REUSE_EXTRAS,
@@ -8,6 +8,7 @@ import {
 } from '../lib/lifecycle'
 import { LifetimeTable, TestClockBar } from './LifetimeSettings'
 import TestRelyingPartyForm from './TestRelyingPartyForm'
+import ScenarioCards from './ScenarioCards'
 
 // The inputs as the revocation block styles them.
 const inputStyle = {
@@ -75,6 +76,10 @@ function PolicyNumber({ label, id, value, onChange, children }: {
 export default function CredentialLifecyclePanel() {
   const [settings, setSettings] = useState<LifecycleSettings>({ enabled: false })
   const [events, setEvents] = useState<LifecycleEvent[] | { error: string }>([])
+  // When the issuer's timeline was last read, by the server's clock; null
+  // before the first answer and after a failed poll. The scenario cards
+  // judge deadlines by it: what the timeline shows is known up to then.
+  const [eventsAt, setEventsAt] = useState<Date | null>(null)
   const [batchDrafts, setBatchDrafts] = useState<Record<string, string>>({})
   const [policyDrafts, setPolicyDrafts] = useState<Record<string, PolicyDraft>>({})
   const [message, setMessage] = useState('')
@@ -100,9 +105,11 @@ export default function CredentialLifecyclePanel() {
 
   const reloadEvents = useCallback(async () => {
     const poll = polls.current.start()
-    const [issuerAnswer, rpAnswer] = await Promise.all([loadLifecycleEvents(), loadRPEvents()])
+    const [[issuerAnswer, issuerAt], rpAnswer] = await Promise.all([
+      loadLifecycleEvents().then((answer) => [answer, serverNow()] as const), loadRPEvents()])
     if (!polls.current.apply(poll)) return
     setEvents(issuerAnswer)
+    setEventsAt(Array.isArray(issuerAnswer) ? issuerAt : null)
     const next = nextRPEvents(rpEventsRef.current, rpAnswer)
     rpEventsRef.current = next.events
     setRPEvents(next.events)
@@ -286,6 +293,12 @@ export default function CredentialLifecyclePanel() {
         </table>
 
         {hasLifetimeSettings(settings.configurations) && <LifetimeTable configurations={settings.configurations} onChanged={reloadSettings} />}
+        {hasLifetimeSettings(settings.configurations) && (
+          <ScenarioCards configurations={settings.configurations} providers={settings.providers}
+            parties={rpCatalog.enabled ? rpCatalog.parties.length : 0} clockOffset={settings.clock?.offset_seconds ?? null}
+            events={Array.isArray(events) ? events : []} timelineAt={eventsAt}
+            presentations={rpEvents} vctOf={vctOf} onChanged={reloadSettings} />
+        )}
         </>)}
 
         {rpCatalog.enabled && <TestRelyingPartyForm catalog={rpCatalog} events={rpEvents} />}

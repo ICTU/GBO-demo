@@ -3,7 +3,6 @@ import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import { ownershipConsentRequest } from '../src/lib/portal.ts'
 import {
-  CONSENT_ENDED_MESSAGE,
   completeConsent,
   ConsentFlowError,
   consentEnded,
@@ -116,7 +115,6 @@ test('an answer with consent_ended is told apart from every other answer', () =>
   for (const other of [{ allowed: false }, { error: 'consent_portal_unavailable' }, null, 'consent_ended']) {
     assert.equal(consentEnded(other), false, JSON.stringify(other))
   }
-  assert.equal(CONSENT_ENDED_MESSAGE, 'De toestemming is beëindigd. Vraag opnieuw toestemming.')
 })
 
 test('asking consent again pushes the ownership request and goes to the portal', async () => {

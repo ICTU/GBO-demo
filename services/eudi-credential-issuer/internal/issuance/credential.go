@@ -137,6 +137,10 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
 	}
+	if !doc.Expires.IsZero() {
+		nbf, exp := doc.NotBefore, doc.Expires
+		ev.NotBefore, ev.ExpiresAt = &nbf, &exp
+	}
 	if err != nil {
 		return CredentialResult{}, err
 	}
