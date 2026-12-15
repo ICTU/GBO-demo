@@ -90,6 +90,8 @@ resume).
 - Watch-next and history bound to a demo session cookie:
   [#207](https://github.com/ICTU/GBO-demo/pull/207).
 - Revocation off by default: [#698](https://github.com/ICTU/GBO-demo/pull/698).
+- Run records from `gbo.run.*` span attributes and stand-in posts, with a
+  collector that retries: [#839](https://github.com/ICTU/GBO-demo/pull/839).
 
 ## Links
 
