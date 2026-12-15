@@ -12,12 +12,8 @@ function formatValidUntil(iso?: string): string {
   return d.toLocaleDateString('nl-NL', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
-// How the asking party got access, shown under its name (NL GOV OAuth profile
-// §3.1.4: the consent page tells the user how the client is registered). Every
-// client of the demo is registered statically: an administrator admits it
-// before it can ask for data, and there is no self-registration. The citizen
-// does not need the registration terms, only that the party was checked
-// beforehand, so this is a fixed plain-language line, not a backend field.
+// NL GOV OAuth profile §3.1.4: tell the user how the client is registered. All
+// demo clients are admitted statically, so this is fixed plain-language text.
 const CLIENT_ADMISSION_NOTE = 'Vooraf gecontroleerde organisatie'
 
 type Props = {
