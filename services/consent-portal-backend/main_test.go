@@ -27,7 +27,7 @@ const testSubjectRefKey = "test-subject-ref-key-of-32-bytes!"
 
 // Happy-path integration test: login -> give consent -> list consents.
 // The BSNk and consent-register downstreams are stubbed with two
-// httptest.Servers; the portal itself is wired through newPortal.
+// httptest.Servers; the portal itself is wired through newMux.
 func TestPortalGiveThenList(t *testing.T) {
 	var transformed []map[string]any
 	bsnk := stubBSNk(t, &transformed)
@@ -100,7 +100,7 @@ func TestPortalGiveThenList(t *testing.T) {
 		SubjectRefKeyVersion: "1",
 	}
 	hub := portalhttp.NewHub()
-	srv := httptest.NewServer(portalhttp.NewMux(newPortal(cfg, hub, nil), hub))
+	srv := httptest.NewServer(newMux(newPortal(cfg, hub, nil), hub))
 	defer srv.Close()
 
 	// /health sanity check.
@@ -326,7 +326,7 @@ func assertPrivateAPICalls(t *testing.T, calls []consent.APICall, labels ...stri
 // answered 500 "streaming not supported". Wire it exactly as main does.
 func TestSSEStreamsThroughAccessLog(t *testing.T) {
 	hub := portalhttp.NewHub()
-	srv := httptest.NewServer(logctx.WithAccessLog(portalhttp.NewMux(newPortal(config{Port: "0"}, hub, nil), hub)))
+	srv := httptest.NewServer(logctx.WithAccessLog(newMux(newPortal(config{Port: "0"}, hub, nil), hub)))
 	defer srv.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -454,7 +454,7 @@ func TestASecondConsentOnlyTransforms(t *testing.T) {
 	defer register.Close()
 
 	hub := portalhttp.NewHub()
-	srv := httptest.NewServer(portalhttp.NewMux(newPortal(config{
+	srv := httptest.NewServer(newMux(newPortal(config{
 		BSNkURL: counting.URL, ConsentURL: register.URL,
 		Sources:       []consent.Party{{OIN: testSource, KeySetVersion: 20260101}},
 		KnownScopes:   []string{"bd:ib:2025"},
@@ -588,7 +588,7 @@ func TestGiveConsentWithoutScopeIsRefused(t *testing.T) {
 	defer count.Close()
 
 	hub := portalhttp.NewHub()
-	srv := httptest.NewServer(portalhttp.NewMux(newPortal(config{
+	srv := httptest.NewServer(newMux(newPortal(config{
 		BSNkURL: count.URL, ConsentURL: count.URL,
 		Sources:       []consent.Party{{OIN: testSource, KeySetVersion: 20260101}},
 		KnownScopes:   []string{"bd:ib:2025"},
