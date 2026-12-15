@@ -195,7 +195,7 @@ func producersExport() string {
      "attributes":[
        {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_issuance"}},
        {"key":"gbo.run.outcome","value":{"stringValue":"allow"}},
-       {"key":"gbo.consent.consumer_oin","value":{"stringValue":"00000001234567890000"}},
+       {"key":"gbo.consent.consumer_oin","value":{"stringValue":"99999999900000000300"}},
        {"key":"gbo.consent.scopes","value":{"arrayValue":{"values":[{"stringValue":"bd:ib:2025"}]}}}
      ],"status":{}}]}]}
 ]}`
@@ -257,7 +257,7 @@ func TestProducerAttributesReachTheRecord(t *testing.T) {
 		StartedAt:  time.Date(2025, 12, 15, 10, 6, 40, 0, time.UTC),
 		FinishedAt: time.Date(2025, 12, 15, 10, 6, 40, 30_000_000, time.UTC),
 		Label:      "Uitgifte toestemming · bd:ib:2025",
-		Payload:    json.RawMessage(`{"consumer_oin":"00000001234567890000","scopes":["bd:ib:2025"]}`),
+		Payload:    json.RawMessage(`{"consumer_oin":"99999999900000000300","scopes":["bd:ib:2025"]}`),
 	}}
 
 	got := allRuns(t, svc)
