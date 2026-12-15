@@ -512,11 +512,15 @@ test_same_token_in_both_headers_is_one_token if {
 	c.context_valid
 }
 
-test_different_tokens_in_both_headers_are_rejected if {
-	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": "ey.other.token"})
+test_consent_header_wins_over_a_different_bearer if {
+	c := consent.resolved with input as _request({"Authorization": _bearer("ey.gateway.token"), "X-GBO-Consent-Token": _token})
 		with http.send as _register_active
 		with opa.runtime as _env
-	c.invalid_code == "CONSENT_CONTEXT_INVALID"
+	c.context_valid
+	d := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": "ey.other.token"})
+		with http.send as _register_active
+		with opa.runtime as _env
+	d.invalid_code == "CONSENT_SIGNATURE_INVALID"
 }
 
 test_foreign_bearer_token_is_refused_not_ignored if {

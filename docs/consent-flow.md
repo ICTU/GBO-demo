@@ -537,10 +537,10 @@ sequenceDiagram
 
 Het consent-token reist als `Authorization: Bearer <token>` (NL GOV OAuth
 profile §4.2); FSC laat die header ongemoeid. De bron accepteert ook nog de
-oudere header `X-GBO-Consent-Token`. Twee verschillende tokens weigert de policy
-met `CONSENT_CONTEXT_INVALID`, en elk ander `Bearer`-token wordt als
-consent-token geweigerd. Policy en sidecar (`consentTokenFrom`) bepalen met
-dezelfde regels of er een token is.
+oudere header `X-GBO-Consent-Token`, en die gaat voor: een gateway kan zijn
+eigen `Authorization` zetten. Zonder die header geldt elk `Bearer`-token als
+consent-token, dus een vreemd token wordt geweigerd. Policy en sidecar
+(`consentTokenFrom`) kiezen met dezelfde regels het token.
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De

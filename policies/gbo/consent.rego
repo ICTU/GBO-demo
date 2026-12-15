@@ -42,17 +42,17 @@ config := {
 }
 
 # ── The token ───────────────────────────────────────────────────────────────
-# Two different tokens are rejected: picking one makes the judged consent
-# ambiguous. Keep in step with consentTokenFrom in services/bron-sidecar.
+# X-GBO-Consent-Token wins, as a gateway may set its own Authorization.
+# Keep in step with consentTokenFrom in services/bron-sidecar.
 
-_token_values contains value if {
+_header_tokens contains value if {
 	some name, value in object.get(input.context, "headers", {})
 	lower(name) == "x-gbo-consent-token"
 	is_string(value)
 	value != ""
 }
 
-_token_values contains value if {
+_bearer_tokens contains value if {
 	some name, header in object.get(input.context, "headers", {})
 	lower(name) == "authorization"
 	is_string(header)
@@ -62,6 +62,10 @@ _token_values contains value if {
 	value := parts[1]
 	value != ""
 }
+
+_token_values := _header_tokens if count(_header_tokens) > 0
+
+else := _bearer_tokens
 
 # Without a token the request is not under the consent regime and `resolved`
 # stays undefined.

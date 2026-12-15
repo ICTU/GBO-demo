@@ -40,8 +40,8 @@ and this project adheres to
   a UUID; the PDP only requires a non-empty string.
 - **The consent proof travels as `Authorization: Bearer`** (#794), as the NL GOV
   OAuth profile (§4.2) requires, instead of in `X-GBO-Consent-Token`. Sources
-  still accept the old header. Two different tokens in both headers are refused,
-  and any other Bearer token is refused as a consent token.
+  still accept the old header, and it wins over `Authorization`, which a gateway
+  may set for itself. Without it, any other Bearer token is refused.
 
 ### Fixed
 

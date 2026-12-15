@@ -29,9 +29,9 @@ forwarded.
   portal's `CONSENT_SOURCES` names and the key files are for
   (`config/demo-keys/README.md`). Without `SUBJECT_KEYS_DIR` every request under
   a token fails.
-- `consentTokenFrom` (`X-GBO-Consent-Token` or `Authorization: Bearer`) must
-  match `consent.present` in `policies/gbo/consent.rego`; change both at once,
-  or an allowed request reaches the source with its placeholder.
+- `consentTokenFrom` (`X-GBO-Consent-Token`, else `Authorization: Bearer`) must
+  pick the token `consent.token` in `policies/gbo/consent.rego` picks; change
+  both at once, or an allowed request reaches the source with its placeholder.
 - The placeholders are shared with `dienstverlener-backend`
   (`consumer/token.go`), `policies/gbo/lib.rego` and the developer portal;
   rename them everywhere at once.

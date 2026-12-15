@@ -170,6 +170,7 @@ func TestTheConsentTokenIsReadFromEitherHeader(t *testing.T) {
 		{"bearer in lower case", map[string]string{"Authorization": "bearer a.b.c"}, "a.b.c"},
 		{"bearer with outer spaces", map[string]string{"Authorization": " Bearer a.b.c "}, "a.b.c"},
 		{"both, the same token", map[string]string{"X-GBO-Consent-Token": "a.b.c", "Authorization": "Bearer a.b.c"}, "a.b.c"},
+		{"both, own header wins", map[string]string{"X-GBO-Consent-Token": "a.b.c", "Authorization": "Bearer x.y.z"}, "a.b.c"},
 		{"another scheme", map[string]string{"Authorization": "DPoP a.b.c"}, ""},
 		{"basic", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, ""},
 		{"bearer without a token", map[string]string{"Authorization": "Bearer"}, ""},
