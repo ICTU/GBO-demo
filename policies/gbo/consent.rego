@@ -42,7 +42,8 @@ config := {
 }
 
 # ── The token ───────────────────────────────────────────────────────────────
-# X-GBO-Consent-Token wins, as a gateway may set its own Authorization.
+# X-GBO-Consent-Token wins, as a gateway may set its own Authorization;
+# else a Bearer token issued by the consent register.
 # Keep in step with consentTokenFrom in services/bron-sidecar.
 
 _header_tokens contains value if {
@@ -60,7 +61,14 @@ _bearer_tokens contains value if {
 	count(parts) == 2
 	lower(parts[0]) == "bearer"
 	value := parts[1]
-	value != ""
+	_from_consent_issuer(value)
+}
+
+# Peeked unverified: a Bearer token from anyone else (a gateway's) is ignored.
+# The full verification below still runs on the token that counts.
+_from_consent_issuer(value) if {
+	[_, claims, _] := io.jwt.decode(value)
+	claims.iss == config.issuer
 }
 
 _token_values := _header_tokens if count(_header_tokens) > 0

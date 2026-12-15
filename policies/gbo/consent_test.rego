@@ -523,9 +523,27 @@ test_consent_header_wins_over_a_different_bearer if {
 	d.invalid_code == "CONSENT_SIGNATURE_INVALID"
 }
 
-test_foreign_bearer_token_is_refused_not_ignored if {
-	consent.present with input as _request({"Authorization": _bearer("ey.foreign.token")})
-	c := consent.resolved with input as _request({"Authorization": _bearer("ey.foreign.token")})
+# A gateway's own Bearer token leaves the request outside the consent regime.
+test_foreign_bearer_token_is_ignored if {
+	not consent.present with input as _request({"Authorization": _bearer("ey.foreign.token")})
+		with opa.runtime as _env
+	foreign := _sign(_header, object.union(_claims, {"iss": "https://gateway.example"}))
+	not consent.present with input as _request({"Authorization": _bearer(foreign)})
+		with opa.runtime as _env
+	not consent.resolved with input as _request({"Authorization": _bearer(foreign)})
+		with http.send as _register_active
+		with opa.runtime as _env
+}
+
+test_bearer_issuer_is_the_configured_one if {
+	not consent.present with input as _request({"Authorization": _bearer(_token)})
+		with opa.runtime as {"env": {"GBO_CONSENT_ISSUER": "https://other-register.example"}}
+}
+
+# The issuer is only peeked: a forgery naming it is still verified and denied.
+test_bearer_from_the_consent_issuer_with_a_bad_signature_is_denied if {
+	forged := io.jwt.encode_sign(_header, _claims, _forger_key)
+	c := consent.resolved with input as _request({"Authorization": _bearer(forged)})
 		with http.send as _register_active
 		with opa.runtime as _env
 	not c.context_valid

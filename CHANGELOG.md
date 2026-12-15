@@ -38,10 +38,12 @@ and this project adheres to
   uses 16 bytes from `crypto/rand`, base64url without padding (22 characters),
   as the NL GOV Assurance profile for OAuth 2.0 asks. Nothing reads the `jti` as
   a UUID; the PDP only requires a non-empty string.
-- **The consent proof travels as `Authorization: Bearer`** (#794), as the NL GOV
-  OAuth profile (§4.2) requires, instead of in `X-GBO-Consent-Token`. Sources
-  still accept the old header, and it wins over `Authorization`, which a gateway
-  may set for itself. Without it, any other Bearer token is refused.
+- **Sources accept the consent proof as `Authorization: Bearer`** (#794), as the
+  NL GOV OAuth profile (§4.2) requires, and the demo consumers send it that way.
+  `X-GBO-Consent-Token` stays the primary header, for parties whose
+  `Authorization` already serves another purpose; when both are present it wins.
+  A Bearer token counts only if its `iss` is the consent register; any other is
+  ignored.
 
 ### Fixed
 

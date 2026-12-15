@@ -37,6 +37,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"gbo-demo/bron-sidecar/decryption"
@@ -109,6 +110,9 @@ type config struct {
 	LDVForwardActivity    string
 	// GraphQLPath is the one path GraphQL is served on (transport.go).
 	GraphQLPath string
+	// ConsentIssuer is the consent register's `iss`, as GBO_CONSENT_ISSUER is
+	// for the PDP: only a Bearer token from it is a consent token.
+	ConsentIssuer string
 	// Deliveries under a consent. After a 200 on a request with
 	// a consent token the sidecar registers the trace at the data usage
 	// index and writes a delivery record in a logbook of its own, apart from
@@ -144,6 +148,7 @@ func loadConfig() config {
 		LDVDecryptionActivity: getEnv("LDV_DECRYPTION_ACTIVITY", ""),
 		LDVForwardActivity:    getEnv("LDV_FORWARD_ACTIVITY", ""),
 		GraphQLPath:           getEnv("GRAPHQL_PATH", defaultGraphQLPath),
+		ConsentIssuer:         getEnv("GBO_CONSENT_ISSUER", "https://consent-register.gbo.test"),
 		UsageIndexURL:         os.Getenv("DATA_USAGE_INDEX_URL"),
 		UsageLogbookID:        os.Getenv("DATA_USAGE_LOGBOOK_ID"),
 		DeliveryLogbookURL:    os.Getenv("DELIVERY_LOGBOOK_URL"),
@@ -273,15 +278,36 @@ const consentTokenHeader = "X-GBO-Consent-Token"
 
 // consentTokenFrom must pick the same token as consent.token in
 // policies/gbo/consent.rego, or the source gets the placeholder after an allow.
-func consentTokenFrom(h http.Header) string {
+// A Bearer token counts only if its unverified `iss` is the consent issuer.
+func consentTokenFrom(h http.Header, issuer string) string {
 	if token := h.Get(consentTokenHeader); token != "" {
 		return token
 	}
 	parts := strings.Split(strings.TrimSpace(h.Get("Authorization")), " ")
-	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") && issuer != "" && unverifiedIssuer(parts[1]) == issuer {
 		return parts[1]
 	}
 	return ""
+}
+
+// unverifiedIssuer reads `iss` from a compact JWT without checking it; the PDP
+// verifies the token.
+func unverifiedIssuer(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Iss string `json:"iss"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return ""
+	}
+	return claims.Iss
 }
 
 // subjectVariables splits the configured list of subject variable names.
@@ -348,7 +374,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 
 		// The evidence decides, not a contract property: a consent token
 		// means the subject is to be taken from it.
-		consentToken := consentTokenFrom(r.Header)
+		consentToken := consentTokenFrom(r.Header, cfg.ConsentIssuer)
 		underConsent := consentToken != ""
 		span.SetAttributes(attribute.Bool("gbo.sidecar.consent_token", underConsent))
 

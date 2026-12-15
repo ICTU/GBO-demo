@@ -23,7 +23,9 @@ const (
 	// The BSN the encrypted identity in the consent token decrypts to. It
 	// must never appear in a record, in either flow.
 	demoBSN = "123456789"
-	ownOIN  = "99999999900000000200"
+	// The consent register's `iss`, as the sidecar is configured with it.
+	consentIssuer = "https://consent-register.gbo.test"
+	ownOIN        = "99999999900000000200"
 	// A key file of this source, as the key request hands it over.
 	keyFile = "-----BEGIN BSNK MOCK DV KEY-----\nRecipient: " + ownOIN + "\nType: EI Decryption\n\nbm8ga2V5IG1hdGVyaWFs\n-----END BSNK MOCK DV KEY-----\n"
 	// The query a consent-based consumer sends: the subject is the placeholder.
@@ -51,7 +53,14 @@ func callerToken(t *testing.T) string {
 // the Inway proxied.
 func consentToken(t *testing.T, party string) string {
 	t.Helper()
+	return consentTokenIssuedBy(t, party, consentIssuer)
+}
+
+// consentTokenIssuedBy is consentToken with another issuer.
+func consentTokenIssuedBy(t *testing.T, party, issuer string) string {
+	t.Helper()
 	payload, err := json.Marshal(map[string]any{
+		"iss":        issuer,
 		"consent_id": "c-7f3a",
 		"encrypted_subject": map[string]any{
 			party: map[string]any{
@@ -155,6 +164,7 @@ func sidecarUnderTest(t *testing.T, logbook *ldvtest.Logbook, configure ...func(
 		PseudonymVars:         "bsn",
 		LDVDecryptionActivity: decryptionActivity,
 		LDVForwardActivity:    forwardActivity,
+		ConsentIssuer:         consentIssuer,
 	}
 	for _, apply := range configure {
 		apply(&cfg)
@@ -256,6 +266,27 @@ func TestUnderABearerConsentTokenTheSourceReceivesTheBSN(t *testing.T) {
 	}
 	if len(c.decryptionRequests) != 1 {
 		t.Fatalf("the decryption component was called %d times, want 1", len(c.decryptionRequests))
+	}
+}
+
+// A Bearer token from another issuer is not a consent token: the request
+// passes as one without consent, and nothing is decrypted.
+func TestABearerTokenFromAnotherIssuerIsIgnored(t *testing.T) {
+	c := sidecarUnderTest(t, nil)
+
+	response := postQuery(t, c.url, map[string]string{
+		"Fsc-Authorization": callerToken(t),
+		"Authorization":     "Bearer " + consentTokenIssuedBy(t, ownOIN, "https://gateway.example"),
+	}, consentQuery)
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(response.Body)
+		t.Fatalf("status = %d, body = %s", response.StatusCode, body)
+	}
+	if len(c.decryptionRequests) != 0 {
+		t.Fatalf("the decryption component was called %d times, want 0", len(c.decryptionRequests))
+	}
+	if len(c.upstreamBodies) != 1 || c.upstreamBodies[0] != consentQuery {
+		t.Errorf("the source received %v, want the query unchanged", c.upstreamBodies)
 	}
 }
 
