@@ -76,11 +76,24 @@ func retrieveOne(id string) string {
 	return `{"attributeIdentifiers":[{"attributeIdentifier":"` + id + `"}]}`
 }
 
-// Every exit of verify and retrieve marks the run on the server span: the
-// flow, the outcome, and the reason code unless the request was served.
-// Token failures carry the prefix auth., so that a request without a DPoP
-// proof (auth.invalid_request) is not a schema violation (invalid_request).
-func TestTheServerSpanCarriesTheRunOutcome(t *testing.T) {
+// httpStatusAttribute is where otelhttp records the response status on the
+// server span. The status is the outcome of a run: a trace consumer reads it
+// from this key, so the tests pin it here, on the producer's side.
+const httpStatusAttribute = "http.response.status_code"
+
+// runAttributes reads the run attributes of a server span: the flow, the
+// reason code (and whether it is set at all) and the HTTP status.
+func runAttributes(span sdktrace.ReadOnlySpan) (flow, reason string, reasonSet bool, status string) {
+	attrs := spanAttributes(span)
+	reason, reasonSet = attrs[runReasonCodeAttribute]
+	return attrs[runFlowAttribute], reason, reasonSet, attrs[httpStatusAttribute]
+}
+
+// Every verify and retrieve request carries its flow, and every exit its
+// status; every exit but the sealed response names its reason. Token
+// failures carry the prefix auth., so that a request without a DPoP proof
+// (auth.invalid_request) is not a schema violation (invalid_request).
+func TestTheServerSpanCarriesTheRunAttributes(t *testing.T) {
 	rec := recordSpans(t)
 	env := newTestServer(t)
 	onlyVerify := env.presenting(env.authz.claims(bsnFrouke, "verify", env.qtsp.jkt), nil)
@@ -93,25 +106,24 @@ func TestTheServerSpanCarriesTheRunOutcome(t *testing.T) {
 		auth       authFunc
 		body       string
 		flow       string
-		outcome    string
+		status     string
 		code       string
 	}{
-		{"served verify", "/verify", env.person(bsnFrouke), verifyBody(idFamilyName, `{"family_name":"Jansen"}`), "asi.verify", "allow", ""},
-		{"served retrieve", "/retrieve", env.person(bsnFrouke), retrieveOne(idFamilyName), "asi.retrieve", "allow", ""},
-		{"no token", "/retrieve", nil, retrieveOne(idFamilyName), "asi.retrieve", "deny", "auth.missing_token"},
-		{"scope without the operation", "/retrieve", onlyVerify, retrieveOne(idFamilyName), "asi.retrieve", "deny", "auth.insufficient_scope"},
-		{"no DPoP proof", "/verify", withoutProof, verifyBody(idFamilyName, `{"family_name":"Jansen"}`), "asi.verify", "deny", "auth.invalid_request"},
-		{"schema violation", "/verify", env.person(bsnFrouke), `{"attributes":"not a list"}`, "asi.verify", "error", "invalid_request"},
-		{"no value held", "/retrieve", env.person(bsnTom), retrieveOne(idAddress), "asi.retrieve", "deny", "not_held"},
-		{"attribute not described", "/verify", env.person(bsnFrouke), verifyBody(idNotInCat, `{"shoe_size":42}`), "asi.verify", "deny", "unknown_attribute"},
-		{"mandate", "/retrieve", env.person(bsnFrouke), `{"attributeIdentifiers":[{"attributeIdentifier":"` + idFamilyName + `"}],"mandate":{"x":1}}`, "asi.retrieve", "error", "mandate_not_supported"},
+		{"served verify", "/verify", env.person(bsnFrouke), verifyBody(idFamilyName, `{"family_name":"Jansen"}`), "asi.verify", "200", ""},
+		{"served retrieve", "/retrieve", env.person(bsnFrouke), retrieveOne(idFamilyName), "asi.retrieve", "200", ""},
+		{"no token", "/retrieve", nil, retrieveOne(idFamilyName), "asi.retrieve", "401", "auth.missing_token"},
+		{"scope without the operation", "/retrieve", onlyVerify, retrieveOne(idFamilyName), "asi.retrieve", "401", "auth.insufficient_scope"},
+		{"no DPoP proof", "/verify", withoutProof, verifyBody(idFamilyName, `{"family_name":"Jansen"}`), "asi.verify", "401", "auth.invalid_request"},
+		{"schema violation", "/verify", env.person(bsnFrouke), `{"attributes":"not a list"}`, "asi.verify", "400", "invalid_request"},
+		{"no value held", "/retrieve", env.person(bsnTom), retrieveOne(idAddress), "asi.retrieve", "404", "not_held"},
+		{"attribute not described", "/verify", env.person(bsnFrouke), verifyBody(idNotInCat, `{"shoe_size":42}`), "asi.verify", "404", "unknown_attribute"},
+		{"mandate", "/retrieve", env.person(bsnFrouke), `{"attributeIdentifiers":[{"attributeIdentifier":"` + idFamilyName + `"}],"mandate":{"x":1}}`, "asi.retrieve", "501", "mandate_not_supported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			attrs := spanAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+tc.path, tc.auth, tc.body, ""))
-			if attrs["gbo.run.flow"] != tc.flow || attrs["gbo.run.outcome"] != tc.outcome {
-				t.Errorf("flow, outcome = %q, %q; want %q, %q", attrs["gbo.run.flow"], attrs["gbo.run.outcome"], tc.flow, tc.outcome)
+			flow, code, set, status := runAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+tc.path, tc.auth, tc.body, ""))
+			if flow != tc.flow || status != tc.status {
+				t.Errorf("flow, status = %q, %q; want %q, %q", flow, status, tc.flow, tc.status)
 			}
-			code, set := attrs["gbo.run.reason_code"]
 			if code != tc.code || set != (tc.code != "") {
 				t.Errorf("reason code = %q (set %v), want %q", code, set, tc.code)
 			}
@@ -119,29 +131,30 @@ func TestTheServerSpanCarriesTheRunOutcome(t *testing.T) {
 	}
 }
 
-// A source that cannot be reached is an error, not a refusal.
-func TestASourceFailureIsAnErrorRun(t *testing.T) {
+// A source that cannot be reached, or that refuses, fails with a 5xx: the
+// status makes it an error, not a refusal.
+func TestASourceFailureIsAServerError(t *testing.T) {
 	rec := recordSpans(t)
 	for _, tc := range []struct {
-		err  error
-		code string
+		err          error
+		status, code string
 	}{
-		{verification.ErrSourceUnavailable, "source_unavailable"},
-		{errors.New("refused by policy"), "internal"},
+		{verification.ErrSourceUnavailable, "503", "source_unavailable"},
+		{errors.New("refused by policy"), "500", "internal"},
 	} {
 		authz, qtsp := newTestAuthorizationServer(t), newTestQTSP(t)
 		env := newTestServerWithSource(t, authz, qtsp, accesstoken.StaticKeys(authz.jwks), fakeSource{asi: brpASI, err: tc.err})
-		attrs := spanAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+"/retrieve", env.person(bsnFrouke), retrieveOne(idFamilyName), ""))
-		if attrs["gbo.run.outcome"] != "error" || attrs["gbo.run.reason_code"] != tc.code {
-			t.Errorf("%v: outcome, code = %q, %q; want error, %q", tc.err, attrs["gbo.run.outcome"], attrs["gbo.run.reason_code"], tc.code)
+		flow, code, _, status := runAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+"/retrieve", env.person(bsnFrouke), retrieveOne(idFamilyName), ""))
+		if flow != "asi.retrieve" || status != tc.status || code != tc.code {
+			t.Errorf("%v: flow, status, code = %q, %q, %q; want asi.retrieve, %q, %q", tc.err, flow, status, code, tc.status, tc.code)
 		}
 	}
 }
 
 // When the keys of the authorization server cannot be obtained, no token
-// can be validated: that is an error of the ASIP's surroundings, not a
-// refusal of the caller, so the portal must not show it as a deny.
-func TestAnUnreachableAuthorizationServerIsAnErrorRun(t *testing.T) {
+// can be validated: that is a failure of the ASIP's surroundings, not a
+// refusal of the caller, so it must end in a 5xx, not a 401.
+func TestAnUnreachableAuthorizationServerIsAServerError(t *testing.T) {
 	rec := recordSpans(t)
 	authz, qtsp := newTestAuthorizationServer(t), newTestQTSP(t)
 	env := newTestServerWithKeys(t, authz, qtsp, asmetadata.New("http://127.0.0.1:1", ""))
@@ -149,25 +162,26 @@ func TestAnUnreachableAuthorizationServerIsAnErrorRun(t *testing.T) {
 		{"/verify", verifyBody(idFamilyName, `{"family_name":"Jansen"}`), "asi.verify"},
 		{"/retrieve", retrieveOne(idFamilyName), "asi.retrieve"},
 	} {
-		attrs := spanAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+tc.path, env.person(bsnFrouke), tc.body, ""))
-		if attrs["gbo.run.flow"] != tc.flow || attrs["gbo.run.outcome"] != "error" || attrs["gbo.run.reason_code"] != "auth_unavailable" {
-			t.Errorf("%s: flow, outcome, code = %q, %q, %q; want %q, error, auth_unavailable",
-				tc.path, attrs["gbo.run.flow"], attrs["gbo.run.outcome"], attrs["gbo.run.reason_code"], tc.flow)
+		flow, code, _, status := runAttributes(tracedRequest(t, rec, env, http.MethodPost, testBase+tc.path, env.person(bsnFrouke), tc.body, ""))
+		if flow != tc.flow || status != "503" || code != "auth_unavailable" {
+			t.Errorf("%s: flow, status, code = %q, %q, %q; want %q, 503, auth_unavailable", tc.path, flow, status, code, tc.flow)
 		}
 	}
 }
 
 // The discovery records are no run, also when they fail with an error of
-// the verification core, as verify and retrieve do.
+// the verification core, as verify and retrieve do. The failure still
+// names its reason, which helps in a trace viewer.
 func TestTheDiscoveryRecordsAreNoRun(t *testing.T) {
 	rec := recordSpans(t)
 	authz, qtsp := newTestAuthorizationServer(t), newTestQTSP(t)
 	env := newTestServerWithSource(t, authz, qtsp, accesstoken.StaticKeys(authz.jwks), fakeSource{})
-	span := tracedRequest(t, rec, env, http.MethodGet, "/brp/dataservices", nil, "", "")
-	for key := range spanAttributes(span) {
-		if strings.HasPrefix(key, "gbo.run.") {
-			t.Errorf("the discovery records carry %s", key)
-		}
+	flow, code, _, status := runAttributes(tracedRequest(t, rec, env, http.MethodGet, "/brp/dataservices", nil, "", ""))
+	if flow != "" {
+		t.Errorf("the discovery records are a run of %q", flow)
+	}
+	if status != "503" || code != "source_unavailable" {
+		t.Errorf("status, code = %q, %q; want the failure 503, source_unavailable", status, code)
 	}
 }
 
