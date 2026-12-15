@@ -27,7 +27,8 @@ and this project adheres to
   which issuance that is and can follow another wallet instead; it keeps that
   wallet and its last result when the timeline drops them, and judges by the
   server's clock. It does not start on a source batch below its own or, when it
-  presents, without the test relying parties, puts the type's settings back when
+  presents, without the test relying parties, asks again when the type's
+  settings changed after the confirmation, puts the type's settings back when
   the issuer refuses one halfway, and keeps a run that was still setting them,
   so Herstel can undo them after a reload. Open tabs follow the same run. The
   issuer's timeline now names the copies' `expires_at` and an access token's

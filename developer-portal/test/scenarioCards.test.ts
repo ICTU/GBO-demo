@@ -394,3 +394,39 @@ test('S32 a rejected presentation is noted next to a refusal note', () => {
   const r = run('A', [started(1, 's9'), refusedFirst], [rejected])
   assert.equal(r.checks[0].note, 'een wallet kreeg: credential geweigerd: invalid_proof; een presentatie van dit type werd afgewezen: invalid_presentation')
 })
+
+// The cases of the fifth review of #828.
+
+test('S33 C: no new batch up to the 4th presentation counts only in a timeline read after it', () => {
+  const first = [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
+  const four = [shown(2, 'a', 'k1'), shown(3, 'b', 'k2'), shown(4, 'a', 'k1'), shown(5, 'b', 'k3')]
+  // The issuer was read just before a batch at 4:30; the presentations after the 4th.
+  assert.deepEqual(states(run('C', first, four, at(5, 5))), ['passed', 'open'])
+  // A later read shows the batch: reuse and a new batch.
+  assert.deepEqual(states(run('C', [...first, issued(4.5, 's1', ['k4', 'k5', 'k6'])], four, at(6))), ['passed', 'failed'])
+  // Read well after the 4th and still no batch: rotating-batch.
+  assert.deepEqual(states(run('C', first, four, at(6))), ['passed', 'passed'])
+})
+
+test('S34 A: the same timeline gives the same verdict, however it was polled: a reuse after the third presentation does not count', () => {
+  const issuance = [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), issued(3.5, 's1', ['k4', 'k5', 'k6'])]
+  const r = run('A', issuance, [shown(2, 'a', 'k1'), shown(3, 'b', 'k2'), shown(4, 'a', 'k3'), shown(5, 'b', 'k1')])
+  assert.deepEqual(states(r), ['passed', 'passed', 'passed'])
+})
+
+test('S35 D: copies of another type in the same offer, with the same VCT, do not count', () => {
+  const offer = [started(1, 's1'), issued(1, 's1', ['m1', 'm2', 'm3']),
+    issued(1, 's1', ['k1', 'k2', 'k3'], { configuration: 'other' })]
+  const r = run('D', offer, [shown(2, 'a', 'k1'), shown(3, 'a', 'k1'), shown(4, 'b', 'k2')])
+  assert.deepEqual(states(r), ['passed', 'open'])
+  assert.equal(r.checks[1].note, '0 van 3 presentaties')
+})
+
+test('S36 B: a copy with a shorter validity than the card sets fails too; an offer made after Start and scanned later passes', () => {
+  // Offer made before Start, with 10 minutes: exp at minute 10.
+  const old = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(10) }), issued(3, 's1', ['k2'])], [], at(5))
+  assert.deepEqual(states(old), ['passed', 'failed'])
+  // Offer made at minute 1, scanned at minute 9: exp at minute 31.
+  const late = run('B', [started(9, 's1'), issued(9, 's1', ['k1'], { expires_at: at(31) })], [], at(12))
+  assert.deepEqual(states(late), ['passed', 'open'])
+})

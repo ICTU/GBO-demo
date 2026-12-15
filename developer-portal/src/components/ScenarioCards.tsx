@@ -137,6 +137,13 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
       setConfirming(false)
       return
     }
+    // What was confirmed is what the dialog showed: when another tab has
+    // changed the type since, the dialog shows the new changes (the settings
+    // are read again below) and asks again.
+    if (JSON.stringify(cardChanges(shownCard, type)) !== JSON.stringify(changes)) {
+      setMessage(`De instellingen van ${type.id} zijn intussen gewijzigd: bekijk de wijzigingen en bevestig opnieuw.`)
+      return
+    }
     // The run is kept before the settings change: after a reload halfway,
     // Herstel can still reset what was set.
     const begun: CardRun = { card: shownCard.id, configuration: type.id, start: serverNow().toISOString(), starting: true }
@@ -158,13 +165,16 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
 
   // Herstel resets the type, and for a card that moves the clock the clock,
   // by the clock the issuer reports now.
+  // The run is ended first, so a clock step still under way in another tab
+  // sees it has ended and puts the clock back itself.
   const restore = () => void act(async () => {
     if (!run) return
+    keep(null)
     // A card that moves the clock always puts it back: resetting is harmless.
     const resetClock = !!card(run.card).clockStep
     const error = await send(run.configuration, RESTORE_STEPS) || (resetClock ? await changeTestClock(null) : '')
     setMessage(error ? `Herstel niet gelukt: ${error}` : `${run.configuration}: instellingen terug naar de configuratie${resetClock ? ', testklok naar de echte tijd' : ''}.`)
-    if (!error) keep(null)
+    if (error && !savedRun()) keep(run)
   })
 
   const moveClock = (seconds: number) => void act(async () => {
@@ -173,7 +183,16 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
       setMessage('De testklok van de issuer kon niet gelezen worden; niet verzet.')
       return
     }
+    const ours = () => !!run && savedRun()?.start === run.start
+    if (!ours()) return
     const error = await changeTestClock(fresh.clock.offset_seconds + seconds)
+    // Herstel in another tab may have ended the run meanwhile, and reset the
+    // clock before this step arrived: then put it back.
+    if (!error && !ours()) {
+      await changeTestClock(null)
+      setMessage('De kaart is intussen hersteld; testklok teruggezet.')
+      return
+    }
     setMessage(error ? `Testklok niet verzet: ${error}` : '')
   })
 

@@ -240,7 +240,8 @@ const ofType = (run: CardRun, vct: string | undefined) => (e: RPEvent) =>
     shown after the start to a test relying party, of the run's type. */
 export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' | 'vct'>, events: LifecycleEvent[]): RPEvent[] {
   const { run, presentations, vct } = input
-  const issued = events.filter((e) => e.kind === 'credential_issued')
+  // Copies of the run's type only: one offer can hold types with one VCT.
+  const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
   const ours = (e: RPEvent) => !!e.key_fingerprint &&
     issued.some((i) => (i.key_fingerprints ?? []).includes(e.key_fingerprint!) && byTime(i.at, e.at) <= 0)
   return presentations.filter((e) => e.kind === 'presented' && ofType(run, vct)(e) && ours(e)).sort((a, b) => byTime(a.at, b.at))
@@ -270,14 +271,14 @@ export type CardResult = {
     whose copy it was. A check that passed or failed keeps its verdict. */
 export function evaluateCard(input: CardInput): CardResult {
   const { run } = input
-  const blank = () => ({ checks: CHECKS[run.card]({ events: [], issued: [], shown: [], now: input.now }).checks, method: '' })
+  const blank = () => ({ checks: CHECKS[run.card]({ events: [], issued: [], shown: [], now: input.now, start: run.start }).checks, method: '' })
   const root = rootIssuance(run, input.issuer)
   if (!input.timeline) return { ...(run.last ?? blank()), root, lost: false }
   if (run.root && !root) return { ...(run.last ?? blank()), root, lost: true }
   const { events, pending } = runEvents(run, input.issuer)
   const shown = runPresentations(input, events)
   const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
-  const result = CHECKS[run.card]({ events, issued, shown, now: input.now })
+  const result = CHECKS[run.card]({ events, issued, shown, now: input.now, start: run.start })
   const refusal = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
     e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0))[0]
   const note = (i: number, text: string) => {
@@ -317,7 +318,8 @@ export function nextLast(stored: CardRun['last'], mine: { checks: CheckState[]; 
   return adds ? { checks, method } : undefined
 }
 
-type Facts = { events: LifecycleEvent[]; issued: LifecycleEvent[]; shown: RPEvent[]; now: Date }
+/** now: when the issuer's timeline was read. start: when the run started. */
+type Facts = { events: LifecycleEvent[]; issued: LifecycleEvent[]; shown: RPEvent[]; now: Date; start: string }
 type Result = { checks: CheckState[]; method: string }
 
 /** The first issuance holds want copies. */
@@ -353,6 +355,18 @@ function repeated(shown: RPEvent[]): boolean {
 
 const ms = (t: string) => new Date(t).getTime()
 
+/** Whether a copy has the validity card B sets: its exp, fixed at the offer
+    as the offer's minute plus the validity, is not more than that after the
+    issuance (an older, longer validity) and not before the start's minute
+    plus it (an offer made before the start, with an older validity). Two
+    seconds' leeway for the server time read from the Date header. */
+function cardValidity(copy: LifecycleEvent, start: string): boolean {
+  const exp = ms(copy.expires_at!)
+  const minute = 60_000
+  const startMinute = Math.floor((ms(start) - 2_000) / minute) * minute
+  return exp - ms(copy.at) <= (B_VALIDITY_MINUTES + 1) * minute && exp >= startMinute + B_VALIDITY_MINUTES * minute
+}
+
 /** Whether the access token of token was expired at the real time at, by
     the issuer's test clock or by the real time, whichever came first. */
 export function tokenExpired(token: LifecycleEvent, at: string, offsetAt: number): boolean {
@@ -370,7 +384,7 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
       method: '',
       checks: [
         firstIssuance(issued, 3),
-        repeated(shown) ? failed('een exemplaar werd opnieuw getoond')
+        repeated(first3) ? failed('een exemplaar werd opnieuw getoond')
           : sameParty > 0 ? failed(`presentatie ${sameParty + 1} ging naar dezelfde partij als de vorige`)
             : shown.length >= 3 ? passed('3 verschillende exemplaren, wisselende partijen') : open(`${shown.length} van 3 presentaties`),
         earlyBatch(issued, shown[1]?.at) ? failed('een nieuwe batch kwam al vóór de 2e presentatie') : issuanceAfter(issued, shown[1]?.at, 3),
@@ -378,14 +392,14 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
     }
   },
 
-  B: ({ issued, now }) => {
+  B: ({ issued, now, start }) => {
     const first = issued[0]
     let second: CheckState = open()
     if (first && !first.expires_at) {
       second = open('de issuer gaf geen exp mee')
-    } else if (first && ms(first.expires_at!) - ms(first.at) > (B_VALIDITY_MINUTES + 1) * 60_000) {
+    } else if (first && !cardValidity(first, start)) {
       // The validity is fixed at the offer: one made before Start keeps the old one.
-      second = failed(`het exemplaar is langer dan ${B_VALIDITY_MINUTES} minuten geldig: maak het aanbod na Start`)
+      second = failed(`het exemplaar heeft niet de ${B_VALIDITY_MINUTES} minuten geldigheid van de kaart: maak het aanbod na Start`)
     } else if (first) {
       const exp = ms(first.expires_at!)
       const next = issued[1]
@@ -401,10 +415,14 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
     return { method: '', checks: [firstIssuance(issued, 1), second] }
   },
 
-  C: ({ issued, shown }) => {
+  C: ({ issued, shown, now }) => {
     let method = ''
     let second: CheckState = open(`${Math.min(shown.length, 4)} van 4 presentaties`)
-    if (shown.length >= 4) {
+    if (shown.length >= 4 && now.getTime() < ms(shown[3].at) + POLL_GRACE_MS) {
+      // Whether a new batch came up to the 4th presentation shows only in a
+      // timeline read after it: the presentations are read apart.
+      second = open('4 van 4 presentaties; wacht op de tijdlijn van de issuer')
+    } else if (shown.length >= 4) {
       const firstFour = shown.slice(0, 4)
       // Any new batch up to the 4th presentation, also one before the 2nd.
       const reissued = issued.slice(1).some((e) => byTime(e.at, shown[3].at) <= 0)
