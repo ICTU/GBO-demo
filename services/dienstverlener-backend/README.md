@@ -31,8 +31,9 @@ the response sets the session cookie. A refusal by the portal keeps its OAuth
 `error` and `reason`: `400` when the request is at fault (an unknown data set,
 an unregistered service, a missing field), `500` when the provider's own
 registration or configuration is (`unauthorized_client`, `invalid_client`,
-`RETURN_URL_NOT_REGISTERED`), `503` for `temporarily_unavailable`. Only an
-unreachable portal is `502`.
+`RETURN_URL_NOT_REGISTERED`), `503` for `temporarily_unavailable`. `502` means
+the portal could not serve the request: it is unreachable, or it answered
+`server_error`.
 
 `POST /api/consent/complete` with `{"code": "…", "state": "…"}` or
 `{"error": "…", "state": "…"}` ends the request pending in the session. The
@@ -44,11 +45,11 @@ expires (from `expires_in`), when the portal sends them. The answer is
 `{"outcome": "denied"}` (`access_denied`) or `{"outcome": "failed"}`
 (`server_error` or any other error), each with `200`. A failed exchange is
 `code_exchange_failed`, with the portal's error as `reason`: refused by the
-portal, its status follows the start's rules (`invalid_grant` is `400`); an
-unreachable portal is `502`. No answer carries the consent token. A granted
-consent goes into a new session with a new cookie, and the old session is
-deleted, so an id known before the grant (a planted cookie, for example) never
-gets the token.
+portal, its status follows the start's rules (`invalid_grant` is `400`,
+`server_error` is `502`); an unreachable portal is `502`. No answer carries the
+consent token. A granted consent goes into a new session with a new cookie, and
+the old session is deleted, so an id known before the grant (a planted cookie,
+for example) never gets the token.
 
 The session is an HttpOnly cookie `consent_session_<CONSENT_CLIENT_ID>` with
 `SameSite=Lax` and `Path=/api`, `Secure` when `CONSENT_REDIRECT_URI` is https.

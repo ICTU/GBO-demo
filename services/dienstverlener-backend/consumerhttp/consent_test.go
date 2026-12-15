@@ -240,6 +240,7 @@ func TestCompleteRefusals(t *testing.T) {
 		"no state":           {started: true, body: map[string]any{"code": "c"}, status: 400, error: "invalid_request"},
 		"refused exchange":   {started: true, exchErr: &consentrequest.Refusal{Code: "invalid_grant"}, status: 400, error: "code_exchange_failed"},
 		"unknown client":     {started: true, exchErr: &consentrequest.Refusal{Code: "invalid_client"}, status: 500, error: "code_exchange_failed"},
+		"portal fault":       {started: true, exchErr: &consentrequest.Refusal{Code: "server_error"}, status: 502, error: "code_exchange_failed"},
 		"portal unreachable": {started: true, exchErr: errors.New("dial tcp: refused"), status: 502, error: "code_exchange_failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -274,6 +275,7 @@ func TestStartRefusals(t *testing.T) {
 		"unknown client":       {pushErr: &consentrequest.Refusal{Code: "invalid_client"}, status: 500, error: "invalid_client"},
 		"return location":      {pushErr: &consentrequest.Refusal{Code: "invalid_request", Reason: "RETURN_URL_NOT_REGISTERED"}, status: 500, error: "invalid_request", reason: "RETURN_URL_NOT_REGISTERED"},
 		"register down":        {pushErr: &consentrequest.Refusal{Code: "temporarily_unavailable", Reason: "ADMISSION_REGISTER_UNAVAILABLE"}, status: 503, error: "temporarily_unavailable", reason: "ADMISSION_REGISTER_UNAVAILABLE"},
+		"portal fault":         {pushErr: &consentrequest.Refusal{Code: "server_error"}, status: 502, error: "server_error"},
 		"unreachable":          {pushErr: errors.New("dial tcp: refused"), status: 502, error: "consent_portal_unavailable"},
 		"white space set":      {scopes: []string{"a b"}, status: 400, error: "invalid_request"},
 	} {
