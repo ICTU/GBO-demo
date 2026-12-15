@@ -265,6 +265,11 @@ func TestWalletLogin(t *testing.T) {
 	if n, _ := claims["nationalities"].([]any); len(n) != 2 {
 		t.Errorf("nationalities = %v, want [NL BE]", claims["nationalities"])
 	}
+	// The test PID has no place of birth, so the token leaves the
+	// claim out instead of carrying it as an empty object.
+	if v, ok := claims["place_of_birth"]; ok {
+		t.Errorf("place_of_birth = %v, want no place_of_birth claim for a PID without one", v)
+	}
 }
 
 // X4: declined in the wallet, or expired: back to the request page, and the
