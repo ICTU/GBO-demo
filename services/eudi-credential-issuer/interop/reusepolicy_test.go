@@ -14,13 +14,15 @@ package interop_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/idfoundry/oid4vcgo/wallet"
 	"github.com/idfoundry/oid4vcgo/walletflow"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
@@ -81,53 +83,50 @@ func publishedPolicy(t *testing.T, is *issuer) map[string]any {
 	return policy
 }
 
-func details(policy map[string]any) []string {
-	options, _ := policy["options"].([]any)
-	if len(options) != 1 {
-		return nil
-	}
-	option, _ := options[0].(map[string]any)
-	raw, _ := option["details"].([]any)
-	out := make([]string, 0, len(raw))
-	for _, d := range raw {
-		s, _ := d.(string)
-		out = append(out, s)
-	}
-	return out
+// option is the published form of a reuse policy with one option.
+func option(fields map[string]any) map[string]any {
+	return map[string]any{"id": "arf_annex_ii", "options": []any{fields}}
 }
 
-// I1 to I4: per policy, a wallet that asks for what the policy allows gets
-// as many copies, through signed metadata that carries the policy.
+// I1 to I4: per policy, the signed metadata carries the whole policy (id,
+// details and the fields its methods take), and a wallet that asks for
+// what the policy allows gets as many copies.
 func TestReusePolicyWithWalletflow(t *testing.T) {
 	for name, tc := range map[string]struct {
-		policy  issuance.ReusePolicy
-		details []string
-		asks    int // walletflow's BatchSize; 0 is its default
-		copies  int
+		policy    issuance.ReusePolicy
+		published map[string]any
+		asks      int // walletflow's BatchSize; 0 is its default
+		copies    int
 	}{
 		"I1 once_only, batch 4": {
 			issuance.ReusePolicy{Methods: []string{issuance.ReuseOnceOnly}, BatchSize: 4, ReissueTriggerUnused: unused(1)},
-			[]string{"once_only"}, 0, 4,
+			option(map[string]any{"details": []any{"once_only"}, "batch_size": float64(4), "reissue_trigger_unused": float64(1)}),
+			0, 4,
 		},
 		"I2 limited_time": {
 			issuance.ReusePolicy{Methods: []string{issuance.ReuseLimitedTime}, ReissueTriggerLifetimeLeft: time.Hour},
-			[]string{"limited_time"}, 1, 1,
+			option(map[string]any{"details": []any{"limited_time"}, "reissue_trigger_lifetime_left": float64(3600)}),
+			1, 1,
 		},
 		"I3 rotating-batch before once_only, batch 3": {
 			issuance.ReusePolicy{Methods: []string{issuance.ReuseRotatingBatch, issuance.ReuseOnceOnly},
 				BatchSize: 3, ReissueTriggerUnused: unused(1), ReissueTriggerLifetimeLeft: time.Hour},
-			[]string{"rotating-batch", "once_only"}, 3, 3,
+			option(map[string]any{"details": []any{"rotating-batch", "once_only"}, "batch_size": float64(3),
+				"reissue_trigger_unused": float64(1), "reissue_trigger_lifetime_left": float64(3600)}),
+			3, 3,
 		},
 		"I4 per-relying-party before limited_time, batch 4": {
 			issuance.ReusePolicy{Methods: []string{issuance.ReusePerRelyingParty, issuance.ReuseLimitedTime},
 				BatchSize: 4, ReissueTriggerUnused: unused(1), ReissueTriggerLifetimeLeft: time.Hour},
-			[]string{"per-relying-party", "limited_time"}, 4, 4,
+			option(map[string]any{"details": []any{"per-relying-party", "limited_time"}, "batch_size": float64(4),
+				"reissue_trigger_unused": float64(1), "reissue_trigger_lifetime_left": float64(3600)}),
+			4, 4,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			is := newIssuer(t, withPolicy(t, tc.policy))
-			if got := details(publishedPolicy(t, is)); !slices.Equal(got, tc.details) {
-				t.Fatalf("published details %v, want %v", got, tc.details)
+			if got := publishedPolicy(t, is); !reflect.DeepEqual(got, tc.published) {
+				t.Fatalf("published credential_reuse_policy %v, want %v", got, tc.published)
 			}
 			w := newWalletflowAsking(t, is, walletflow.ProfileHAIP, tc.asks)
 			res := receive(t, w, is.offer("eudi")["haip-vci"])
@@ -147,12 +146,15 @@ func TestReusePolicyWithWalletflow(t *testing.T) {
 // assumption; were it to become "issue up to the batch size", these cases
 // would get 1 and 3 copies.
 func TestReusePolicyIgnoredByTheWallet(t *testing.T) {
-	for name, policy := range map[string]issuance.ReusePolicy{
-		"I5 limited_time":       {Methods: []string{issuance.ReuseLimitedTime}, ReissueTriggerLifetimeLeft: time.Hour},
-		"I6 once_only, batch 3": {Methods: []string{issuance.ReuseOnceOnly}, BatchSize: 3, ReissueTriggerUnused: unused(1)},
+	for name, tc := range map[string]struct {
+		policy issuance.ReusePolicy
+		limit  int
+	}{
+		"I5 limited_time":       {issuance.ReusePolicy{Methods: []string{issuance.ReuseLimitedTime}, ReissueTriggerLifetimeLeft: time.Hour}, 1},
+		"I6 once_only, batch 3": {issuance.ReusePolicy{Methods: []string{issuance.ReuseOnceOnly}, BatchSize: 3, ReissueTriggerUnused: unused(1)}, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
-			is := newIssuer(t, withPolicy(t, policy))
+			is := newIssuer(t, withPolicy(t, tc.policy))
 			w := newWalletflow(t, is, walletflow.ProfileHAIP)
 			ctx := context.Background()
 			s, err := w.StartIssuance(ctx, is.offer("eudi")["haip-vci"])
@@ -167,8 +169,16 @@ func TestReusePolicyIgnoredByTheWallet(t *testing.T) {
 			if err == nil && len(res.Failed) == 1 {
 				err = res.Failed[0].Err
 			}
-			if len(res.Credentials) != 0 || err == nil || !strings.Contains(err.Error(), "invalid_proof") {
-				t.Fatalf("want the request refused with invalid_proof, got %d credentials, error %v", len(res.Credentials), err)
+			if len(res.Credentials) != 0 {
+				t.Fatalf("got %d credentials, want none", len(res.Credentials))
+			}
+			// The issuer's own reason: the wallet attested 4 keys, more than
+			// the policy's limit; not another proof error.
+			var refused *wallet.Error
+			want := fmt.Sprintf("at most %d keys per request", tc.limit)
+			if !errors.As(err, &refused) || refused.Endpoint != wallet.EndpointCredential || refused.HTTPStatus != http.StatusBadRequest ||
+				refused.Code != "invalid_proof" || refused.Description != want {
+				t.Fatalf("want the credential endpoint's 400 invalid_proof %q, got %v", want, err)
 			}
 			creds := is.exchanges("/credential")
 			if len(creds) != 1 || creds[0].Status != http.StatusBadRequest || !creds[0].JWTKeyAttestation {
