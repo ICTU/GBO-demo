@@ -50,7 +50,8 @@ type ReusePolicy struct {
 	BatchSize int
 	// ReissueTriggerUnused is the number of unused credentials at which the
 	// wallet asks for a new batch (once_only, per-relying-party; clause
-	// 4.2.4.2-09 as amended by Regulation (EU) 2026/1731).
+	// 4.2.4.2-09 as amended by Regulation (EU) 2026/1731), from 1 to below
+	// the batch size.
 	ReissueTriggerUnused *int
 	// ReissueTriggerLifetimeLeft is how long before its expiry the wallet
 	// asks for a new credential (limited_time, rotating-batch,
@@ -100,8 +101,14 @@ func (p ReusePolicy) Validate() error {
 		return ErrBatchSizeNotTaken
 	case unused && p.ReissueTriggerUnused == nil:
 		return fmt.Errorf("%s and %s need a reissue trigger on unused credentials", ReuseOnceOnly, ReusePerRelyingParty)
-	case unused && (*p.ReissueTriggerUnused < 0 || *p.ReissueTriggerUnused >= p.BatchSize):
-		return errors.New("the reissue trigger on unused credentials must be 0 or more and lower than the batch size")
+	case unused && *p.ReissueTriggerUnused < 1:
+		// ETSI TS 119 472-3 sets no lower bound, but the EUDI reference
+		// library for iOS takes a trigger below 1 as invalid and drops the
+		// whole option, the base method included, so the wallet would
+		// follow no policy.
+		return errors.New("the reissue trigger on unused credentials must be 1 or more: wallets built on the EUDI reference library for iOS ignore the whole policy at 0")
+	case unused && *p.ReissueTriggerUnused >= p.BatchSize:
+		return errors.New("the reissue trigger on unused credentials must be lower than the batch size")
 	case !unused && p.ReissueTriggerUnused != nil:
 		return ErrUnusedNotTaken
 	case lifetimeLeft && (p.ReissueTriggerLifetimeLeft < time.Second || p.ReissueTriggerLifetimeLeft > MaxReissueTriggerLifetimeLeft || p.ReissueTriggerLifetimeLeft%time.Second != 0):

@@ -243,18 +243,20 @@ func TestOtherReuseMethodsRefused(t *testing.T) {
 	o := newOverrides()
 	h := handler(o)
 	for name, body := range map[string]string{
-		"H5 rotating-batch alone":                              `{"reuse_policy":{"methods":["rotating-batch"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
-		"H6 once_only and limited_time":                        `{"reuse_policy":{"methods":["once_only","limited_time"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":3600}}`,
-		"H7 per-relying-party without a trigger on unused":     `{"reuse_policy":{"methods":["per-relying-party","once_only"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
-		"H8 lifetime left of 7 days of 365":                    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":604800}}`,
-		"H9 limited_time without a trigger on lifetime left":   `{"reuse_policy":{"methods":["limited_time"]}}`,
-		"H9 rotating-batch without a trigger on lifetime left": `{"reuse_policy":{"methods":["rotating-batch","once_only"],"batch_size":4,"reissue_trigger_unused":1}}`,
-		"lifetime left beyond any validity":                    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":9223372036854775807}}`,
-		"limited_time with an explicit batch size 0":           `{"reuse_policy":{"methods":["limited_time"],"batch_size":0,"reissue_trigger_lifetime_left":3600}}`,
-		"once_only with an explicit lifetime left 0":           `{"reuse_policy":{"methods":["once_only"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":0}}`,
-		"limited_time with an explicit trigger on unused 0":    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_unused":0,"reissue_trigger_lifetime_left":3600}}`,
-		"limited_time with lifetime left 0":                    `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":0}}`,
-		"negative lifetime left":                               `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":-1}}`,
+		"H5 rotating-batch alone":                                    `{"reuse_policy":{"methods":["rotating-batch"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
+		"H6 once_only and limited_time":                              `{"reuse_policy":{"methods":["once_only","limited_time"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":3600}}`,
+		"H7 per-relying-party without a trigger on unused":           `{"reuse_policy":{"methods":["per-relying-party","once_only"],"batch_size":4,"reissue_trigger_lifetime_left":3600}}`,
+		"H8 lifetime left of 7 days of 365":                          `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":604800}}`,
+		"H9 limited_time without a trigger on lifetime left":         `{"reuse_policy":{"methods":["limited_time"]}}`,
+		"H9 rotating-batch without a trigger on lifetime left":       `{"reuse_policy":{"methods":["rotating-batch","once_only"],"batch_size":4,"reissue_trigger_unused":1}}`,
+		"lifetime left beyond any validity":                          `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":9223372036854775807}}`,
+		"limited_time with an explicit batch size 0":                 `{"reuse_policy":{"methods":["limited_time"],"batch_size":0,"reissue_trigger_lifetime_left":3600}}`,
+		"once_only with an explicit lifetime left 0":                 `{"reuse_policy":{"methods":["once_only"],"batch_size":4,"reissue_trigger_unused":1,"reissue_trigger_lifetime_left":0}}`,
+		"limited_time with an explicit trigger on unused 0":          `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_unused":0,"reissue_trigger_lifetime_left":3600}}`,
+		"limited_time with lifetime left 0":                          `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":0}}`,
+		"per-relying-party before limited_time, trigger on unused 0": `{"reuse_policy":{"methods":["per-relying-party","limited_time"],"batch_size":4,"reissue_trigger_unused":0,"reissue_trigger_lifetime_left":3600}}`,
+		"once_only, trigger on unused 0":                             `{"reuse_policy":{"methods":["once_only"],"batch_size":2,"reissue_trigger_unused":0}}`,
+		"negative lifetime left":                                     `{"reuse_policy":{"methods":["limited_time"],"reissue_trigger_lifetime_left":-1}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, out := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024", body)

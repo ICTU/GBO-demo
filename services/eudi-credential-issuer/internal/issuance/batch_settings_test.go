@@ -228,8 +228,11 @@ func TestReusePolicyValidation(t *testing.T) {
 		policy issuance.ReusePolicy
 		valid  bool
 	}{
-		"once_only, batch 3, trigger 1":   {*onceOnly(3, 1), true},
-		"once_only, batch 2, trigger 0":   {*onceOnly(2, 0), true},
+		"once_only, batch 3, trigger 1": {*onceOnly(3, 1), true},
+		"once_only, batch 2, trigger 1": {*onceOnly(2, 1), true},
+		// ETSI sets no lower bound, but the EUDI reference library for
+		// iOS drops the whole policy at 0.
+		"once_only, trigger 0":            {*onceOnly(2, 0), false},
 		"batch size below 2":              {*onceOnly(1, 0), false},
 		"negative trigger":                {*onceOnly(3, -1), false},
 		"trigger equal to the batch size": {*onceOnly(3, 3), false},
@@ -540,6 +543,8 @@ func TestReuseMethodsValidation(t *testing.T) {
 		"once_only with a trigger on lifetime left": {issuance.ReusePolicy{Methods: []string{issuance.ReuseOnceOnly},
 			BatchSize: 4, ReissueTriggerUnused: intPtr(1), ReissueTriggerLifetimeLeft: time.Hour}, false},
 		"limited_time, lifetime left not whole seconds": {*limitedTime(1500 * time.Millisecond), false},
+		"per-relying-party before limited_time, trigger on unused 0": {issuance.ReusePolicy{Methods: []string{issuance.ReusePerRelyingParty, issuance.ReuseLimitedTime},
+			BatchSize: 4, ReissueTriggerUnused: intPtr(0), ReissueTriggerLifetimeLeft: time.Hour}, false},
 		"per-relying-party, trigger on unused at the batch size": {issuance.ReusePolicy{Methods: []string{issuance.ReusePerRelyingParty, issuance.ReuseOnceOnly},
 			BatchSize: 4, ReissueTriggerUnused: intPtr(4), ReissueTriggerLifetimeLeft: time.Hour}, false},
 		"both optional methods before once_only": {issuance.ReusePolicy{Methods: []string{issuance.ReusePerRelyingParty, issuance.ReuseRotatingBatch, issuance.ReuseOnceOnly},

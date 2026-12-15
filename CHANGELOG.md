@@ -30,6 +30,9 @@ and this project adheres to
   `{methods, batch_size?, reissue_trigger_unused?, reissue_trigger_lifetime_left?}`
   instead of `{method, batch_size, reissue_trigger_unused}`. The developer
   portal still reads the old shape from an older issuer.
+- A reuse policy's `reissue_trigger_unused` must be 1 or more, also for
+  `once_only`, which took 0 before: ETSI sets no lower bound, but wallets built
+  on the EUDI reference library for iOS ignore the whole policy at 0.
 
 ## [0.11.9] - 2026-12-14
 
