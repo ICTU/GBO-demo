@@ -57,7 +57,8 @@ document, `make demo-dvtp` queries through the sidecar.
 - The unsecured source stays local-only (`sources/local-demo/`):
   [#237](https://github.com/ICTU/GBO-demo/pull/237).
 - The metadata listener only behind the Inway, the own API only on the
-  organisation's source network: [#792](https://github.com/ICTU/GBO-demo/pull/792).
+  organisation's source network:
+  [#792](https://github.com/ICTU/GBO-demo/pull/792).
 
 ## Links
 

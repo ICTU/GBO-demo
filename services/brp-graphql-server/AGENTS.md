@@ -57,7 +57,8 @@ the ASIP (`asi-provider`), both through `brp-sidecar`.
   [#304](https://github.com/ICTU/GBO-demo/pull/304).
 - Publishes `asi`: [#613](https://github.com/ICTU/GBO-demo/pull/613).
 - The metadata listener only behind the Inway, the own API only on the
-  organisation's source network: [#792](https://github.com/ICTU/GBO-demo/pull/792).
+  organisation's source network:
+  [#792](https://github.com/ICTU/GBO-demo/pull/792).
 
 ## Links
 
