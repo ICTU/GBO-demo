@@ -20,9 +20,11 @@ import (
 //	GET  /runs?session=<id>  SSE: event "run" per record (id: seq), then live
 //	POST /runs               a record from a consumer stand-in
 //
-// A reference component reports a run by setting the gbo.run.* attributes
-// on its server span; runFromSpan turns that span into a record when the
-// collector delivers it. The consumer stand-ins post their own record,
+// A reference component marks a run by setting gbo.run.flow on its server
+// span, and names why a run did not succeed in gbo.run.reason_code;
+// runFromSpan turns that span into a record when the collector delivers it.
+// The outcome is the HTTP status otelhttp records on the same span, unless
+// the span says gbo.run.outcome (see outcomeFromStatus). The consumer stand-ins post their own record,
 // because only they have the query's response. internal/runs keeps the
 // records in /var/runs.jsonl.
 
@@ -53,19 +55,21 @@ func registerRuns(mux *http.ServeMux, svc *runs.Service) {
 
 // The span attributes a run record is made of. runFromSpan reads these and
 // nothing else: never url.path, http.target or http.route, because on a
-// revocation url.path holds the consent id.
+// revocation url.path holds the consent id. http.response.status_code is
+// the standard attribute otelhttp sets on every server span.
 const (
-	attrRunFlow       = "gbo.run.flow"
-	attrRunOutcome    = "gbo.run.outcome"
-	attrRunReasonCode = "gbo.run.reason_code"
-	attrScopes        = "gbo.consent.scopes"
-	attrClientName    = "gbo.consent.client_name"
-	attrConsumerOIN   = "gbo.consent.consumer_oin"
-	attrDemoSession   = "gbo.demo.session"
-	attrFscTxID       = "gbo.fsc.transaction_id"
-	attrSourceID      = "dpl.gbo.sourceId"
-	attrTypeID        = "dpl.gbo.typeId"
-	attrDataService   = "gbo.asi.data_service"
+	attrHTTPStatusCode = "http.response.status_code"
+	attrRunFlow        = "gbo.run.flow"
+	attrRunOutcome     = "gbo.run.outcome"
+	attrRunReasonCode  = "gbo.run.reason_code"
+	attrScopes         = "gbo.consent.scopes"
+	attrClientName     = "gbo.consent.client_name"
+	attrConsumerOIN    = "gbo.consent.consumer_oin"
+	attrDemoSession    = "gbo.demo.session"
+	attrFscTxID        = "gbo.fsc.transaction_id"
+	attrSourceID       = "dpl.gbo.sourceId"
+	attrTypeID         = "dpl.gbo.typeId"
+	attrDataService    = "gbo.asi.data_service"
 )
 
 // flowTitles head the label of a run made from a span.
@@ -78,18 +82,22 @@ var flowTitles = map[string]string{
 	"asi.retrieve":            "ASI retrieve",
 }
 
-// runFromSpan makes the run record of a span that carries gbo.run.outcome;
-// ok is false for any other span. traceID and spanID are already hex.
+// runFromSpan makes the run record of a span that carries gbo.run.flow; ok
+// is false for any other span. The outcome is gbo.run.outcome when the span
+// has it, else it follows from the HTTP status. traceID and spanID are already hex.
 // run_id is trace id plus span id: one trace can hold two runs (a QTSP's
 // verify and retrieve), and a collector retry delivers the same span again.
 // Whether flow and outcome are known is for runs.Service.Append to say.
 func runFromSpan(service, traceID, spanID string, sp otlpSpan) (rec runs.Record, ok bool) {
 	attrs := sp.Attributes
-	outcome := stringAttr(attrs, attrRunOutcome)
-	if outcome == "" {
+	flow := stringAttr(attrs, attrRunFlow)
+	if flow == "" {
 		return runs.Record{}, false
 	}
-	flow := stringAttr(attrs, attrRunFlow)
+	outcome := stringAttr(attrs, attrRunOutcome)
+	if outcome == "" {
+		outcome = outcomeFromStatus(intAttr(attrs, attrHTTPStatusCode))
+	}
 	payload := map[string]any{}
 	put := func(key, val string) {
 		if val != "" {
@@ -125,6 +133,34 @@ func runFromSpan(service, traceID, spanID string, sp otlpSpan) (rec runs.Record,
 		Label:            runLabel(flow, reason, payload),
 		Payload:          raw,
 	}, true
+}
+
+// outcomeFromStatus reads how a run ended from its HTTP status, with the
+// line OTel draws for a server span: 5xx is a failure of the service, 4xx a
+// refused request or no data, so a malformed request (400) is a deny too.
+// Without a status the outcome is unknown, and runs.Service refuses the
+// record.
+func outcomeFromStatus(status int64) string {
+	switch {
+	case status >= 500:
+		return "error"
+	case status >= 400:
+		return "deny"
+	case status >= 100:
+		return "allow"
+	default:
+		return ""
+	}
+}
+
+// intAttr reads an int attribute; OTLP JSON writes an int64 as a string.
+func intAttr(attrs []otlpKeyValue, key string) int64 {
+	for _, a := range attrs {
+		if a.Key == key && a.Value.IntValue != nil {
+			return parseInt(*a.Value.IntValue)
+		}
+	}
+	return 0
 }
 
 // runLabel is the flow's title with what tells runs of it apart. A run

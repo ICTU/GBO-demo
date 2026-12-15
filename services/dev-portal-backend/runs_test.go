@@ -39,8 +39,9 @@ func b64(hexID string) string {
 // decisionExport is an OTLP-JSON export in the form the collector of
 // docker-compose.yml (0.96.0) sends it with encoding json, as captured from
 // it: hex ids, int64 values as strings, a string array as arrayValue. It holds the
-// server span of a PAR decision with the gbo.run.* attributes, a child span
-// without them, and a span with a flow nobody defined.
+// server span of a PAR decision, which answers 200 and so says its outcome
+// in gbo.run.outcome, a child span without gbo.run.*, and a span with a flow
+// nobody defined.
 func decisionExport() string {
 	return `{"resourceSpans":[{
   "resource":{"attributes":[{"key":"service.name","value":{"stringValue":"consent-portal-backend"}}]},
@@ -63,8 +64,8 @@ func decisionExport() string {
     {"traceId":"` + decisionTrace + `","spanId":"1111111111111111","name":"POST /elsewhere","kind":2,
      "startTimeUnixNano":"1765792800130000000","endTimeUnixNano":"1765792800170000000",
      "attributes":[
-       {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_history"}},
-       {"key":"gbo.run.outcome","value":{"stringValue":"allow"}}
+       {"key":"http.response.status_code","value":{"intValue":"200"}},
+       {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_history"}}
      ],"status":{}}
   ]}]
 }]}`
@@ -84,8 +85,8 @@ func revokeExport() string {
        {"key":"url.path","value":{"stringValue":"/portal/consents/` + testConsentID + `"}},
        {"key":"http.target","value":{"stringValue":"/portal/consents/` + testConsentID + `"}},
        {"key":"http.route","value":{"stringValue":"/portal/consents/` + testConsentID + `"}},
-       {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_revocation"}},
-       {"key":"gbo.run.outcome","value":{"stringValue":"allow"}}
+       {"key":"http.response.status_code","value":{"intValue":"200"}},
+       {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_revocation"}}
      ],"status":{}}
   ]}]
 }]}`
@@ -126,10 +127,11 @@ func allRuns(t *testing.T, svc *runs.Service) []runs.Record {
 }
 
 // The collector's export becomes exactly one run: the span that carries
-// gbo.run.outcome, read from the real wire form. A span without it is no
-// run, a span with an unknown flow is refused, and the collector's retry of
-// the same export adds nothing.
-func TestSpanWithRunOutcomeBecomesARecord(t *testing.T) {
+// gbo.run.flow, read from the real wire form. Its explicit gbo.run.outcome
+// (deny) wins over the status (200). A span without a flow is no run, a span
+// with an unknown flow is refused, and the collector's retry of the same
+// export adds nothing.
+func TestSpanWithRunFlowBecomesARecord(t *testing.T) {
 	srv, svc := newRunsServer(t)
 	exportTraces(t, srv, decisionExport())
 	exportTraces(t, srv, decisionExport()) // collector retry
@@ -162,8 +164,9 @@ func TestSpanWithRunOutcomeBecomesARecord(t *testing.T) {
 
 // producersExport holds one server span of each other producer, with the
 // attribute names as those services set them: an ASI retrieve
-// (asi-provider), an EUDI issuance (eudi-adapter) and a consent issuance
-// (consent-portal-backend).
+// (asi-provider), an EUDI issuance without data (eudi-adapter) and a consent
+// issuance (consent-portal-backend). None sets gbo.run.outcome: the outcome
+// is the status otelhttp recorded.
 func producersExport() string {
 	return `{"resourceSpans":[
  {"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"asi-provider"}}]},
@@ -171,8 +174,8 @@ func producersExport() string {
     {"traceId":"` + asiTrace + `","spanId":"` + asiSpan + `","name":"POST /retrieve","kind":2,
      "startTimeUnixNano":"1765793000000000000","endTimeUnixNano":"1765793000040000000",
      "attributes":[
+       {"key":"http.response.status_code","value":{"intValue":"200"}},
        {"key":"gbo.run.flow","value":{"stringValue":"asi.retrieve"}},
-       {"key":"gbo.run.outcome","value":{"stringValue":"allow"}},
        {"key":"gbo.fsc.transaction_id","value":{"stringValue":"0198c0de-7a11-7000-8000-00000000a51a"}},
        {"key":"gbo.asi.data_service","value":{"stringValue":"rdw-kentekens"}}
      ],"status":{}}]}]},
@@ -182,8 +185,8 @@ func producersExport() string {
      "startTimeUnixNano":"1765793100000000000","endTimeUnixNano":"1765793100070000000",
      "attributes":[
        {"key":"gbo.demo.session","value":{"stringValue":"k7"}},
+       {"key":"http.response.status_code","value":{"intValue":"404"}},
        {"key":"gbo.run.flow","value":{"stringValue":"eudi.issuance"}},
-       {"key":"gbo.run.outcome","value":{"stringValue":"deny"}},
        {"key":"gbo.run.reason_code","value":{"stringValue":"no_data"}},
        {"key":"dpl.gbo.sourceId","value":{"stringValue":"brp"}},
        {"key":"dpl.gbo.typeId","value":{"stringValue":"pid"}}
@@ -193,8 +196,8 @@ func producersExport() string {
     {"traceId":"` + issueTrace + `","spanId":"` + issueSpan + `","name":"POST /consents","kind":2,
      "startTimeUnixNano":"1765793200000000000","endTimeUnixNano":"1765793200030000000",
      "attributes":[
+       {"key":"http.response.status_code","value":{"intValue":"200"}},
        {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_issuance"}},
-       {"key":"gbo.run.outcome","value":{"stringValue":"allow"}},
        {"key":"gbo.consent.consumer_oin","value":{"stringValue":"99999999900000000300"}},
        {"key":"gbo.consent.scopes","value":{"arrayValue":{"values":[{"stringValue":"bd:ib:2025"}]}}}
      ],"status":{}}]}]}
@@ -270,6 +273,77 @@ func TestProducerAttributesReachTheRecord(t *testing.T) {
 		if string(gotJSON) != string(wantJSON) {
 			t.Errorf("run %d\n got  %s\n want %s", i+1, gotJSON, wantJSON)
 		}
+	}
+}
+
+// statusSpan is a server span of an EUDI issuance as the collector sends
+// it: status as an intValue string, and outcome only when the producer set
+// one. An empty status or outcome leaves the attribute out.
+func statusSpan(t *testing.T, status, outcome string) otlpSpan {
+	t.Helper()
+	attrs := `{"key":"gbo.run.flow","value":{"stringValue":"eudi.issuance"}}`
+	if status != "" {
+		attrs += `,{"key":"http.response.status_code","value":{"intValue":"` + status + `"}}`
+	}
+	if outcome != "" {
+		attrs += `,{"key":"gbo.run.outcome","value":{"stringValue":"` + outcome + `"}}`
+	}
+	var sp otlpSpan
+	if err := json.Unmarshal([]byte(`{"traceId":"`+eudiTrace+`","spanId":"`+eudiRunSpan+`","attributes":[`+attrs+`]}`), &sp); err != nil {
+		t.Fatal(err)
+	}
+	return sp
+}
+
+// The outcome of a run is its HTTP status, on the line OTel draws for a
+// server span: below 400 allow, 4xx deny (a malformed request included),
+// 5xx error. gbo.run.outcome, set only where the status cannot tell (the
+// PAR decision answers 200), overrides it. Without either the outcome is
+// unknown, so the store refuses the record instead of guessing.
+func TestRunOutcomeFollowsTheStatusUnlessSet(t *testing.T) {
+	cases := []struct {
+		status, outcome, want string
+	}{
+		{"200", "", "allow"},
+		{"201", "", "allow"},
+		{"302", "", "allow"},
+		{"400", "", "deny"},
+		{"401", "", "deny"},
+		{"404", "", "deny"},
+		{"409", "", "deny"},
+		{"410", "", "deny"},
+		{"499", "", "deny"},
+		{"500", "", "error"},
+		{"502", "", "error"},
+		{"503", "", "error"},
+		{"200", "deny", "deny"},
+		{"200", "error", "error"},
+		{"", "", ""},
+	}
+	for _, c := range cases {
+		rec, ok := runFromSpan("eudi-adapter", eudiTrace, eudiRunSpan, statusSpan(t, c.status, c.outcome))
+		if !ok {
+			t.Fatalf("status %q outcome %q: no record for a span with a flow", c.status, c.outcome)
+		}
+		if rec.Outcome != c.want {
+			t.Errorf("status %q outcome %q: outcome %q, want %q", c.status, c.outcome, rec.Outcome, c.want)
+		}
+	}
+}
+
+// Only gbo.run.flow makes a span a run: a span with an outcome or a reason
+// but no flow (a discovery request whose error writer named a reason) is
+// none.
+func TestSpanWithoutRunFlowIsNoRun(t *testing.T) {
+	var sp otlpSpan
+	if err := json.Unmarshal([]byte(`{"traceId":"`+asiTrace+`","spanId":"`+asiSpan+`","attributes":[
+		{"key":"http.response.status_code","value":{"intValue":"500"}},
+		{"key":"gbo.run.outcome","value":{"stringValue":"error"}},
+		{"key":"gbo.run.reason_code","value":{"stringValue":"internal"}}]}`), &sp); err != nil {
+		t.Fatal(err)
+	}
+	if rec, ok := runFromSpan("asi-provider", asiTrace, asiSpan, sp); ok {
+		t.Fatalf("span without gbo.run.flow became run %+v", rec)
 	}
 }
 
