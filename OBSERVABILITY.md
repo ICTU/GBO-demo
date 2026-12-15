@@ -39,44 +39,54 @@ adapter catalog. The bron services themselves are recognised by their
 `OTEL_SERVICE_NAME` (`bron-sidecar`/`graphql-server` versus
 `brp-sidecar`/`brp-graphql-server`).
 
-## Run outcome attributes
+## Run attributes
 
-A reference component records how a request ended as attributes on its HTTP
+A reference component marks a request that is a run with attributes on its HTTP
 server span, the span `otelhttp` starts for the request. The developer portal
-turns a span with `gbo.run.outcome` into one entry of its run overview; the
+turns a span with `gbo.run.flow` into one entry of its run overview; the
 components themselves have no link to the portal. Without an exporter the
 attributes are a no-op, so a party that takes a component over gets plain
 OpenTelemetry and has nothing to switch off.
 
-| Attribute             | Type   | Values                                                                         |
-| --------------------- | ------ | ------------------------------------------------------------------------------ |
-| `gbo.run.flow`        | string | the flow the request belongs to, e.g. `eudi.issuance`                          |
-| `gbo.run.outcome`     | string | `allow`, `deny` (refused, or no data), `error`                                 |
-| `gbo.run.reason_code` | string | a fixed, low-cardinality code; only with `deny` or `error`, never with `allow` |
+| Attribute                   | Who sets it                                     | Meaning                                                    |
+| --------------------------- | ----------------------------------------------- | ---------------------------------------------------------- |
+| `gbo.run.flow`              | the route of a run, when the request comes in   | the request is a run of this flow, e.g. `eudi.issuance`    |
+| `gbo.run.reason_code`       | the function that writes the error response     | why the run did not succeed; a fixed, low-cardinality code |
+| `gbo.run.outcome`           | only where the HTTP status does not tell it     | `deny` or `error`; overrides the outcome the status gives  |
+| `http.response.status_code` | `otelhttp` (standard HTTP semantic conventions) | the outcome otherwise                                      |
+
+The developer portal reads the outcome from the HTTP status: below 400 is
+`allow`, 4xx is `deny` (a refused request or no data, including a malformed
+request), and 5xx is `error`. That is the line OpenTelemetry itself draws for a
+server span: `otelhttp` sets the span status to `Error` for a 5xx only. Because
+the status is always on the span, a run cannot end without an outcome; at most
+its reason is missing.
 
 The attributes carry no personal data: no BSN, no claim value, no request or
 response body, no token, code or consent id.
 
 ### eudi-adapter
 
-Every exit of `POST /attestations/{sourceID}/{typeID}` sets the three
-attributes, with `gbo.run.flow` = `eudi.issuance`. That includes the two 503s
-the route answers before the attestation handler runs
-([`services/eudi-adapter/run_outcome.go`](services/eudi-adapter/run_outcome.go)).
-The outcome says whether the adapter made the attestation, not whether the
-wallet accepted it.
+The route `POST /attestations/{sourceID}/{typeID}` sets `gbo.run.flow` =
+`eudi.issuance` as its first step, so every exit belongs to the run, including
+the two 503s the route answers before the attestation handler runs. Every error
+response goes through `fail`, which sets the reason code
+([`services/eudi-adapter/run_attributes.go`](services/eudi-adapter/run_attributes.go)).
+The adapter never sets `gbo.run.outcome`. The outcome says whether the adapter
+made the attestation, not whether the wallet accepted it. The offers and the
+type metadata the adapter publishes are not runs.
 
-| Exit                                                          | Outcome | Reason code             |
-| ------------------------------------------------------------- | ------- | ----------------------- |
-| no source activations or source metadata available            | `error` | `metadata_unavailable`  |
-| source or type unknown to the active release                  | `error` | `unknown_source_type`   |
-| request body unreadable, or without a subject or BSN          | `error` | `invalid_request`       |
-| parameters outside the published offers                       | `error` | `invalid_parameters`    |
-| the Logboek Dataverwerkingen did not confirm a record         | `error` | `ldv_unavailable`       |
-| the source call failed or was refused                         | `error` | `source_request_failed` |
-| the source answer could not be projected onto the attestation | `error` | `projection_failed`     |
-| the source has no data for this subject and these parameters  | `deny`  | `no_data`               |
-| attestation made                                              | `allow` | —                       |
+| Exit                                                          | Status | Outcome | Reason code             |
+| ------------------------------------------------------------- | ------ | ------- | ----------------------- |
+| no source activations or source metadata available            | 503    | `error` | `metadata_unavailable`  |
+| source or type unknown to the active release                  | 503    | `error` | `unknown_source_type`   |
+| request body unreadable, or without a subject or BSN          | 400    | `deny`  | `invalid_request`       |
+| parameters outside the published offers                       | 400    | `deny`  | `invalid_parameters`    |
+| the Logboek Dataverwerkingen did not confirm a record         | 500    | `error` | `ldv_unavailable`       |
+| the source call failed or was refused                         | 502    | `error` | `source_request_failed` |
+| the source answer could not be projected onto the attestation | 502    | `error` | `projection_failed`     |
+| the source has no data for this subject and these parameters  | 404    | `deny`  | `no_data`               |
+| attestation made                                              | 200    | `allow` | —                       |
 
 ## Runtime configuration
 
