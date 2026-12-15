@@ -117,7 +117,7 @@ handler chain, and `X-Demo-Session` out of its CORS headers.
 
 `asi-provider` documents its flows, exits and reason codes with the rest of its
 tracing, in
-[`services/asi-provider/README.md`](services/asi-provider/README.md#run-outcome-on-the-server-span).
+[`services/asi-provider/README.md`](services/asi-provider/README.md#run-attributes-on-the-server-span).
 
 ## Runtime configuration
 
