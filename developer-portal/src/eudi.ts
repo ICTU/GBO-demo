@@ -59,7 +59,7 @@ export function adapterPathFor(offer: IssuanceOffer): string {
   return `/eudi-api/attestations/${encodeURIComponent(offer.source_id)}/${encodeURIComponent(offer.type_id)}${suffix}`
 }
 
-/* The own credential issuer (#614) lists the fixed links of its disclosure
+/* The own credential issuer lists the fixed links of its disclosure
    offers; this portal shows its EU-wallet link next to the NL Wallet link.
    Without the URL, or when the issuer does not answer, there is no
    EU-wallet link and the panel shows the NL Wallet only. */

@@ -1,6 +1,6 @@
 package main
 
-// The integration test of slice 6b (#533): the reference QTSP against the
+// The integration test: the reference QTSP against the
 // real authorization server, ASIP and DIP stub, built and started as
 // processes, with a fake Outway in front of the BRP. It runs the CLI flow
 // through every outcome of the acceptance criteria and the web side from

@@ -1,6 +1,6 @@
 // Command extract lists the normative statements of an OpenID specification
 // (the HTML that xml2rfc renders) as requirement IDs, for a conformance
-// matrix (#614). A statement is a sentence with an RFC 2119 keyword of
+// matrix. A statement is a sentence with an RFC 2119 keyword of
 // obligation or recommendation (MUST, SHALL, SHOULD, REQUIRED, RECOMMENDED,
 // and their negations; not MAY or OPTIONAL). Its ID is
 // <prefix>-<section>-<nn>: the section it is in and its order there. The

@@ -1,6 +1,6 @@
 package httpapi_test
 
-// The notification endpoint (OpenID4VCI 1.0 section 11, #614 phase 4, F7):
+// The notification endpoint (OpenID4VCI 1.0 section 11):
 // the wallet tells whether it stored an issued credential. The issuer logs
 // the event and nothing else (N1). Cases N-1 to N-6.
 

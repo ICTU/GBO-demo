@@ -188,8 +188,7 @@ func TestEnableUVerificationProducts(t *testing.T) {
 	if !ok || original.Endpoint != brp {
 		t.Fatalf("default verification = %+v, %v; want BRP", original, ok)
 	}
-	// The permit is no BRP product: it keeps discovery by attribute
-	// (ICTU/GBO-demo#797).
+	// The permit is no BRP product: it keeps discovery by attribute.
 	permit, _, ok := readProduct(h.products, permitForm(nil), map[string]bool{"standplaatsvergunning": true})
 	if !ok || permit.Endpoint != "" {
 		t.Fatalf("permit verification = %+v, %v; want no pinned endpoint", permit, ok)

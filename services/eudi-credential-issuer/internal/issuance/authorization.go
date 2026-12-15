@@ -17,7 +17,7 @@ import (
 )
 
 // The authorization code flow of OpenID4VCI 1.0 with a login at GBO's
-// authorization server (#614, phase 3, B15-B25). The issuer is the wallet's
+// authorization server. The issuer is the wallet's
 // authorization server: a pushed authorization request (RFC 9126, required
 // by HAIP 1.0 through FAPI 2.0), the authorization request, which sends the
 // browser to GBO's authorization server, the login callback, which asks the

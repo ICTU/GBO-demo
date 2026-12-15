@@ -1,6 +1,6 @@
 package httpapi
 
-// Logging in with an EUDI wallet through eudi-wallet-verifier (#639, cases
+// Logging in with an EUDI wallet through eudi-wallet-verifier (cases
 // T10-T16), with a fake of the verifier behind the core's SessionIdentifier
 // port. T1-T9 are the verifier's own tests; L1-L3 are live runs.
 
@@ -113,8 +113,8 @@ func TestEUDIWalletLogin(t *testing.T) {
 	if amr, _ := claims["amr"].([]any); len(amr) != 1 || amr[0] != "eudi-wallet" {
 		t.Errorf("amr = %v, want [eudi-wallet]", claims["amr"])
 	}
-	// The test PID has no place of birth; the token carries none, as with
-	// the NL Wallet (an empty object, see REQ-86's note in the analysis).
+	// The test PID has no place of birth; the token leaves the
+	// place_of_birth claim out entirely, as with the NL Wallet.
 	if pob, _ := claims["place_of_birth"].(map[string]any); len(pob) != 0 {
 		t.Errorf("place_of_birth = %v, want none", claims["place_of_birth"])
 	}

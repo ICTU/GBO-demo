@@ -249,7 +249,7 @@ type walletMeans struct {
 }
 
 // wallets are the NL Wallet (asi-wallet-verifier) and the EUDI wallets
-// (eudi-wallet-verifier, #639).
+// (eudi-wallet-verifier).
 var wallets = []walletMeans{
 	{Means: walletverifier.Means, Decision: "wallet", Name: "NL Wallet", Label: "NL Wallet", Path: WalletPath, ReturnPath: WalletReturnPath},
 	{Means: walletverifier.EUDIMeans, Decision: "eudi-wallet", Name: "EU-wallet", Label: "EU-wallet (test)", Path: EUDIWalletPath, ReturnPath: EUDIWalletReturnPath, Optional: true},

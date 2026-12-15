@@ -5,8 +5,7 @@
 #
 # No grant properties: the authorization regime follows from the evidence a
 # request carries — a verified consent token here — not from a declared
-# property (#334), and the bron-sidecar takes the subject from that same
-# token (#473).
+# property, and the bron-sidecar takes the subject from that same token.
 #
 # Idempotent: skipped if the connection is Valid and the grant-link is
 # set.

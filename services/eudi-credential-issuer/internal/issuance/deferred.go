@@ -19,7 +19,7 @@ import (
 	"gbo-demo/oid4vc-kit/oid4vci"
 )
 
-// Deferred issuance (OpenID4VCI 1.0 section 9; #614 phase 4, F6, V1-V5). When
+// Deferred issuance (OpenID4VCI 1.0 section 9; cases V1-V5). When
 // the source is unavailable after a citizen logged in, the wallet gets its
 // code anyway; the credential request answers with a transaction_id, and the
 // deferred credential request asks the source again with the BSN from the

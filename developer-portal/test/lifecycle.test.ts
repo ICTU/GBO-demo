@@ -112,7 +112,7 @@ test('#737 D2/D3: a presented copy is found in the issuance it came from', async
   assert.equal(copyOrigin(chains, { ...presented, key_fingerprint: 'unknown' }), null)
   assert.equal(describeRP({ ...presented, status: 'revoked', key_fingerprint: 'x' }, null),
     'getoond aan GBO testpartij B: test-pid-pid (birthdate) · uitgifte niet in de tijdlijn · ingetrokken')
-  // #733 S1: a short-lived copy without a status reference.
+  // A short-lived copy without a status reference.
   assert.equal(describeRP({ ...presented, status: 'short_lived', key_fingerprint: 'x' }, null),
     'getoond aan GBO testpartij B: test-pid-pid (birthdate) · uitgifte niet in de tijdlijn · geldig · zonder status (kortlevend)')
 })

@@ -34,7 +34,7 @@ func TestApprove(t *testing.T) {
 		"data-eu":  {Identifiers: []string{"NTRNL-1"}, Entitlements: []string{"http://data.europa.eu/eudi/entitlement/QEAA_Provider"}},
 	}}
 	s := NewService(Config{Register: reg})
-	// The entry gives the legal name the user sees (F in #544).
+	// The entry gives the legal name the user sees.
 	if entry, err := s.approve(context.Background(), "qtsp", "NTRNL-1"); err != nil || entry.LegalName != "Test QTSP" {
 		t.Fatalf("approve = %+v, %v; want approved with the entry", entry, err)
 	}

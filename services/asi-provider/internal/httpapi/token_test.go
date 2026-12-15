@@ -1,7 +1,7 @@
 package httpapi
 
-// Token cases of slice 2 (#503): the ASIP as resource server of ETSI
-// TS 119 478 clause 6.1.3. The numbers refer to the case table of #503.
+// Token cases, by their agreed number: the ASIP as resource server of
+// ETSI TS 119 478 clause 6.1.3.
 
 import (
 	"crypto"

@@ -20,7 +20,7 @@ import (
 // The FSC contract is the authorization: any peer with a connection to this
 // service may ask the status of a consent whose id it holds. Whether that
 // peer is the PDP of the source the consent is for is not checked here; the
-// id comes from a signed token, and the answer is a single status (#383).
+// id comes from a signed token, and the answer is a single status.
 //
 // This listener trusts the Fsc-Authorization header the Inway forwards, so
 // it must be reachable only through that Inway.

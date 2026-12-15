@@ -1,7 +1,7 @@
 package httpapi_test
 
-// The authorization code flow against the real authorization server (#614,
-// cases E2 and E3): asi-authorization-server is built and started as a
+// The authorization code flow against the real authorization server
+// (cases E2 and E3): asi-authorization-server is built and started as a
 // process; the issuer registers the provider there with its access
 // certificate, the citizen logs in with the DigiD mock, and the wallet gets
 // its credential.

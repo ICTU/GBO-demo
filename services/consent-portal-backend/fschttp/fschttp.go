@@ -9,8 +9,8 @@
 // without verifying the token, so it must be reachable only through the
 // Inway: in compose it binds to FSC_LISTEN_HOST, this container's address on
 // the network it shares only with cr-inway, and the service provider
-// backends on backend cannot call it directly and claim another peer (#700,
-// docs/fsc-service-isolation.md).
+// backends on backend cannot call it directly and claim another peer
+// (docs/fsc-service-isolation.md).
 package fschttp
 
 import (

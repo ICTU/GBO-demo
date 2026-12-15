@@ -208,7 +208,7 @@ function ErrorPanel({
           {message.reconsent ? '← Opnieuw toestemming geven' : '← Opnieuw beginnen'}
         </Link>
       </div>
-      {/* Trace-id only: the reason code is operator detail (#121). */}
+      {/* Trace-id only: the reason code is operator detail. */}
       {traceId && (
         <div className="hb-debug-trace">
           <span>Technische details:</span> trace-id <code>{traceId}</code>

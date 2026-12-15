@@ -46,7 +46,7 @@ func (p *sourceMetadataPublisher) ServeHTTP(w http.ResponseWriter, r *http.Reque
 
 // newMetadataMux serves the source-metadata document and the health check
 // and nothing else: the listener behind the FSC metadata service, apart from
-// the source's own API (#700).
+// the source's own API.
 func newMetadataMux(publisher http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/.well-known/gbo", publisher)

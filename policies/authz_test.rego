@@ -141,7 +141,7 @@ test_allow_carries_no_reason if {
 	not authz.reason with input as metadata_input("GET", "/.well-known/gbo")
 }
 
-# ── LDV_READ_FSC: the register reads a component logbook (#686) ──────────
+# ── LDV_READ_FSC: the register reads a component logbook ─────────────────
 
 _trace_id := "4bf92f3577b34da6a3ce929d0e0e4736"
 

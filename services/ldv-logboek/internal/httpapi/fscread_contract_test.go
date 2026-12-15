@@ -15,7 +15,7 @@ import (
 	"ldv-logboek/internal/ldv"
 )
 
-// The reduced answer of the FSC read listener (#686) against the response
+// The reduced answer of the FSC read listener against the response
 // schema of the Logius read extension, OpenAPI 1.1.0 (testdata/README.md).
 // The checks read the schema itself: required members, patterns, enums,
 // date-times, and that nothing outside the defined properties is sent.
@@ -142,7 +142,7 @@ func TestTheReducedAnswerValidatesAgainstTheReadExtension(t *testing.T) {
 	if len(operations) != 1 {
 		t.Fatalf("operations = %v", operations)
 	}
-	// #686: no data subject, no resource, nothing but the activity.
+	// No data subject, no resource, nothing but the activity.
 	operation := operations[0].(map[string]any)
 	for _, absent := range []string{"resource", "parentSpanId"} {
 		if _, present := operation[absent]; present {

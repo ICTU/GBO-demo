@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # seed-data-usage-index — publish the data usage index over FSC and
-# connect the source peers to it (#687).
+# connect the source peers to it.
 #
 # The register's peer (...0700) publishes data-usage-index, the index's
 # FSC listener, through cr-inway. Each source peer that delivers under a
