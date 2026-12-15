@@ -17,10 +17,12 @@ import (
 // appendix B).
 const testVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 
-// tokenServer is a portal with a code issued to Hypotheek-BV at issuedAt.
+// tokenServer is a portal with a code store, and a code issued to
+// Hypotheek-BV at issuedAt.
 func tokenServer(t *testing.T, now, issuedAt time.Time) (*httptest.Server, string) {
 	t.Helper()
 	server, portal := newServer(t, fakeRegistrations{}, now)
+	portal.Codes = consent.NewCodeStore(time.Minute)
 	code, err := portal.Codes.Issue(consent.IssuedCode{
 		Provider:      hypotheekPeer,
 		RedirectURI:   returnURL,
@@ -155,6 +157,14 @@ func TestTokenRefusesAnUnusableRequest(t *testing.T) {
 				t.Errorf("got %d %v, want %d %s", resp.StatusCode, body, tc.status, tc.error)
 			}
 		})
+	}
+}
+
+func TestTokenWithoutACodeStoreIsAServerError(t *testing.T) {
+	server, _ := newServer(t, fakeRegistrations{}, time.Now())
+	resp, body := exchange(t, server, hypotheekPeer, tokenForm("any"))
+	if resp.StatusCode != http.StatusInternalServerError || body["error"] != "server_error" {
+		t.Errorf("got %d %v, want 500 server_error", resp.StatusCode, body)
 	}
 }
 

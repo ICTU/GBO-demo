@@ -295,6 +295,23 @@ func TestDecideRefusesAnExpiredReference(t *testing.T) {
 	}
 }
 
+func TestDecideWithoutACodeStoreSpendsNothing(t *testing.T) {
+	p, _, store, _ := flowPortal(t)
+	uri := pushed(t, p)
+	resolve(t, p, uri)
+	p.Codes = nil
+
+	if _, err := p.Decide(context.Background(), citizenA, uri, grant("bd:ib:2025")); err == nil {
+		t.Fatal("decided without a code store")
+	}
+	if len(store.created) != 0 {
+		t.Error("a consent was given without a code store")
+	}
+	if _, err := p.ResolveRequest(context.Background(), citizenA, uri, string(hypotheekPeer)); err != nil {
+		t.Errorf("the reference is no longer usable: %v", err)
+	}
+}
+
 func TestDecideByAnotherCitizenLeavesTheReference(t *testing.T) {
 	p, _, store, _ := flowPortal(t)
 	uri := pushed(t, p)

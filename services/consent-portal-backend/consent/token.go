@@ -82,6 +82,9 @@ type Token struct {
 //     while burning would let anyone who sees the code (in the browser's
 //     address bar) stop the provider from exchanging it.
 func (p *Portal) ExchangeCode(_ context.Context, provider PeerID, request TokenRequest) (Token, error) {
+	if p.Codes == nil {
+		return Token{}, errors.New("no code store is configured")
+	}
 	issued, err := p.Codes.Redeem(request.Code, p.now(), func(issued IssuedCode) error {
 		switch {
 		case issued.Provider != provider:
@@ -209,6 +212,9 @@ func verifies(verifier, challenge string) bool {
 
 // issueCode keeps what a granted decision gave under a new code.
 func (p *Portal) issueCode(issued IssuedCode) (string, error) {
+	if p.Codes == nil {
+		return "", errors.New("no code store is configured")
+	}
 	return p.Codes.Issue(issued, p.now())
 }
 

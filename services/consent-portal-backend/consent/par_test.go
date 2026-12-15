@@ -112,6 +112,13 @@ func TestPushRequestKeepsNothingItRefuses(t *testing.T) {
 	}
 }
 
+func TestPushRequestNeedsARequestStore(t *testing.T) {
+	p := checksPortal(demoRegistrations())
+	if _, err := p.PushRequest(context.Background(), hypotheekPeer, validPush()); err == nil {
+		t.Fatal("accepted without a request store")
+	}
+}
+
 func TestRequestStoreExpiresRequests(t *testing.T) {
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	store := NewRequestStore(10 * time.Minute)

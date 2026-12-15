@@ -43,10 +43,11 @@ type Portal struct {
 	// KnownScopes are the data sets the portal can describe to a citizen.
 	// VerifyRequest refuses a request for any other.
 	KnownScopes []string
-	// Requests keeps the pushed requests that passed the checks. Required.
+	// Requests keeps the pushed requests that passed the checks. Nil
+	// accepts none.
 	Requests *RequestStore
 	// Codes keeps the codes of granted decisions until the provider
-	// exchanges them. Required.
+	// exchanges them. Nil gives none: a grant then fails.
 	Codes *CodeStore
 
 	authorisations authorisationList

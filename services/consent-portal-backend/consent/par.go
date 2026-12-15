@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"regexp"
 	"sync"
 	"time"
@@ -69,6 +70,9 @@ type PushedReference struct {
 func (p *Portal) PushRequest(ctx context.Context, provider PeerID, pushed PushedRequest) (PushedReference, error) {
 	if problem := pushed.incomplete(); problem != "" {
 		return PushedReference{}, refuse(ReasonInitiationIncomplete, "%s", problem)
+	}
+	if p.Requests == nil {
+		return PushedReference{}, errors.New("no request store is configured")
 	}
 	now := p.now()
 	var validUntil time.Time
