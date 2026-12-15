@@ -26,8 +26,8 @@ const (
 	testConsentID = "c0ffee00-1234-4abc-9def-00000000beef"
 )
 
-// b64 is how the collector's otlphttp exporter (encoding: json) writes
-// trace and span ids.
+// b64 writes an id as base64, as older collector versions do; the
+// collector in docker-compose.yml (0.96.0) writes hex.
 func b64(hexID string) string {
 	raw, err := hex.DecodeString(hexID)
 	if err != nil {
@@ -36,15 +36,16 @@ func b64(hexID string) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
-// decisionExport is an OTLP-JSON export in the collector's form: base64
-// ids, int64 values as strings, a string array as arrayValue. It holds the
+// decisionExport is an OTLP-JSON export in the form the collector of
+// docker-compose.yml (0.96.0) sends it with encoding json, as captured from
+// it: hex ids, int64 values as strings, a string array as arrayValue. It holds the
 // server span of a PAR decision with the gbo.run.* attributes, a child span
 // without them, and a span with a flow nobody defined.
 func decisionExport() string {
 	return `{"resourceSpans":[{
   "resource":{"attributes":[{"key":"service.name","value":{"stringValue":"consent-portal-backend"}}]},
   "scopeSpans":[{"scope":{"name":"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"},"spans":[
-    {"traceId":"` + b64(decisionTrace) + `","spanId":"` + b64(decisionSpan) + `","name":"POST /portal/requests/{ref}/decision","kind":2,
+    {"traceId":"` + decisionTrace + `","spanId":"` + decisionSpan + `","name":"POST /portal/requests/{ref}/decision","kind":2,
      "startTimeUnixNano":"1765792800120000000","endTimeUnixNano":"1765792800180000000",
      "attributes":[
        {"key":"http.request.method","value":{"stringValue":"POST"}},
@@ -56,10 +57,10 @@ func decisionExport() string {
        {"key":"gbo.consent.client_name","value":{"stringValue":"Hypotheek-BV"}},
        {"key":"gbo.consent.scopes","value":{"arrayValue":{"values":[{"stringValue":"bd:ib:2025"},{"stringValue":"bd:ib:2024"}]}}}
      ],"status":{}},
-    {"traceId":"` + b64(decisionTrace) + `","spanId":"` + b64(childSpan) + `","parentSpanId":"` + b64(decisionSpan) + `","name":"portal.decide","kind":1,
+    {"traceId":"` + decisionTrace + `","spanId":"` + childSpan + `","parentSpanId":"` + decisionSpan + `","name":"portal.decide","kind":1,
      "startTimeUnixNano":"1765792800130000000","endTimeUnixNano":"1765792800170000000",
      "attributes":[{"key":"gbo.demo.session","value":{"stringValue":"k3"}}],"status":{}},
-    {"traceId":"` + b64(decisionTrace) + `","spanId":"` + b64("1111111111111111") + `","name":"POST /elsewhere","kind":2,
+    {"traceId":"` + decisionTrace + `","spanId":"1111111111111111","name":"POST /elsewhere","kind":2,
      "startTimeUnixNano":"1765792800130000000","endTimeUnixNano":"1765792800170000000",
      "attributes":[
        {"key":"gbo.run.flow","value":{"stringValue":"dvtp.consent_history"}},
@@ -69,8 +70,9 @@ func decisionExport() string {
 }]}`
 }
 
-// revokeExport is the server span of a revocation by the citizen. otelhttp
-// puts the consent id in url.path; the run record must not take it over.
+// revokeExport is the server span of a revocation by the citizen, with
+// base64 ids. otelhttp puts the consent id in url.path; the run record must
+// not take it over.
 func revokeExport() string {
 	return `{"resourceSpans":[{
   "resource":{"attributes":[{"key":"service.name","value":{"stringValue":"consent-portal-backend"}}]},
