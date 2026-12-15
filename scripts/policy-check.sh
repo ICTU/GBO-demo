@@ -6,9 +6,9 @@
 #
 # The PDP hot-reloads ./policies, but a module that does not compile is
 # swallowed: OpenFTV logs `policy added/replaced` for it all the same, stays
-# healthy and keeps answering with the rules it had before (#151). This
-# reports the error with file and line, without the stack running. Run it
-# after every edit; the AppHost runs it before it starts the PDP.
+# healthy and keeps answering with the rules it had before. This reports the
+# error with file and line, without the stack running. Run it after every
+# edit; the AppHost runs it before it starts the PDP.
 #
 # Same image and checks as the rego job in .github/workflows/ci.yml: bump the
 # digest in both places together.

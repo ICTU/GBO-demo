@@ -331,10 +331,10 @@ func (m *model) build() {
 			WithEnvironment("LDV_READ_TOKEN", ldvReadToken).
 			WithVolume("/data", aspire.VolumeName("gbo-"+name+"-data"))
 	}
-	// The delivery logbooks (#689): where a source's sidecar records each
+	// The delivery logbooks: where a source's sidecar records each
 	// delivery under a consent, apart from the source's own logbook. Their
 	// read API (4018) is the FSC service ldv-lezen-* behind the source's
-	// Inway: no token, one traceId, a reduced answer (#686). The consent
+	// Inway: no token, one traceId, a reduced answer. The consent
 	// register reads each use back there.
 	for _, l := range [][3]string{
 		{"logboek-levering-bd", "Belastingdienst", "https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations"},
@@ -403,7 +403,7 @@ func (m *model) build() {
 		WithEnvironment("LDV_LOGBOOK_URL", "http://logboek-toestemming:4016").
 		WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 		WithEnvironment("LDV_SUBJECT_PSEUDONYM_KEY", pseudonymKeyGbo).
-		// Consent usage (#687): GET /consents/{id}/uses looks the consent up
+		// Consent usage: GET /consents/{id}/uses looks the consent up
 		// in the data usage index and reads each use back from the delivery
 		// logbook of its source, both over FSC through cr-outway.
 		WithEnvironment("DATA_USAGE_INDEX_URL", "http://cr-outway:8080/data-usage-lookup").
@@ -417,7 +417,7 @@ func (m *model) build() {
 		WithBindMount(m.repo("registers"), "/registers", aspire.BindMountIsReadOnly(true)).
 		WaitFor(logboeken["logboek-toestemming"])
 
-	// The data usage index (#687): under a legal basis (today a consent), a
+	// The data usage index: under a legal basis (today a consent), a
 	// source delivered data under a trace, at a time. Pointers only. It runs
 	// under the consent register's peer, as two FSC services behind cr-inway:
 	// data-usage-index (4019), where the sidecars register a delivery, and
@@ -472,7 +472,7 @@ func (m *model) build() {
 	// ── Sources: Belastingdienst, RvIG, LVG and an unsecured demo source ─
 	// Every container here is on the AppHost's one container network, so the
 	// FSC listeners and the source APIs listen on every interface: main's
-	// FSC_LISTEN_HOST and API_LISTEN_HOST (#700, docs/fsc-service-isolation.md)
+	// FSC_LISTEN_HOST and API_LISTEN_HOST (docs/fsc-service-isolation.md)
 	// bind a listener to the container's alias on one of several networks,
 	// which on a single network would shut nobody out. Demo shortcut: any
 	// container can reach a sidecar, an FSC listener or a source API without
@@ -491,7 +491,7 @@ func (m *model) build() {
 		WithEnvironment("LDV_SUBJECT_PSEUDONYM_KEY", pseudonymKeyBd).
 		WithEnvironment("LDV_YEAR_ACTIVITY_TEMPLATE", activityBase+"/bd-ib-%d/v1").
 		// The FSC service gbo-metadata-bd: a listener that serves only the
-		// source-metadata document (#700). The source's own API (4000) is not
+		// source-metadata document. The source's own API (4000) is not
 		// published over FSC.
 		WithEnvironment("FSC_METADATA_PORT", "4100").
 		WithBindMount(m.repo("services/graphql-server/config"), "/config", aspire.BindMountIsReadOnly(true)).
@@ -520,7 +520,7 @@ func (m *model) build() {
 	// The source-side sidecar in front of a source: decrypts the polymorphic
 	// identity and writes the source's logbook records.
 	//
-	// Deliveries under a consent (#687, #689): after a 200 on a request with
+	// Deliveries under a consent: after a 200 on a request with
 	// a consent token it registers the trace at the data usage index through
 	// its peer's Outway, then writes a delivery record in its delivery
 	// logbook. If either fails the data is withheld. The logbook ID is the
@@ -1352,7 +1352,7 @@ func (m *model) build() {
 				WithBindMount(m.repo("trust-host/pages"), "/usr/share/trust-pages", aspire.BindMountIsReadOnly(true)).
 				WithBindMount(trustPublishDir, "/usr/share/trust", aspire.BindMountIsReadOnly(true))
 
-			// Test relying party of the developer portal (#737): two
+			// Test relying party of the developer portal: two
 			// fictional relying parties that ask a wallet for an attestation
 			// of the own issuer. It starts once
 			// `aspire/scripts/provision.sh test-relying-parties` wrote its

@@ -124,9 +124,9 @@ case "$step" in
       --secrets-dir "$SECRETS_DIR" --publish-dir "$TRUST_PUBLISH_DIR"
     ;;
   test-relying-parties)
-    # The two fictional relying parties of services/test-relying-party
-    # (#737), for every attestation type of the running own issuer. Run it
-    # with the credential-issuer profile up, then start the AppHost again:
+    # The two fictional relying parties of services/test-relying-party, for
+    # every attestation type of the running own issuer. Run it with the
+    # credential-issuer profile up, then start the AppHost again:
     # test-relying-party starts once its configuration exists.
     require_development_cas
     require EUDI_TRUST_PUBLIC_URL TEST_RP_PUBLIC_URL
