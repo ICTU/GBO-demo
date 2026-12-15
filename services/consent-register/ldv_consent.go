@@ -27,10 +27,10 @@ const (
 	consentRevokeActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-intrekken/v1"
 	consentStatusActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-status/v1"
 	consentListActivity   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-inzage/v1"
-	// Reading the logbooks of the sources to show a consent's uses (#687):
+	// Reading the logbooks of the sources to show a consent's uses:
 	// an activity of its own, apart from viewing the consent.
 	consentUsageReadActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemming-gebruik-lezen/v1"
-	// Signing a new proof for a running consent on a refresh (#647), for the
+	// Signing a new proof for a running consent on a refresh, for the
 	// client peer that refreshed, over values the portal had made for it.
 	consentProofRefreshActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-toestemmingsbewijs-vernieuwen/v1"
 

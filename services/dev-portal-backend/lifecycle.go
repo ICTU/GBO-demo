@@ -129,7 +129,7 @@ func passOn(w http.ResponseWriter, r *http.Request, client *http.Client, target 
 	_, _ = w.Write(answer)
 }
 
-// ── Test relying party (#737) ──────────────────────────────────────────────
+// ── Test relying party ─────────────────────────────────────────────────────
 //
 //	GET  /test-rp/catalog        → the relying parties, attestation types and claims
 //	POST /test-rp/presentations  {relying_party, credential, claims} → 201 {link, request_uri, session, expires_at}

@@ -1,6 +1,6 @@
 // Package clientconfig is the client registry from a configuration file. It
-// implements authorization.Clients. Dynamic client registration follows in
-// the second pull request of #503.
+// implements authorization.Clients for the clients configured in advance;
+// the authorization core keeps the clients that register dynamically.
 package clientconfig
 
 import (

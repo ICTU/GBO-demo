@@ -1,5 +1,5 @@
-// Package usageindex registers a delivery at GBO's data usage index
-// (#687), through the source peer's own FSC Outway.
+// Package usageindex registers a delivery at GBO's data usage index,
+// through the source peer's own FSC Outway.
 //
 // The index is another organisation's service (the consent register's peer),
 // reached over FSC like any other: the Outway resolves the grant link in the

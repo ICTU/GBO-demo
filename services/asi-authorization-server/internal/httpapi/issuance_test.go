@@ -1,6 +1,6 @@
 package httpapi
 
-// A credential issuer as client (#614, cases Z1-Z13): a source's PuB-EAA
+// A credential issuer as client (cases Z1-Z13): a source's PuB-EAA
 // provider logs the citizen in here before it issues the source's
 // attestation to a wallet. It registers with the PUB_EAA_Provider
 // entitlement and the issuance scope, and gets tokens only for its own

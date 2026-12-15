@@ -47,7 +47,7 @@ func TestLifecyclePassesOn(t *testing.T) {
 		"events":               {http.MethodGet, "/credential-lifecycle/events", "", "/demo/events", http.StatusOK},
 		"provider batch size":  {http.MethodPut, "/credential-lifecycle/settings/providers/belastingdienst", `{"batch_size":6}`, "/demo/settings/providers/belastingdienst", http.StatusOK},
 		"reset provider":       {http.MethodDelete, "/credential-lifecycle/settings/providers/test-pid", "", "/demo/settings/providers/test-pid", http.StatusOK},
-		"reuse policy refused": {http.MethodPut, "/credential-lifecycle/settings/configurations/belastingdienst-inkomensverklaring_2024", `{"reuse_policy":{"method":"once_only","batch_size":1}}`, "/demo/settings/configurations/belastingdienst-inkomensverklaring_2024", http.StatusBadRequest},
+		"reuse policy refused": {http.MethodPut, "/credential-lifecycle/settings/configurations/belastingdienst-inkomensverklaring_2024", `{"reuse_policy":{"methods":["once_only"],"batch_size":1}}`, "/demo/settings/configurations/belastingdienst-inkomensverklaring_2024", http.StatusBadRequest},
 		"reset configuration":  {http.MethodDelete, "/credential-lifecycle/settings/configurations/test-pid-pid", "", "/demo/settings/configurations/test-pid-pid", http.StatusOK},
 		"validity":             {http.MethodPut, "/credential-lifecycle/settings/configurations/test-pid-pid/validity", `{"kind":"minutes","minutes":15}`, "/demo/settings/configurations/test-pid-pid/validity", http.StatusOK},
 		"validity refused":     {http.MethodPut, "/credential-lifecycle/settings/configurations/test-pid-pid/validity", `{"kind":"minutes","minutes":0}`, "/demo/settings/configurations/test-pid-pid/validity", http.StatusBadRequest},

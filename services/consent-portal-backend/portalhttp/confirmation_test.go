@@ -7,7 +7,7 @@ import (
 
 // A grant without the citizen's confirmation is refused with
 // CONFIRMATION_MISSING on both ways in: the decision on a pushed request and
-// a direct POST /portal/consents (issue #598).
+// a direct POST /portal/consents.
 
 func TestDecisionWithoutConfirmationIsRefused(t *testing.T) {
 	for name, body := range map[string]map[string]any{

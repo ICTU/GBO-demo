@@ -24,8 +24,8 @@
 //   - In the DvTP flow the BSN stays out of the authorization envelope: the
 //     consumer holds no identifier of the citizen, and only this sidecar
 //     turns the token's value into a BSN. The EUDI flow sends a plain BSN,
-//     which the PDP does see (#364; keeping it out of the PDP's decision logs
-//     is #368).
+//     which the PDP does see (TODO(#368): keep it out of the PDP's decision
+//     logs).
 //   - The sidecar is source-owned; the PDP does not perform data transformation
 //     (gateway responsibility, not policy responsibility)
 //
@@ -85,7 +85,7 @@ type config struct {
 	// Empty: every interface. In compose each names this container on the
 	// network it shares only with an Inway that publishes it, so nothing but
 	// those Inways reaches the sidecar: not the source services, not the
-	// Outway (#700, docs/fsc-service-isolation.md). More than one when more
+	// Outway (docs/fsc-service-isolation.md). More than one when more
 	// than one Inway publishes the source.
 	ListenHosts string
 	UpstreamURL string // source service (e.g. http://graphql-server:4000)
@@ -109,7 +109,7 @@ type config struct {
 	LDVForwardActivity    string
 	// GraphQLPath is the one path GraphQL is served on (transport.go).
 	GraphQLPath string
-	// Deliveries under a consent (#687, #689). After a 200 on a request with
+	// Deliveries under a consent. After a 200 on a request with
 	// a consent token the sidecar registers the trace at the data usage
 	// index and writes a delivery record in a logbook of its own, apart from
 	// the source's logbook. All four of these, or none: without them this
@@ -154,7 +154,7 @@ func loadConfig() config {
 }
 
 // deliveryRegistrar records, at the data usage index, that this source
-// delivered data under a consent in a trace (#687). The port of the one
+// delivered data under a consent in a trace. The port of the one
 // trust boundary the sidecar crosses after the forward; the adapter is
 // usageindex.
 type deliveryRegistrar interface {

@@ -3,7 +3,7 @@
 # network of the Inway that publishes it, and that the source APIs and the
 # delivery logbooks' write APIs answer only on their own organisation's source
 # network: not on backend where the service providers are, and not on a
-# network another organisation is on (#700, REQ-81,
+# network another organisation is on (REQ-81,
 # docs/fsc-service-isolation.md).
 #
 # For each listener below it connects to the container's address on every
@@ -58,7 +58,7 @@ logboek-levering-bd:4018 logboek-levering-brp:4018 logboek-levering-lvg:4018
 logboek-levering-bd:4016 logboek-levering-brp:4016 logboek-levering-lvg:4016
 graphql-server.bd-inway:4100 consent-register.cr-inway:4012"
 # Source APIs, which may publish no port on the Docker host: a published port
-# reaches the container from every network through the host (#700).
+# reaches the container from every network through the host.
 SOURCE_APIS="graphql-server brp-graphql-server lvg-graphql-server"
 
 die() {

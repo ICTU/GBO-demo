@@ -81,13 +81,13 @@ type config struct {
 	// interface. In compose it names this container on the network it
 	// shares only with that Inway, so the source's own API (Port) is not an
 	// FSC endpoint and the metadata listener is reachable only through the
-	// Inway (#700, docs/fsc-service-isolation.md).
+	// Inway (docs/fsc-service-isolation.md).
 	MetadataPort  string
 	FSCListenHost string
 	// APIListenHost is the host the source's own API (Port) binds to; empty
 	// is every interface. In compose it names this container on its
 	// organisation's source network, so the Inway network it shares for the
-	// metadata listener does not reach the API (#700).
+	// metadata listener does not reach the API.
 	APIListenHost string
 }
 

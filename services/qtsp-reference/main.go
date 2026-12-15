@@ -486,7 +486,7 @@ func walletLogin() (loginport.Wallet, error) {
 	return walletlogin.New(internal, status, strings.TrimSpace(string(key))), nil
 }
 
-// eudiWalletLogin is an EUDI wallet as the citizen's login means (#639),
+// eudiWalletLogin is an EUDI wallet as the citizen's login means,
 // when eudi-wallet-verifier is configured: QTSP_EUDI_WALLET_VERIFIER_URL,
 // QTSP_EUDI_WALLET_VERIFIER_STATUS_URL and the API key in
 // QTSP_EUDI_WALLET_VERIFIER_API_KEY_FILE, as for the NL Wallet. Without the

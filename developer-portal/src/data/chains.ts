@@ -72,7 +72,7 @@ export function useBranches(consumer: Consumer = HYPOTHEEK_BV): NodeDef[] {
 export function eudiIssuanceChain(bron: BronProfile = BD_BRON): NodeDef[] {
   return [
     // Two routes share this chain: the NL Wallet through the issuance-server
-    // and the EUDI wallets through the own credential issuer (#614). Neither
+    // and the EUDI wallets through the own credential issuer. Neither
     // emits traces, so a watched trace does not say which one ran.
     { id: 'wallet', role: 'Actor', name: 'Wallet', svc: 'NL Wallet / EUDI-wallet' },
     // De QR-stap zit architectuurgewijs bij de issuer, maar wordt in deze

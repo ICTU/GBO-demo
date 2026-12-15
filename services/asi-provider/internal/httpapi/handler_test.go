@@ -1,9 +1,8 @@
 package httpapi
 
 // Contract tests for the ASIP mock (ETSI TS 119 478 V1.1.1 clause 6.1.1 and
-// 6.1.2). One test per agreed case; the numbers refer to the case table of
-// slice 1 (#498). Since slice 2 (#503) every request carries a DPoP-bound
-// access token; the token cases are in token_test.go.
+// 6.1.2). One test per agreed case, by its number. Every request carries a
+// DPoP-bound access token; the token cases are in token_test.go.
 
 import (
 	"bytes"

@@ -6,7 +6,7 @@ import (
 )
 
 // Consent must be informed: a grant the citizen did not confirm is refused
-// with CONFIRMATION_MISSING before anything else happens (issue #598).
+// with CONFIRMATION_MISSING before anything else happens.
 
 func TestGiveConsentWithoutConfirmationDoesNothing(t *testing.T) {
 	p, bsnk, store := testPortal(t, nil)

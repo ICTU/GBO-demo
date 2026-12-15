@@ -21,7 +21,7 @@ import (
 
 // registrySnapshotSchemaVersion changes whenever a stored snapshot can no
 // longer be decoded into a valid activation. 3.0 stores each definition in
-// the claims-once shape (issue #462) as an order-preserving string.
+// the claims-once shape as an order-preserving string.
 const registrySnapshotSchemaVersion = "3.0"
 
 // registrySnapshotASISchemaVersion is the version of a snapshot that holds an

@@ -1,7 +1,7 @@
 package httpapi_test
 
 // A pre-authorized offer with a transaction code (OpenID4VCI 1.0 section
-// 4.1.1, #614 phase 4, F3; Q-81 option b). The issuer makes the code and
+// 4.1.1; Q-81 option b). The issuer makes the code and
 // hands it to the offer caller, who delivers it through another channel.
 // Cases X-1 to X-7.
 

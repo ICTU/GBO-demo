@@ -54,17 +54,17 @@ type config struct {
 	LogbookID string
 	// FSCReadPort, when set, serves the read extension for the consent
 	// register on a listener of its own, behind the source's Inway: no
-	// bearer token, one traceId, a reduced answer (#686).
+	// bearer token, one traceId, a reduced answer.
 	FSCReadPort string
 	// FSCListenHost is the host the FSC read listener binds to. Empty: every
 	// interface. In compose it names this container on the network it shares
 	// only with the source's Inway, so nothing but the Inway reaches the
-	// listener (#700, docs/fsc-service-isolation.md).
+	// listener (docs/fsc-service-isolation.md).
 	FSCListenHost string
 	// APIListenHost is the host the logbook's own API (Port) binds to.
 	// Empty: every interface. In compose a delivery logbook names itself on
 	// its organisation's source network, so the other organisations on its
-	// Inway's network do not reach the write API (#700).
+	// Inway's network do not reach the write API.
 	APIListenHost string
 }
 

@@ -1,5 +1,5 @@
-// Package digidmock is a mock of a DigiD login at the authorization server
-// (D7 of #336, slice 10): a page in the style of DigiD, like the one of the
+// Package digidmock is a mock of a DigiD login at the authorization server:
+// a page in the style of DigiD, like the one of the
 // toestemmingsportaal, where the username is cosmetic and the password field
 // carries the BSN. It checks only that the BSN has nine digits; it is not
 // real DigiD. It is an adapter of the core's Identifier port, in these two

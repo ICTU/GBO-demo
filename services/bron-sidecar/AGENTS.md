@@ -73,7 +73,8 @@ End to end: `aspire run` (in `aspire/`), run a DvTP query, then read the chain
   and pseudonym: [#476](https://github.com/ICTU/GBO-demo/pull/476),
   [#477](https://github.com/ICTU/GBO-demo/pull/477).
 - Only the Inways reach the sidecars:
-  [#469](https://github.com/ICTU/GBO-demo/pull/469).
+  [#469](https://github.com/ICTU/GBO-demo/pull/469),
+  [#792](https://github.com/ICTU/GBO-demo/pull/792).
 - The profile's transport subset enforced at the source:
   [#494](https://github.com/ICTU/GBO-demo/pull/494).
 - Each delivery under a consent registered and recorded before the data leaves:

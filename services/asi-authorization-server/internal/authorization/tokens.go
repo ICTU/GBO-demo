@@ -14,8 +14,9 @@ import (
 
 // Access tokens are JWTs according to RFC 9068 (REQ-AZSP-6.1.3.1-08), bound
 // to the client's DPoP key (cnf.jkt), and carry the identification data of
-// the user: the BSN, in plain text until slice 9 of #336 (D3); the means
-// that identified the user as acr and amr (RFC 9068 section 2.2.3.1); and,
+// the user: the BSN, in plain text, accepted for test persons only
+// (TODO(#595): protect it); the means that identified the user as acr and
+// amr (RFC 9068 section 2.2.3.1); and,
 // when the means provides them, the mandatory PID attributes under the names
 // of the IANA JWT Claims Registry (RFC 9068 section 2.2.2), which the SD-JWT
 // VC encoding of the PID uses too. DigiD provides the BSN only (D7).
@@ -74,7 +75,11 @@ func (ti *TokenIssuer) issue(clientID, audience, scope string, detail *Authoriza
 		claims["family_name"] = id.FamilyName
 		claims["given_name"] = id.GivenName
 		claims["birthdate"] = id.Birthdate
-		claims["place_of_birth"] = id.PlaceOfBirth
+		// A PID without a place of birth leaves the claim out of the token
+		// instead of carrying it as an empty object.
+		if id.PlaceOfBirth != (PlaceOfBirth{}) {
+			claims["place_of_birth"] = id.PlaceOfBirth
+		}
 		claims["nationalities"] = id.Nationalities
 	}
 	token, err := jwt.Signed(ti.signer).Claims(claims).Serialize()

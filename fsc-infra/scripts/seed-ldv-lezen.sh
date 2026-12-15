@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # seed-ldv-lezen — publish the read API of each source's delivery logbook
-# over FSC and connect the consent register to it (#686).
+# over FSC and connect the consent register to it.
 #
 # Each source peer publishes the read listener (4018) of the logbook its
 # sidecar records deliveries in as a service behind its own Inway, and the

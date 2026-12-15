@@ -28,7 +28,16 @@ import (
 //     the issuer's public port (Development still requires https).
 func newWalletflow(t *testing.T, is *issuer, profile walletflow.IssuanceProfile) *walletflow.Wallet {
 	t.Helper()
+	return newWalletflowAsking(t, is, profile, 0)
+}
+
+// newWalletflowAsking is newWalletflow asking for batch copies of each
+// credential (Config.BatchSize; 0 is walletflow's default), capped at the
+// issuer's batch_credential_issuance.
+func newWalletflowAsking(t *testing.T, is *issuer, profile walletflow.IssuanceProfile, batch int) *walletflow.Wallet {
+	t.Helper()
 	w, err := walletflow.New(walletflow.Config{
+		BatchSize:                   batch,
 		ClientID:                    clientID,
 		IssuerRoots:                 is.issuerRoots(),
 		IssuerMetadataRoots:         is.accessRoots(),

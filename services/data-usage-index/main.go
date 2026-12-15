@@ -1,8 +1,7 @@
 // Command data-usage-index is GBO's data usage index: under consent X,
 // source Y delivered data under trace Z, at time T. Sources register a trace
 // after each delivery under a consent; the consent register looks up the
-// registrations of one consent to show the citizen when it was used (#687,
-// which calls it the trace index).
+// registrations of one consent to show the citizen when it was used.
 //
 // It runs under the consent register's organisation (Peer ID ...0700), next
 // to the register, and is published over FSC through cr-inway. This file is
@@ -45,8 +44,8 @@ type config struct {
 	LookupPort string
 	// FSCListenHost is the host both listeners bind to. Empty: every
 	// interface. In compose it names this container on the network it shares
-	// only with cr-inway, so nothing but the Inway reaches them (#700,
-	// docs/fsc-service-isolation.md).
+	// only with cr-inway, so nothing but the Inway reaches them
+	// (docs/fsc-service-isolation.md).
 	FSCListenHost string
 	DatabasePath  string
 	// LookupPeers names the peers that may look up, next to the FSC

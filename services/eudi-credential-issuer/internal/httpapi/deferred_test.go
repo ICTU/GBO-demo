@@ -1,6 +1,6 @@
 package httpapi_test
 
-// Deferred issuance (OpenID4VCI 1.0 section 9, #614 phase 4, F6): after a
+// Deferred issuance (OpenID4VCI 1.0 section 9): after a
 // login the source is temporarily unavailable; the wallet gets its code
 // anyway, the credential request answers with a transaction_id, and the
 // deferred request asks the source again (V1-V5). Cases D-1 to D-9.

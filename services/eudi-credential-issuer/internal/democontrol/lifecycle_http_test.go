@@ -1,7 +1,7 @@
 package democontrol_test
 
 // Validity, refresh and the test clock in the developer portal's settings
-// API (#733): cases G4, G5, R5-R7, T5 and P1, P2.
+// API: cases G4, G5, R5-R7, T5 and P1, P2.
 
 import (
 	"net/http"

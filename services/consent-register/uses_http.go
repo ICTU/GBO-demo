@@ -117,7 +117,7 @@ func handleConsentUses(store ConsentStore, logbook *registerLogbook, service use
 			slog.Warn("a source logbook could not be read; its uses are shown as unavailable", "source", source, "err", err.Error())
 		}
 
-		// Reading the sources' logbooks is a processing of its own (#687),
+		// Reading the sources' logbooks is a processing of its own,
 		// with the citizen as data subject. It names the sources read, not
 		// the trace IDs: a log of which traces a person looked at would
 		// re-create the link the index avoids (TransparantieApp).

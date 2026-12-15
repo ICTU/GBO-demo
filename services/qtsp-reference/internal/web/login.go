@@ -14,9 +14,9 @@ import (
 	"rsc.io/qr"
 )
 
-// The citizen logs in at the QTSP before a request starts (slice 14 of
-// #336): with the NL Wallet, an EUDI wallet (#639), or with test data (a
-// mock that checks nothing).
+// The citizen logs in at the QTSP before a request starts: with the
+// NL Wallet, an EUDI wallet, or with test data (a mock that checks
+// nothing).
 // A login lasts loginLifetime and serves several requests; the browser keeps
 // only an opaque id in a cookie. A wallet session is kept with the login of
 // this browser and never taken from the browser.
@@ -37,7 +37,7 @@ type walletMeans struct {
 	of func(*Handler) login.Wallet
 }
 
-// wallets are the NL Wallet and the EUDI wallets (#639).
+// wallets are the NL Wallet and the EUDI wallets.
 var wallets = []walletMeans{
 	{means: login.MeansWallet, path: "/login/wallet", name: "NL Wallet", label: "NL Wallet", of: func(h *Handler) login.Wallet { return h.wallet }},
 	{means: login.MeansEUDIWallet, path: "/login/eudi-wallet", name: "EU-wallet", label: "EU-wallet (test)", of: func(h *Handler) login.Wallet { return h.eudi }},

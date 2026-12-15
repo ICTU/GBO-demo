@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The test relying parties (#737): two Service_Providers under the reader
+// The test relying parties: two Service_Providers under the reader
 // CA, each registered for every attestation type of the issuer with all
 // its claims (one entry per vct), and a configuration for the service.
 func TestProvisionTestRelyingParties(t *testing.T) {

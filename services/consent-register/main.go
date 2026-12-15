@@ -63,7 +63,7 @@ type Consent struct {
 // errNotRevocable is what ConsentStore.Revoke returns for a consent that is
 // no longer active: it was revoked already, or its validity has passed.
 // Revoking it again would turn an expired consent into a revoked one and log
-// a withdrawal that never happened (#600).
+// a withdrawal that never happened.
 var errNotRevocable = errors.New("consent is revoked or expired and cannot be revoked")
 
 // revocableAt says whether the consent is still active at now: not revoked,
@@ -97,7 +97,7 @@ type config struct {
 	// FSCListenHost is the host the status listener binds to. Empty: every
 	// interface. In compose it names this container on the network it shares
 	// only with cr-inway, so nothing but the Inway reaches the listener
-	// (#700, docs/fsc-service-isolation.md).
+	// (docs/fsc-service-isolation.md).
 	FSCListenHost string
 	// Store is storeMemory or storePostgres.
 	Store          string
@@ -123,7 +123,7 @@ type config struct {
 	UsageSources          map[string]string
 	UsageServiceProviders map[string]string
 	// UsageReadServices maps a logbook ID to the register Outway's grant
-	// link for that source's read service (#686): logbook ID=URL pairs. A
+	// link for that source's read service: logbook ID=URL pairs. A
 	// registration whose logbook ID is not in it gives no use.
 	UsageReadServices map[string]string
 	// ActivityRegisterPath is the register file that describes the activity
