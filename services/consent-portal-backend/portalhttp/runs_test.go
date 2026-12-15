@@ -26,7 +26,8 @@ import (
 // main wires the portal, and returns the response and every span it ended.
 // The global tracer provider records too, so the portal.<op> child span
 // citizen starts is recorded and can be told apart from the server span.
-func tracedRun(t *testing.T, h *harness, method, path, citizen string, body any) (*httptest.ResponseRecorder, []sdktrace.ReadOnlySpan) {
+// Each edit changes the request before it is served.
+func tracedRun(t *testing.T, h *harness, method, path, citizen string, body any, edit ...func(*http.Request)) (*httptest.ResponseRecorder, []sdktrace.ReadOnlySpan) {
 	t.Helper()
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
@@ -50,6 +51,9 @@ func tracedRun(t *testing.T, h *harness, method, path, citizen string, body any)
 			t.Fatal(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for _, e := range edit {
+		e(req)
 	}
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
@@ -337,6 +341,52 @@ func statusOnSpan(s sdktrace.ReadOnlySpan) int64 {
 		}
 	}
 	return 0
+}
+
+// TestNoRunWithoutAValidPortalToken: a run request without a portal token,
+// or with one the portal did not sign, is refused with 401 before the
+// handler runs. Its server span carries no gbo.run.* at all, so the
+// developer portal shows no run for it.
+func TestNoRunWithoutAValidPortalToken(t *testing.T) {
+	cases := []struct {
+		name, method, path, authorization string
+	}{
+		{"decision without a token", http.MethodPost, decisionPath("urn:ietf:params:oauth:request_uri:x"), ""},
+		{"issuance with a forged token", http.MethodPost, "/portal/consents", "Bearer not-a-portal-token"},
+		{"revocation with a forged token", http.MethodDelete, "/portal/consents/c-active", "Bearer not-a-portal-token"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, returnURL)
+			w, spans := tracedRun(t, h, tc.method, tc.path, "", map[string]any{"decision": "grant"},
+				func(r *http.Request) {
+					if tc.authorization != "" {
+						r.Header.Set("Authorization", tc.authorization)
+					}
+				})
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401; body %s", w.Code, w.Body)
+			}
+			var server sdktrace.ReadOnlySpan
+			for _, s := range spans {
+				if s.SpanKind() == trace.SpanKindServer {
+					server = s
+				}
+			}
+			if server == nil {
+				t.Fatalf("spans = %v, want a server span", spanNames(spans))
+			}
+			got := gboAttrs(server)
+			if got["gbo.demo.session"] != "demo-session-1" {
+				t.Fatalf("server span has no demo session: %v", got)
+			}
+			for key := range got {
+				if strings.HasPrefix(key, "gbo.run.") {
+					t.Errorf("server span carries %s = %q, want no run attribute on a 401", key, got[key])
+				}
+			}
+		})
+	}
 }
 
 func equalAttrs(got, want map[string]string) bool {
