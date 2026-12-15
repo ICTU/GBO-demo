@@ -42,8 +42,11 @@ config := {
 }
 
 # ── The token ───────────────────────────────────────────────────────────────
-# X-GBO-Consent-Token wins, as a gateway may set its own Authorization;
-# else a Bearer token issued by the consent register.
+# X-GBO-Consent-Token, or a Bearer token issued by the consent register. The
+# header wins over any other Authorization, as a gateway may set its own. Two
+# different consent tokens are refused, so the PDP and the sidecar can never
+# each act on another one (an Inway drops a header named in Connection after
+# the PDP saw it).
 # Keep in step with consentTokenFrom in services/bron-sidecar; both run
 # _token_cases in consent_test.rego.
 
@@ -72,9 +75,8 @@ _from_consent_issuer(value) if {
 	claims.iss == config.issuer
 }
 
-_token_values := _header_tokens if count(_header_tokens) > 0
-
-else := _bearer_tokens
+# The same token in both counts once; two different ones are refused below.
+_token_values := _header_tokens | _bearer_tokens
 
 # Without a token the request is not under the consent regime and `resolved`
 # stays undefined.

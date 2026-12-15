@@ -29,9 +29,10 @@ forwarded.
   portal's `CONSENT_SOURCES` names and the key files are for
   (`config/demo-keys/README.md`). Without `SUBJECT_KEYS_DIR` every request under
   a token fails.
-- `consentTokenFrom` (`X-GBO-Consent-Token`, else an `Authorization: Bearer`
-  token whose `iss` is `GBO_CONSENT_ISSUER`) must pick the token `consent.token`
-  in `policies/gbo/consent.rego` picks, from the headers joined with `,` as the
+- `consentTokenFrom` (`X-GBO-Consent-Token` or an `Authorization: Bearer` token
+  whose `iss` is `GBO_CONSENT_ISSUER`; none when both are present and differ,
+  which the PDP refuses) must pick the token `consent.token` in
+  `policies/gbo/consent.rego` picks, from the headers joined with `,` as the
   Inway joins them for the PDP. A token only the sidecar sees would act
   unverified; when unsure it sees none, and the placeholder names nobody at the
   source. Both suites run `_token_cases` in `policies/gbo/consent_test.rego`:

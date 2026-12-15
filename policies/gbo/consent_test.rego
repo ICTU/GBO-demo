@@ -462,9 +462,12 @@ test_header_name_is_case_insensitive if {
 	d.context_valid == true
 }
 
-test_two_tokens_are_not_resolved_by_picking_one if {
-	c := consent.resolved with input as _request({"X-GBO-Consent-Token": _token, "x-gbo-consent-token": "ey.other.token"}) with http.send as _register_active with opa.runtime as _env
-	c.invalid_code == "CONSENT_CONTEXT_INVALID"
+# The Inway joins two header values with ",", which is no JWT.
+test_two_header_values_are_not_resolved_by_picking_one if {
+	other := _sign(_header, object.union(_claims, {"jti": "jti-2"}))
+	c := consent.resolved with input as _request({"X-Gbo-Consent-Token": concat(",", [_token, other])}) with http.send as _register_active with opa.runtime as _env
+	not c.context_valid
+	c.invalid_code == "CONSENT_SIGNATURE_INVALID"
 }
 
 test_no_token_resolves_no_consent if {
@@ -505,15 +508,34 @@ test_bearer_scheme_and_header_name_in_any_case if {
 	c.context_valid
 }
 
-test_consent_header_wins_over_a_different_bearer if {
+test_consent_header_wins_over_a_foreign_bearer if {
 	c := consent.resolved with input as _request({"Authorization": _bearer("ey.gateway.token"), "X-GBO-Consent-Token": _token})
 		with http.send as _register_active
 		with opa.runtime as _env
 	c.context_valid
+}
+
+# Neither wins: an Inway drops a header named in Connection after the PDP saw
+# it, so the sidecar could act on the other token.
+test_two_different_consent_tokens_are_refused if {
+	other := _sign(_header, object.union(_claims, {"jti": "jti-2"}))
+	c := consent.resolved with input as _request({"Authorization": _bearer(other), "X-GBO-Consent-Token": _token})
+		with http.send as _register_active
+		with opa.runtime as _env
+	not c.context_valid
+	c.invalid_code == "CONSENT_CONTEXT_INVALID"
+	c.invalid_reason == "more than one consent token"
 	d := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": "ey.other.token"})
 		with http.send as _register_active
 		with opa.runtime as _env
-	d.invalid_code == "CONSENT_SIGNATURE_INVALID"
+	d.invalid_code == "CONSENT_CONTEXT_INVALID"
+}
+
+test_the_same_consent_token_in_both_counts_once if {
+	c := consent.resolved with input as _request({"Authorization": _bearer(_token), "X-GBO-Consent-Token": _token})
+		with http.send as _register_active
+		with opa.runtime as _env
+	c.context_valid
 }
 
 # A gateway's own Bearer token leaves the request outside the consent regime.
@@ -559,7 +581,8 @@ test_malformed_bearer_is_not_a_consent if {
 
 # ── Which token, PDP and sidecar alike ─────────────────────────────────────
 # Each case gives the headers as the source's Inway receives them, and the
-# token that counts ("" for none). The Inway hands the PDP each header's
+# token that counts ("" for none). "refused": the request carries consent
+# tokens but none counts, so the PDP denies and the sidecar picks none. The Inway hands the PDP each header's
 # values joined with ",". services/bron-sidecar reads this same table
 # (main_test.go), so keep it plain JSON between the markers.
 
@@ -590,7 +613,10 @@ _token_cases := [
 	{"name": "iss twice, the consent register first", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QiLCJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": ""},
 	{"name": "a padded payload", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ==.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ==.c2ln"},
 	{"name": "a payload with too little padding", "headers": {"Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ=.c2ln"]}, "want": ""},
-	{"name": "the consent header wins over a Bearer token", "headers": {"X-Gbo-Consent-Token": ["a.b.c"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "a.b.c"},
+	{"name": "the consent header and a different Bearer token from the consent register", "headers": {"X-Gbo-Consent-Token": ["a.b.c"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "", "refused": true},
+	{"name": "the consent header and the same Bearer token", "headers": {"X-Gbo-Consent-Token": ["eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"},
+	{"name": "the consent header wins over a Bearer token from another issuer", "headers": {"X-Gbo-Consent-Token": ["a.b.c"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": "a.b.c"},
+	{"name": "the consent header wins over two Authorization values", "headers": {"X-Gbo-Consent-Token": ["a.b.c"], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln", "Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZSJ9.c2ln"]}, "want": "a.b.c"},
 	{"name": "an empty consent header", "headers": {"X-Gbo-Consent-Token": [""], "Authorization": ["Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"]}, "want": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2NvbnNlbnQtcmVnaXN0ZXIuZ2JvLnRlc3QifQ.c2ln"},
 	{"name": "two consent header values", "headers": {"X-Gbo-Consent-Token": ["a.b.c", "d.e.f"]}, "want": "a.b.c,d.e.f"},
 ]
@@ -601,13 +627,18 @@ _inway_headers(headers) := {name: concat(",", values) | some name, values in hea
 
 test_the_token_cases if {
 	every c in _token_cases {
-		_picks(_inway_headers(c.headers), c.want)
+		_picks(_inway_headers(c.headers), c.want, object.get(c, "refused", false))
 	}
 }
 
-_picks(headers, "") if not consent.present with input as _request(headers) with opa.runtime as _env
+_picks(headers, "", false) if not consent.present with input as _request(headers) with opa.runtime as _env
 
-_picks(headers, want) if {
+_picks(headers, "", true) if {
+	consent.present with input as _request(headers) with opa.runtime as _env
+	not consent.token with input as _request(headers) with opa.runtime as _env
+}
+
+_picks(headers, want, false) if {
 	want != ""
 	consent.token == want with input as _request(headers) with opa.runtime as _env
 }

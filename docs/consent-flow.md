@@ -538,13 +538,21 @@ sequenceDiagram
 Het consent-token reist als `Authorization: Bearer <token>` (NL GOV OAuth
 profile §4.2); FSC laat die header ongemoeid. `X-GBO-Consent-Token` blijft de
 primaire header, voor partijen bij wie `Authorization` al een ander doel dient;
-Bearer is het standaardalternatief. Staan beide er, dan gaat
-`X-GBO-Consent-Token` voor. Een `Bearer`-token telt alleen als zijn `iss` de
-consent-issuer is (`GBO_CONSENT_ISSUER`); een ander token wordt genegeerd.
-Meerdere `Authorization`-waarden tellen niet: de Inway voegt ze samen met `,`.
-Policy en sidecar (`consentTokenFrom`) kiezen met dezelfde regels het token, en
-draaien dezelfde testgevallen (`_token_cases` in
-`policies/gbo/consent_test.rego`).
+Bearer is het standaardalternatief. Een `Bearer`-token telt alleen als zijn
+`iss` de consent-issuer is (`GBO_CONSENT_ISSUER`); een ander token wordt
+genegeerd. Zo gaat `X-GBO-Consent-Token` voor op een `Authorization` van een
+gateway. Meerdere `Authorization`-waarden tellen niet: de Inway voegt ze samen
+met `,`, en zonder header valt het verzoek dan onder het PID-regime.
+
+Twee verschillende consent-tokens (de header en een Bearer-token van de
+consent-issuer) weigert de policy met `CONSENT_CONTEXT_INVALID`; hetzelfde token
+in beide telt één keer. Zonder die weigering zouden PDP en sidecar elk een ander
+token kunnen gebruiken: de Inway geeft de PDP alle headers, en haalt daarna voor
+het doorsturen elke header weg die in `Connection` genoemd staat. Twee
+`X-GBO-Consent-Token`-waarden voegt de Inway samen tot één waarde met `,`; dat
+is geen JWT, dus `CONSENT_SIGNATURE_INVALID`. Policy en sidecar
+(`consentTokenFrom`) kiezen met dezelfde regels het token, en draaien dezelfde
+testgevallen (`_token_cases` in `policies/gbo/consent_test.rego`).
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De

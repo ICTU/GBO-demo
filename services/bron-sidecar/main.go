@@ -272,8 +272,9 @@ func getEnv(k, fallback string) string {
 	return fallback
 }
 
-// consentTokenHeader carries the signed consent token. Its presence is what
-// puts a request under the consent regime, here as in the PDP.
+// consentTokenHeader carries the signed consent token. It, or a Bearer token
+// from the consent register, puts a request under the consent regime, here as
+// in the PDP.
 const consentTokenHeader = "X-GBO-Consent-Token"
 
 // consentTokenFrom picks the token consent.token in policies/gbo/consent.rego
@@ -281,9 +282,22 @@ const consentTokenHeader = "X-GBO-Consent-Token"
 // PDP sees leaves the placeholder, which names nobody at the source.
 func consentTokenFrom(h http.Header, issuer string) string {
 	// Joined as the Inway joins them for the PDP.
-	if token := strings.Join(h.Values(consentTokenHeader), ","); token != "" {
-		return token
+	header := strings.Join(h.Values(consentTokenHeader), ",")
+	bearer := consentBearerFrom(h, issuer)
+	// Two different consent tokens: the PDP refuses them, and the Inway may
+	// have dropped the header it judged (one named in Connection).
+	if header != "" && bearer != "" && header != bearer {
+		return ""
 	}
+	if header != "" {
+		return header
+	}
+	return bearer
+}
+
+// consentBearerFrom returns the Bearer token in Authorization when the consent
+// register issued it, read as the PDP reads it.
+func consentBearerFrom(h http.Header, issuer string) string {
 	parts := strings.Split(strings.TrimSpace(strings.Join(h.Values("Authorization"), ",")), " ")
 	if len(parts) == 2 && strings.ToLower(parts[0]) == "bearer" && issuer != "" && unverifiedIssuer(parts[1]) == issuer {
 		return parts[1]
@@ -302,7 +316,8 @@ func unverifiedIssuer(token string) string {
 	if !decodeJSONSegment(parts[0], &header) || !decodeJSONSegment(parts[1], &claims) {
 		return ""
 	}
-	// OPA refuses enc (a JWE) and reads the payload of a cty JWT as a token.
+	// OPA refuses enc (a JWE) and decodes the payload of a "cty": "JWT" token
+	// as a nested token. Any cty is refused here, which leaves the placeholder.
 	if _, ok := header["enc"]; ok {
 		return ""
 	}

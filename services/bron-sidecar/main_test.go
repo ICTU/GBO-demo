@@ -174,6 +174,9 @@ func TestTheConsentTokenIsPickedAsThePDPPicksIt(t *testing.T) {
 					h.Add(name, v)
 				}
 			}
+			if c.Refused && c.Want != "" {
+				t.Fatal("a refused case picks no token")
+			}
 			if got := consentTokenFrom(h, consentIssuer); got != c.Want {
 				t.Errorf("consentTokenFrom = %q, want %q", got, c.Want)
 			}
@@ -192,6 +195,7 @@ type tokenCase struct {
 	Name    string              `json:"name"`
 	Headers map[string][]string `json:"headers"`
 	Want    string              `json:"want"`
+	Refused bool                `json:"refused"`
 }
 
 // tokenCasesFromPolicyTests reads _token_cases, a JSON literal but for the
