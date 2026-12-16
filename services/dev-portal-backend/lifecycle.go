@@ -27,6 +27,9 @@ import (
 //	PUT    /credential-lifecycle/clock                          {offset_seconds}: the test clock
 //	DELETE /credential-lifecycle/clock                          → back to the real time
 //	GET    /credential-lifecycle/events                         → the events of the last 50 minutes
+//	GET    /credential-lifecycle/wallet-status                  → the WIA and key attestation entries marked as revoked
+//	PUT    /credential-lifecycle/wallet-status/overrides        {session, attestation, revoked}
+//	POST   /credential-lifecycle/wallet-status/check            → checks every PID copy now
 //
 // internal/lifecycle passes these on to the issuer's demo API (/demo/ on
 // its internal port) and changes nothing: the issuer decides what is valid
@@ -87,6 +90,15 @@ func registerLifecycle(mux *http.ServeMux, lc *lifecycle.Service) {
 	clock := func(r *http.Request, body []byte) (lifecycle.Answer, error) {
 		return lc.Clock(r.Context(), r.Method, body)
 	}
+	handle("GET /credential-lifecycle/wallet-status", func(r *http.Request, _ []byte) (lifecycle.Answer, error) {
+		return lc.WalletStatus(r.Context())
+	})
+	handle("PUT /credential-lifecycle/wallet-status/overrides", func(r *http.Request, body []byte) (lifecycle.Answer, error) {
+		return lc.WalletStatusOverride(r.Context(), body)
+	})
+	handle("POST /credential-lifecycle/wallet-status/check", func(r *http.Request, _ []byte) (lifecycle.Answer, error) {
+		return lc.CheckWallets(r.Context())
+	})
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
 		handle(method+" /credential-lifecycle/settings/providers/{provider}", provider)
 		handle(method+" /credential-lifecycle/settings/configurations/{configuration}", configuration)

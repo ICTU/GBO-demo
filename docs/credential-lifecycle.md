@@ -180,17 +180,52 @@ one it continues, so a wallet's sessions form one chain
 (`sessie 1a2b3c4d → 5e6f7a8b`). The latest chain is open; the one a test card
 follows is tagged **testkaart**.
 
-| Event                         | Means                                                                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| **sessie gestart**            | an offer (**Aanbod**) or a login (**Login**) for the types it names                                                    |
-| **token**                     | an access token, by pre-authorized code, authorization code or refresh token                                           |
-| **token geweigerd**           | a token request refused, for example a refresh token that has expired                                                  |
-| **uitgegeven**                | copies issued: how many, how many keys the wallet offered, the batch size and where it came from, the proof type       |
-| **uitgesteld**                | deferred: the source had not answered yet                                                                              |
-| **geweigerd**                 | a credential request refused, with the error: also an access token that has expired, by the test clock or in real time |
-| **notificatie**               | the wallet's notification about a copy, for example `credential_accepted`                                              |
-| **getoond**                   | a presentation to a test relying party: which copy (by colour and key fingerprint) and its status                      |
-| **geweigerd** / **afgewezen** | the wallet declined a presentation request, or the test relying party could not verify the answer                      |
+| Event                         | Means                                                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **sessie gestart**            | an offer (**Aanbod**) or a login (**Login**) for the types it names                                                                                                                                               |
+| **token**                     | an access token, by pre-authorized code, authorization code or refresh token; for the test PID also the WIA status                                                                                                |
+| **token geweigerd**           | a token request refused, for example a refresh token that has expired or a Wallet Instance the wallet provider revoked                                                                                            |
+| **uitgegeven**                | copies issued: how many, how many keys the wallet offered, the batch size and where it came from, the proof type, the KA status, and for a PID whether its validity was shortened to the wallet provider's status |
+| **ingetrokken**               | copies of the test PID revoked because the wallet provider revoked the Wallet Instance or the key storage                                                                                                         |
+| **status onbekend**           | a round could not read a wallet provider's status list; nothing was revoked, the next round tries again                                                                                                           |
+| **uitgesteld**                | deferred: the source had not answered yet                                                                                                                                                                         |
+| **geweigerd**                 | a credential request refused, with the error: also an access token that has expired, by the test clock or in real time                                                                                            |
+| **notificatie**               | the wallet's notification about a copy, for example `credential_accepted`                                                                                                                                         |
+| **getoond**                   | a presentation to a test relying party: which copy (by colour and key fingerprint) and its status                                                                                                                 |
+| **geweigerd** / **afgewezen** | the wallet declined a presentation request, or the test relying party could not verify the answer                                                                                                                 |
+
+**WIA-status niet te controleren** or **KA-status niet te controleren** in
+orange means the attestation carried no status entry: the issuer issued anyway.
+
+### The wallet provider's status
+
+The issuer checks the wallet provider's status of the Wallet Instance (WIA) and
+of the key storage (key attestation): at issuance, and for the test PID every 24
+hours after it. The GBO wallet's WIA and key attestations come from a wallet
+provider the demo does not run, so the issuer cannot revoke them there. Instead:
+
+- An open session shows **WIA intrekken** and **KA intrekken** when the timeline
+  holds a status entry of that attestation. Each marks the entries of every
+  session in the chain as revoked, in the issuer only: from then on a token
+  request or credential request with them is refused, and the round revokes the
+  test PID copies issued with them. The session gets the tag **WIA ingetrokken
+  (demo)** or **KA ingetrokken (demo)**; **… herstellen** lifts the mark. When
+  only some sessions took the mark, the tag says **deels ingetrokken (demo)**
+  and both buttons stay: **… intrekken** marks the rest. A mark is on the entry:
+  an entry the WIA and a key attestation share counts for both. A revoked copy
+  stays revoked, and a restart of the issuer drops the marks.
+- **Nu controleren** in the header of part 3 has the issuer check every test PID
+  copy at once instead of after 24 hours, and says how many it checked, revoked
+  and could not read. A copy valid 24 hours or less is not checked again. While
+  a round or a change of a mark runs, the buttons of both wait for it.
+- A session whose copies the daily check revoked, or could not check, after
+  their issuance left the timeline says **uitgifte niet meer in de tijdlijn**
+  instead of a number of copies; its **… herstellen** still lifts the marks made
+  through it, also of an older key attestation that only the mark still names.
+  Marks of sessions that have left the timeline altogether get a line of their
+  own at the top, with **herstellen**, once the timeline could be read; it lifts
+  those marks only, each by its entry. A refusal for a revoked WIA or key
+  storage says **WIA-status ingetrokken** or **KA-status ingetrokken**.
 
 A colour per key fingerprint makes a copy recognisable: the same colour on two
 presentations is the same copy shown twice. Presentations of a copy whose
@@ -217,9 +252,12 @@ relying party keeps its own for 50 minutes in memory.
 - **The settings are locked.** A card runs on the type, possibly from another
   tab: **Herstel** ends it.
 - **The settings are back as configured.** The issuer restarted.
+- **The test PID is refused with `temporarily_unavailable`.** The issuer could
+  not read the wallet provider's status list; try again later.
 
 ## Traceability
 
 The block belongs to the credential lifecycle epic,
 [#745](https://github.com/ICTU/GBO-demo/issues/745). The cards were run with a
-wallet in [#742](https://github.com/ICTU/GBO-demo/issues/742).
+wallet in [#742](https://github.com/ICTU/GBO-demo/issues/742). The wallet
+provider's status came with [#740](https://github.com/ICTU/GBO-demo/issues/740).

@@ -55,7 +55,8 @@ func (s *Service) Revoke(ctx context.Context, provider, list string, index int) 
 	if !s.knownList(provider, list) || index < 0 || index >= s.cfg.StatusListSize {
 		return ErrUnknownStatusList
 	}
-	return s.status.Revoke(ctx, statusKey(provider, list), index)
+	_, err := s.status.Revoke(ctx, statusKey(provider, list), index)
+	return err
 }
 
 // RevokeReference revokes every credential issued for offers with the

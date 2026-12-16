@@ -52,10 +52,15 @@ export function chainSummary(chain: SessionChain, shown: number): string {
   const first = chain.events[0]
   const copies = chain.events.filter((e) => e.kind === 'credential_issued').reduce((n, e) => n + (e.credentials ?? 0), 0)
   const refused = chain.events.filter((e) => e.kind === 'credential_refused' || e.kind === 'token_refused').length
+  const revoked = chain.events.filter((e) => e.kind === 'credential_revoked').reduce((n, e) => n + (e.credentials ?? 0), 0)
   const refresh = first?.previous_session ? `refresh van ${first.previous_session.slice(0, 8)}` : ''
+  // The daily check revokes copies, or cannot read their status, after
+  // their issuance has left the timeline: their number is not known here.
+  const rounds = chain.events.some((e) => e.kind === 'credential_revoked' || e.kind === 'wallet_status_unavailable')
+  const issued = copies === 0 && rounds ? 'uitgifte niet meer in de tijdlijn' : `${copies} ${copies === 1 ? 'exemplaar' : 'exemplaren'}`
   return [first && time(first.at), refresh, chain.sessions.length > 1 && `${chain.sessions.length} sessies`,
-    `${copies} ${copies === 1 ? 'exemplaar' : 'exemplaren'}`, shown > 0 && `${shown} keer getoond`,
-    refused > 0 && `${refused} geweigerd`].filter(Boolean).join(' · ')
+    issued, shown > 0 && `${shown} keer getoond`,
+    refused > 0 && `${refused} geweigerd`, revoked > 0 && `${revoked} ingetrokken`].filter(Boolean).join(' · ')
 }
 
 /* ── Settings of one type ─────────────────────────────────────────────── */

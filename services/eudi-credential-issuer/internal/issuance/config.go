@@ -87,6 +87,10 @@ type Profile struct {
 	// KeyAttestationProviders are the trust anchors for key attestations;
 	// required for KindEUDI.
 	KeyAttestationProviders []x5c.Anchors
+	// WalletStatusProviders are extra trust anchors for the status lists
+	// of WIAs and key attestations, next to the providers' own: a wallet
+	// provider may have its lists signed under another CA.
+	WalletStatusProviders []x5c.Anchors
 	// KeyStorage and UserAuthentication are the attack potential
 	// resistance values (OpenID4VCI Appendix D.2) a key attestation must
 	// assert; published in key_attestations_required (ARF ISSU_27d).
@@ -219,6 +223,13 @@ type Config struct {
 	// TimerClock moves the issuer's own timers ahead for scenario runs;
 	// without it they keep the real time.
 	TimerClock TimerClock
+	// WalletStatus reads the wallet provider's status lists; without it the
+	// issuer checks no Wallet Instance or key storage status. WalletChecks
+	// keeps the PID copies to check again every WalletStatusInterval;
+	// without it they are checked at issuance only.
+	WalletStatus         WalletStatus
+	WalletChecks         WalletChecks
+	WalletStatusInterval time.Duration
 }
 
 // TimerClock is a test clock for the issuer's own timers: the expiry of

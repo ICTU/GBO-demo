@@ -4,6 +4,7 @@
 package keyattest
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"gbo-demo/oid4vc-kit/jwttyp"
+	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -27,6 +29,10 @@ type Verified struct {
 	// resistance the attestation asserts (Appendix D.2).
 	KeyStorage         []string
 	UserAuthentication []string
+	// Status is the key_storage_status claim: where the wallet provider
+	// keeps the revocation status of the key storage, and until when (EUDI
+	// TS3 section 2.3.2). nil when the attestation has none.
+	Status *statuslist.Maintained
 }
 
 type claims struct {
@@ -36,6 +42,7 @@ type claims struct {
 	Nonce              string            `json:"nonce"`
 	KeyStorage         []string          `json:"key_storage"`
 	UserAuthentication []string          `json:"user_authentication"`
+	KeyStorageStatus   json.RawMessage   `json:"key_storage_status"`
 }
 
 // Verify checks a key attestation against anchors. requireExp is set when
@@ -73,6 +80,10 @@ func Verify(attestation string, anchors []x5c.Anchors, now time.Time, requireExp
 			return Verified{}, errors.New("the key attestation contains an invalid key")
 		}
 	}
+	status, err := statuslist.ParseMaintained(c.KeyStorageStatus)
+	if err != nil {
+		return Verified{}, errors.New("the key attestation has a malformed key_storage_status")
+	}
 	return Verified{Keys: c.AttestedKeys, Nonce: c.Nonce, Expires: exp, Anchor: anchor,
-		KeyStorage: c.KeyStorage, UserAuthentication: c.UserAuthentication}, nil
+		KeyStorage: c.KeyStorage, UserAuthentication: c.UserAuthentication, Status: status}, nil
 }

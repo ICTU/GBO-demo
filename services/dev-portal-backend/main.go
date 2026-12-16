@@ -1142,8 +1142,14 @@ func newLifecycleService(cfg config) *lifecycle.Service {
 	if cfg.CredentialIssuerInternalURL == "" {
 		return nil
 	}
-	return lifecycle.New(demoapi.New(cfg.CredentialIssuerInternalURL, 10*time.Second))
+	return lifecycle.New(demoapi.New(cfg.CredentialIssuerInternalURL, 10*time.Second)).
+		WithRound(demoapi.New(cfg.CredentialIssuerInternalURL, roundTimeout))
 }
+
+// roundTimeout bounds "Nu controleren": the issuer gives each status list
+// 10 seconds, so a round of several lists takes longer than other calls.
+// It stays under the 60 seconds nginx waits for the backend by default.
+const roundTimeout = 50 * time.Second
 
 // newRevocationService is nil without CREDENTIAL_ISSUER_INTERNAL_URL. With
 // it, the status list and offer addresses are required.

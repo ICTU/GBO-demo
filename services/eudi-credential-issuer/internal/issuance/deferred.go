@@ -17,6 +17,7 @@ import (
 
 	"gbo-demo/oid4vc-kit/dpop"
 	"gbo-demo/oid4vc-kit/oid4vci"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 // Deferred issuance (OpenID4VCI 1.0 section 9; cases V1-V5). When
@@ -47,6 +48,11 @@ type deferral struct {
 	Offer           string            `json:"offer"`
 	Keys            []json.RawMessage `json:"keys"`
 	Subject         string            `json:"subject"`
+	// WIA and KAs: the wallet provider's status of the Wallet Instance and
+	// of each key's key storage as checked at the credential request, for
+	// a PID's validity and its checks once the source answers.
+	WIA *statuslist.Maintained   `json:"wia_status,omitempty"`
+	KAs []*statuslist.Maintained `json:"ka_statuses,omitempty"`
 }
 
 // createPendingSession stores a session for offer o whose source has not
@@ -90,7 +96,7 @@ func (s *Service) createPendingSession(ctx context.Context, t Target, p Profile,
 // deferCredential answers the credential request for a document whose source
 // has not answered: it starts the deferred transaction, once per credential.
 func (s *Service) deferCredential(ctx context.Context, prov *provider, session Session, doc Document, keys []jose.JSONWebKey,
-	encrypter jose.Encrypter, now time.Time) (CredentialResult, error) {
+	encrypter jose.Encrypter, now time.Time, wia *statuslist.Maintained, kas []*statuslist.Maintained) (CredentialResult, error) {
 	if ok, err := s.onetime.FirstUse(ctx, kindDeferred, session.ID+"/"+doc.CredentialID, now.Add(s.cfg.DeferralTTL), now); err != nil {
 		return CredentialResult{}, err
 	} else if !ok {
@@ -107,7 +113,8 @@ func (s *Service) deferCredential(ctx context.Context, prov *provider, session S
 	if err := json.Unmarshal(subject.Payload, &sealed); err != nil {
 		return CredentialResult{}, err
 	}
-	d := deferral{SessionID: session.ID, CredentialID: doc.CredentialID, ConfigurationID: doc.ConfigurationID, Offer: session.Pending.Offer, Subject: sealed}
+	d := deferral{SessionID: session.ID, CredentialID: doc.CredentialID, ConfigurationID: doc.ConfigurationID, Offer: session.Pending.Offer, Subject: sealed,
+		WIA: wia, KAs: kas}
 	for _, k := range keys {
 		raw, err := k.MarshalJSON()
 		if err != nil {
@@ -153,6 +160,9 @@ type DeferredCall struct {
 	EncryptedRequest string
 }
 
+// keepTimeout bounds putting a deferred transaction back.
+const keepTimeout = 5 * time.Second
+
 // takeDeferral takes the deferred transaction of session, with keep to put
 // it back for a later request. A transaction of another session is unknown.
 // One whose offer reference was revoked while the source was away ends with
@@ -167,7 +177,14 @@ func (s *Service) takeDeferral(ctx context.Context, session Session, transaction
 	if err != nil {
 		return deferral{}, nil, err
 	}
-	keep := func() error { return s.sessions.PutPending(ctx, pending) }
+	// Putting the transaction back must outlive the request: a wallet that
+	// drops the connection while the issuer waits on a list or the source
+	// would otherwise lose its transaction.
+	keep := func() error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keepTimeout)
+		defer cancel()
+		return s.sessions.PutPending(ctx, pending)
+	}
 	var d deferral
 	if err := json.Unmarshal(pending.Payload, &d); err != nil {
 		return deferral{}, nil, err
@@ -211,18 +228,8 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 		return CredentialResult{}, err
 	}
 	*ev = Event{Provider: prov.Name, Profile: p.Name, Session: sessionLabel(session.ID)}
-	accessToken := strings.TrimSpace(call.Authorization[len("DPoP"):])
-	proof, err := dpop.Verify(call.DPoP, dpop.Expected{Method: "POST", URL: s.Identifier(call.Target) + "/deferred_credential", AccessToken: accessToken}, now)
-	if err != nil {
-		return CredentialResult{}, refuse(oid4vci.ErrInvalidDPoPProof, err.Error())
-	}
-	if proof.JKT != token.JKT {
-		return CredentialResult{}, refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP key is not the key the access token is bound to")
-	}
-	if ok, err := s.onetime.FirstUse(ctx, kindDPoP, proof.JTI, proof.IAT.Add(dpop.Window), now); err != nil {
+	if err := s.deferredDPoP(ctx, call, token.JKT, now); err != nil {
 		return CredentialResult{}, err
-	} else if !ok {
-		return CredentialResult{}, refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP proof has been used before")
 	}
 	req, encrypter, err := s.openDeferred(prov, call)
 	if err != nil {
@@ -246,6 +253,19 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	ev.Configuration, ev.KeysOffered = d.ConfigurationID, len(keys)
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
+	}
+	// The wallet provider may have revoked the Wallet Instance or the key
+	// storage while the issuance waited: read their status again before the
+	// source is asked. A list that cannot be read is one more wait.
+	switch err := s.recheckWallet(ctx, p, d, ev); {
+	case hasCode(err, ErrTemporarilyUnavailable):
+		ev.Error, ev.ErrorDescription = ErrTemporarilyUnavailable, err.(*Error).Description
+		if err := keep(); err != nil {
+			return CredentialResult{}, err
+		}
+		return deferredResult(encrypter, req.TransactionID)
+	case err != nil:
+		return CredentialResult{}, err
 	}
 	bsn, err := openSubject(prov, d.Subject)
 	if err != nil {
@@ -277,10 +297,24 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 		return CredentialResult{}, err
 	}
 	notBefore, expires, withoutStatus := validity(now, s.validityOf(c), session.Reference)
+	// The statuses were read at the credential request; a PID still ends
+	// before the wallet provider stops keeping them (LC_GEN-3), and is
+	// checked again like any other.
+	var by string
+	if expires, by, err = s.pidExpiry(c, notBefore, expires, d.WIA, earliest(d.KAs), now); err != nil {
+		return CredentialResult{}, err
+	}
+	ev.ExpiresCappedBy = by
 	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: fetched[0].Attributes,
 		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus}
 	ev.NotBefore, ev.ExpiresAt = &notBefore, &expires
-	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now)
+	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now, d.WIA, d.KAs)
+	var refusal *Error
+	if err != nil && !errors.As(err, &refusal) {
+		// Nothing was issued (issueOnce releases what it reserved): the
+		// wallet may ask again with the same transaction_id.
+		return CredentialResult{}, errors.Join(err, keep())
+	}
 	if err != nil {
 		return CredentialResult{}, err
 	}
@@ -397,4 +431,51 @@ func openSubject(prov *provider, sealed string) (string, error) {
 		return "", errors.New("the sealed subject does not open")
 	}
 	return string(plain), nil
+}
+
+// deferredDPoP verifies the DPoP proof of a deferred credential request,
+// once, and that it is the key the access token is bound to.
+func (s *Service) deferredDPoP(ctx context.Context, call DeferredCall, jkt string, now time.Time) error {
+	accessToken := strings.TrimSpace(call.Authorization[len("DPoP"):])
+	proof, err := dpop.Verify(call.DPoP, dpop.Expected{Method: "POST", URL: s.Identifier(call.Target) + "/deferred_credential", AccessToken: accessToken}, now)
+	if err != nil {
+		return refuse(oid4vci.ErrInvalidDPoPProof, err.Error())
+	}
+	if proof.JKT != jkt {
+		return refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP key is not the key the access token is bound to")
+	}
+	if ok, err := s.onetime.FirstUse(ctx, kindDPoP, proof.JTI, proof.IAT.Add(dpop.Window), now); err != nil {
+		return err
+	} else if !ok {
+		return refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP proof has been used before")
+	}
+	return nil
+}
+
+// recheckWallet reads the status of the deferral's Wallet Instance and key
+// storage again, and notes it in ev. A revoked one ends the transaction
+// with credential_request_denied; one that cannot be read is a
+// temporarily_unavailable refusal for the caller to wait on.
+func (s *Service) recheckWallet(ctx context.Context, p Profile, d deferral, ev *Event) error {
+	if !s.checksWallets() {
+		return nil
+	}
+	if d.WIA != nil {
+		ev.WIAStatusRef = statusRef(d.WIA)
+		revoked, err := s.cfg.WalletStatus.Revoked(ctx, d.WIA.Reference, p.statusAnchors(false))
+		switch {
+		case err != nil:
+			return refuse(ErrTemporarilyUnavailable, "the status of the wallet instance cannot be read: "+err.Error())
+		case revoked:
+			ev.WIAStatus = WalletStatusRevoked
+			return refuse(oid4vci.ErrCredentialRequestDenied, "the wallet instance has been revoked while the issuance waited")
+		}
+		ev.WIAStatus = WalletStatusValid
+	}
+	err := s.checkKAs(ctx, p, d.KAs)
+	noteKAs(ev, true, d.KAs, err)
+	if errors.Is(err, errKeyStorageRevoked) {
+		return refuse(oid4vci.ErrCredentialRequestDenied, "the key storage of the key attestation has been revoked while the issuance waited")
+	}
+	return err
 }

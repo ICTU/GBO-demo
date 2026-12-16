@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"gbo-demo/dev-portal-backend/internal/lifecycle"
+	"gbo-demo/dev-portal-backend/internal/lifecycle/demoapi"
 )
 
 type call struct{ method, path, body string }
@@ -77,5 +80,22 @@ func TestUnknownChange(t *testing.T) {
 	}
 	if len(issuer.calls) != 0 {
 		t.Errorf("calls %v, want none", issuer.calls)
+	}
+}
+
+// B5: the round of checks may take longer than the other calls; it has a
+// client of its own (review of #846).
+func TestRoundHasItsOwnTimeout(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"checked":2,"revoked":0,"failed":0}`))
+	}))
+	defer slow.Close()
+	s := lifecycle.New(demoapi.New(slow.URL, 50*time.Millisecond)).WithRound(demoapi.New(slow.URL, 2*time.Second))
+	if answer, err := s.CheckWallets(context.Background()); err != nil || answer.Status != http.StatusOK {
+		t.Fatalf("round: %+v, %v", answer, err)
+	}
+	if _, err := s.Events(context.Background()); !errors.Is(err, lifecycle.ErrIssuerUnavailable) {
+		t.Fatalf("events: %v, want the short time-out", err)
 	}
 }

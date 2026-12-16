@@ -255,3 +255,19 @@ test('skewFrom reads how far the server clock is ahead from its Date header', ()
   assert.equal(skewFrom(null, local, 5000), 5000)
   assert.equal(skewFrom('gisteren', local, 5000), 5000)
 })
+
+test('#740: the answer to a request names the status the test relying party read', async () => {
+  const { answerText } = await import('../src/lib/lifecycle.ts')
+  const base = { at: '2026-12-16T13:28:01Z', session: 's', relying_party: 'a', relying_party_name: 'GBO testpartij A', configuration: 'test-pid-pid', vct: 'v', claims: ['bsn'] }
+  for (const [status, want] of [
+    ['revoked', 'de wallet toonde een exemplaar · ingetrokken'],
+    ['expired', 'de wallet toonde een exemplaar · verlopen'],
+    ['valid', 'de wallet toonde een exemplaar · geldig'],
+    ['short_lived', 'de wallet toonde een exemplaar · geldig · zonder status (kortlevend)'],
+    [undefined, 'de wallet toonde een exemplaar'],
+  ] as const) {
+    assert.equal(answerText({ ...base, kind: 'presented', status }), want, String(status))
+  }
+  assert.equal(answerText({ ...base, kind: 'declined', error: 'access_denied' }), 'de wallet weigerde')
+  assert.equal(answerText({ ...base, kind: 'rejected', error: 'invalid_presentation' }), 'de testpartij wees de presentatie af')
+})
