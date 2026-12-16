@@ -640,8 +640,12 @@ export default function App() {
           </div>
         </div>
 
-        {tab === 'eudi-issuance' && <TestPidPanel />}
-        {tab === 'eudi-issuance' && <RevocationPanel />}
+        {tab === 'eudi-issuance' && (
+          <div className="pr">
+            <TestPidPanel />
+            <RevocationPanel />
+          </div>
+        )}
         {tab === 'eudi-issuance' && <CredentialLifecyclePanel />}
 
         <div className="panel">

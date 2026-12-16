@@ -97,7 +97,7 @@ export async function revokeEntry(provider: string, list: string, index: number)
 }
 
 // How far the server's clock is ahead of the browser's, from the Date header
-// of its last answer: the scenario cards compare times with the issuer's.
+// of its last answer: the test cards compare times with the issuer's.
 // The header is the portal backend's, or behind nginx nginx's; on the one
 // host they share with the issuer, the issuer's clock.
 let serverSkewMs = 0

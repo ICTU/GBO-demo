@@ -1,4 +1,4 @@
-/* Scenario cards of the credential lifecycle: a card sets the reuse policy,
+/* Test cards of the credential lifecycle: a card sets the reuse policy,
    validity and refresh of one attestation type, lists the steps to take
    with a wallet, and checks what the timeline shows against what the card
    expects. The issuer events say how many copies were issued and which
@@ -18,12 +18,18 @@ export type CardId = 'A' | 'B' | 'C' | 'D' | 'R'
     to) the configured validity. */
 export type CardSettings = { policy: ReusePolicy; validity: Validity | null; refresh: Refresh }
 
-export type ScenarioCard = {
+/** What a step asks: fetch the credential, show it to test relying party
+    a or b, move the test clock, or wait. */
+export type StepAction = 'fetch' | 'a' | 'b' | 'clock' | 'wait'
+
+export type CardStep = { text: string; do: StepAction }
+
+export type TestCard = {
   id: CardId
   title: string
   settings: CardSettings
   /** The steps, in the order the checks expect them. */
-  steps: string[]
+  steps: CardStep[]
   /** The card offers to move the test clock ahead by this many seconds. */
   clockStep?: number
   checks: string[]
@@ -41,13 +47,17 @@ export const B_VALIDITY_MINUTES = 30
 /** How far card R moves the test clock: past the 10 minutes of an access token. */
 export const R_CLOCK_SECONDS = 660
 
+const FETCH: CardStep = { text: 'Haal het credential op met de wallet.', do: 'fetch' }
+const SHOW_A: CardStep = { text: 'Toon het aan testpartij A.', do: 'a' }
+const SHOW_B: CardStep = { text: 'Toon het aan testpartij B.', do: 'b' }
+
 const ONCE_ONLY_3: ReusePolicy = { methods: ['once_only'], batch_size: 3, reissue_trigger_unused: 1 }
 
-export const CARDS: ScenarioCard[] = [
+export const CARDS: TestCard[] = [
   {
     id: 'A', title: 'once_only · batch 3 · trigger 1',
     settings: { policy: ONCE_ONLY_3, validity: null, refresh: REFRESH },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.', 'Toon het aan testpartij B.', 'Toon het aan testpartij A.'],
+    steps: [FETCH, SHOW_A, SHOW_B, SHOW_A],
     checks: ['Uitgifte van 3 exemplaren', 'Elke presentatie toont een ander exemplaar', 'Na de 2e presentatie een nieuwe uitgifte van 3'],
   },
   {
@@ -56,7 +66,7 @@ export const CARDS: ScenarioCard[] = [
       policy: { methods: ['limited_time'], reissue_trigger_lifetime_left: LEFT_SECONDS },
       validity: { kind: 'minutes', minutes: B_VALIDITY_MINUTES }, refresh: REFRESH,
     },
-    steps: ['Haal het credential op met de wallet.', 'Wacht ongeveer 5 minuten (echte tijd: de testklok verschuift de geldigheid niet).'],
+    steps: [FETCH, { text: 'Wacht ongeveer 5 minuten (echte tijd: de testklok verschuift de geldigheid niet).', do: 'wait' }],
     checks: ['Uitgifte van 1 exemplaar', 'Vóór het verlopen een nieuwe uitgifte van 1'],
   },
   {
@@ -65,8 +75,7 @@ export const CARDS: ScenarioCard[] = [
       policy: { methods: ['rotating-batch', 'once_only'], batch_size: 3, reissue_trigger_unused: 1, reissue_trigger_lifetime_left: LEFT_SECONDS },
       validity: null, refresh: REFRESH,
     },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.', 'Toon het aan testpartij B.', 'Toon het aan testpartij A.',
-      'Toon het aan testpartij B.'],
+    steps: [FETCH, SHOW_A, SHOW_B, SHOW_A, SHOW_B],
     checks: ['Uitgifte van 3 exemplaren', 'De wallet volgt rotating-batch (hergebruik) of valt terug op once_only (nieuwe batch)'],
   },
   {
@@ -75,21 +84,20 @@ export const CARDS: ScenarioCard[] = [
       policy: { methods: ['per-relying-party', 'limited_time'], batch_size: 3, reissue_trigger_unused: 1, reissue_trigger_lifetime_left: LEFT_SECONDS },
       validity: null, refresh: REFRESH,
     },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.', 'Toon het nog eens aan testpartij A.', 'Toon het aan testpartij B.'],
+    steps: [FETCH, SHOW_A, { text: 'Toon het nog eens aan testpartij A.', do: 'a' }, SHOW_B],
     checks: ['Een uitgifte', 'De wallet volgt per-relying-party (vast exemplaar per partij) of valt terug op limited_time (één exemplaar)'],
   },
   {
     id: 'R', title: 'once_only · batch 3 · access token verlopen',
     settings: { policy: ONCE_ONLY_3, validity: null, refresh: REFRESH },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.',
-      'Zet de testklok 11 minuten vooruit: het access token (10 minuten) verloopt.', 'Toon het aan testpartij B.'],
+    steps: [FETCH, SHOW_A, { text: 'Zet de testklok 11 minuten vooruit: het access token (10 minuten) verloopt.', do: 'clock' }, SHOW_B],
     clockStep: R_CLOCK_SECONDS,
     checks: ['Uitgifte van 3 exemplaren', 'Na de 2e presentatie een token via refresh token dat de sessie voortzet',
       'Daarna een nieuwe uitgifte van 3'],
   },
 ]
 
-export function card(id: CardId): ScenarioCard {
+export function card(id: CardId): TestCard {
   return CARDS.find((c) => c.id === id)!
 }
 
@@ -103,7 +111,7 @@ export function policyText(p: ReusePolicy | null): string {
 
 /** What starting the card changes on the attestation type, one line each;
     empty when it already has the card's settings. */
-export function cardChanges(c: ScenarioCard, current: ConfigurationSettings): string[] {
+export function cardChanges(c: TestCard, current: ConfigurationSettings): string[] {
   const out: string[] = []
   const policyNow = policyText(current.reuse_policy)
   const policyNew = policyText(c.settings.policy)
@@ -127,7 +135,7 @@ export type SettingStep =
   | { setting: 'validity'; value: Validity | null }
   | { setting: 'refresh'; value: Refresh | null }
 
-export function cardSteps(c: ScenarioCard): SettingStep[] {
+export function cardSteps(c: TestCard): SettingStep[] {
   return [
     { setting: 'policy', value: null },
     { setting: 'validity', value: c.settings.validity },
@@ -164,6 +172,57 @@ export type CardRun = {
   skip?: string[]
   /** The last result while the run's first issuance was in the timeline. */
   last?: { checks: CheckState[]; method: string }
+  /** When the card's clock step moved the test clock, RFC 3339 by the
+      server's clock: the step after it counts only later presentations. */
+  clockMovedAt?: string
+}
+
+/** Where the running card is kept: in the browser's storage, so other tabs
+    and a reload see it, or, while the browser blocks that storage, in this
+    tab only. */
+export function runStore(storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key: string) {
+  let tab: CardRun | null = null
+  let blocked = false
+  return {
+    read(): CardRun | null {
+      if (blocked) return tab
+      try {
+        return runFrom(storage().getItem(key))
+      } catch {
+        return tab
+      }
+    },
+    write(r: CardRun | null) {
+      tab = r
+      try {
+        if (r) storage().setItem(key, JSON.stringify(r))
+        else storage().removeItem(key)
+        blocked = false
+      } catch {
+        blocked = true
+      }
+    },
+  }
+}
+
+/** A run as stored in the browser, read back: fields of the wrong type
+    are dropped, and a run that is not one gives null. */
+export function runFrom(text: string | null): CardRun | null {
+  try {
+    const raw = JSON.parse(text ?? 'null') as CardRun | null
+    if (!raw || !CARDS.some((c) => c.id === raw.card) || typeof raw.configuration !== 'string' || typeof raw.start !== 'string') return null
+    return {
+      card: raw.card, configuration: raw.configuration, start: raw.start,
+      starting: raw.starting === true || undefined,
+      restoring: typeof raw.restoring === 'string' ? raw.restoring : undefined,
+      root: typeof raw.root === 'string' ? raw.root : undefined,
+      skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === 'string') : undefined,
+      last: raw.last && Array.isArray(raw.last.checks) && typeof raw.last.method === 'string' ? raw.last : undefined,
+      clockMovedAt: typeof raw.clockMovedAt === 'string' ? raw.clockMovedAt : undefined,
+    }
+  } catch {
+    return null
+  }
 }
 
 export type CardInput = {
@@ -250,6 +309,49 @@ export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' 
   return presentations.filter((e) => e.kind === 'presented' && ofType(run, vct)(e) && ours(e)).sort((a, b) => byTime(a.at, b.at))
 }
 
+/** How far the steps of a run are: per step whether it is done, and when
+    by the timeline. Fetching is done at the run's first issuance; showing
+    to a party when, in time order after the steps before it, the run's
+    wallet showed a copy of the type to that party (a presentation to the
+    other party is not a step taken); moving the clock when the clock is at
+    least the card's step ahead, after which a presentation counts only
+    when it came after the card's clock step moved the clock (moved by the
+    clock bar, the card does not know when, and the presentation after the
+    previous step counts); waiting when the wallet got a second issuance of
+    the type. A step is only done after the steps before it. */
+export type StepProgress = { done: boolean; at?: string }
+
+export function cardProgress(input: Pick<CardInput, 'run' | 'issuer' | 'presentations' | 'vct'>, clockOffset: number | null): StepProgress[] {
+  const c = card(input.run.card)
+  const root = rootIssuance(input.run, input.issuer)
+  const out: StepProgress[] = c.steps.map(() => ({ done: false }))
+  if (!root) return out
+  const { events } = runEvents(input.run, input.issuer)
+  const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === input.run.configuration)
+  const shown = runPresentations(input, events)
+  let next = 0
+  for (let i = 0; i < c.steps.length; i++) {
+    const step = c.steps[i]
+    if (step.do === 'fetch') {
+      out[i] = { done: true, at: root.at }
+    } else if (step.do === 'clock') {
+      if ((clockOffset ?? 0) < (c.clockStep ?? 0)) break
+      const moved = input.run.clockMovedAt
+      out[i] = moved ? { done: true, at: moved } : { done: true }
+      if (moved) while (next < shown.length && byTime(shown[next].at, moved) < 0) next++
+    } else if (step.do === 'wait') {
+      if (issued.length < 2) break
+      out[i] = { done: true, at: issued[1].at }
+    } else {
+      while (next < shown.length && shown[next].relying_party !== step.do) next++
+      if (next >= shown.length) break
+      out[i] = { done: true, at: shown[next].at }
+      next++
+    }
+  }
+  return out
+}
+
 function refusalNote(e: LifecycleEvent): string {
   const reason = `${e.error ?? ''}${e.error_description ? `: ${e.error_description}` : ''}`
   return e.kind === 'token_refused' ? `token geweigerd: ${reason}` : `credential geweigerd: ${reason}`
@@ -268,7 +370,8 @@ export type CardResult = {
     run's type, that the wallet did not get past (no issuance of the type
     after it in its lineage, a few polls later) fails the first check that
     is still open; a wallet that retries with a new nonce, or refreshes
-    after a refusal, did get past it. A refusal before the run's first
+    after a refusal, did get past it. A refused access token (invalid_token)
+    is only noted, as the wallet renews it when it chooses. A refusal before the run's first
     issuance, which may be another wallet's, is only noted, as is a
     rejected presentation of the type: the test relying party cannot say
     whose copy it was. A check that passed or failed keeps its verdict. */
@@ -282,8 +385,15 @@ export function evaluateCard(input: CardInput): CardResult {
   const shown = runPresentations(input, events)
   const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
   const result = CHECKS[run.card]({ events, issued, shown, now: input.now, start: run.start })
-  const refusal = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
-    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0))[0]
+  // A refused access token is resolved once the wallet refreshed after it,
+  // also before the new issuance.
+  const refreshedAfter = (e: LifecycleEvent) =>
+    events.some((t) => t.kind === 'token_issued' && t.grant_type === 'refresh_token' && byTime(t.at, e.at) >= 0)
+  const unresolved = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
+    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0) && !(e.error === 'invalid_token' && refreshedAfter(e)))
+  // A refused access token only waits for a refresh: any other refusal the
+  // wallet did not get past goes first, so it is not hidden behind it.
+  const refusal = unresolved.find((e) => e.error !== 'invalid_token') ?? unresolved[0]
   const note = (i: number, text: string) => {
     result.checks[i] = open(result.checks[i].note ? `${result.checks[i].note}; ${text}` : text)
   }
@@ -291,6 +401,9 @@ export function evaluateCard(input: CardInput): CardResult {
     const i = result.checks.findIndex((c) => c.state === 'open')
     if (i >= 0) {
       if (pending) note(i, `een wallet kreeg: ${refusalNote(refusal)}`)
+      // An expired access token is the wallet's to renew with its refresh
+      // token, on its own schedule: noted, the check waits for it.
+      else if (refusal.error === 'invalid_token') note(i, `${refusalNote(refusal)}; wacht op een refresh`)
       else if (input.now.getTime() < ms(refusal.at) + POLL_GRACE_MS) note(i, refusalNote(refusal))
       else result.checks[i] = failed(refusalNote(refusal))
     }
@@ -486,14 +599,14 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
 /** Why a card cannot start on a type: a source batch below the card's
     batch size, which the issuer would refuse halfway, or no test relying
     parties for a card that presents. Empty when it can. */
-export function cardBlockers(c: ScenarioCard, current: ConfigurationSettings, providerBatch: number | undefined,
+export function cardBlockers(c: TestCard, current: ConfigurationSettings, providerBatch: number | undefined,
   rp: { parties: number; knowsType: boolean }): string[] {
   const out: string[] = []
   const batch = c.settings.policy.batch_size
   if (batch !== undefined && providerBatch !== undefined && providerBatch < batch) {
     out.push(`De bron ${current.provider} heeft batch size ${providerBatch}; kaart ${c.id} vraagt ${batch}. Zet de bron eerst op ${batch} of meer.`)
   }
-  if (c.steps.some((s) => s.includes('testpartij'))) {
+  if (c.steps.some((s) => s.do === 'a' || s.do === 'b')) {
     if (rp.parties < 2) out.push(`Kaart ${c.id} heeft twee testpartijen nodig; de testpartij is niet geconfigureerd of heeft er minder.`)
     else if (!rp.knowsType) out.push(`De testpartijen zijn niet geregistreerd voor ${current.name || current.id}.`)
   }

@@ -272,7 +272,7 @@ func (s *Store) SaveToken(ctx context.Context, t issuance.AccessToken) error {
 	return err
 }
 
-func (s *Store) Token(ctx context.Context, tokenHash string, now time.Time) (issuance.AccessToken, issuance.Session, error) {
+func (s *Store) Token(ctx context.Context, tokenHash string) (issuance.AccessToken, issuance.Session, error) {
 	t := issuance.AccessToken{Hash: tokenHash}
 	var sess issuance.Session
 	var docs []byte
@@ -280,7 +280,7 @@ func (s *Store) Token(ctx context.Context, tokenHash string, now time.Time) (iss
 	err := s.pool.QueryRow(ctx, `SELECT t.session_id, t.jkt, t.client_id, t.wallet_provider, coalesce(t.clock_expires_at, t.expires_at), t.expires_at,
 			s.id, s.provider, s.profile, s.code_hash, coalesce(s.clock_expires_at, s.expires_at), s.expires_at, s.reference, s.documents, s.pending_source
 		FROM access_tokens t JOIN sessions s ON s.id = t.session_id
-		WHERE t.hash = $1 AND coalesce(t.clock_expires_at, t.expires_at) > $2`, tokenHash, now).
+		WHERE t.hash = $1`, tokenHash).
 		Scan(&t.SessionID, &t.JKT, &t.ClientID, &t.WalletProvider, &t.ExpiresAt, &t.RealExpiresAt, &sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &pending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.AccessToken{}, issuance.Session{}, issuance.ErrNotFound

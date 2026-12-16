@@ -1027,9 +1027,6 @@ func (m *model) build() {
 			// A request to start a consent flow is checked against the
 			// provider's registration in the DvTP admission register.
 			WithEnvironment("ONBOARDING_REGISTER_URL", "http://dvtp-onboarding-register:4015").
-			// The data sets the portal can describe to a citizen; a request
-			// for any other is refused.
-			WithEnvironment("CONSENT_KNOWN_SCOPES", m.configOr("Gbo:ConsentKnownScopes", "bd:ib:2025,bd:ib:2024,lvg:vbo:eigendom")).
 			// Providers push their request (POST /par) to this listener,
 			// published as the FSC service consent-authorization through
 			// cr-inway. It trusts the Fsc-Authorization header the Inway
@@ -1042,6 +1039,11 @@ func (m *model) build() {
 			WaitFor(bsnkMock).
 			WaitFor(consentRegister).
 			WaitFor(logboeken["logboek-toestemming"])
+		// The data sets the portal can describe to a citizen; a request for
+		// any other is refused. Unset, the service uses its built-in default.
+		if scopes := m.config("Gbo:ConsentKnownScopes"); scopes != "" {
+			consentPortalBackend = consentPortalBackend.WithEnvironment("CONSENT_KNOWN_SCOPES", scopes)
+		}
 
 		// A consumer backend, calling its source through its own FSC Outway.
 		// With a consent client, POST /api/consent/start pushes the request to

@@ -303,43 +303,6 @@ export function lifetimeDraftOf(c: ConfigurationSettings): LifetimeDraft {
   }
 }
 
-const VALIDITY_FIELDS = ['kind', 'amount'] as const
-const REFRESH_FIELDS = ['refresh', 'lifetime', 'unit'] as const
-
-/** The drafts after the issuer's settings were reloaded. server holds the
-    drafts of the settings before the reload, so an edited field is told
-    from an unchanged one. Per type and setting: the setting just saved or
-    reset (replaced) and an unchanged draft take the issuer's values; an
-    unsaved change stays. */
-export function mergeLifetimeDrafts(
-  drafts: Record<string, LifetimeDraft>,
-  server: Record<string, LifetimeDraft>,
-  configurations: ConfigurationSettings[],
-  replaced: { id: string; setting: 'validity' | 'refresh' } | null,
-): { drafts: Record<string, LifetimeDraft>; server: Record<string, LifetimeDraft> } {
-  const next: Record<string, LifetimeDraft> = {}
-  const nextServer: Record<string, LifetimeDraft> = {}
-  for (const c of configurations) {
-    const fresh = lifetimeDraftOf(c)
-    nextServer[c.id] = fresh
-    const draft = drafts[c.id]
-    const before = server[c.id]
-    if (!draft || !before) {
-      next[c.id] = fresh
-      continue
-    }
-    const merged = { ...draft }
-    for (const [setting, fields] of [['validity', VALIDITY_FIELDS], ['refresh', REFRESH_FIELDS]] as const) {
-      const unchanged = fields.every((f) => draft[f] === before[f])
-      if (unchanged || (replaced?.id === c.id && replaced.setting === setting)) {
-        for (const f of fields) (merged as Record<string, unknown>)[f] = fresh[f]
-      }
-    }
-    next[c.id] = merged
-  }
-  return { drafts: next, server: nextServer }
-}
-
 /** The note on an event that happened while the test clock was ahead. */
 export function clockNote(e: LifecycleEvent): string {
   return e.clock_offset_seconds ? `testklok +${durationText(e.clock_offset_seconds)}` : ''

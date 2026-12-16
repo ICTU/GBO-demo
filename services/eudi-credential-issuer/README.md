@@ -136,7 +136,10 @@ at the provider and profile that handed it out.
   memory with `ISSUER_STORE=memory`. An event holds no attribute values, codes,
   tokens or holder keys: a session is named by a label derived from its id, a
   holder key by the first 16 characters of its JWK thumbprint. A refresh starts
-  a session of its own and names the one it continues. The writes have a
+  a session of its own and names the one it continues. A credential request with
+  an access token that has expired, by the test clock or in real time, is
+  refused in the token's session (`invalid_token`); a token the issuer does not
+  know, or of another profile, is in no session and stays out. The writes have a
   deadline of their own (500 ms), so a slow store does not hold up an issuance;
   a missed event is logged. Without the port the core records nothing.
 

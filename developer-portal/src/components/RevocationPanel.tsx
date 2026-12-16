@@ -5,12 +5,6 @@ import {
   type RevocationOffers, type StatusListView,
 } from '../lib/revocation'
 
-// The inputs as the EU-wallet panel styles its BSN field.
-const inputStyle = {
-  color: 'var(--fg)', background: 'var(--bg-alt)', border: '1px solid var(--border)', borderRadius: 4,
-  padding: '4px 8px', fontFamily: 'monospace',
-}
-
 // Revocation of what the portal had the own credential issuer offer, a
 // single status list entry, and the public status lists of those offers.
 // Hidden when the backend has no revocation routes.
@@ -20,6 +14,8 @@ export default function RevocationPanel() {
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
   const [entry, setEntry] = useState({ provider: 'test-pid', list: 'pid', index: '' })
+  const [showAll, setShowAll] = useState(false)
+  const [drawer, setDrawer] = useState<'' | 'lists' | 'entry'>('')
 
   const reload = useCallback(async () => {
     const loaded = await loadRevocationOffers()
@@ -60,42 +56,59 @@ export default function RevocationPanel() {
     await reload()
   }
 
+  const sorted = offers.error ? [] : [...offers.offers].sort((a, b) => Date.parse(b.offered_at) - Date.parse(a.offered_at))
+  const shown = showAll ? sorted : sorted.slice(0, SHOWN)
+  const toggle = (d: 'lists' | 'entry') => setDrawer(drawer === d ? '' : d)
+
   return (
     <div className="panel">
       <div className="panel-h">
         <span className="t">Intrekken · status lists</span>
         <button className="mini" onClick={() => void reload()} style={{ marginLeft: 'auto' }}>vernieuwen</button>
       </div>
-      <div className="panel-b" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div className="hint" style={{ fontSize: 12, color: 'var(--mute)' }}>
-          Aanbiedingen die dit portal liet maken, met een kenmerk waarop de credential issuer alle kopieën van de uitgifte
-          intrekt. Demo-hulpmiddel: iedereen die het portal bereikt kan alles intrekken; in het echt trekt alleen de
-          aanbieder in. Het portal onthoudt de aanbiedingen tot het herstart.
-        </div>
-        {message && <div aria-live="polite" style={{ fontSize: 12 }}>{message}</div>}
+      <div className="panel-b">
+        <p className="pr-lead">
+          Aanbiedingen van dit portal. Intrekken treft alle exemplaren van de uitgifte en is definitief. Demo: iedereen
+          die het portal bereikt kan intrekken; in het echt doet alleen de aanbieder dat. Het portal onthoudt de
+          aanbiedingen tot het herstart.
+        </p>
+        {message && <div aria-live="polite" className="lc-note" style={{ margin: '0 0 10px' }}>{message}</div>}
 
         {offers.error ? (
-          <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>{offers.error}</div>
-        ) : offers.offers.length === 0 ? (
+          <div className="lc-err">{offers.error}</div>
+        ) : sorted.length === 0 ? (
           <div className="empty" style={{ padding: 12 }}>Nog geen aanbiedingen met kenmerk. Maak er een via de test-PID of de EU-wallet-QR.</div>
         ) : (
-          <table>
+          <table className="pr-table">
             <thead>
-              <tr><th>Tijd</th><th>Aanbod</th><th>BSN</th><th>Lijst</th><th>Kenmerk</th><th>Status</th><th /></tr>
+              <tr><th>Aanbod</th><th>Lijst</th><th>Kenmerk</th><th>Status</th><th><span className="sr-only">Actie</span></th></tr>
             </thead>
             <tbody>
-              {offers.offers.map((o) => (
+              {shown.map((o) => (
                 <tr key={o.reference}>
-                  <td className="mono">{new Date(o.offered_at).toLocaleTimeString('nl-NL')}</td>
-                  <td>{o.label}</td>
-                  <td className="mono">{o.bsn}</td>
+                  <td>{o.label}<span className="pr-sub">{time(o.offered_at, true)} · bsn {o.bsn}</span></td>
                   <td className="mono">{o.provider}/{o.list}</td>
-                  <td className="mono" style={{ fontSize: 11 }}>{o.reference}</td>
-                  <td>{revokedSummary(o)}</td>
+                  <td><div className="pr-ref" title={o.reference}>{o.reference}</div></td>
                   <td>
-                    <button className="btn mini" onClick={() => void revoke(o.reference)} disabled={busy !== '' || Boolean(o.revoked_at)}>
-                      {busy === o.reference ? 'bezig…' : 'Intrekken'}
-                    </button>
+                    {o.revoked_at ? (
+                      <>
+                        <span className="pr-gone">ingetrokken {time(o.revoked_at)}</span>
+                        <span className="pr-sub" style={{ fontFamily: 'inherit' }}>
+                          {o.revoked_entries === 0
+                            ? 'nog niet opgehaald; er wordt niets meer uitgegeven'
+                            : `${o.revoked_entries} ${o.revoked_entries === 1 ? 'plek' : 'plekken'}`}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="pr-ok">geldig</span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    {!o.revoked_at && (
+                      <button className="mini danger" onClick={() => void revoke(o.reference)} disabled={busy !== ''}>
+                        {busy === o.reference ? 'bezig…' : 'Intrekken'}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -103,39 +116,44 @@ export default function RevocationPanel() {
           </table>
         )}
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
-          <span>Losse plek intrekken:</span>
-          <label htmlFor="revoke-provider">aanbieder</label>
-          <input id="revoke-provider" className="input mono" style={{ ...inputStyle, width: 140 }} value={entry.provider}
-            onChange={(e) => setEntry({ ...entry, provider: e.target.value })} />
-          <label htmlFor="revoke-list">lijst</label>
-          <input id="revoke-list" className="input mono" style={{ ...inputStyle, width: 140 }} value={entry.list}
-            onChange={(e) => setEntry({ ...entry, list: e.target.value })} />
-          <label htmlFor="revoke-index">plek</label>
-          <input id="revoke-index" className="input mono" style={{ ...inputStyle, width: 80 }} inputMode="numeric" value={entry.index}
-            onChange={(e) => setEntry({ ...entry, index: e.target.value })} />
-          <button className="btn mini" onClick={() => void revokeOne()} disabled={busy !== ''}>
-            {busy === 'entry' ? 'bezig…' : 'Intrekken'}
-          </button>
-        </div>
-
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Status lists (publiek, gedecodeerd, niet geverifieerd)</div>
+        <div className="pr-foot">
+          {sorted.length > SHOWN && (
+            <button className="ghost" onClick={() => setShowAll(!showAll)}>
+              {showAll ? `toon de nieuwste ${SHOWN}` : `toon alle ${sorted.length}`}
+            </button>
+          )}
           {'error' in lists ? (
-            <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>{lists.error}</div>
+            <span className="lc-fail">{lists.error}</span>
           ) : lists.length === 0 ? (
-            <div className="empty" style={{ padding: 12 }}>Nog geen lijsten: die verschijnen bij de eerste aanbieding.</div>
+            <span>Nog geen status lists: die verschijnen bij de eerste aanbieding.</span>
           ) : (
             lists.map((l) => (
-              <div key={l.uri} style={{ borderTop: '1px solid var(--border)', padding: '8px 0', fontSize: 12 }}>
+              <span key={l.uri}>
+                Lijst <span className="mono">{l.provider}/{l.list}</span>
+                {l.error ? <span className="lc-fail">: {l.error}</span> : (
+                  <> · {l.revoked.length} van {l.size} plekken ingetrokken · ttl {l.ttl ?? '–'} s · verloopt {l.exp ? time(l.exp) : '–'}</>
+                )}
+              </span>
+            ))
+          )}
+          <span className="lc-row" style={{ marginLeft: 'auto' }}>
+            {!('error' in lists) && lists.length > 0 && (
+              <button className="mini" aria-expanded={drawer === 'lists'} onClick={() => toggle('lists')}>Lijstdetails</button>
+            )}
+            <button className="mini" aria-expanded={drawer === 'entry'} onClick={() => toggle('entry')}>Losse plek intrekken</button>
+          </span>
+        </div>
+
+        {drawer === 'lists' && !('error' in lists) && (
+          <div className="pr-drawer">
+            {lists.map((l) => (
+              <div key={l.uri} className="pr-list">
                 <div className="mono">{l.uri}</div>
-                {l.error ? (
-                  <div style={{ color: 'var(--danger, #d33)' }}>{l.error}</div>
-                ) : (
+                {!l.error && (
                   <>
-                    <div style={{ color: 'var(--mute)' }}>
-                      {l.revoked.length} van {l.size} plekken ingetrokken · {l.bits} bit per plek · iat {l.iat ? new Date(l.iat).toLocaleTimeString('nl-NL') : '–'} ·
-                      exp {l.exp ? new Date(l.exp).toLocaleTimeString('nl-NL') : '–'} · ttl {l.ttl ?? '–'} s · {l.offers} aanbieding(en) van dit portal
+                    <div className="lc-mute">
+                      publiek, gedecodeerd, niet geverifieerd · {l.bits} bit per plek · iat {l.iat ? time(l.iat, true) : '–'} ·
+                      exp {l.exp ? time(l.exp, true) : '–'} · {l.offers} aanbieding(en) van dit portal
                     </div>
                     {l.revoked.length > 0 && (
                       <div className="mono" style={{ wordBreak: 'break-word' }}>ingetrokken: {l.revoked.join(', ')}</div>
@@ -143,10 +161,36 @@ export default function RevocationPanel() {
                   </>
                 )}
               </div>
-            ))
-          )}
-        </div>
+            ))}
+          </div>
+        )}
+
+        {drawer === 'entry' && (
+          <div className="pr-drawer">
+            <div className="lc-row">
+              <label htmlFor="revoke-provider">aanbieder</label>
+              <input id="revoke-provider" className="lc-sel mono" style={{ width: 130 }} value={entry.provider}
+                onChange={(e) => setEntry({ ...entry, provider: e.target.value })} />
+              <label htmlFor="revoke-list">lijst</label>
+              <input id="revoke-list" className="lc-sel mono" style={{ width: 110 }} value={entry.list}
+                onChange={(e) => setEntry({ ...entry, list: e.target.value })} />
+              <label htmlFor="revoke-index">plek</label>
+              <input id="revoke-index" className="lc-sel mono" style={{ width: 80 }} inputMode="numeric" value={entry.index}
+                onChange={(e) => setEntry({ ...entry, index: e.target.value })} />
+              <button className="mini danger" onClick={() => void revokeOne()} disabled={busy !== ''}>
+                {busy === 'entry' ? 'bezig…' : 'Intrekken'}
+              </button>
+            </div>
+            <div className="lc-mute" style={{ marginTop: 6 }}>Alleen deze plek; andere exemplaren van dezelfde uitgifte blijven geldig.</div>
+          </div>
+        )}
       </div>
     </div>
   )
 }
+
+// The newest offers shown before "toon alle".
+const SHOWN = 3
+
+const time = (at: string, seconds = false) =>
+  new Date(at).toLocaleTimeString('nl-NL', seconds ? undefined : { hour: '2-digit', minute: '2-digit' })
