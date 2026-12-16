@@ -9,6 +9,9 @@ import {
   lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, rpCatalogFrom, rpEventsFrom, rpRequestFrom, skewFrom,
   type LifecycleEvent, type LifecycleSettings, type Refresh, type ReusePolicy, type Validity, type RPCatalog, type RPEvent, type RPRequest,
 } from '../lib/lifecycle'
+import {
+  overrideSessions, walletOverridesFrom, walletRoundFrom, type Attestation, type WalletOverride, type WalletRound,
+} from '../lib/walletStatus'
 
 const BASE = '/api/dev'
 
@@ -163,6 +166,26 @@ export async function changeTestClock(offsetSeconds: number | null): Promise<str
 export async function loadLifecycleEvents(): Promise<LifecycleEvent[] | { error: string }> {
   const answer = await sendJson('GET', '/credential-lifecycle/events')
   return lifecycleEventsFrom(answer.status, answer.body)
+}
+
+/** The WIA and key attestation entries the issuer treats as revoked. */
+export async function loadWalletOverrides(): Promise<WalletOverride[] | { error: string }> {
+  const answer = await sendJson('GET', '/credential-lifecycle/wallet-status')
+  return walletOverridesFrom(answer.status, answer.body)
+}
+
+/** Marks the entries of attestation in sessions as revoked, or lifts the
+    mark; '' when the issuer took it for every session, else why not. A
+    demo shortcut: the issuer cannot revoke them at the wallet provider. */
+export async function setWalletOverride(sessions: string[], attestation: Attestation, revoked: boolean): Promise<string> {
+  return overrideSessions((body) => sendJson('PUT', '/credential-lifecycle/wallet-status/overrides', body), sessions, attestation, revoked)
+}
+
+/** Has the issuer check every PID copy against the wallet provider status
+    lists now. */
+export async function checkWalletsNow(): Promise<WalletRound | { error: string }> {
+  const answer = await sendJson('POST', '/credential-lifecycle/wallet-status/check')
+  return walletRoundFrom(answer.status, answer.body)
 }
 
 export async function loadRPCatalog(): Promise<RPCatalog> {

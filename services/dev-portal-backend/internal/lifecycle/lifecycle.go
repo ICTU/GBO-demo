@@ -1,6 +1,7 @@
 // Package lifecycle is the credential lifecycle block of the developer
 // portal: the batch, validity and refresh settings of the own credential
-// issuer, its test clock and the timeline of the wallet sessions. The
+// issuer, its test clock, the timeline of the wallet sessions and the
+// wallet provider status of their WIA and key attestations. The
 // portal changes nothing itself: it hands each call to the issuer's demo
 // API, which decides what is valid and answers with its own codes.
 package lifecycle
@@ -77,6 +78,24 @@ func (s *Service) Configuration(ctx context.Context, method, configuration, sett
 // Clock moves the test clock ahead (PUT) or back to the real time (DELETE).
 func (s *Service) Clock(ctx context.Context, method string, body []byte) (Answer, error) {
 	return s.change(ctx, method, "/demo/clock", body)
+}
+
+// WalletStatus lists the wallet provider status entries the issuer treats
+// as revoked for the demo.
+func (s *Service) WalletStatus(ctx context.Context) (Answer, error) {
+	return s.issuer.Call(ctx, http.MethodGet, "/demo/wallet-status", nil)
+}
+
+// WalletStatusOverride marks the WIA or key attestation entries of a
+// wallet session as revoked, or lifts the mark.
+func (s *Service) WalletStatusOverride(ctx context.Context, body []byte) (Answer, error) {
+	return s.issuer.Call(ctx, http.MethodPut, "/demo/wallet-status/overrides", body)
+}
+
+// CheckWallets has the issuer check every PID copy against the wallet
+// provider status lists now.
+func (s *Service) CheckWallets(ctx context.Context) (Answer, error) {
+	return s.issuer.Call(ctx, http.MethodPost, "/demo/wallet-status/check", nil)
 }
 
 // change passes a PUT with its body, or a DELETE, on.

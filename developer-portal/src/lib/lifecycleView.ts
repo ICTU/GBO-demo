@@ -52,10 +52,11 @@ export function chainSummary(chain: SessionChain, shown: number): string {
   const first = chain.events[0]
   const copies = chain.events.filter((e) => e.kind === 'credential_issued').reduce((n, e) => n + (e.credentials ?? 0), 0)
   const refused = chain.events.filter((e) => e.kind === 'credential_refused' || e.kind === 'token_refused').length
+  const revoked = chain.events.filter((e) => e.kind === 'credential_revoked').reduce((n, e) => n + (e.credentials ?? 0), 0)
   const refresh = first?.previous_session ? `refresh van ${first.previous_session.slice(0, 8)}` : ''
   return [first && time(first.at), refresh, chain.sessions.length > 1 && `${chain.sessions.length} sessies`,
     `${copies} ${copies === 1 ? 'exemplaar' : 'exemplaren'}`, shown > 0 && `${shown} keer getoond`,
-    refused > 0 && `${refused} geweigerd`].filter(Boolean).join(' · ')
+    refused > 0 && `${refused} geweigerd`, revoked > 0 && `${revoked} ingetrokken`].filter(Boolean).join(' · ')
 }
 
 /* ── Settings of one type ─────────────────────────────────────────────── */
