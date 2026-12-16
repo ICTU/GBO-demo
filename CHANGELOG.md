@@ -124,6 +124,12 @@ and this project adheres to
   exists** (#602). `DELETE /portal/consents/{id}` returns the same
   `404 CONSENT_NOT_FOUND` for another citizen's consent and an unknown ID. Both
   leave the register unchanged.
+- **A source refuses a consent query that lost its consent token on the way**
+  (#837). A caller that listed `Authorization` in its `Connection` header got
+  its consent token past the PDP, after which the Inway dropped it as a
+  hop-by-hop header. The source then received the placeholder `consent:identity`
+  and answered `200` with no data. Its sidecar now answers `400` to a
+  placeholder without a consent token and forwards nothing.
 
 ## [0.11.9] - 2026-12-14
 
