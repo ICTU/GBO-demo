@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Status List Tokens in CWT format in the kit** (#743). `statuslist.SignCWT`
+  signs a list as a CWT (a tagged COSE_Sign1 with `typ`, `x5chain` in the
+  protected header and a required `exp`), `VerifyCWT` checks one, and `FetchCWT`
+  asks for `application/statuslist+cwt`, so one URI can serve a list in both
+  formats. An mdoc refers to its list in this format (CIR 2024/2979 Annex II as
+  amended by CIR 2026/1731, EAA-6.2.10.1-07).
+
 - **ISO mdoc in the kit** (#743). `oid4vc-kit/mdoc` issues and verifies an
   `mso_mdoc` credential: the data elements per namespace, each with a random and
   a digest in the Mobile Security Object, the MSO signed as a COSE_Sign1 with
@@ -17,9 +24,10 @@ and this project adheres to
   status list reference. An issuer can add `x5u` next to `x5t` in the protected
   header, as the PID annex of CIR 2024/2977 (as amended by CIR 2026/1731) asks.
   The MSO's status may hold other mechanisms, such as `identifier_list`, and a
-  `certificate` in `status_list`: only `status_list` is read, the verifier
-  names the mechanisms it found and returns the certificate as the trust anchor
-  of the status list. A status that names no mechanism is refused. The issuer does not use it yet.
+  `certificate` in `status_list`: only `status_list` is read, the verifier names
+  the mechanisms it found and returns the certificate as the trust anchor of the
+  status list. A status that names no mechanism is refused. The issuer does not
+  use it yet.
 
 - **Wallet provider status in the own credential issuer** (#740). A key
   attestation with `key_storage_status` is checked at every credential request,
