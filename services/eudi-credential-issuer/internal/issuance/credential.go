@@ -84,10 +84,13 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	id := s.Identifier(call.Target)
 
 	token, session, err := s.authorize(ctx, call.Target, call.Authorization, "DPoP")
+	if session.ID != "" {
+		// Also for an expired token: its refusal belongs to its session.
+		*ev = Event{Provider: prov.Name, Profile: p.Name, Session: sessionLabel(session.ID)}
+	}
 	if err != nil {
 		return CredentialResult{}, err
 	}
-	*ev = Event{Provider: prov.Name, Profile: p.Name, Session: sessionLabel(session.ID)}
 	accessToken := strings.TrimSpace(call.Authorization[len("DPoP"):])
 	proof, err := dpop.Verify(call.DPoP, dpop.Expected{Method: "POST", URL: id + "/credential", AccessToken: accessToken}, now)
 	if err != nil {
@@ -136,6 +139,10 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	ev.ProofType, ev.KeysOffered = proofType, len(keys)
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
+	}
+	if !doc.Expires.IsZero() {
+		nbf, exp := doc.NotBefore, doc.Expires
+		ev.NotBefore, ev.ExpiresAt = &nbf, &exp
 	}
 	if err != nil {
 		return CredentialResult{}, err
@@ -313,19 +320,31 @@ func (s *Service) referenceRevoked(ctx context.Context, session Session) (bool, 
 }
 
 // authorize resolves the access token of an Authorization header with the
-// given scheme to an unexpired token and its session of this profile.
+// given scheme to an unexpired token and its session of this profile. For
+// a token of this profile that has expired, by the test clock or in real
+// time, it returns the token and its session with the refusal, so the
+// refusal can go in that session's timeline; the wallet gets the same
+// answer as for an unknown token.
 func (s *Service) authorize(ctx context.Context, t Target, header, scheme string) (AccessToken, Session, error) {
 	parts := strings.SplitN(header, " ", 2)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], scheme) || strings.TrimSpace(parts[1]) == "" {
 		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "a "+scheme+" access token is required")
 	}
-	now := s.now()
-	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])), s.timers(now))
-	// The store checked the test clock's expiry; this is the real one.
-	if errors.Is(err, ErrNotFound) || (err == nil && (session.Provider != t.Provider || session.Profile != t.Profile || !now.Before(token.RealExpiresAt))) {
-		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "the access token is unknown or expired")
+	refused := refuse(oid4vci.ErrInvalidToken, "the access token is unknown or expired")
+	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return AccessToken{}, Session{}, refused
+	case err != nil:
+		return AccessToken{}, Session{}, err
+	case session.Provider != t.Provider || session.Profile != t.Profile:
+		return AccessToken{}, Session{}, refused
 	}
-	return token, session, err
+	now := s.now()
+	if !s.timers(now).Before(token.ExpiresAt) || !now.Before(token.RealExpiresAt) {
+		return token, session, refused
+	}
+	return token, session, nil
 }
 
 // holderKeys verifies the key proofs and returns the keys to bind the

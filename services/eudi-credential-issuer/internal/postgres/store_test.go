@@ -2,7 +2,6 @@ package postgres_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -194,14 +193,11 @@ func TestResetAfterPurge(t *testing.T) {
 	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t", SessionID: "s", ExpiresAt: inTenMinutes}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Token(ctx, "t", now.Add(2*time.Hour)); !errors.Is(err, issuance.ErrNotFound) {
-		t.Fatalf("under +2h: %v, want ErrNotFound", err)
-	}
 	if err := s.Purge(ctx, now, 10*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Token(ctx, "t", now); err != nil {
-		t.Fatalf("after the reset: %v, want the token", err)
+	if tok, _, err := s.Token(ctx, "t"); err != nil || !tok.RealExpiresAt.Equal(inTenMinutes) {
+		t.Fatalf("after the reset: %v, %v; want the token with its real expiry", tok.RealExpiresAt, err)
 	}
 }
 
@@ -232,7 +228,7 @@ func TestRowsOfThePreviousIssuer(t *testing.T) {
 			t.Fatalf("insert of the previous issuer: %v", err)
 		}
 	}
-	tok, sess, err := s.Token(ctx, "t-old", now)
+	tok, sess, err := s.Token(ctx, "t-old")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,12 +294,10 @@ func TestRealExpiryForThePreviousIssuer(t *testing.T) {
 			t.Errorf("%s: %v, want the real expiry %v", q, got, realExpiry)
 		}
 	}
-	// The issuer itself still goes by the clock's expiry.
-	if _, _, err := s.Token(ctx, "t", now.Add(2*time.Hour)); err != nil {
-		t.Errorf("under +2h, before the clock's expiry: %v", err)
-	}
-	if _, _, err := s.Token(ctx, "t", clockExpiry); !errors.Is(err, issuance.ErrNotFound) {
-		t.Errorf("at the clock's expiry: %v, want ErrNotFound", err)
+	// The issuer itself still goes by the clock's expiry, which the store
+	// returns with the token.
+	if tok, _, err := s.Token(ctx, "t"); err != nil || !tok.ExpiresAt.Equal(clockExpiry) {
+		t.Errorf("clock expiry %v, %v; want %v", tok.ExpiresAt, err, clockExpiry)
 	}
 }
 

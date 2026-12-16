@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  clockNote, durationText, hasLifetimeSettings, lifecycleSettingsFrom, lifetimeDraftOf, mergeLifetimeDrafts, refreshBody, refreshText, validityBody, validityText,
+  clockNote, durationText, hasLifetimeSettings, lifecycleSettingsFrom, refreshBody, refreshText, validityBody, validityText,
 } from '../src/lib/lifecycle.ts'
 
 // Validity and refresh per attestation type, and the test clock.
@@ -70,40 +70,4 @@ test('P2: an event under a moved clock says so; the real time stays the time sho
   assert.equal(clockNote({ at: '2026-12-09T12:00:00Z', kind: 'token_refused', provider: 'p', profile: 'eudi', session: 's', clock_offset_seconds: 7200 }),
     'testklok +2 uur')
   assert.equal(clockNote({ at: '2026-12-09T12:00:00Z', kind: 'token_refused', provider: 'p', profile: 'eudi', session: 's' }), '')
-})
-
-// O3, O4: a reload after a save or a reset replaces only the draft of that
-// setting; an unsaved change to the other stays, and an unchanged draft
-// follows the issuer.
-const configured = {
-  id: 'pid', provider: 'test-pid', name: 'PID', reuse_policy: null, batch_size: 4, overridden: false,
-  validity: { kind: 'days' as const, days: 365 }, validity_overridden: false,
-  refresh: { enabled: true, lifetime_seconds: 30 * 86400 }, refresh_overridden: false,
-}
-
-test('O3: saving the validity keeps an unsaved change to refresh', () => {
-  const server = { pid: lifetimeDraftOf(configured) }
-  const edited = { pid: { ...server.pid, kind: 'minutes' as const, amount: '15', refresh: false } }
-  const saved = { ...configured, validity: { kind: 'minutes' as const, minutes: 15 }, validity_overridden: true }
-  const next = mergeLifetimeDrafts(edited, server, [saved], { id: 'pid', setting: 'validity' })
-  assert.deepEqual(next.drafts.pid, { kind: 'minutes', amount: '15', refresh: false, lifetime: '30', unit: 'dagen' })
-  assert.deepEqual(next.server.pid, lifetimeDraftOf(saved))
-})
-
-test('O4: resetting the validity replaces its draft and keeps an unsaved change to refresh', () => {
-  const overridden = { ...configured, validity: { kind: 'minutes' as const, minutes: 15 }, validity_overridden: true }
-  const server = { pid: lifetimeDraftOf(overridden) }
-  const edited = { pid: { ...server.pid, amount: '5', refresh: false } }
-  const next = mergeLifetimeDrafts(edited, server, [configured], { id: 'pid', setting: 'validity' })
-  assert.deepEqual(next.drafts.pid, { kind: 'days', amount: '365', refresh: false, lifetime: '30', unit: 'dagen' })
-})
-
-test('a reload without a save keeps edits and lets unchanged drafts follow the issuer', () => {
-  const server = { pid: lifetimeDraftOf(configured) }
-  const edited = { pid: { ...server.pid, refresh: false } }
-  const elsewhere = { ...configured, validity: { kind: 'short' as const }, validity_overridden: true }
-  const next = mergeLifetimeDrafts(edited, server, [elsewhere], null)
-  assert.deepEqual(next.drafts.pid, { kind: 'short', amount: '', refresh: false, lifetime: '30', unit: 'dagen' })
-  // A type seen for the first time gets the issuer's values.
-  assert.deepEqual(mergeLifetimeDrafts({}, {}, [configured], null).drafts.pid, lifetimeDraftOf(configured))
 })

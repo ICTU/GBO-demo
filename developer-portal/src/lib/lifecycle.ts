@@ -66,6 +66,11 @@ export type LifecycleEvent = {
   batch_size_from?: string
   credentials?: number
   key_fingerprints?: string[]
+  /** credential_issued: the nbf and exp of the copies, RFC 3339. */
+  not_before?: string
+  expires_at?: string
+  /** token_issued: when the access token expires by the issuer's test clock. */
+  token_expires_at?: string
   error?: string
   error_description?: string
   notification?: string
@@ -296,43 +301,6 @@ export function lifetimeDraftOf(c: ConfigurationSettings): LifetimeDraft {
     refresh: c.refresh.enabled,
     ...lifetimeFields(c.refresh.lifetime_seconds ?? 0),
   }
-}
-
-const VALIDITY_FIELDS = ['kind', 'amount'] as const
-const REFRESH_FIELDS = ['refresh', 'lifetime', 'unit'] as const
-
-/** The drafts after the issuer's settings were reloaded. server holds the
-    drafts of the settings before the reload, so an edited field is told
-    from an unchanged one. Per type and setting: the setting just saved or
-    reset (replaced) and an unchanged draft take the issuer's values; an
-    unsaved change stays. */
-export function mergeLifetimeDrafts(
-  drafts: Record<string, LifetimeDraft>,
-  server: Record<string, LifetimeDraft>,
-  configurations: ConfigurationSettings[],
-  replaced: { id: string; setting: 'validity' | 'refresh' } | null,
-): { drafts: Record<string, LifetimeDraft>; server: Record<string, LifetimeDraft> } {
-  const next: Record<string, LifetimeDraft> = {}
-  const nextServer: Record<string, LifetimeDraft> = {}
-  for (const c of configurations) {
-    const fresh = lifetimeDraftOf(c)
-    nextServer[c.id] = fresh
-    const draft = drafts[c.id]
-    const before = server[c.id]
-    if (!draft || !before) {
-      next[c.id] = fresh
-      continue
-    }
-    const merged = { ...draft }
-    for (const [setting, fields] of [['validity', VALIDITY_FIELDS], ['refresh', REFRESH_FIELDS]] as const) {
-      const unchanged = fields.every((f) => draft[f] === before[f])
-      if (unchanged || (replaced?.id === c.id && replaced.setting === setting)) {
-        for (const f of fields) (merged as Record<string, unknown>)[f] = fresh[f]
-      }
-    }
-    next[c.id] = merged
-  }
-  return { drafts: next, server: nextServer }
 }
 
 /** The note on an event that happened while the test clock was ahead. */
@@ -610,4 +578,15 @@ export function pollOrder(): { start: () => number; apply: (poll: number) => boo
 /** The claim paths as the form shows them. */
 export function claimLabel(path: string[]): string {
   return path.join('.')
+}
+
+/** How far a server's clock is ahead of the local one, from its Date header
+    (whole seconds, so the skew is known to within a second); the previous
+    skew when the header is missing or unreadable. */
+export function skewFrom(dateHeader: string | null, localMs: number, previous: number): number {
+  const server = dateHeader ? Date.parse(dateHeader) : NaN
+  if (Number.isNaN(server)) return previous
+  const skew = server - localMs
+  // Within a second the header cannot tell: keep 0 rather than jitter.
+  return Math.abs(skew) < 1000 ? 0 : skew
 }

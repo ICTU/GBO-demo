@@ -192,14 +192,16 @@ weigert het hele verzoek en versmalt het niet tot de geregistreerde data sets.
 
 De provider krijgt de weigering als antwoord op zijn eigen PAR-verzoek: de
 HTTP-status, `error`, `reason` en een `error_description` die zegt wat er aan
-het verzoek mankeert. Zijn backend geeft die velden door aan zijn eigen
-frontend. Wat de provider daarvan aan de burger toont, bepaalt hij zelf. De twee
-demo-providers tonen de burger één zin, dat het ophalen (of de controle) via
-MijnOverheid niet gestart kan worden, met "Probeer het later opnieuw" alleen als
-opnieuw proberen kan helpen: bij een storing zonder reden en bij een `503`.
-Draagt het antwoord een `reason` of een `error_description`, dan staat daaronder
-een dichtgeklapt blok "Alleen voor de demo" met de status en de drie velden,
-onvertaald.
+het verzoek mankeert. De
+[backend van de provider](../services/dienstverlener-backend/README.md#asking-for-consent)
+geeft de foutvelden door aan de frontend en bepaalt de HTTP-status op basis van
+de fout. Bij `SCOPE_NOT_REGISTERED` blijft de status `400`. Wat de provider
+daarvan aan de burger toont, bepaalt hij zelf. De twee demo-providers tonen de
+burger één zin, dat het ophalen (of de controle) via MijnOverheid niet gestart
+kan worden, met "Probeer het later opnieuw" alleen als opnieuw proberen kan
+helpen: bij een storing zonder reden en bij een `503`. Draagt het antwoord een
+`reason` of een `error_description`, dan staat daaronder een dichtgeklapt blok
+"Alleen voor de demo" met de status en de drie velden, onvertaald.
 
 | Moment              | HTTP | `error`                   | `reason`                         | Wanneer                                                                                                                                                                                                                                             |
 | ------------------- | ---- | ------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -307,7 +309,9 @@ location:
 
 Het token bevat de bindings waarop de PDP later beslist:
 
-- `consent_id` en `jti`;
+- `consent_id` en `jti`. De `jti` is 16 willekeurige bytes als base64url zonder
+  padding: 128 bits, de minimale entropie die het NL GOV Assurance profile for
+  OAuth 2.0 vraagt;
 - `encrypted_subject`: per bron, onder haar OIN, een versleuteld pseudoniem
   (`pseudonym`) en, als de bron op de Autorisatielijst BSN staat, een
   versleutelde identiteit (`identity`), elk met de sleutelversie;
@@ -705,7 +709,7 @@ sequenceDiagram
     participant CROUT as "cr-outway"
 
     IN->>SC: Aanvraag na de ALLOW (met consent-token)
-    Note over SC: De bron antwoordt 200; het doorgifterecord gaat naar het logboek van de bron, zoals altijd
+    Note over SC: De bron antwoordt 200, het doorgifterecord gaat naar het logboek van de bron, zoals altijd
     SC->>BOUT: POST /data-usage-index/registrations
     BOUT->>CRIN: FSC-dienst data-usage-index
     CRIN->>IDX: logbook_id, trace_id, consent_id
@@ -719,7 +723,7 @@ sequenceDiagram
     CRIN->>IDX: Registraties onder dit consent
     par per bron, met een tijdslimiet
         Register->>CROUT: POST /ldv-lezen-bd/data-processing-operations {traceId}
-        CROUT->>IN: FSC; de PDP van de bron toetst LDV_READ_FSC
+        CROUT->>IN: FSC: de PDP van de bron toetst LDV_READ_FSC
         IN->>LL: Leesfunctie (4018), beperkt antwoord
     end
     Register-->>Portal: Gebruik, en een melding per bron die niet te lezen is

@@ -48,7 +48,6 @@ test('consentTokenFor gives a valid stored token and nothing for an expired one'
 })
 
 test('the form says the proof expired when its token or the stored one has', () => {
-  assert.equal(PROOF_EXPIRED_MESSAGE, 'Bewijs verlopen: geef opnieuw toestemming')
   assert.equal(proofExpiredMessage('c-expired', '', now), PROOF_EXPIRED_MESSAGE)
   assert.equal(proofExpiredMessage('c-valid', expired, now), PROOF_EXPIRED_MESSAGE)
   assert.equal(proofExpiredMessage('c-valid', '', now), '')

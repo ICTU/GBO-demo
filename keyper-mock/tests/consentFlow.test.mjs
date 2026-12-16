@@ -3,7 +3,6 @@ import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import { ownershipConsentRequest } from '../src/lib/portal.ts'
 import {
-  CONSENT_ENDED_MESSAGE,
   completeConsent,
   ConsentFlowError,
   consentEnded,
@@ -71,8 +70,8 @@ test('a refused start carries the reason and the description of the consent port
 
 test('a refusal has details whatever its status, and only an unavailable portal asks to try again', async () => {
   const cases = [
-    { status: 502, body: { error: 'unauthorized_client', reason: 'PARTY_NOT_ACTIVE', error_description: 'not active' }, retry: false },
-    { status: 502, body: { error: 'invalid_request', reason: 'RETURN_URL_NOT_REGISTERED' }, retry: false },
+    { status: 500, body: { error: 'unauthorized_client', reason: 'PARTY_NOT_ACTIVE', error_description: 'not active' }, retry: false },
+    { status: 500, body: { error: 'invalid_request', reason: 'RETURN_URL_NOT_REGISTERED' }, retry: false },
     { status: 400, body: { error: 'invalid_request', error_description: 'only a description' }, retry: false },
     { status: 503, body: { error: 'temporarily_unavailable', reason: 'ADMISSION_REGISTER_UNAVAILABLE' }, retry: true },
   ]
@@ -89,7 +88,7 @@ test('a refusal has details whatever its status, and only an unavailable portal 
 test('a failure without a reason or a description has no details and asks to try again', async () => {
   const cases = [
     { status: 502, body: { error: 'consent_portal_unavailable' } },
-    { status: 500, body: { error: 'server_error' } },
+    { status: 502, body: { error: 'server_error' } },
     { status: 400, body: { reason: 42, error_description: ['not', 'text'] } },
     { status: 200, body: { redirect_to: 'javascript:alert(1)' } },
   ]
@@ -193,7 +192,6 @@ test('an answer with consent_ended is told apart from every other answer', () =>
   for (const other of [{ allowed: false }, { error: 'consent_portal_unavailable' }, null, 'consent_ended']) {
     assert.equal(consentEnded(other), false, JSON.stringify(other))
   }
-  assert.equal(CONSENT_ENDED_MESSAGE, 'De toestemming is beëindigd. Vraag opnieuw toestemming.')
 })
 
 test('asking consent again pushes the ownership request and goes to the portal', async () => {

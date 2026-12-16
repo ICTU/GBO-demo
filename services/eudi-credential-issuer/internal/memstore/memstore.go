@@ -95,11 +95,11 @@ func (s *Store) SaveToken(_ context.Context, t issuance.AccessToken) error {
 	return nil
 }
 
-func (s *Store) Token(_ context.Context, tokenHash string, now time.Time) (issuance.AccessToken, issuance.Session, error) {
+func (s *Store) Token(_ context.Context, tokenHash string) (issuance.AccessToken, issuance.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tokens[tokenHash]
-	if !ok || !now.Before(t.ExpiresAt) {
+	if !ok {
 		return issuance.AccessToken{}, issuance.Session{}, issuance.ErrNotFound
 	}
 	return t, s.sessions[t.SessionID], nil

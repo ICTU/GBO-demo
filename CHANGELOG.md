@@ -10,6 +10,29 @@ and this project adheres to
 
 ### Added
 
+- **Test cards in the developer portal** (#738). In the credential lifecycle
+  block, a card sets the reuse policy, validity and refresh of one attestation
+  type after a confirmation that lists the changes, lists the steps to take with
+  a wallet and the test relying parties, and checks the timeline: each
+  expectation shows as open, passed or failed, and a verdict stays once given. A
+  refusal by the issuer that the wallet did not get past fails the first open
+  one with its reason; a rejected presentation, which the test relying party
+  cannot attribute to a wallet, is only noted. Cards: `once_only` (A),
+  `limited_time` with a 30-minute validity (B), `rotating-batch` or
+  `per-relying-party` before the base method (C, D: the card says which method
+  the wallet followed, falling back counts as passed), and a re-issuance after
+  the access token expired (R, which moves the test clock). "Herstel" resets the
+  type's settings and the test clock. A card counts the wallet of the first
+  issuance after its start, its refreshes and the copies it presented, shows
+  which issuance that is and can follow another wallet instead; it keeps that
+  wallet and its last result when the timeline drops them, and judges by the
+  server's clock. It does not start on a source batch below its own or, when it
+  presents, without the test relying parties, asks again when the type's
+  settings changed after the confirmation, puts the type's settings back when
+  the issuer refuses one halfway, and keeps a run that was still setting them,
+  so Herstel can undo them after a reload. Open tabs follow the same run. The
+  issuer's timeline now names the copies' `not_before` and `expires_at` and an
+  access token's `token_expires_at`.
 - **The other reuse methods in the own credential issuer** (#733). Besides
   `once_only`, a credential configuration's reuse policy can now be
   `limited_time`, with `rotating-batch` and/or `per-relying-party` before the
@@ -23,9 +46,44 @@ and this project adheres to
   without a revocation reference), and a validity change that would leave such a
   trigger behind. The developer portal sets the base method, the preferred
   methods and their values per attestation type.
+- **Admission note on the consent page** (#794). Under the name of the party
+  that asks, the consent page in MijnOverheid says "Vooraf gecontroleerde
+  organisatie": an administrator admitted the party before it could ask for
+  data. The NL GOV Assurance profile for OAuth 2.0 (§3.1.4) asks the
+  authorization server to show the user how the client is registered. Every
+  client of the demo is registered statically, so the line is fixed text.
 
 ### Changed
 
+- **The test PID and revocation blocks of the developer portal take less room**.
+  They sit side by side above the credential lifecycle block. The test PID block
+  puts the test person and "Maak QR" on one line, with a smaller QR and, as the
+  QRs of the lifecycle block, the command that opens the offer in an iOS
+  simulator (`xcrun simctl openurl booted …`). The revocation block shows the
+  newest three offers, newest first ("toon alle" shows the rest), with time and
+  BSN under the offer, the reference shortened (in full on hover), and the
+  status lists in one line per list; the list details and revoking a single
+  entry open behind a button.
+- **The credential lifecycle block works per attestation type**. The type is
+  chosen in the block's header, next to the test clock, which is now a chip that
+  turns yellow when the clock is ahead and opens its controls. Below, in three
+  steps: how the issuer issues the type (four tiles: copies per request, reuse,
+  validity, refresh, each saying whether it comes from the configuration, was
+  set, or was set by a test card; "Wijzig" turns them into one form whose save
+  sends only what changed, one by one, and says what went in when the issuer
+  refuses something), testing (a test card or testing by hand), and what
+  happened (the wallet sessions of the type, the latest open, with the
+  presentations no issuance in the timeline explains as a group of their own;
+  "alle types" shows every session). The three tables with a save button per
+  setting and the separate list of presentations are gone. Scenario cards are
+  now called test cards, so they are not mistaken for the saved scenarios of the
+  scenario library. A running card locks the type's settings until Herstel, and
+  each of its steps has its own button (an offer QR for the test PID, a
+  presentation QR for party A or B, moving the clock) and a tick with the time
+  once the timeline shows the step was taken. After card R's clock step, a
+  presentation counts only when it came after the card moved the clock (#742);
+  with the clock moved by the clock bar, the presentation after the previous
+  step counts.
 - The demo settings API takes and shows a reuse policy as
   `{methods, batch_size?, reissue_trigger_unused?, reissue_trigger_lifetime_left?}`
   instead of `{method, batch_size, reissue_trigger_unused}`. The developer
@@ -33,6 +91,19 @@ and this project adheres to
 - A reuse policy's `reissue_trigger_unused` must be 1 or more, also for
   `once_only`, which took 0 before: ETSI sets no lower bound, but wallets built
   on the EUDI reference library for iOS ignore the whole policy at 0.
+- **The consent proof's `jti` carries 128 random bits** (#794). The consent
+  register used a random UUID (122 random bits) as the proof's `jti`; it now
+  uses 16 bytes from `crypto/rand`, base64url without padding (22 characters),
+  as the NL GOV Assurance profile for OAuth 2.0 asks. Nothing reads the `jti` as
+  a UUID; the PDP only requires a non-empty string.
+- The provider backends' `POST /api/consent/start` and
+  `POST /api/consent/complete` answer `502` only when the consent portal could
+  not serve the request: it is unreachable, or it answered `server_error`
+  (before, a start got `400` for that). A refusal by the portal that the
+  provider's own registration causes (`unauthorized_client`, `invalid_client`,
+  `RETURN_URL_NOT_REGISTERED`) is now `500` instead of `502`, and a refused code
+  exchange (`invalid_grant`) is `400` instead of `502`. The demo frontends only
+  show that the flow failed, so nothing changes on screen.
 
 - **The admission register records the data sets per service** (#701). Each
   entry of `service_providers[].services[]` in the DvTP onboarding register now
@@ -79,6 +150,15 @@ and this project adheres to
 
 ### Fixed
 
+- **A credential request with an expired access token is in the timeline**
+  (#742). The own credential issuer refused it (`invalid_token`) without an
+  event, so the timeline showed nothing while a wallet tried to re-issue with a
+  token the test clock had expired. It now records `credential_refused` in the
+  token's session; the answer to the wallet is unchanged, and a token the issuer
+  does not know stays out. A test card only notes an `invalid_token` refusal and
+  waits for the wallet to refresh, instead of failing after a few polls; another
+  refusal the wallet did not get past still fails the card, also after an
+  `invalid_token`.
 - **Consent revocation no longer reveals whether another citizen's consent
   exists** (#602). `DELETE /portal/consents/{id}` returns the same
   `404 CONSENT_NOT_FOUND` for another citizen's consent and an unknown ID. Both

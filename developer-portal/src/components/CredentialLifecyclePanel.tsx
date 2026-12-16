@@ -1,88 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { changeLifecycleSetting, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents } from '../api/devClient'
+import { loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents, serverNow } from '../api/devClient'
 import {
-  byTime, clockNote, copyOrigin, describe, describeRP, draftMethods, durationText, hasLifetimeSettings, kindLabel, nextRPEvents, originChain,
-  policyBody, policyDraftOf, pollOrder, reuseFields, sessionChains, wholeNumber, REUSE_EXTRAS,
-  type ConfigurationSettings, type LeftUnit, type LifecycleEvent, type LifecycleSettings, type PolicyDraft, type ProviderSettings,
-  type ReuseBase, type ReuseExtra, type RPCatalog, type RPEvent,
+  hasLifetimeSettings, nextRPEvents, pollOrder, type LifecycleEvent, type LifecycleSettings, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
-import { LifetimeTable, TestClockBar } from './LifetimeSettings'
+import { rootIssuance, type CardRun } from '../lib/testCards'
+import IssuerSettings from './IssuerSettings'
+import LifecycleTimeline from './LifecycleTimeline'
+import { TestClockBar, TestClockChip } from './TestClock'
+import TestCards from './TestCards'
 import TestRelyingPartyForm from './TestRelyingPartyForm'
-
-// The inputs as the revocation block styles them.
-const inputStyle = {
-  color: 'var(--fg)', background: 'var(--bg-alt)', border: '1px solid var(--border)', borderRadius: 4,
-  padding: '4px 8px', fontFamily: 'monospace', width: 64,
-}
+import { TEST_PID_PROVIDER } from './WalletQr'
 
 const POLL_MS = 3000
 
-// A colour per key fingerprint, so a copy is recognisable across events.
-function fingerprintColour(fp: string): string {
-  let h = 0
-  for (const c of fp) h = (h * 31 + c.charCodeAt(0)) % 360
-  return `hsl(${h} 55% 45%)`
-}
+type Mode = 'card' | 'self'
 
-function kindColour(kind: string): string {
-  switch (kind) {
-    case 'credential_issued': return 'var(--ok, #2a7)'
-    case 'credential_refused': case 'token_refused': case 'rejected': return 'var(--danger, #d33)'
-    case 'credential_deferred': case 'declined': return 'var(--warn, #c80)'
-    case 'presented': return 'var(--accent, #36c)'
-    default: return 'var(--mute)'
-  }
-}
-
-const RP_KIND_LABELS: Record<string, string> = { presented: 'getoond', declined: 'geweigerd', rejected: 'afgewezen' }
-
-function FingerprintChip({ fp }: { fp: string }) {
-  return (
-    <span className="mono" title="vingerafdruk van de sleutel van dit exemplaar"
-      style={{ fontSize: 10, padding: '1px 6px', borderRadius: 10, color: '#fff', background: fingerprintColour(fp) }}>
-      {fp}
-    </span>
-  )
-}
-
-const EXTRA_LABELS: Record<ReuseExtra, string> = {
-  '': 'geen',
-  'rotating-batch': 'rotating-batch (C)',
-  'per-relying-party': 'per-relying-party (D)',
-  'rotating-batch,per-relying-party': 'C, dan D',
-  'per-relying-party,rotating-batch': 'D, dan C',
-}
-
-// A number field of the reuse policy with a short label; the accessible
-// name also names the attestation type.
-function PolicyNumber({ label, id, value, onChange, children }: {
-  label: string; id: string; value: string; onChange: (v: string) => void; children?: React.ReactNode
-}) {
-  return (
-    <span style={{ display: 'flex', flexDirection: 'column', fontSize: 11, color: 'var(--mute)' }}>
-      {label}
-      <span style={{ display: 'flex', gap: 4 }}>
-        <input aria-label={`${label} ${id}`} style={inputStyle} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} />
-        {children}
-      </span>
-    </span>
-  )
-}
-
-// The batch settings of the own credential issuer per source and per
-// attestation type, and a timeline of what wallets did with them. Hidden
-// when the backend has no lifecycle routes.
+// The credential lifecycle of the own credential issuer, per attestation
+// type: (1) how the issuer issues the type, (2) a test card or testing by
+// hand, (3) what happened, per wallet session. The type is chosen in the
+// header, next to the test clock. Hidden when the backend has neither the
+// issuer's lifecycle routes nor the test relying party.
 export default function CredentialLifecyclePanel() {
   const [settings, setSettings] = useState<LifecycleSettings>({ enabled: false })
-  const [events, setEvents] = useState<LifecycleEvent[] | { error: string }>([])
-  const [batchDrafts, setBatchDrafts] = useState<Record<string, string>>({})
-  const [policyDrafts, setPolicyDrafts] = useState<Record<string, PolicyDraft>>({})
-  const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState('')
+  const [events, setEvents] = useState<LifecycleEvent[] | { error: string } | null>(null)
+  // When the issuer's timeline was last read, by the server's clock; null
+  // before the first answer and after a failed poll. The test cards judge
+  // deadlines by it: what the timeline shows is known up to then.
+  const [eventsAt, setEventsAt] = useState<Date | null>(null)
   const [live, setLive] = useState(true)
   const [rpCatalog, setRPCatalog] = useState<RPCatalog>({ enabled: false })
   const [rpEvents, setRPEvents] = useState<RPEvent[]>([])
   const [rpError, setRPError] = useState('')
+  const [chosenType, setChosenType] = useState('')
+  const [mode, setMode] = useState<Mode>('card')
+  const [clockOpen, setClockOpen] = useState(false)
+  const [run, setRun] = useState<CardRun | null>(null)
   // The presentations known so far, for a poll that fails.
   const rpEventsRef = useRef<RPEvent[]>([])
   // Polls can overlap: only the answer of the latest is shown.
@@ -91,18 +43,16 @@ export default function CredentialLifecyclePanel() {
   const reloadSettings = useCallback(async () => {
     const loaded = await loadLifecycleSettings()
     setSettings(loaded)
-    if (loaded.enabled) {
-      setBatchDrafts(Object.fromEntries(loaded.providers.map((p) => [p.name, String(p.batch_size)])))
-      setPolicyDrafts(Object.fromEntries(loaded.configurations.map((c) => [c.id, policyDraftOf(c)])))
-    }
     return loaded.enabled
   }, [])
 
   const reloadEvents = useCallback(async () => {
     const poll = polls.current.start()
-    const [issuerAnswer, rpAnswer] = await Promise.all([loadLifecycleEvents(), loadRPEvents()])
+    const [[issuerAnswer, issuerAt], rpAnswer] = await Promise.all([
+      loadLifecycleEvents().then((answer) => [answer, serverNow()] as const), loadRPEvents()])
     if (!polls.current.apply(poll)) return
     setEvents(issuerAnswer)
+    setEventsAt(Array.isArray(issuerAnswer) ? issuerAt : null)
     const next = nextRPEvents(rpEventsRef.current, rpAnswer)
     rpEventsRef.current = next.events
     setRPEvents(next.events)
@@ -125,265 +75,102 @@ export default function CredentialLifecyclePanel() {
     return () => window.clearInterval(timer)
   }, [issuerOn, rpOn, live, reloadEvents])
 
+  const onRun = useCallback((r: CardRun | null) => setRun(r), [])
+  // A run that starts, here or in another tab, shows its card.
+  useEffect(() => { if (run) setMode('card') }, [run?.start])
+
   if (!issuerOn && !rpOn) return null
 
-  const apply = async (key: string, label: string, change: () => Promise<string>) => {
-    setBusy(key)
-    const error = await change()
-    setMessage(error || `${label}: opgeslagen. Geldt vanaf het volgende verzoek van een wallet.`)
-    setBusy('')
-    await reloadSettings()
-  }
-
-  const saveProvider = (p: ProviderSettings) => {
-    const n = wholeNumber(batchDrafts[p.name] ?? '', 0)
-    if (n === null) {
-      setMessage(`${p.name}: vul een geheel getal in.`)
-      return
-    }
-    void apply(`p:${p.name}`, p.name, () => changeLifecycleSetting({ provider: p.name }, { batch_size: n }))
-  }
-
-  const savePolicy = (c: ConfigurationSettings) => {
-    const d = policyDrafts[c.id] ?? policyDraftOf(c)
-    // No policy: the configuration has none, so this is the reset.
-    if (d.base === 'none') {
-      void apply(`c:${c.id}`, c.name || c.id, () => changeLifecycleSetting({ configuration: c.id }, null))
-      return
-    }
-    const policy = policyBody(d)
-    if (policy === null) {
-      setMessage(`${c.name || c.id}: vul gehele getallen in.`)
-      return
-    }
-    void apply(`c:${c.id}`, c.name || c.id, () => changeLifecycleSetting({ configuration: c.id }, { reuse_policy: policy }))
-  }
-
-  const setDraft = (id: string, patch: Partial<PolicyDraft>, c: ConfigurationSettings) =>
-    setPolicyDrafts({ ...policyDrafts, [id]: { ...(policyDrafts[id] ?? policyDraftOf(c)), ...patch } })
-
-  const chains = Array.isArray(events) ? sessionChains(events) : []
+  // The types: the issuer's, else those of the test relying party.
+  const types = issuerOn
+    ? settings.configurations.map((c) => ({ id: c.id, name: c.name || c.id, provider: c.provider }))
+    : rpCatalog.enabled ? rpCatalog.credentials.map((c) => ({ id: c.id, name: c.name, provider: null })) : []
+  const fallback = types.find((t) => t.provider === TEST_PID_PROVIDER)?.id ?? types[0]?.id ?? ''
+  const typeId = types.some((t) => t.id === chosenType) ? chosenType : run?.configuration ?? fallback
+  const type = types.find((t) => t.id === typeId)
+  const configuration = issuerOn ? settings.configurations.find((c) => c.id === typeId) : undefined
+  const lifetime = issuerOn && hasLifetimeSettings(settings.configurations)
   // The VCT of each issuer configuration, from the test relying party's
   // catalog: a presentation is matched to an issuance by type, not by the
   // configuration chosen in the form.
-  const vctOf = (configuration: string) =>
-    rpCatalog.enabled ? rpCatalog.credentials.find((c) => c.id === configuration)?.vct : undefined
+  const vctOf = (id: string) => rpCatalog.enabled ? rpCatalog.credentials.find((c) => c.id === id)?.vct : undefined
+  const clockOffset = issuerOn && settings.clock ? settings.clock.offset_seconds : null
+  const cred = rpCatalog.enabled ? rpCatalog.credentials.find((c) => c.id === typeId) : undefined
+  const runHere = run && run.configuration === typeId && !run.restoring ? run : null
+  const followed = run && Array.isArray(events) ? (run.root ?? rootIssuance(run, events)?.session) : undefined
+  const cards = lifetime && !!configuration
 
   return (
-    <div className="panel">
-      <div className="panel-h">
-        <span className="t">
-          Credential lifecycle{issuerOn ? (hasLifetimeSettings(settings.configurations) ? ' · batch size, geldigheid, refresh' : ' · batch size') : ' · presentaties'}
-          {settings.enabled && (settings.clock?.offset_seconds ?? 0) > 0 && (
-            <span style={{ color: 'var(--warn, #c80)', marginLeft: 8 }}>· testklok +{durationText(settings.clock!.offset_seconds)}</span>
-          )}
-        </span>
-        <button className="mini" onClick={() => void reloadSettings().then(() => reloadEvents())} style={{ marginLeft: 'auto' }}>vernieuwen</button>
-      </div>
-      <div className="panel-b" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {settings.enabled && (<>
-        {settings.clock && <TestClockBar offset={settings.clock.offset_seconds} onChanged={reloadSettings} />}
-        <div className="hint" style={{ fontSize: 12, color: 'var(--mute)' }}>
-          Hoeveel exemplaren de eigen credential issuer per uitgifte geeft. Per bron publiceert de issuer
-          <span className="mono"> batch_credential_issuance</span>; een attestatietype kan een eigen hergebruikbeleid krijgen
-          (<span className="mono">credential_reuse_policy</span>, ETSI TS 119 472-3), dat een EUDI-wallet boven de batch size van
-          de bron stelt. Het beleid heeft één basismethode die elke wallet kent: <span className="mono">once_only</span> (A) of
-          {' '}<span className="mono">limited_time</span> (B, één exemplaar per verzoek). Daarvóór kunnen <span className="mono">rotating-batch</span> (C)
-          en <span className="mono">per-relying-party</span> (D) staan; die zijn voor wallets optioneel, en een wallet volgt de eerste
-          methode die hij kent. Het beleid staat niet op het nl-profiel. Demo-hulpmiddel:
-          de issuer houdt wijzigingen in het geheugen; na een herstart gelden weer de geconfigureerde waarden.
-        </div>
-        {message && <div aria-live="polite" style={{ fontSize: 12 }}>{message}</div>}
-        {settings.error && <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>{settings.error}</div>}
-
-        <table>
-          <thead>
-            <tr><th>Bron</th><th>Batch size</th><th>Waarde uit</th><th /></tr>
-          </thead>
-          <tbody>
-            {settings.providers.map((p) => (
-              <tr key={p.name}>
-                <td className="mono">{p.name}</td>
-                <td>
-                  <input aria-label={`batch size ${p.name}`} style={inputStyle} inputMode="numeric"
-                    value={batchDrafts[p.name] ?? ''} onChange={(e) => setBatchDrafts({ ...batchDrafts, [p.name]: e.target.value })} />
-                </td>
-                <td>{p.overridden ? 'ingesteld' : 'configuratie'}</td>
-                <td style={{ display: 'flex', gap: 6 }}>
-                  <button className="btn mini" disabled={busy !== ''} onClick={() => saveProvider(p)}>
-                    {busy === `p:${p.name}` ? 'bezig…' : 'Opslaan'}
-                  </button>
-                  <button className="btn mini" disabled={busy !== '' || !p.overridden}
-                    onClick={() => void apply(`p:${p.name}`, p.name, () => changeLifecycleSetting({ provider: p.name }, null))}>
-                    Terug naar configuratie
-                  </button>
-                </td>
-              </tr>
+    <div className="panel lc">
+      <div className="panel-h lc-h">
+        <span className="t">Credential lifecycle</span>
+        <span className="lc-type">
+          <label htmlFor="lc-type">voor</label>
+          <select id="lc-type" value={typeId} onChange={(e) => setChosenType(e.target.value)}>
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}{t.provider ? ` · ${t.provider}` : ''}{run?.configuration === t.id ? ' · testkaart loopt' : ''}
+              </option>
             ))}
-          </tbody>
-        </table>
+          </select>
+        </span>
+        <span className="lc-h-r">
+          {clockOffset !== null && <TestClockChip offset={clockOffset} open={clockOpen} onToggle={() => setClockOpen(!clockOpen)} />}
+          <label className="lc-live"><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> live</label>
+          <button className="mini" onClick={() => void reloadSettings().then(() => reloadEvents())}>vernieuwen</button>
+        </span>
+      </div>
+      {clockOpen && clockOffset !== null && <TestClockBar offset={clockOffset} onChanged={reloadSettings} />}
+      {settings.enabled && settings.error && <div className="lc-err lc-pad">{settings.error}</div>}
 
-        <table>
-          <thead>
-            <tr><th>Attestatietype</th><th>Basismethode · voorkeur ervoor</th><th>Waarden</th><th>Max. per verzoek EUDI-wallet</th><th /></tr>
-          </thead>
-          <tbody>
-            {settings.configurations.map((c) => {
-              const d = policyDrafts[c.id] ?? policyDraftOf(c)
-              const need = reuseFields(draftMethods(d))
-              const set = (patch: Partial<PolicyDraft>) => setDraft(c.id, patch, c)
-              return (
-                <tr key={c.id}>
-                  <td>
-                    <div>{c.name || c.id}</div>
-                    <div className="mono" style={{ fontSize: 11, color: 'var(--mute)' }}>{c.id}</div>
-                  </td>
-                  <td>
-                    <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <select aria-label={`basismethode ${c.id}`} value={d.base} style={{ ...inputStyle, width: 140 }}
-                        onChange={(e) => set({ base: e.target.value as ReuseBase })}>
-                        <option value="none">geen beleid</option>
-                        <option value="once_only">once_only (A)</option>
-                        <option value="limited_time">limited_time (B)</option>
-                      </select>
-                      <select aria-label={`voorkeur ${c.id}`} value={d.extra} disabled={d.base === 'none'} style={{ ...inputStyle, width: 210 }}
-                        onChange={(e) => set({ extra: e.target.value as ReuseExtra })}>
-                        {REUSE_EXTRAS.map((x) => <option key={x} value={x}>{EXTRA_LABELS[x]}</option>)}
-                      </select>
-                    </span>
-                  </td>
-                  <td>
-                    {d.base === 'none' ? (
-                      <span style={{ color: 'var(--mute)', fontSize: 12 }}>onbeperkt hergebruik · batch size van de bron</span>
-                    ) : (
-                      <span style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                        {need.batch && <PolicyNumber label="batch size" id={c.id} value={d.batch} onChange={(v) => set({ batch: v })} />}
-                        {need.unused && <PolicyNumber label="trigger ongebruikt" id={c.id} value={d.trigger} onChange={(v) => set({ trigger: v })} />}
-                        {need.left && (
-                          <PolicyNumber label="trigger resterende looptijd" id={c.id} value={d.left} onChange={(v) => set({ left: v })}>
-                            <select aria-label={`eenheid resterende looptijd ${c.id}`} value={d.unit} style={{ ...inputStyle, width: 104 }}
-                              onChange={(e) => set({ unit: e.target.value as LeftUnit })}>
-                              <option value="seconden">seconden</option>
-                              <option value="minuten">minuten</option>
-                              <option value="uren">uren</option>
-                              <option value="dagen">dagen</option>
-                            </select>
-                          </PolicyNumber>
-                        )}
-                      </span>
-                    )}
-                  </td>
-                  <td className="mono">{c.batch_size}{c.reuse_policy ? ' (beleid)' : ' (bron)'}</td>
-                  <td>
-                    <button className="btn mini" disabled={busy !== ''} onClick={() => savePolicy(c)}>
-                      {busy === `c:${c.id}` ? 'bezig…' : 'Opslaan'}
-                    </button>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+      {configuration && (
+        <section className="lc-sec" aria-labelledby="lc-s1">
+          <div className="lc-sec-h">
+            <span className="lc-n">1</span>
+            <h3 id="lc-s1">Zo geeft de issuer dit type uit</h3>
+            <span className="lc-mute">geldt vanaf de volgende uitgifte · de issuer vergeet wijzigingen bij een herstart</span>
+          </div>
+          <IssuerSettings configuration={configuration} provider={settings.enabled ? settings.providers.find((p) => p.name === configuration.provider) : undefined}
+            lifetime={lifetime} lockedBy={runHere ? runHere.card : null} onChanged={reloadSettings} />
+        </section>
+      )}
 
-        {hasLifetimeSettings(settings.configurations) && <LifetimeTable configurations={settings.configurations} onChanged={reloadSettings} />}
-        </>)}
-
-        {rpCatalog.enabled && <TestRelyingPartyForm catalog={rpCatalog} events={rpEvents} />}
-
-        {issuerOn && (<>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <strong style={{ fontSize: 13 }}>Tijdlijn per wallet-sessie</strong>
-          <span style={{ fontSize: 12, color: 'var(--mute)' }}>laatste 50 minuten · geen attribuutwaarden</span>
-          <label style={{ marginLeft: 'auto', fontSize: 12, display: 'flex', gap: 4, alignItems: 'center' }}>
-            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> live
-          </label>
-        </div>
-        {!Array.isArray(events) ? (
-          <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>{events.error}</div>
-        ) : chains.length === 0 ? (
-          <div className="empty" style={{ padding: 12 }}>Nog geen wallet-sessies. Maak een aanbod via de test-PID of de EU-wallet-QR en haal het op met een wallet.</div>
-        ) : (
-          chains.map((chain) => (
-            <div key={chain.sessions[0]} style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 8 }}>
-              <div style={{ fontSize: 12, marginBottom: 6, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span className="mono">{chain.provider}/{chain.profile}</span>
-                <span style={{ color: 'var(--mute)' }}>
-                  sessie {chain.sessions.join(' → ')}{chain.sessions.length > 1 ? ' (refresh)' : ''}
-                </span>
+      <div className="lc-two">
+        <section className="lc-sec" aria-labelledby="lc-s2">
+          <div className="lc-sec-h">
+            <span className="lc-n">{configuration ? 2 : 1}</span>
+            <h3 id="lc-s2">Testen</h3>
+            {cards && (
+              <div className="seg lc-sec-a" role="group" aria-label="hoe testen">
+                <button className={mode === 'card' ? 'seg-btn on' : 'seg-btn'} aria-pressed={mode === 'card'} onClick={() => setMode('card')}>Testkaart</button>
+                <button className={mode === 'self' ? 'seg-btn on' : 'seg-btn'} aria-pressed={mode === 'self'} onClick={() => setMode('self')}>Zelf testen</button>
               </div>
-              <table>
-                <tbody>
-                  {timelineRows(chain).map((row, i) => row.issuer ? (
-                    <tr key={`${row.issuer.at}-${i}`}>
-                      <td className="mono" style={{ whiteSpace: 'nowrap', width: 1 }}>{new Date(row.issuer.at).toLocaleTimeString('nl-NL')}</td>
-                      <td style={{ whiteSpace: 'nowrap', width: 1, color: kindColour(row.issuer.kind), fontWeight: 600 }}>{kindLabel(row.issuer.kind)}</td>
-                      <td style={{ fontSize: 12 }}>
-                        {describe(row.issuer)}
-                        {clockNote(row.issuer) && (
-                          <span style={{ marginLeft: 6, color: 'var(--warn, #c80)' }}>· {clockNote(row.issuer)}</span>
-                        )}
-                        {(row.issuer.key_fingerprints ?? []).length > 0 && (
-                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
-                            {row.issuer.key_fingerprints!.map((fp) => <FingerprintChip key={fp} fp={fp} />)}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    <tr key={`${row.rp!.at}-rp-${i}`}>
-                      <td className="mono" style={{ whiteSpace: 'nowrap', width: 1 }}>{new Date(row.rp!.at).toLocaleTimeString('nl-NL')}</td>
-                      <td style={{ whiteSpace: 'nowrap', width: 1, color: kindColour(row.rp!.kind), fontWeight: 600 }}>{RP_KIND_LABELS[row.rp!.kind] ?? row.rp!.kind}</td>
-                      <td style={{ fontSize: 12 }}>
-                        {describeRP(row.rp!, copyOrigin(chains, row.rp!, vctOf))}
-                        {row.rp!.key_fingerprint && <div style={{ marginTop: 4 }}><FingerprintChip fp={row.rp!.key_fingerprint} /></div>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            )}
+          </div>
+          {cards && settings.enabled && (
+            <div hidden={mode !== 'card'}>
+              <TestCards configuration={typeId} configurations={settings.configurations} providers={settings.providers}
+                parties={rpCatalog.enabled ? rpCatalog.parties : []} claims={cred?.claims.slice(0, 1) ?? []}
+                clockOffset={clockOffset} events={Array.isArray(events) ? events : []} timelineAt={eventsAt}
+                presentations={rpEvents} vctOf={vctOf} onChanged={reloadSettings} onPickType={setChosenType} onRun={onRun} />
             </div>
-          ))
-        )}
-        </>)}
+          )}
+          {(!cards || mode === 'self') && (
+            <TestRelyingPartyForm catalog={rpCatalog.enabled ? rpCatalog : null} events={rpEvents} configuration={typeId}
+              provider={type?.provider ?? null} label={type?.name ?? typeId} />
+          )}
+        </section>
 
-        {rpCatalog.enabled && (
-          <>
-            <strong style={{ fontSize: 13 }}>Presentaties aan de testpartijen</strong>
-            {rpError && (
-              <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>
-                Presentaties niet bijgewerkt: {rpError} Wat hieronder staat, is de laatst bekende stand.
-              </div>
-            )}
-            {rpEvents.length === 0 ? (
-              <div className="empty" style={{ padding: 12 }}>Nog geen presentaties. Vraag er een met het formulier hierboven.</div>
-            ) : (
-              <table>
-                <tbody>
-                  {[...rpEvents].reverse().map((e, i) => (
-                    <tr key={`${e.at}-${i}`}>
-                      <td className="mono" style={{ whiteSpace: 'nowrap', width: 1 }}>{new Date(e.at).toLocaleTimeString('nl-NL')}</td>
-                      <td style={{ whiteSpace: 'nowrap', width: 1, color: kindColour(e.kind), fontWeight: 600 }}>{RP_KIND_LABELS[e.kind] ?? e.kind}</td>
-                      <td style={{ fontSize: 12 }}>
-                        {describeRP(e, copyOrigin(chains, e, vctOf))}
-                        {e.key_fingerprint && <div style={{ marginTop: 4 }}><FingerprintChip fp={e.key_fingerprint} /></div>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </>
-        )}
+        <section className="lc-sec" aria-labelledby="lc-s3">
+          <div className="lc-sec-h">
+            <span className="lc-n">{configuration ? 3 : 2}</span>
+            <h3 id="lc-s3">Wat er gebeurde</h3>
+            <span className="lc-mute">laatste 50 minuten · geen attribuutwaarden</span>
+          </div>
+          <LifecycleTimeline events={issuerOn ? events : []} presentations={rpEvents} presentationsError={rpError}
+            configuration={typeId || null} vctOf={vctOf} followed={followed} />
+        </section>
       </div>
     </div>
   )
-
-  // The events of a chain with the presentations of its copies, by time.
-  function timelineRows(chain: ReturnType<typeof sessionChains>[number]): { issuer?: LifecycleEvent; rp?: RPEvent }[] {
-    const rows: { at: string; issuer?: LifecycleEvent; rp?: RPEvent }[] = chain.events.map((e) => ({ at: e.at, issuer: e }))
-    for (const e of rpEvents) {
-      if (e.kind === 'presented' && originChain(copyOrigin(chains, e, vctOf)) === chain) rows.push({ at: e.at, rp: e })
-    }
-    return rows.sort((a, b) => byTime(a.at, b.at))
-  }
 }
