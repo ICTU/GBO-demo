@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadWalletOverrides, setWalletOverride } from '../api/devClient'
+import { liftWalletEntries, loadWalletOverrides, setWalletOverride } from '../api/devClient'
 import {
   byTime, clockNote, copyOrigin, describe, describeRP, kindLabel, pollOrder, sessionChains, walletStatusWarning,
-  type LifecycleEvent, type RPEvent, type SessionChain,
+  type LifecycleEvent, type RPEvent, type SessionChain, type StatusRef,
 } from '../lib/lifecycle'
 import { chainPresentations, chainsOfType, chainSummary, unplacedPresentations } from '../lib/lifecycleView'
-import { chainMarked, chainRefs, chainSessions, orphanMarks, type Attestation, type Marked, type WalletOverride } from '../lib/walletStatus'
+import { changeSessions, chainMarked, chainRefs, chainSessions, orphanMarks, type Attestation, type Marked, type WalletOverride } from '../lib/walletStatus'
 
 // A colour per key fingerprint, so a copy is recognisable across events.
 function fingerprintColour(fp: string): string {
@@ -79,12 +79,11 @@ function WalletStatusActions({ chain, overrides, busy, onBusy, onChanged }: {
 }) {
   const [error, setError] = useState('')
   const refs = chainRefs(chain)
-  const sessions = { wia: chainSessions(chain, overrides, 'wia'), ka: chainSessions(chain, overrides, 'ka') }
-  const shown = (['wia', 'ka'] as const).filter((a) => sessions[a].length > 0)
+  const shown = (['wia', 'ka'] as const).filter((a) => chainSessions(chain, overrides, a).length > 0)
   if (shown.length === 0) return null
   const change = async (a: Attestation, revoked: boolean) => {
     onBusy(true)
-    const result = await setWalletOverride(sessions[a], a, revoked)
+    const result = await setWalletOverride(changeSessions(chain, overrides, a, revoked), a, revoked)
     setError(result.error)
     onChanged(result.overrides)
     onBusy(false)
@@ -112,22 +111,17 @@ function WalletStatusActions({ chain, overrides, busy, onBusy, onChanged }: {
 
 // Marks of sessions that have left the timeline, with one button that
 // lifts them all: the issuer keeps a mark until it is lifted or restarts.
-function OrphanMarks({ lifts, count, busy, onBusy, onChanged }: {
-  lifts: { attestation: Attestation; sessions: string[] }[]; count: number; busy: boolean
+function OrphanMarks({ entries, busy, onBusy, onChanged }: {
+  entries: StatusRef[]; busy: boolean
   onBusy: (busy: boolean) => void; onChanged: (overrides: WalletOverride[] | null) => void
 }) {
   const [error, setError] = useState('')
+  const count = entries.length
   const lift = async () => {
     onBusy(true)
-    let last: WalletOverride[] | null = null
-    let failed = ''
-    for (const l of lifts) {
-      const result = await setWalletOverride(l.sessions, l.attestation, false)
-      if (result.overrides) last = result.overrides
-      if (result.error) { failed = result.error; break }
-    }
-    setError(failed)
-    onChanged(last)
+    const result = await liftWalletEntries(entries)
+    setError(result.error)
+    onChanged(result.overrides)
     onBusy(false)
   }
   return (
@@ -213,8 +207,8 @@ export default function LifecycleTimeline({ events, presentations, presentations
       {events && !Array.isArray(events) && <div className="lc-err">{events.error}</div>}
       {presentationsError && <div className="lc-err">Presentaties niet bijgewerkt: {presentationsError} Hieronder de laatst bekende stand.</div>}
       {walletStatus && overridesError && <div className="lc-err">Wallet-status niet bijgewerkt: {overridesError}</div>}
-      {walletStatus && orphans.count > 0 && (
-        <OrphanMarks lifts={orphans.lifts} count={orphans.count} busy={walletBusy} onBusy={onWalletBusy} onChanged={changedOverrides} />
+      {walletStatus && orphans.length > 0 && (
+        <OrphanMarks entries={orphans} busy={walletBusy} onBusy={onWalletBusy} onChanged={changedOverrides} />
       )}
       {Array.isArray(events) && chains.length === 0 && unplaced.length === 0 && (
         <div className="lc-empty">Nog niets in de laatste 50 minuten{allTypes || !configuration ? '' : ' voor dit type'}. Haal het credential op met een wallet.</div>

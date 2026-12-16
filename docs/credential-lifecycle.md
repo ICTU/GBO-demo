@@ -218,9 +218,9 @@ provider the demo does not run, so the issuer cannot revoke them there. Instead:
   instead of a number of copies; its **… herstellen** still lifts the marks made
   through it, also of an older key attestation that only the mark still names.
   Marks of sessions that have left the timeline altogether get a line of their
-  own at the top, with **herstellen**, once the timeline could be read. A
-  refusal for a revoked WIA or key storage says **WIA-status ingetrokken** or
-  **KA-status ingetrokken**.
+  own at the top, with **herstellen**, once the timeline could be read; it lifts
+  those marks only, each by its entry. A refusal for a revoked WIA or key
+  storage says **WIA-status ingetrokken** or **KA-status ingetrokken**.
 
 A colour per key fingerprint makes a copy recognisable: the same colour on two
 presentations is the same copy shown twice. Presentations of a copy whose

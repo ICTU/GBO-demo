@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, kindLabel, sessionChains, walletStatusWarning, type LifecycleEvent } from '../src/lib/lifecycle.ts'
 import { chainSummary } from '../src/lib/lifecycleView.ts'
 import {
-  chainMarked, chainRefs, chainSessions, orphanMarks, overrideSessions, roundText, walletOverridesFrom, walletRoundFrom, type WalletOverride,
+  changeSessions, chainMarked, chainRefs, chainSessions, liftEntries, orphanMarks, overrideSessions, roundText, walletOverridesFrom, walletRoundFrom, type WalletOverride,
 } from '../src/lib/walletStatus.ts'
 
 // The wallet provider's status of the WIA and key attestations in the
@@ -161,7 +161,7 @@ test('P1: a mark stays reachable after the token and issuance left the timeline'
   assert.deepEqual(chainSessions(roundOnly, marks, 'ka'), ['s1'], 'herstellen sends the session of the mark')
   assert.equal(chainMarked(roundOnly, marks, 'wia'), 'none')
   assert.deepEqual(chainSessions(roundOnly, marks, 'wia'), [], 'no entry and no mark: no button')
-  assert.deepEqual(orphanMarks([roundOnly], marks, true), { count: 0, lifts: [] }, 'the chain explains the mark')
+  assert.deepEqual(orphanMarks([roundOnly], marks, true), [], 'the chain explains the mark')
 })
 
 test('P2: marks of sessions no longer in the timeline get a row of their own', () => {
@@ -170,9 +170,9 @@ test('P2: marks of sessions no longer in the timeline get a row of their own', (
     { ...KA1, attestation: 'ka', sessions: ['s1'] },
     { uri: KA2.uri, idx: 9, attestation: 'ka', sessions: ['gone1'] },
   ]
-  assert.deepEqual(orphanMarks([chain], marks, true), { count: 1, lifts: [{ attestation: 'ka', sessions: ['gone1'] }] },
+  assert.deepEqual(orphanMarks([chain], marks, true), [{ uri: KA2.uri, idx: 9 }],
     'the WIA entry is in the chain, marked through other sessions: the chain shows it, so no row')
-  assert.deepEqual(orphanMarks([], marks.slice(0, 1), true), { count: 1, lifts: [{ attestation: 'wia', sessions: ['gone1', 'gone2'] }] })
+  assert.deepEqual(orphanMarks([], marks.slice(0, 1), true), [WIA])
 })
 
 test('P3: a round that could not read the status of copies no longer in the timeline', () => {
@@ -212,6 +212,32 @@ test('Q4: an older key attestation marked through the chain counts, though only 
 
 test('Q5: a timeline that could not be read makes no mark an orphan', () => {
   const marks: WalletOverride[] = [{ ...WIA, attestation: 'wia', sessions: ['s1'] }]
-  assert.deepEqual(orphanMarks([], marks, false), { count: 0, lifts: [] })
-  assert.equal(orphanMarks([], marks, true).count, 1)
+  assert.deepEqual(orphanMarks([], marks, false), [])
+  assert.equal(orphanMarks([], marks, true).length, 1)
+})
+
+// Review of #846, fourth round.
+
+test('S2: "intrekken" sends only the sessions whose entry the timeline shows; "herstellen" also those of older marks', () => {
+  const refreshed = { ...sessionChains([
+    ev(40, 'token_issued', 's2', { previous_session: 's1', wia_status: 'valid', wia_status_ref: WIA }),
+    ev(41, 'credential_issued', 's2', { ka_status: 'valid', ka_status_refs: [KA2] }),
+  ])[0], sessions: ['s1', 's2'] }
+  const marks: WalletOverride[] = [{ ...KA1, attestation: 'ka', sessions: ['s1'] }]
+  assert.deepEqual(changeSessions(refreshed, marks, 'ka', true), ['s2'])
+  assert.deepEqual(changeSessions(refreshed, marks, 'ka', false), ['s2', 's1'])
+})
+
+test('S3: an old session with two marks, one still in the timeline: only the other is an orphan, lifted by its entry', async () => {
+  const marks: WalletOverride[] = [
+    { ...WIA, attestation: 'wia', sessions: ['gone'] },
+    { uri: KA1.uri, idx: 9, attestation: 'ka', sessions: ['gone'] },
+  ]
+  const shown = sessionChains([ev(1, 'token_issued', 'other', { wia_status: 'valid', wia_status_ref: WIA })])
+  const orphans = orphanMarks(shown, marks, true)
+  assert.deepEqual(orphans, [{ uri: KA1.uri, idx: 9 }])
+  const sent: unknown[] = []
+  const issuer = async (body: unknown) => { sent.push(body); return { status: 200, body: { overrides: [marks[0]] } } }
+  assert.deepEqual(await liftEntries(issuer, orphans), { error: '', overrides: [marks[0]] })
+  assert.deepEqual(sent, [{ uri: KA1.uri, idx: 9, revoked: false }], 'by entry, not by session: the WIA mark stays')
 })

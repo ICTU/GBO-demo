@@ -89,21 +89,36 @@ export function chainSessions(chain: SessionChain, overrides: WalletOverride[], 
 }
 
 /** Marks that no session in the timeline explains: their sessions, and the
-    entries, have left it. They are lifted through the sessions they were
-    made through, per attestation; a mark that sessions share is lifted by
-    the first, and the issuer takes the others as done. */
-export function orphanMarks(chains: SessionChain[], overrides: WalletOverride[], timelineRead: boolean): { count: number; lifts: { attestation: Attestation; sessions: string[] }[] } {
+    entries, have left it. Each is lifted by its entry, so the other marks
+    of its sessions stay. */
+export function orphanMarks(chains: SessionChain[], overrides: WalletOverride[], timelineRead: boolean): StatusRef[] {
   // A timeline that could not be read explains nothing: every mark would
   // look like an orphan, also those of sessions still running.
-  if (!timelineRead) return { count: 0, lifts: [] }
+  if (!timelineRead) return []
   const known = (o: WalletOverride) => chains.some((c) =>
     (o.sessions ?? []).some((s) => c.sessions.includes(s)) || (['wia', 'ka'] as const).some((a) => chainRefs(c)[a].refs.some((r) => same(r, o))))
-  const orphans = overrides.filter((o) => !known(o) && (o.sessions ?? []).length > 0)
-  const lifts = (['wia', 'ka'] as const).map((attestation) => ({
-    attestation,
-    sessions: [...new Set(orphans.filter((o) => o.attestation === attestation).flatMap((o) => o.sessions ?? []))],
-  })).filter((l) => l.sessions.length > 0)
-  return { count: orphans.length, lifts }
+  return overrides.filter((o) => !known(o)).map((o) => ({ uri: o.uri, idx: o.idx }))
+}
+
+/** The sessions a button of a chain sends: marking only those whose entry
+    the timeline shows (the issuer marks what the timeline shows), lifting
+    also those of older marks. */
+export function changeSessions(chain: SessionChain, overrides: WalletOverride[], a: Attestation, revoked: boolean): string[] {
+  return revoked ? chainRefs(chain)[a].sessions : chainSessions(chain, overrides, a)
+}
+
+type SendEntry = (body: { uri: string; idx: number; revoked: false }) => Promise<{ status: number | null; body: unknown }>
+
+/** Lifts the marks on entries, one after the other. */
+export async function liftEntries(send: SendEntry, entries: StatusRef[]): Promise<OverrideResult> {
+  let overrides: WalletOverride[] | null = null
+  for (const e of entries) {
+    const answer = await send({ uri: e.uri, idx: e.idx, revoked: false })
+    if (answer.status !== 200) return { error: lifecycleMessage(answer.status, answer.body), overrides }
+    const read = walletOverridesFrom(answer.status, answer.body)
+    if (Array.isArray(read)) overrides = read
+  }
+  return { error: '', overrides }
 }
 
 type Send = (body: { session: string; attestation: Attestation; revoked: boolean }) => Promise<{ status: number | null; body: unknown }>

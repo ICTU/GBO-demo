@@ -7,10 +7,10 @@ import {
 } from '../lib/revocation'
 import {
   lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, rpCatalogFrom, rpEventsFrom, rpRequestFrom, skewFrom,
-  type LifecycleEvent, type LifecycleSettings, type Refresh, type ReusePolicy, type Validity, type RPCatalog, type RPEvent, type RPRequest,
+  type LifecycleEvent, type LifecycleSettings, type Refresh, type ReusePolicy, type Validity, type RPCatalog, type RPEvent, type RPRequest, type StatusRef,
 } from '../lib/lifecycle'
 import {
-  overrideSessions, walletOverridesFrom, walletRoundFrom, type Attestation, type WalletOverride, type WalletRound, type OverrideResult,
+  liftEntries, overrideSessions, walletOverridesFrom, walletRoundFrom, type Attestation, type WalletOverride, type WalletRound, type OverrideResult,
 } from '../lib/walletStatus'
 
 const BASE = '/api/dev'
@@ -179,6 +179,11 @@ export async function loadWalletOverrides(): Promise<WalletOverride[] | { error:
     provider. */
 export async function setWalletOverride(sessions: string[], attestation: Attestation, revoked: boolean): Promise<OverrideResult> {
   return overrideSessions((body) => sendJson('PUT', '/credential-lifecycle/wallet-status/overrides', body), sessions, attestation, revoked)
+}
+
+/** Lifts the marks on entries, each on its own. */
+export async function liftWalletEntries(entries: StatusRef[]): Promise<OverrideResult> {
+  return liftEntries((body) => sendJson('PUT', '/credential-lifecycle/wallet-status/overrides', body), entries)
 }
 
 /** Has the issuer check every PID copy against the wallet provider status
