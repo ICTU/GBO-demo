@@ -832,7 +832,6 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 1100px) { .pr { grid-template-columns: 1fr; } }
 .pr-lead { font-size: 12px; color: var(--mute); line-height: 1.5; margin: 0 0 12px; }
 .pr-person { flex: 1; max-width: 340px; }
-.pr-qr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 12px; }
 .pr-table th, .pr-table td { padding: 8px 12px; }
 .pr-table td { font-size: 12.5px; vertical-align: middle; }
 .pr-sub { display: block; font-size: 11px; color: var(--mute); font-family: var(--mono); }
@@ -843,3 +842,4 @@ tbody tr:last-child td { border-bottom: 0; }
 .pr-foot .mono { color: var(--text-2); }
 .pr-drawer { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); font-size: 12px; color: var(--text-2); }
 .pr-list + .pr-list { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.pr .lc-qr { margin-top: 12px; }

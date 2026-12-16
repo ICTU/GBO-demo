@@ -172,6 +172,57 @@ export type CardRun = {
   skip?: string[]
   /** The last result while the run's first issuance was in the timeline. */
   last?: { checks: CheckState[]; method: string }
+  /** When the card's clock step moved the test clock, RFC 3339 by the
+      server's clock: the step after it counts only later presentations. */
+  clockMovedAt?: string
+}
+
+/** Where the running card is kept: in the browser's storage, so other tabs
+    and a reload see it, or, while the browser blocks that storage, in this
+    tab only. */
+export function runStore(storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key: string) {
+  let tab: CardRun | null = null
+  let blocked = false
+  return {
+    read(): CardRun | null {
+      if (blocked) return tab
+      try {
+        return runFrom(storage().getItem(key))
+      } catch {
+        return tab
+      }
+    },
+    write(r: CardRun | null) {
+      tab = r
+      try {
+        if (r) storage().setItem(key, JSON.stringify(r))
+        else storage().removeItem(key)
+        blocked = false
+      } catch {
+        blocked = true
+      }
+    },
+  }
+}
+
+/** A run as stored in the browser, read back: fields of the wrong type
+    are dropped, and a run that is not one gives null. */
+export function runFrom(text: string | null): CardRun | null {
+  try {
+    const raw = JSON.parse(text ?? 'null') as CardRun | null
+    if (!raw || !CARDS.some((c) => c.id === raw.card) || typeof raw.configuration !== 'string' || typeof raw.start !== 'string') return null
+    return {
+      card: raw.card, configuration: raw.configuration, start: raw.start,
+      starting: raw.starting === true || undefined,
+      restoring: typeof raw.restoring === 'string' ? raw.restoring : undefined,
+      root: typeof raw.root === 'string' ? raw.root : undefined,
+      skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === 'string') : undefined,
+      last: raw.last && Array.isArray(raw.last.checks) && typeof raw.last.method === 'string' ? raw.last : undefined,
+      clockMovedAt: typeof raw.clockMovedAt === 'string' ? raw.clockMovedAt : undefined,
+    }
+  } catch {
+    return null
+  }
 }
 
 export type CardInput = {
@@ -263,10 +314,11 @@ export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' 
     to a party when, in time order after the steps before it, the run's
     wallet showed a copy of the type to that party (a presentation to the
     other party is not a step taken); moving the clock when the clock is at
-    least the card's step ahead, after which a presentation counts only once
-    the wallet got a token by refresh token, as the card means to show;
-    waiting when the wallet got a second issuance of the type. A step is
-    only done after the steps before it. */
+    least the card's step ahead, after which a presentation counts only
+    when it came after the card's clock step moved the clock (moved by the
+    clock bar, the card does not know when, and the presentation after the
+    previous step counts); waiting when the wallet got a second issuance of
+    the type. A step is only done after the steps before it. */
 export type StepProgress = { done: boolean; at?: string }
 
 export function cardProgress(input: Pick<CardInput, 'run' | 'issuer' | 'presentations' | 'vct'>, clockOffset: number | null): StepProgress[] {
@@ -284,10 +336,9 @@ export function cardProgress(input: Pick<CardInput, 'run' | 'issuer' | 'presenta
       out[i] = { done: true, at: root.at }
     } else if (step.do === 'clock') {
       if ((clockOffset ?? 0) < (c.clockStep ?? 0)) break
-      out[i] = { done: true }
-      const refresh = events.filter((e) => e.kind === 'token_issued' && e.grant_type === 'refresh_token').sort((a, b) => byTime(a.at, b.at))[0]
-      if (!refresh) break
-      while (next < shown.length && byTime(shown[next].at, refresh.at) < 0) next++
+      const moved = input.run.clockMovedAt
+      out[i] = moved ? { done: true, at: moved } : { done: true }
+      if (moved) while (next < shown.length && byTime(shown[next].at, moved) < 0) next++
     } else if (step.do === 'wait') {
       if (issued.length < 2) break
       out[i] = { done: true, at: issued[1].at }
@@ -319,7 +370,8 @@ export type CardResult = {
     run's type, that the wallet did not get past (no issuance of the type
     after it in its lineage, a few polls later) fails the first check that
     is still open; a wallet that retries with a new nonce, or refreshes
-    after a refusal, did get past it. A refusal before the run's first
+    after a refusal, did get past it. A refused access token (invalid_token)
+    is only noted, as the wallet renews it when it chooses. A refusal before the run's first
     issuance, which may be another wallet's, is only noted, as is a
     rejected presentation of the type: the test relying party cannot say
     whose copy it was. A check that passed or failed keeps its verdict. */
@@ -333,8 +385,15 @@ export function evaluateCard(input: CardInput): CardResult {
   const shown = runPresentations(input, events)
   const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
   const result = CHECKS[run.card]({ events, issued, shown, now: input.now, start: run.start })
-  const refusal = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
-    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0))[0]
+  // A refused access token is resolved once the wallet refreshed after it,
+  // also before the new issuance.
+  const refreshedAfter = (e: LifecycleEvent) =>
+    events.some((t) => t.kind === 'token_issued' && t.grant_type === 'refresh_token' && byTime(t.at, e.at) >= 0)
+  const unresolved = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
+    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0) && !(e.error === 'invalid_token' && refreshedAfter(e)))
+  // A refused access token only waits for a refresh: any other refusal the
+  // wallet did not get past goes first, so it is not hidden behind it.
+  const refusal = unresolved.find((e) => e.error !== 'invalid_token') ?? unresolved[0]
   const note = (i: number, text: string) => {
     result.checks[i] = open(result.checks[i].note ? `${result.checks[i].note}; ${text}` : text)
   }
@@ -342,6 +401,9 @@ export function evaluateCard(input: CardInput): CardResult {
     const i = result.checks.findIndex((c) => c.state === 'open')
     if (i >= 0) {
       if (pending) note(i, `een wallet kreeg: ${refusalNote(refusal)}`)
+      // An expired access token is the wallet's to renew with its refresh
+      // token, on its own schedule: noted, the check waits for it.
+      else if (refusal.error === 'invalid_token') note(i, `${refusalNote(refusal)}; wacht op een refresh`)
       else if (input.now.getTime() < ms(refusal.at) + POLL_GRACE_MS) note(i, refusalNote(refusal))
       else result.checks[i] = failed(refusalNote(refusal))
     }

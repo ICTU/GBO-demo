@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { changeLifecycleSetting, changeLifetimeSetting, changeTestClock, loadLifecycleSettings, serverNow } from '../api/devClient'
 import { durationText, type ConfigurationSettings, type LifecycleEvent, type ProviderSettings, type RPEvent, type RPParty } from '../lib/lifecycle'
 import {
-  card, cardBlockers, cardChanges, cardProgress, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps,
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps, runStore,
   type CardId, type CardRun, type CardStep, type CheckState, type SettingStep,
 } from '../lib/testCards'
 import { OfferQr, PresentQr } from './WalletQr'
@@ -15,22 +15,8 @@ const STATE_MARK: Record<CheckState['state'], { mark: string; label: string }> =
   failed: { mark: '✗', label: 'mislukt' },
 }
 
-function savedRun(): CardRun | null {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null') as CardRun | null
-    if (!raw || !CARDS.some((c) => c.id === raw.card) || typeof raw.configuration !== 'string' || typeof raw.start !== 'string') return null
-    return {
-      card: raw.card, configuration: raw.configuration, start: raw.start,
-      starting: raw.starting === true || undefined,
-      restoring: typeof raw.restoring === 'string' ? raw.restoring : undefined,
-      root: typeof raw.root === 'string' ? raw.root : undefined,
-      skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === 'string') : undefined,
-      last: raw.last && Array.isArray(raw.last.checks) && typeof raw.last.method === 'string' ? raw.last : undefined,
-    }
-  } catch {
-    return null
-  }
-}
+const runs = runStore(() => window.localStorage, STORAGE_KEY)
+const savedRun = (): CardRun | null => runs.read()
 
 /** How long Herstel waits for another tab that is setting or resetting the
     card's settings, or for one that was reloaded halfway. */
@@ -90,9 +76,8 @@ export default function TestCards({ configuration, configurations, providers, pa
   const now = timelineAt ?? serverNow()
 
   const keep = (r: CardRun | null) => {
+    runs.write(r)
     setRun(r)
-    if (r) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(r))
-    else window.localStorage.removeItem(STORAGE_KEY)
   }
 
   useEffect(() => { onRun(run) }, [run, onRun])
@@ -214,6 +199,9 @@ export default function TestCards({ configuration, configurations, providers, pa
         : 'De kaart wordt hersteld; testklok teruggezet.')
       return
     }
+    // The step after the clock step counts only later presentations.
+    const stored = savedRun()
+    if (!error && stored && run && stored.start === run.start && !stored.restoring && !stored.clockMovedAt) keep({ ...stored, clockMovedAt: serverNow().toISOString() })
     setMessage(error ? `Testklok niet verzet: ${error}` : '')
   })
 
@@ -254,7 +242,7 @@ export default function TestCards({ configuration, configurations, providers, pa
   // Follow the next wallet that gets the type instead of this one.
   const followAnother = () => {
     if (!run || !result?.root) return
-    keep({ card: run.card, configuration: run.configuration, start: run.start, skip: [...(run.skip ?? []), result.root.session] })
+    keep({ card: run.card, configuration: run.configuration, start: run.start, skip: [...(run.skip ?? []), result.root.session], clockMovedAt: run.clockMovedAt })
   }
   const changes = current ? cardChanges(shownCard, current) : []
   const blockers = current && !run

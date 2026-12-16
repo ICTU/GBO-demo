@@ -12,7 +12,8 @@ const OUTCOMES: Record<string, string> = {
   presented: 'de wallet toonde een exemplaar', declined: 'de wallet weigerde', rejected: 'de testpartij wees de presentatie af',
 }
 
-function QrBlock({ link, lines }: { link: string; lines: React.ReactNode[] }) {
+/** A QR with a same-device link and the command that opens it in an iOS simulator. */
+export function QrBlock({ link, lines }: { link: string; lines: React.ReactNode[] }) {
   return (
     <div className="lc-qr">
       <QRCodeSVG value={link} size={150} bgColor="#ffffff" fgColor="#000000" includeMargin />
