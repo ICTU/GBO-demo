@@ -254,7 +254,10 @@ func (s *Service) CheckWallets(ctx context.Context, all bool) (WalletRound, erro
 	if err != nil {
 		return round, err
 	}
+	// The events of what the round did are recorded even when it stops
+	// half-way: a copy revoked without its event would be unexplained.
 	events := roundEvents{counts: map[roundGroup]int{}}
+	defer events.record(ctx, s)
 	for _, c := range revoke {
 		// Only a copy this round revoked counts: another round at the same
 		// time, or the demo, may have revoked it first.
@@ -284,11 +287,11 @@ func (s *Service) CheckWallets(ctx context.Context, all bool) (WalletRound, erro
 		if revoked[copyKey{c.List, c.Index}] {
 			continue
 		}
-		if err := s.cfg.WalletChecks.MarkWalletChecked(ctx, c.List, c.Index, now); err != nil {
+		// Gone: another round at the same time revoked it.
+		if err := s.cfg.WalletChecks.MarkWalletChecked(ctx, c.List, c.Index, now); err != nil && !errors.Is(err, ErrNotFound) {
 			return round, err
 		}
 	}
-	events.record(ctx, s)
 	return round, nil
 }
 

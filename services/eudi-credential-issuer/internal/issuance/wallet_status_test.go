@@ -752,7 +752,7 @@ func TestWalletStatusDeferredPID(t *testing.T) {
 
 // deferredPID starts a deferred PID whose WIA and key attestation have a
 // status; the source is available, so the next request completes it.
-func deferredPID(t *testing.T, checks func(issuance.WalletChecks) issuance.WalletChecks) (deferredFlow, *fakeWalletStatus, *recordedEvents) {
+func deferredPID(t *testing.T, checks func(issuance.WalletChecks) issuance.WalletChecks, wrap ...func(issuance.WalletStatus) issuance.WalletStatus) (deferredFlow, *fakeWalletStatus, *recordedEvents) {
 	t.Helper()
 	status := &fakeWalletStatus{revoked: map[statuslist.Reference]bool{}, down: map[string]bool{}}
 	store := newRecordingStore()
@@ -762,6 +762,9 @@ func deferredPID(t *testing.T, checks func(issuance.WalletChecks) issuance.Walle
 			cfg.Providers[0].ReferencePerLogin = true
 			pidMetadata(&cfg.Configurations[0])
 			cfg.WalletStatus, cfg.WalletChecks = status, checks(store)
+			for _, w := range wrap {
+				cfg.WalletStatus = w(cfg.WalletStatus)
+			}
 		},
 		wia: maintained(wiaRef, farAway), ka: maintained(kaRef, farAway),
 	})
@@ -872,6 +875,77 @@ func TestWalletStatusRoundsAtOnce(t *testing.T) {
 	round, err := w.svc.CheckWallets(ctx, true)
 	if err != nil || round.Revoked != 0 {
 		t.Fatalf("second round %+v, %v; want nothing revoked", round, err)
+	}
+	if n := len(w.events.ofKind(issuance.EventCredentialRevoked)); n != 1 {
+		t.Fatalf("%d revoked events, want 1", n)
+	}
+}
+
+// hangUp is a wallet that drops the connection while the issuer reads a
+// status list: the request's context ends.
+type hangUp struct {
+	issuance.WalletStatus
+	cancel context.CancelFunc
+}
+
+func (h *hangUp) Revoked(ctx context.Context, ref statuslist.Reference, anchors []x5c.Anchors) (bool, error) {
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+		return false, ctx.Err()
+	}
+	return h.WalletStatus.Revoked(ctx, ref, anchors)
+}
+
+// Review of #845, third round.
+func TestWalletStatusDeferredPIDHangUp(t *testing.T) {
+	h := &hangUp{}
+	f, _, _ := deferredPID(t, keepChecks, func(w issuance.WalletStatus) issuance.WalletStatus {
+		h.WalletStatus = w
+		return h
+	})
+	// The wallet hangs up at the deferred request, not before.
+	ctx, cancel := context.WithCancel(context.Background())
+	h.cancel = cancel
+	if res, err := f.deferredRequestIn(t, ctx); err == nil && len(res.Response.Credentials) > 0 {
+		t.Fatal("issued to a wallet that hung up")
+	}
+	if res, err := f.deferredRequest(t); err != nil || len(res.Response.Credentials) != 1 {
+		t.Fatalf("D5 after the wallet hung up: %+v, %v; want the credential", res, err)
+	}
+}
+
+// goneChecks has a round find copies that another round removed after it
+// read them: marking them checked finds nothing.
+type goneChecks struct {
+	issuance.WalletChecks
+	gone []issuance.WalletCheck
+}
+
+func (g *goneChecks) DueWalletChecks(ctx context.Context, before, now time.Time) ([]issuance.WalletCheck, error) {
+	due, err := g.WalletChecks.DueWalletChecks(ctx, before, now)
+	return append(due, g.gone...), err
+}
+
+func TestWalletStatusRoundsOverlap(t *testing.T) {
+	ctx := context.Background()
+	var gone *goneChecks
+	w := newWalletEnv(t, func(cfg *issuance.Config) {
+		gone = &goneChecks{WalletChecks: cfg.WalletChecks}
+		cfg.WalletChecks = gone
+	})
+	issuePID(t, w, "valid", maintained(statuslist.Reference{URI: wiaList, Index: 8}, farAway), one(t, maintained(kaRef2, farAway)))
+	// The valid copy's check is removed by another round after this one
+	// read it.
+	gone.gone = due(t, w)
+	if err := w.mem.RemoveWalletCheck(ctx, gone.gone[0].List, gone.gone[0].Index); err != nil {
+		t.Fatal(err)
+	}
+	issuePID(t, w, "revoked", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+	w.status.set(wiaRef, true)
+	round, err := w.svc.CheckWallets(ctx, true)
+	if err != nil || round.Revoked != 1 {
+		t.Fatalf("round %+v, %v; want one revoked and no error", round, err)
 	}
 	if n := len(w.events.ofKind(issuance.EventCredentialRevoked)); n != 1 {
 		t.Fatalf("%d revoked events, want 1", n)

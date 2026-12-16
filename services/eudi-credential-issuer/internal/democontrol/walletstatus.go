@@ -94,19 +94,15 @@ func (w *WalletStatusOverrides) mark(refs []statuslist.Reference, attestation, s
 
 // lift lifts the marks on refs, whichever attestation they were marked
 // for: a mark is on the entry, and the issuer applies it to both. It also
-// lifts the marks of attestation made through session. It reports whether
-// there was any to lift.
-func (w *WalletStatusOverrides) lift(refs []statuslist.Reference, attestation, session string) bool {
+// lifts the marks of attestation made through session.
+func (w *WalletStatusOverrides) lift(refs []statuslist.Reference, attestation, session string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	found := false
 	for ref, m := range w.revoked {
 		if slices.Contains(refs, ref) || (m.attestation == attestation && slices.Contains(m.sessions, session)) {
 			delete(w.revoked, ref)
-			found = true
 		}
 	}
-	return found
 }
 
 // Attestations whose entries can be marked.
@@ -174,12 +170,15 @@ func WalletStatusHandler(w *WalletStatusOverrides, events *EventLog, check func(
 		}
 		refs := sessionRefs(list, body.Session, body.Attestation)
 		switch {
-		case *body.Revoked && len(refs) > 0:
+		case !*body.Revoked:
+			// Lifting is idempotent: with nothing (left) to lift the entries
+			// are not revoked either. Sessions that share a mark are lifted
+			// one after the other.
+			w.lift(refs, body.Attestation, body.Session)
+		case len(refs) > 0:
 			w.mark(refs, body.Attestation, body.Session)
-		case !*body.Revoked && (w.lift(refs, body.Attestation, body.Session) || len(refs) > 0):
-			// Lifted, or nothing marked: either way not revoked now.
 		default:
-			fail(rw, http.StatusBadRequest, "no_status_reference", "the timeline shows no status entry of that attestation for the session, and none is marked through it")
+			fail(rw, http.StatusBadRequest, "no_status_reference", "the timeline shows no status entry of that attestation for the session")
 			return
 		}
 		writeJSON(rw, http.StatusOK, map[string]any{"overrides": w.Overrides()})

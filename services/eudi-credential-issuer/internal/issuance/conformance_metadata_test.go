@@ -144,6 +144,10 @@ func (s *recordingStore) CompleteIssue(ctx context.Context, sessionID, credentia
 }
 
 func (s *recordingStore) PutPending(ctx context.Context, p issuance.PendingAuthorization) error {
+	// Like a database, it does nothing for a request that has gone.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// The payload is JSON; record it as text, not as base64.
 	s.record("PutPending", p.Kind, p.ID, string(p.Payload))
 	s.mu.Lock()
@@ -421,8 +425,14 @@ func startDeferred(t *testing.T, store *recordingStore, events issuance.Events, 
 // deferredRequest asks for the deferred credential of f.
 func (f deferredFlow) deferredRequest(t *testing.T) (issuance.CredentialResult, error) {
 	t.Helper()
+	return f.deferredRequestIn(t, context.Background())
+}
+
+// deferredRequestIn asks for it in ctx, the request's context.
+func (f deferredFlow) deferredRequestIn(t *testing.T, ctx context.Context) (issuance.CredentialResult, error) {
+	t.Helper()
 	id := f.svc.Identifier(f.target)
-	return f.svc.Deferred(context.Background(), issuance.DeferredCall{
+	return f.svc.Deferred(ctx, issuance.DeferredCall{
 		Target: f.target, Authorization: "DPoP " + f.tok.AccessToken,
 		DPoP:    []string{testwallet.DPoP(t, f.dpopKey, "POST", id+"/deferred_credential", f.tok.AccessToken)},
 		Request: oid4vci.DeferredRequest{TransactionID: f.txID},
