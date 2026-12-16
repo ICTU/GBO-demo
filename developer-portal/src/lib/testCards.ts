@@ -1,4 +1,4 @@
-/* Scenario cards of the credential lifecycle: a card sets the reuse policy,
+/* Test cards of the credential lifecycle: a card sets the reuse policy,
    validity and refresh of one attestation type, lists the steps to take
    with a wallet, and checks what the timeline shows against what the card
    expects. The issuer events say how many copies were issued and which
@@ -18,12 +18,18 @@ export type CardId = 'A' | 'B' | 'C' | 'D' | 'R'
     to) the configured validity. */
 export type CardSettings = { policy: ReusePolicy; validity: Validity | null; refresh: Refresh }
 
-export type ScenarioCard = {
+/** What a step asks: fetch the credential, show it to test relying party
+    a or b, move the test clock, or wait. */
+export type StepAction = 'fetch' | 'a' | 'b' | 'clock' | 'wait'
+
+export type CardStep = { text: string; do: StepAction }
+
+export type TestCard = {
   id: CardId
   title: string
   settings: CardSettings
   /** The steps, in the order the checks expect them. */
-  steps: string[]
+  steps: CardStep[]
   /** The card offers to move the test clock ahead by this many seconds. */
   clockStep?: number
   checks: string[]
@@ -41,13 +47,17 @@ export const B_VALIDITY_MINUTES = 30
 /** How far card R moves the test clock: past the 10 minutes of an access token. */
 export const R_CLOCK_SECONDS = 660
 
+const FETCH: CardStep = { text: 'Haal het credential op met de wallet.', do: 'fetch' }
+const SHOW_A: CardStep = { text: 'Toon het aan testpartij A.', do: 'a' }
+const SHOW_B: CardStep = { text: 'Toon het aan testpartij B.', do: 'b' }
+
 const ONCE_ONLY_3: ReusePolicy = { methods: ['once_only'], batch_size: 3, reissue_trigger_unused: 1 }
 
-export const CARDS: ScenarioCard[] = [
+export const CARDS: TestCard[] = [
   {
     id: 'A', title: 'once_only · batch 3 · trigger 1',
     settings: { policy: ONCE_ONLY_3, validity: null, refresh: REFRESH },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.', 'Toon het aan testpartij B.', 'Toon het aan testpartij A.'],
+    steps: [FETCH, SHOW_A, SHOW_B, SHOW_A],
     checks: ['Uitgifte van 3 exemplaren', 'Elke presentatie toont een ander exemplaar', 'Na de 2e presentatie een nieuwe uitgifte van 3'],
   },
   {
@@ -56,7 +66,7 @@ export const CARDS: ScenarioCard[] = [
       policy: { methods: ['limited_time'], reissue_trigger_lifetime_left: LEFT_SECONDS },
       validity: { kind: 'minutes', minutes: B_VALIDITY_MINUTES }, refresh: REFRESH,
     },
-    steps: ['Haal het credential op met de wallet.', 'Wacht ongeveer 5 minuten (echte tijd: de testklok verschuift de geldigheid niet).'],
+    steps: [FETCH, { text: 'Wacht ongeveer 5 minuten (echte tijd: de testklok verschuift de geldigheid niet).', do: 'wait' }],
     checks: ['Uitgifte van 1 exemplaar', 'Vóór het verlopen een nieuwe uitgifte van 1'],
   },
   {
@@ -65,8 +75,7 @@ export const CARDS: ScenarioCard[] = [
       policy: { methods: ['rotating-batch', 'once_only'], batch_size: 3, reissue_trigger_unused: 1, reissue_trigger_lifetime_left: LEFT_SECONDS },
       validity: null, refresh: REFRESH,
     },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.', 'Toon het aan testpartij B.', 'Toon het aan testpartij A.',
-      'Toon het aan testpartij B.'],
+    steps: [FETCH, SHOW_A, SHOW_B, SHOW_A, SHOW_B],
     checks: ['Uitgifte van 3 exemplaren', 'De wallet volgt rotating-batch (hergebruik) of valt terug op once_only (nieuwe batch)'],
   },
   {
@@ -75,21 +84,20 @@ export const CARDS: ScenarioCard[] = [
       policy: { methods: ['per-relying-party', 'limited_time'], batch_size: 3, reissue_trigger_unused: 1, reissue_trigger_lifetime_left: LEFT_SECONDS },
       validity: null, refresh: REFRESH,
     },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.', 'Toon het nog eens aan testpartij A.', 'Toon het aan testpartij B.'],
+    steps: [FETCH, SHOW_A, { text: 'Toon het nog eens aan testpartij A.', do: 'a' }, SHOW_B],
     checks: ['Een uitgifte', 'De wallet volgt per-relying-party (vast exemplaar per partij) of valt terug op limited_time (één exemplaar)'],
   },
   {
     id: 'R', title: 'once_only · batch 3 · access token verlopen',
     settings: { policy: ONCE_ONLY_3, validity: null, refresh: REFRESH },
-    steps: ['Haal het credential op met de wallet.', 'Toon het aan testpartij A.',
-      'Zet de testklok 11 minuten vooruit: het access token (10 minuten) verloopt.', 'Toon het aan testpartij B.'],
+    steps: [FETCH, SHOW_A, { text: 'Zet de testklok 11 minuten vooruit: het access token (10 minuten) verloopt.', do: 'clock' }, SHOW_B],
     clockStep: R_CLOCK_SECONDS,
     checks: ['Uitgifte van 3 exemplaren', 'Na de 2e presentatie een token via refresh token dat de sessie voortzet',
       'Daarna een nieuwe uitgifte van 3'],
   },
 ]
 
-export function card(id: CardId): ScenarioCard {
+export function card(id: CardId): TestCard {
   return CARDS.find((c) => c.id === id)!
 }
 
@@ -103,7 +111,7 @@ export function policyText(p: ReusePolicy | null): string {
 
 /** What starting the card changes on the attestation type, one line each;
     empty when it already has the card's settings. */
-export function cardChanges(c: ScenarioCard, current: ConfigurationSettings): string[] {
+export function cardChanges(c: TestCard, current: ConfigurationSettings): string[] {
   const out: string[] = []
   const policyNow = policyText(current.reuse_policy)
   const policyNew = policyText(c.settings.policy)
@@ -127,7 +135,7 @@ export type SettingStep =
   | { setting: 'validity'; value: Validity | null }
   | { setting: 'refresh'; value: Refresh | null }
 
-export function cardSteps(c: ScenarioCard): SettingStep[] {
+export function cardSteps(c: TestCard): SettingStep[] {
   return [
     { setting: 'policy', value: null },
     { setting: 'validity', value: c.settings.validity },
@@ -248,6 +256,49 @@ export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' 
   const ours = (e: RPEvent) => !!e.key_fingerprint &&
     issued.some((i) => (i.key_fingerprints ?? []).includes(e.key_fingerprint!) && byTime(i.at, e.at) <= 0)
   return presentations.filter((e) => e.kind === 'presented' && ofType(run, vct)(e) && ours(e)).sort((a, b) => byTime(a.at, b.at))
+}
+
+/** How far the steps of a run are: per step whether it is done, and when
+    by the timeline. Fetching is done at the run's first issuance; showing
+    to a party when, in time order after the steps before it, the run's
+    wallet showed a copy of the type to that party (a presentation to the
+    other party is not a step taken); moving the clock when the clock is at
+    least the card's step ahead, after which a presentation counts only once
+    the wallet got a token by refresh token, as the card means to show;
+    waiting when the wallet got a second issuance of the type. A step is
+    only done after the steps before it. */
+export type StepProgress = { done: boolean; at?: string }
+
+export function cardProgress(input: Pick<CardInput, 'run' | 'issuer' | 'presentations' | 'vct'>, clockOffset: number | null): StepProgress[] {
+  const c = card(input.run.card)
+  const root = rootIssuance(input.run, input.issuer)
+  const out: StepProgress[] = c.steps.map(() => ({ done: false }))
+  if (!root) return out
+  const { events } = runEvents(input.run, input.issuer)
+  const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === input.run.configuration)
+  const shown = runPresentations(input, events)
+  let next = 0
+  for (let i = 0; i < c.steps.length; i++) {
+    const step = c.steps[i]
+    if (step.do === 'fetch') {
+      out[i] = { done: true, at: root.at }
+    } else if (step.do === 'clock') {
+      if ((clockOffset ?? 0) < (c.clockStep ?? 0)) break
+      out[i] = { done: true }
+      const refresh = events.filter((e) => e.kind === 'token_issued' && e.grant_type === 'refresh_token').sort((a, b) => byTime(a.at, b.at))[0]
+      if (!refresh) break
+      while (next < shown.length && byTime(shown[next].at, refresh.at) < 0) next++
+    } else if (step.do === 'wait') {
+      if (issued.length < 2) break
+      out[i] = { done: true, at: issued[1].at }
+    } else {
+      while (next < shown.length && shown[next].relying_party !== step.do) next++
+      if (next >= shown.length) break
+      out[i] = { done: true, at: shown[next].at }
+      next++
+    }
+  }
+  return out
 }
 
 function refusalNote(e: LifecycleEvent): string {
@@ -486,14 +537,14 @@ const CHECKS: Record<CardId, (f: Facts) => Result> = {
 /** Why a card cannot start on a type: a source batch below the card's
     batch size, which the issuer would refuse halfway, or no test relying
     parties for a card that presents. Empty when it can. */
-export function cardBlockers(c: ScenarioCard, current: ConfigurationSettings, providerBatch: number | undefined,
+export function cardBlockers(c: TestCard, current: ConfigurationSettings, providerBatch: number | undefined,
   rp: { parties: number; knowsType: boolean }): string[] {
   const out: string[] = []
   const batch = c.settings.policy.batch_size
   if (batch !== undefined && providerBatch !== undefined && providerBatch < batch) {
     out.push(`De bron ${current.provider} heeft batch size ${providerBatch}; kaart ${c.id} vraagt ${batch}. Zet de bron eerst op ${batch} of meer.`)
   }
-  if (c.steps.some((s) => s.includes('testpartij'))) {
+  if (c.steps.some((s) => s.do === 'a' || s.do === 'b')) {
     if (rp.parties < 2) out.push(`Kaart ${c.id} heeft twee testpartijen nodig; de testpartij is niet geconfigureerd of heeft er minder.`)
     else if (!rp.knowsType) out.push(`De testpartijen zijn niet geregistreerd voor ${current.name || current.id}.`)
   }

@@ -10,15 +10,15 @@ and this project adheres to
 
 ### Added
 
-- **Scenario cards in the developer portal** (#738). Under the credential
-  lifecycle settings, a card sets the reuse policy, validity and refresh of one
-  attestation type after a confirmation that lists the changes, lists the steps
-  to take with a wallet and the test relying parties, and checks the timeline:
-  each expectation shows as open, passed or failed, and a verdict stays once
-  given. A refusal by the issuer that the wallet did not get past fails the
-  first open one with its reason; a rejected presentation, which the test
-  relying party cannot attribute to a wallet, is only noted. Cards: `once_only`
-  (A), `limited_time` with a 30-minute validity (B), `rotating-batch` or
+- **Test cards in the developer portal** (#738). In the credential lifecycle
+  block, a card sets the reuse policy, validity and refresh of one attestation
+  type after a confirmation that lists the changes, lists the steps to take with
+  a wallet and the test relying parties, and checks the timeline: each
+  expectation shows as open, passed or failed, and a verdict stays once given. A
+  refusal by the issuer that the wallet did not get past fails the first open
+  one with its reason; a rejected presentation, which the test relying party
+  cannot attribute to a wallet, is only noted. Cards: `once_only` (A),
+  `limited_time` with a 30-minute validity (B), `rotating-batch` or
   `per-relying-party` before the base method (C, D: the card says which method
   the wallet followed, falling back counts as passed), and a re-issuance after
   the access token expired (R, which moves the test clock). "Herstel" resets the
@@ -55,6 +55,24 @@ and this project adheres to
 
 ### Changed
 
+- **The credential lifecycle block works per attestation type**. The type is
+  chosen in the block's header, next to the test clock, which is now a chip that
+  turns yellow when the clock is ahead and opens its controls. Below, in three
+  steps: how the issuer issues the type (four tiles: copies per request, reuse,
+  validity, refresh, each saying whether it comes from the configuration, was
+  set, or was set by a test card; "Wijzig" turns them into one form whose save
+  sends only what changed, one by one, and says what went in when the issuer
+  refuses something), testing (a test card or testing by hand), and what
+  happened (the wallet sessions of the type, the latest open, with the
+  presentations no issuance in the timeline explains as a group of their own;
+  "alle types" shows every session). The three tables with a save button per
+  setting and the separate list of presentations are gone. Scenario cards are
+  now called test cards, so they are not mistaken for the saved scenarios of the
+  scenario library. A running card locks the type's settings until Herstel, and
+  each of its steps has its own button (an offer QR for the test PID, a
+  presentation QR for party A or B, moving the clock) and a tick with the time
+  once the timeline shows the step was taken (after card R's clock step, a
+  presentation counts once the wallet got a token by refresh token).
 - The demo settings API takes and shows a reuse policy as
   `{methods, batch_size?, reissue_trigger_unused?, reissue_trigger_lifetime_left?}`
   instead of `{method, batch_size, reissue_trigger_unused}`. The developer
