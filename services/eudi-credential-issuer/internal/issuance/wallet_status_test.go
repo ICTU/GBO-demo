@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -970,5 +971,98 @@ func TestWalletStatusRoundCleanUpFails(t *testing.T) {
 	}
 	if n := len(w.events.ofKind(issuance.EventCredentialRevoked)); n != 1 {
 		t.Fatalf("%d revoked events, want 1", n)
+	}
+}
+
+// anchorsSeen records the anchor names each status list is read with.
+type anchorsSeen struct {
+	issuance.WalletStatus
+	mu   sync.Mutex
+	seen map[string][][]string
+}
+
+func (a *anchorsSeen) Revoked(ctx context.Context, ref statuslist.Reference, anchors []x5c.Anchors) (bool, error) {
+	names := make([]string, len(anchors))
+	for i, an := range anchors {
+		names[i] = an.Name
+	}
+	a.mu.Lock()
+	a.seen[ref.URI] = append(a.seen[ref.URI], names)
+	a.mu.Unlock()
+	return a.WalletStatus.Revoked(ctx, ref, anchors)
+}
+
+// A wallet provider may have its status lists signed under another CA
+// than its attestations: the profile's wallet status roots are trusted
+// for the lists too.
+func TestWalletStatusExtraRoots(t *testing.T) {
+	seen := &anchorsSeen{seen: map[string][][]string{}}
+	var own, ka []string
+	w := newWalletEnv(t, func(cfg *issuance.Config) {
+		seen.WalletStatus = cfg.WalletStatus
+		cfg.WalletStatus = seen
+		for i := range cfg.Profiles {
+			p := &cfg.Profiles[i]
+			if p.Name != "eudi" {
+				continue
+			}
+			p.WalletStatusProviders = []x5c.Anchors{x5c.NewAnchors("status", testpki.NewRoot(t, "status lists").Cert)}
+			for _, a := range p.WalletProviders {
+				own = append(own, a.Name)
+			}
+			for _, a := range p.KeyAttestationProviders {
+				ka = append(ka, a.Name)
+			}
+		}
+	})
+	issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+	if _, err := w.svc.CheckWallets(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	for uri, want := range map[string][]string{wiaList: append(own, "status"), kaList: append(ka, "status")} {
+		reads := seen.seen[uri]
+		if len(reads) < 2 {
+			t.Fatalf("%s: read %d times, want at issuance and in the round", uri, len(reads))
+		}
+		for _, got := range reads {
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: read with %v, want %v", uri, got, want)
+			}
+		}
+	}
+}
+
+// The deferred PID reads the WIA's list again with the extra roots.
+func TestWalletStatusExtraRootsDeferred(t *testing.T) {
+	seen := &anchorsSeen{WalletStatus: &fakeWalletStatus{revoked: map[statuslist.Reference]bool{}, down: map[string]bool{}}, seen: map[string][][]string{}}
+	f := startDeferred(t, newRecordingStore(), &recordedEvents{}, deferredOptions{
+		edit: func(cfg *issuance.Config) {
+			cfg.Providers[0].ReferencePerLogin = true
+			pidMetadata(&cfg.Configurations[0])
+			cfg.WalletStatus = seen
+			for i := range cfg.Profiles {
+				cfg.Profiles[i].WalletStatusProviders = []x5c.Anchors{x5c.NewAnchors("status", testpki.NewRoot(t, "status lists").Cert)}
+			}
+		},
+		wia: maintained(wiaRef, farAway), ka: maintained(kaRef, farAway),
+	})
+	// Only the reads of the deferred request count.
+	seen.mu.Lock()
+	seen.seen = map[string][][]string{}
+	seen.mu.Unlock()
+	f.src.mu.Lock()
+	f.src.available = true
+	f.src.mu.Unlock()
+	if _, err := f.deferredRequest(t); err != nil {
+		t.Fatal(err)
+	}
+	reads := seen.seen[wiaList]
+	if len(reads) == 0 {
+		t.Fatal("the WIA's list was not read again")
+	}
+	for _, got := range reads {
+		if len(got) == 0 || got[len(got)-1] != "status" {
+			t.Errorf("read with %v, want the extra roots last", got)
+		}
 	}
 }

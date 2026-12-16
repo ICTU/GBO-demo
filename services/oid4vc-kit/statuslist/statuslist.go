@@ -174,6 +174,14 @@ type List struct {
 // than ExpiryLeeway, as the NL Wallet allows. The
 // list may use 1, 2, 4 or 8 bits per entry.
 func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, error) {
+	return VerifySigner(token, uri, anchors, now, SignerEKU)
+}
+
+// VerifySigner is Verify with eku as the extended key usage the leaf must
+// carry; nil requires none. For lists of an ecosystem whose signers do not
+// carry SignerEKU: the draft defines the EKU as the way an issuer delegates
+// signing (section 10), the anchors still decide who may sign.
+func VerifySigner(token, uri string, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier) (List, error) {
 	tok, err := jwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
 	if err != nil {
 		return List{}, fmt.Errorf("statuslist: %w", err)
@@ -182,7 +190,7 @@ func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, erro
 	if !jwttyp.Is(h, Type) {
 		return List{}, fmt.Errorf("statuslist: typ must be %q", Type)
 	}
-	leaf, _, err := x5c.Verify(h, anchors, now, SignerEKU)
+	leaf, _, err := x5c.Verify(h, anchors, now, eku)
 	if err != nil {
 		return List{}, err
 	}

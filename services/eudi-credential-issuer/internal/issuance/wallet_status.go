@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -103,6 +104,17 @@ func (s *Service) issuesPID(provider string) bool {
 	return false
 }
 
+// statusAnchors are the anchors for the status lists of the WIA, or of
+// the key attestations: their providers' roots and the profile's extra
+// wallet status roots.
+func (p Profile) statusAnchors(ka bool) []x5c.Anchors {
+	own := p.WalletProviders
+	if ka {
+		own = p.KeyAttestationProviders
+	}
+	return append(slices.Clone(own), p.WalletStatusProviders...)
+}
+
 // checkWIA checks the WIA's status for a provider that issues a PID. It
 // returns the status field for the event, and a refusal for a revoked
 // Wallet Instance or a status that cannot be read.
@@ -113,7 +125,7 @@ func (s *Service) checkWIA(ctx context.Context, provider string, p Profile, att 
 	if att.Status == nil {
 		return WalletStatusMissing, nil
 	}
-	revoked, err := s.cfg.WalletStatus.Revoked(ctx, att.Status.Reference, p.WalletProviders)
+	revoked, err := s.cfg.WalletStatus.Revoked(ctx, att.Status.Reference, p.statusAnchors(false))
 	if err != nil {
 		return "", refuse(ErrTemporarilyUnavailable, "the status of the wallet instance cannot be read: "+err.Error())
 	}
@@ -129,7 +141,7 @@ func (s *Service) checkKA(ctx context.Context, p Profile, status *statuslist.Mai
 	if !s.checksWallets() || status == nil {
 		return nil
 	}
-	revoked, err := s.cfg.WalletStatus.Revoked(ctx, status.Reference, p.KeyAttestationProviders)
+	revoked, err := s.cfg.WalletStatus.Revoked(ctx, status.Reference, p.statusAnchors(true))
 	if err != nil {
 		return refuse(ErrTemporarilyUnavailable, "the status of the key storage cannot be read: "+err.Error())
 	}
@@ -321,9 +333,9 @@ type roundAnswer struct {
 }
 
 func (r *roundReads) read(m *statuslist.Maintained, profile Profile, ka bool) roundAnswer {
-	anchors, name := profile.WalletProviders, "wia"
+	anchors, name := profile.statusAnchors(ka), "wia"
 	if ka {
-		anchors, name = profile.KeyAttestationProviders, "ka"
+		name = "ka"
 	}
 	k := roundRead{m.Reference, profile.Name + "/" + name}
 	if a, ok := r.answers[k]; ok {

@@ -84,7 +84,9 @@ func (c *Checker) list(ctx context.Context, uri string, anchors []x5c.Anchors) (
 	if err != nil {
 		return statuslist.List{}, err
 	}
-	list, err := statuslist.Verify(token, uri, anchors, now)
+	// No status list EKU: the EU reference wallet provider signs its lists
+	// with a certificate without it. The anchors decide who may sign.
+	list, err := statuslist.VerifySigner(token, uri, anchors, now, nil)
 	if err != nil {
 		return statuslist.List{}, err
 	}
