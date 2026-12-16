@@ -94,6 +94,9 @@ expiry, never a token.
 A consent without a refresh token or without `expires_in` (a portal that does
 not send them) is used as it is, until the source refuses it.
 
+The consent token goes to the source as `Authorization: Bearer <token>` (NL GOV
+OAuth profile §4.2); FSC passes it on unchanged.
+
 Demo shortcuts:
 
 - Sessions, with their consent and refresh tokens, live in memory for 12 hours

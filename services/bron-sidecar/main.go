@@ -267,9 +267,15 @@ func getEnv(k, fallback string) string {
 	return fallback
 }
 
-// consentTokenHeader carries the signed consent token. Its presence is what
-// puts a request under the consent regime, here as in the PDP.
-const consentTokenHeader = "X-GBO-Consent-Token"
+// consentTokenFrom reads the Bearer token in Authorization as consent.token in
+// policies/gbo/consent.rego does, from the values joined as the Inway joins them.
+func consentTokenFrom(h http.Header) string {
+	scheme, token, _ := strings.Cut(strings.TrimSpace(strings.Join(h.Values("Authorization"), ",")), " ")
+	if strings.ToLower(scheme) != "bearer" {
+		return ""
+	}
+	return token
+}
 
 // subjectVariables splits the configured list of subject variable names.
 func subjectVariables(list string) []string {
@@ -335,7 +341,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 
 		// The evidence decides, not a contract property: a consent token
 		// means the subject is to be taken from it.
-		consentToken := r.Header.Get(consentTokenHeader)
+		consentToken := consentTokenFrom(r.Header)
 		underConsent := consentToken != ""
 		span.SetAttributes(attribute.Bool("gbo.sidecar.consent_token", underConsent))
 

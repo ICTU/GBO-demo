@@ -96,6 +96,18 @@ and this project adheres to
   uses 16 bytes from `crypto/rand`, base64url without padding (22 characters),
   as the NL GOV Assurance profile for OAuth 2.0 asks. Nothing reads the `jti` as
   a UUID; the PDP only requires a non-empty string.
+- **Sources take the consent proof as `Authorization: Bearer`** (#794), as the
+  NL GOV OAuth profile (§4.2) requires, and the demo consumers send it that way.
+  Any Bearer token puts the request under the consent regime, so a Bearer token
+  that is not a valid consent proof is refused (for example with
+  `CONSENT_SIGNATURE_INVALID`) instead of being judged without consent.
+
+### Removed
+
+- **The `X-GBO-Consent-Token` header** (#794). Sources no longer read it: a
+  request that carries the consent proof only there is judged without consent,
+  and a query with the `consent:identity` placeholder is refused. Send the proof
+  as `Authorization: Bearer <token>`.
 
 ### Fixed
 
