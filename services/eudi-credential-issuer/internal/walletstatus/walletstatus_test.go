@@ -24,6 +24,8 @@ type lists struct {
 	signer  testpki.Cert
 	revoked []int
 	ttl     time.Duration
+	// valid is how long a list is valid, 24 hours when zero.
+	valid   time.Duration
 	down    bool
 	fetches int
 }
@@ -34,7 +36,11 @@ func (l *lists) fetch(t *testing.T, now func() time.Time) walletstatus.Fetcher {
 		if l.down {
 			return "", errors.New("unreachable")
 		}
-		token, err := statuslist.Sign(statuslist.Token{URI: u, IssuedAt: now(), Expires: now().Add(24 * time.Hour), TTL: l.ttl, Size: 16, Revoked: l.revoked},
+		valid := l.valid
+		if valid == 0 {
+			valid = 24 * time.Hour
+		}
+		token, err := statuslist.Sign(statuslist.Token{URI: u, IssuedAt: now(), Expires: now().Add(valid), TTL: l.ttl, Size: 16, Revoked: l.revoked},
 			l.signer.Key, x5c.Header(l.signer.Chain))
 		if err != nil {
 			t.Fatal(err)
@@ -85,38 +91,61 @@ func TestRevoked(t *testing.T) {
 	})
 }
 
+// revoked reads ref and fails the test on an error.
+func revoked(t *testing.T, c *walletstatus.Checker, ref statuslist.Reference, anchors []x5c.Anchors) bool {
+	t.Helper()
+	got, err := c.Revoked(context.Background(), ref, anchors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 func TestCache(t *testing.T) {
 	ctx := context.Background()
 	ref := statuslist.Reference{URI: uri, Index: 6}
 	t.Run("a list is cached for its ttl", func(t *testing.T) {
 		l, c, anchors, now := setup(t)
 		l.ttl = time.Minute
-		c.Revoked(ctx, ref, anchors)
+		revoked(t, c, ref, anchors)
 		*now = now.Add(30 * time.Second)
-		c.Revoked(ctx, ref, anchors)
+		revoked(t, c, ref, anchors)
 		if l.fetches != 1 {
 			t.Fatalf("%d fetches within the ttl", l.fetches)
 		}
 		l.revoked = []int{6}
 		*now = now.Add(31 * time.Second)
-		if got, _ := c.Revoked(ctx, ref, anchors); !got || l.fetches != 2 {
+		if got := revoked(t, c, ref, anchors); !got || l.fetches != 2 {
 			t.Fatalf("after the ttl: revoked %v, %d fetches", got, l.fetches)
 		}
 	})
 	t.Run("at most five minutes, whatever the ttl", func(t *testing.T) {
 		l, c, anchors, now := setup(t)
 		l.ttl = time.Hour
-		c.Revoked(ctx, ref, anchors)
+		revoked(t, c, ref, anchors)
 		*now = now.Add(walletstatus.MaxAge + time.Second)
-		c.Revoked(ctx, ref, anchors)
+		revoked(t, c, ref, anchors)
 		if l.fetches != 2 {
 			t.Fatalf("%d fetches", l.fetches)
+		}
+	})
+	t.Run("never past the list's exp", func(t *testing.T) {
+		l, c, anchors, now := setup(t)
+		l.ttl, l.valid = 5*time.Minute, 10*time.Second
+		revoked(t, c, ref, anchors)
+		*now = now.Add(2 * time.Minute)
+		l.valid = 24 * time.Hour
+		revoked(t, c, ref, anchors)
+		if l.fetches != 2 {
+			t.Fatalf("%d fetches: an expired list was used from the cache", l.fetches)
 		}
 	})
 	t.Run("a failure is not cached", func(t *testing.T) {
 		l, c, anchors, _ := setup(t)
 		l.down = true
-		c.Revoked(ctx, ref, anchors)
+		if _, err := c.Revoked(ctx, ref, anchors); err == nil {
+			t.Fatal("no error while down")
+		}
 		l.down = false
 		if _, err := c.Revoked(ctx, ref, anchors); err != nil || l.fetches != 2 {
 			t.Fatalf("%v, %d fetches", err, l.fetches)
@@ -124,7 +153,7 @@ func TestCache(t *testing.T) {
 	})
 	t.Run("a list verified against other anchors is fetched again", func(t *testing.T) {
 		l, c, anchors, _ := setup(t)
-		c.Revoked(ctx, ref, anchors)
+		revoked(t, c, ref, anchors)
 		other := []x5c.Anchors{x5c.NewAnchors("other", testpki.NewRoot(t, "other").Cert)}
 		if _, err := c.Revoked(ctx, ref, other); err == nil || l.fetches != 2 {
 			t.Fatalf("%v, %d fetches", err, l.fetches)

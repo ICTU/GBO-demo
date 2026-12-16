@@ -160,6 +160,8 @@ type List struct {
 	Signer *x509.Certificate
 	// TTL is how long the token may be cached, zero when it says nothing.
 	TTL time.Duration
+	// Expires is the token's exp, zero when it has none.
+	Expires time.Time
 
 	bits int
 	lst  []byte
@@ -221,7 +223,11 @@ func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, erro
 	if c.TTL > 0 {
 		ttl = time.Duration(c.TTL) * time.Second
 	}
-	return List{Signer: leaf, TTL: ttl, bits: c.StatusList.Bits, lst: lst}, nil
+	var exp time.Time
+	if c.Expires != nil {
+		exp = time.Unix(*c.Expires, 0)
+	}
+	return List{Signer: leaf, TTL: ttl, Expires: exp, bits: c.StatusList.Bits, lst: lst}, nil
 }
 
 // Status returns the status of entry idx: 0 is valid (section 7). An

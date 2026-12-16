@@ -69,26 +69,15 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 		return oid4vci.TokenResponse{}, err
 	}
 
-	// htu is checked against the public URL: the issuer runs behind a
-	// proxy, so the request URL it sees is not the one the wallet used.
-	proof, err := dpop.Verify(req.DPoP, dpop.Expected{Method: "POST", URL: id + "/token"}, now)
+	proof, err := s.tokenDPoP(ctx, req.DPoP, id, now)
 	if err != nil {
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidDPoPProof, err.Error())
-	}
-	if ok, err := s.onetime.FirstUse(ctx, kindDPoP, proof.JTI, proof.IAT.Add(dpop.Window), now); err != nil {
 		return oid4vci.TokenResponse{}, err
-	} else if !ok {
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP proof has been used before")
 	}
 	// The WIA's status, for a provider of a PID. A status that cannot be
 	// read is refused before the code is used, so the wallet can try again;
 	// a revoked Wallet Instance once the code names its session, so the
 	// refusal goes in that session's timeline.
-	wia, err := s.checkWIA(ctx, req.Target.Provider, p, att)
-	var wiaRevoked error
-	if hasCode(err, oid4vci.ErrInvalidClientAttestation) {
-		wiaRevoked, err = err, nil
-	}
+	wia, wiaRevoked, err := s.tokenWIA(ctx, req.Target.Provider, p, att)
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
@@ -151,6 +140,32 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	return resp, err
 }
 
+// tokenDPoP verifies the DPoP proof of a token request, once. htu is
+// checked against the public URL: the issuer runs behind a proxy, so the
+// request URL it sees is not the one the wallet used.
+func (s *Service) tokenDPoP(ctx context.Context, proofs []string, id string, now time.Time) (dpop.Proof, error) {
+	proof, err := dpop.Verify(proofs, dpop.Expected{Method: "POST", URL: id + "/token"}, now)
+	if err != nil {
+		return dpop.Proof{}, refuse(oid4vci.ErrInvalidDPoPProof, err.Error())
+	}
+	if ok, err := s.onetime.FirstUse(ctx, kindDPoP, proof.JTI, proof.IAT.Add(dpop.Window), now); err != nil {
+		return dpop.Proof{}, err
+	} else if !ok {
+		return dpop.Proof{}, refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP proof has been used before")
+	}
+	return proof, nil
+}
+
+// tokenWIA checks the WIA's status: its status, or the refusal of a
+// revoked Wallet Instance apart from other errors.
+func (s *Service) tokenWIA(ctx context.Context, provider string, p Profile, att clientattest.Verified) (string, error, error) {
+	wia, err := s.checkWIA(ctx, provider, p, att)
+	if hasCode(err, oid4vci.ErrInvalidClientAttestation) {
+		return "", err, nil
+	}
+	return wia, nil, err
+}
+
 // hasCode reports whether err is a refusal with code.
 func hasCode(err error, code string) bool {
 	var pe *Error
@@ -179,7 +194,7 @@ func (s *Service) recordTokenRefused(ctx context.Context, req TokenRequest, p Pr
 	errors.As(refusal, &pe)
 	s.record(ctx, Event{Kind: EventTokenRefused, Provider: req.Target.Provider, Profile: p.Name, Session: sessionLabel(session),
 		GrantType: req.GrantType, WalletProvider: att.Anchor, Error: pe.Code, ErrorDescription: pe.Description,
-		WIAStatusRef: statusRef(att.Status)})
+		WIAStatus: WalletStatusRevoked, WIAStatusRef: statusRef(att.Status)})
 }
 
 // grantCode checks the parameters of the request's grant on profile p and

@@ -24,7 +24,8 @@ const MaxAge = 5 * time.Minute
 type Fetcher func(ctx context.Context, uri string) (string, error)
 
 // Checker fetches a list, verifies it against the anchors of the wallet
-// providers the profile trusts, and caches it for its ttl, at most MaxAge.
+// providers the profile trusts, and caches it for its ttl, at most MaxAge
+// and never past its exp.
 // Any status other than valid (0) counts as revoked.
 type Checker struct {
 	Fetch Fetcher
@@ -87,15 +88,18 @@ func (c *Checker) list(ctx context.Context, uri string, anchors []x5c.Anchors) (
 	if err != nil {
 		return statuslist.List{}, err
 	}
-	age := MaxAge
-	if list.TTL > 0 && list.TTL < age {
-		age = list.TTL
+	until := now.Add(MaxAge)
+	if list.TTL > 0 && now.Add(list.TTL).Before(until) {
+		until = now.Add(list.TTL)
+	}
+	if !list.Expires.IsZero() && list.Expires.Before(until) {
+		until = list.Expires
 	}
 	c.mu.Lock()
 	if c.lists == nil {
 		c.lists = map[string]cached{}
 	}
-	c.lists[key] = cached{list: list, until: now.Add(age)}
+	c.lists[key] = cached{list: list, until: until}
 	c.mu.Unlock()
 	return list, nil
 }

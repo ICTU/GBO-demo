@@ -132,3 +132,27 @@ func TestWalletStatusOverride(t *testing.T) {
 		}
 	})
 }
+
+// A mark is lifted through its session also once the session has left the
+// timeline (review of #845).
+func TestWalletStatusOverrideOutlivesTheTimeline(t *testing.T) {
+	now := time.Now()
+	log := democontrol.NewEventLog(&democontrol.MemoryEvents{}, func() time.Time { return now }, slog.Default())
+	log.Record(context.Background(), issuance.Event{At: now, Kind: issuance.EventTokenIssued, Session: "s1", WIAStatus: issuance.WalletStatusValid, WIAStatusRef: &wia})
+	overrides := democontrol.NewWalletStatusOverrides(listStatus{})
+	h := democontrol.WalletStatusHandler(overrides, log, func(context.Context) (issuance.WalletRound, error) { return issuance.WalletRound{}, nil })
+	if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":true}`); code != http.StatusOK {
+		t.Fatalf("mark: %d %v", code, body)
+	}
+	_, body := call(t, h, http.MethodGet, "/demo/wallet-status", "")
+	if got := body["overrides"].([]any); len(got) != 1 || got[0].(map[string]any)["sessions"].([]any)[0] != "s1" {
+		t.Fatalf("overrides %v", got)
+	}
+	now = now.Add(democontrol.Retention + time.Minute)
+	if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":false}`); code != http.StatusOK || len(body["overrides"].([]any)) != 0 {
+		t.Fatalf("lift after the timeline forgot s1: %d %v", code, body)
+	}
+	if code, _ := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":false}`); code != http.StatusBadRequest {
+		t.Fatalf("lift again: %d, want 400: nothing marked and nothing in the timeline", code)
+	}
+}

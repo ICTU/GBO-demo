@@ -55,6 +55,12 @@ func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization
 	out := Preview{CredentialPreviews: []CredentialPreview{}}
 	for _, d := range session.Documents {
 		c := s.configs[d.ConfigurationID]
+		// The PID's expiry as the credential request will set it: the NL
+		// Wallet refuses a credential that differs from its preview. It
+		// sends no key attestation, so only the WIA can shorten it.
+		if d.Expires, _, err = s.pidExpiry(c, d.NotBefore, d.Expires, token.WIAStatus, nil, s.now()); err != nil {
+			return Preview{}, err
+		}
 		payload := map[string]any{
 			"vct": c.VCT,
 			"nbf": d.NotBefore.Unix(),

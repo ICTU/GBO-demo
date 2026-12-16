@@ -19,9 +19,9 @@ type Reference struct {
 // Attestation and the key_storage_status claim of a key attestation (EUDI
 // TS3 sections 2.3 and 2.4.1).
 type Maintained struct {
-	Reference Reference
+	Reference Reference `json:"reference"`
 	// Until is the exp sub-field: after it the entry says nothing.
-	Until time.Time
+	Until time.Time `json:"until"`
 }
 
 // ParseMaintained reads a {status: {status_list: {idx, uri}}, exp} object.

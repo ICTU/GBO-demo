@@ -97,11 +97,12 @@ type Event struct {
 	ErrorDescription string `json:"error_description,omitempty"`
 	// Notification is the event a wallet notified.
 	Notification string `json:"notification,omitempty"`
-	// WIAStatus (token_issued) and KAStatus (credential_issued): whether
-	// the wallet provider's status of the Wallet Instance and the key
-	// storage was checked (valid) or not there to check (missing); empty
-	// when the issuer does not check it. WIAStatusRef and KAStatusRefs name
-	// the entries checked.
+	// WIAStatus (token_issued, token_refused) and KAStatus
+	// (credential_issued, credential_refused): whether the wallet
+	// provider's status of the Wallet Instance and the key storage was
+	// checked (valid), not there to check (missing) or revoked; empty when
+	// the issuer does not check it or refused the request on other
+	// grounds. WIAStatusRef and KAStatusRefs name the entries.
 	WIAStatus    string      `json:"wia_status,omitempty"`
 	WIAStatusRef *StatusRef  `json:"wia_status_ref,omitempty"`
 	KAStatus     string      `json:"ka_status,omitempty"`

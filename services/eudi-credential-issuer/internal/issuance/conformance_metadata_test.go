@@ -22,6 +22,7 @@ import (
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 	"gbo-demo/eudi-credential-issuer/internal/memstore"
 	"gbo-demo/oid4vc-kit/oid4vci"
+	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/testpki"
 	"gbo-demo/oid4vc-kit/testwallet"
 	"gbo-demo/oid4vc-kit/x5c"
@@ -314,8 +315,19 @@ type deferredFlow struct {
 
 const bsn = "999991772"
 
-func startDeferred(t *testing.T, store *recordingStore, events issuance.Events) deferredFlow {
+// deferredOptions change the configuration, and give the WIA and the key
+// attestation a wallet provider status.
+type deferredOptions struct {
+	edit    func(*issuance.Config)
+	wia, ka *statuslist.Maintained
+}
+
+func startDeferred(t *testing.T, store *recordingStore, events issuance.Events, opts ...deferredOptions) deferredFlow {
 	t.Helper()
+	var o deferredOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	const redirect = "https://wallet.test/cb"
 	ctx := context.Background()
 	cfg := disclosureConfig(t)
@@ -326,6 +338,9 @@ func startDeferred(t *testing.T, store *recordingStore, events issuance.Events) 
 	anchors := provider.Anchors("provider")
 	cfg.Profiles[1].WalletProviders = []x5c.Anchors{anchors}
 	cfg.Profiles[1].KeyAttestationProviders = []x5c.Anchors{anchors}
+	if o.edit != nil {
+		o.edit(&cfg)
+	}
 	src := &deferredSource{}
 	svc, err := issuance.New(cfg, src, store, store, store, time.Now)
 	if err != nil {
@@ -334,7 +349,11 @@ func startDeferred(t *testing.T, store *recordingStore, events issuance.Events) 
 	target := tax("eudi")
 	id := svc.Identifier(target)
 	wiaKey, dpopKey := testpki.NewKey(t), testpki.NewKey(t)
-	wia := provider.WIA(t, client, wiaKey, time.Now().Add(time.Hour))
+	var wiaExtra map[string]any
+	if o.wia != nil {
+		wiaExtra = map[string]any{"client_status": testwallet.StatusClaim(o.wia.Reference.URI, o.wia.Reference.Index, o.wia.Until)}
+	}
+	wia := provider.WIAClaims(t, client, wiaKey, time.Now().Add(time.Hour), wiaExtra)
 	pop := func() string {
 		c, err := svc.Challenge(ctx, target)
 		if err != nil {
@@ -378,6 +397,13 @@ func startDeferred(t *testing.T, store *recordingStore, events issuance.Events) 
 		t.Fatal(err)
 	}
 	ka := provider.KeyAttestation(t, []*ecdsa.PrivateKey{holder}, nonce, time.Now().Add(time.Hour))
+	if o.ka != nil {
+		ka = provider.KeyAttestationClaims(t, []*ecdsa.PrivateKey{holder}, map[string]any{
+			"exp": time.Now().Add(time.Hour).Unix(), "nonce": nonce,
+			"key_storage": []string{"iso_18045_high"}, "user_authentication": []string{"iso_18045_high"},
+			"key_storage_status": testwallet.StatusClaim(o.ka.Reference.URI, o.ka.Reference.Index, o.ka.Until),
+		})
+	}
 	res, err := svc.Credential(ctx, issuance.CredentialCall{
 		Target: target, Authorization: "DPoP " + tok.AccessToken,
 		DPoP: []string{testwallet.DPoP(t, dpopKey, "POST", id+"/credential", tok.AccessToken)},

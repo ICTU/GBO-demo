@@ -17,6 +17,7 @@ import (
 
 	"gbo-demo/oid4vc-kit/dpop"
 	"gbo-demo/oid4vc-kit/oid4vci"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 // Deferred issuance (OpenID4VCI 1.0 section 9; cases V1-V5). When
@@ -47,6 +48,11 @@ type deferral struct {
 	Offer           string            `json:"offer"`
 	Keys            []json.RawMessage `json:"keys"`
 	Subject         string            `json:"subject"`
+	// WIA and KAs: the wallet provider's status of the Wallet Instance and
+	// of each key's key storage as checked at the credential request, for
+	// a PID's validity and its checks once the source answers.
+	WIA *statuslist.Maintained   `json:"wia_status,omitempty"`
+	KAs []*statuslist.Maintained `json:"ka_statuses,omitempty"`
 }
 
 // createPendingSession stores a session for offer o whose source has not
@@ -90,7 +96,7 @@ func (s *Service) createPendingSession(ctx context.Context, t Target, p Profile,
 // deferCredential answers the credential request for a document whose source
 // has not answered: it starts the deferred transaction, once per credential.
 func (s *Service) deferCredential(ctx context.Context, prov *provider, session Session, doc Document, keys []jose.JSONWebKey,
-	encrypter jose.Encrypter, now time.Time) (CredentialResult, error) {
+	encrypter jose.Encrypter, now time.Time, wia *statuslist.Maintained, kas []*statuslist.Maintained) (CredentialResult, error) {
 	if ok, err := s.onetime.FirstUse(ctx, kindDeferred, session.ID+"/"+doc.CredentialID, now.Add(s.cfg.DeferralTTL), now); err != nil {
 		return CredentialResult{}, err
 	} else if !ok {
@@ -107,7 +113,8 @@ func (s *Service) deferCredential(ctx context.Context, prov *provider, session S
 	if err := json.Unmarshal(subject.Payload, &sealed); err != nil {
 		return CredentialResult{}, err
 	}
-	d := deferral{SessionID: session.ID, CredentialID: doc.CredentialID, ConfigurationID: doc.ConfigurationID, Offer: session.Pending.Offer, Subject: sealed}
+	d := deferral{SessionID: session.ID, CredentialID: doc.CredentialID, ConfigurationID: doc.ConfigurationID, Offer: session.Pending.Offer, Subject: sealed,
+		WIA: wia, KAs: kas}
 	for _, k := range keys {
 		raw, err := k.MarshalJSON()
 		if err != nil {
@@ -277,12 +284,18 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 		return CredentialResult{}, err
 	}
 	notBefore, expires, withoutStatus := validity(now, s.validityOf(c), session.Reference)
+	// The statuses were read at the credential request; a PID still ends
+	// before the wallet provider stops keeping them (LC_GEN-3), and is
+	// checked again like any other.
+	var by string
+	if expires, by, err = s.pidExpiry(c, notBefore, expires, d.WIA, earliest(d.KAs), now); err != nil {
+		return CredentialResult{}, err
+	}
+	ev.ExpiresCappedBy = by
 	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: fetched[0].Attributes,
 		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus}
 	ev.NotBefore, ev.ExpiresAt = &notBefore, &expires
-	// The key attestations were checked at the deferred request; the
-	// copies are not checked again, as a deferred credential is no PID.
-	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now, nil, nil)
+	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now, d.WIA, d.KAs)
 	if err != nil {
 		return CredentialResult{}, err
 	}

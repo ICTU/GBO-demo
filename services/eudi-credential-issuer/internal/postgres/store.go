@@ -307,26 +307,45 @@ func (s *Store) AddWalletChecks(ctx context.Context, checks []issuance.WalletChe
 	return s.pool.SendBatch(ctx, batch).Close()
 }
 
+// walletCheckColumns are the columns scanWalletCheck reads, of wallet_checks c.
+const walletCheckColumns = `c.list, c.idx, c.provider, c.profile, c.session_id, c.configuration, c.expires_at,
+	c.wia_status_uri, c.wia_status_idx, c.wia_status_until, c.ka_status_uri, c.ka_status_idx, c.ka_status_until, c.checked_at`
+
+// liveWalletCheck keeps the copies that have not expired at $1 and whose
+// status entry is not revoked.
+const liveWalletCheck = `c.expires_at > $1
+	AND NOT EXISTS (SELECT 1 FROM status_entries e WHERE e.list = c.list AND e.idx = c.idx AND e.revoked)`
+
 func (s *Store) DueWalletChecks(ctx context.Context, checkedBefore, now time.Time) ([]issuance.WalletCheck, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.list, c.idx, c.provider, c.profile, c.session_id, c.configuration, c.expires_at,
-			c.wia_status_uri, c.wia_status_idx, c.wia_status_until, c.ka_status_uri, c.ka_status_idx, c.ka_status_until, c.checked_at
-		FROM wallet_checks c
-		WHERE c.checked_at <= $1 AND c.expires_at > $2
-			AND NOT EXISTS (SELECT 1 FROM status_entries e WHERE e.list = c.list AND e.idx = c.idx AND e.revoked)
-		ORDER BY c.list, c.idx`, checkedBefore, now)
+	rows, err := s.pool.Query(ctx, `SELECT `+walletCheckColumns+` FROM wallet_checks c
+		WHERE `+liveWalletCheck+` AND c.checked_at <= $2
+		ORDER BY c.list, c.idx`, now, checkedBefore)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (issuance.WalletCheck, error) {
-		var c issuance.WalletCheck
-		var wu, ku string
-		var wi, ki int
-		var wt, kt *time.Time
-		err := row.Scan(&c.List, &c.Index, &c.Provider, &c.Profile, &c.Session, &c.Configuration, &c.Expires,
-			&wu, &wi, &wt, &ku, &ki, &kt, &c.CheckedAt)
-		c.WIA, c.KA = toMaintained(wu, wi, wt), toMaintained(ku, ki, kt)
-		return c, err
-	})
+	return pgx.CollectRows(rows, scanWalletCheck)
+}
+
+func (s *Store) WalletChecksWith(ctx context.Context, ref statuslist.Reference, now time.Time) ([]issuance.WalletCheck, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+walletCheckColumns+` FROM wallet_checks c
+		WHERE `+liveWalletCheck+`
+			AND ((c.wia_status_uri = $2 AND c.wia_status_idx = $3) OR (c.ka_status_uri = $2 AND c.ka_status_idx = $3))
+		ORDER BY c.list, c.idx`, now, ref.URI, ref.Index)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanWalletCheck)
+}
+
+func scanWalletCheck(row pgx.CollectableRow) (issuance.WalletCheck, error) {
+	var c issuance.WalletCheck
+	var wu, ku string
+	var wi, ki int
+	var wt, kt *time.Time
+	err := row.Scan(&c.List, &c.Index, &c.Provider, &c.Profile, &c.Session, &c.Configuration, &c.Expires,
+		&wu, &wi, &wt, &ku, &ki, &kt, &c.CheckedAt)
+	c.WIA, c.KA = toMaintained(wu, wi, wt), toMaintained(ku, ki, kt)
+	return c, err
 }
 
 func (s *Store) MarkWalletChecked(ctx context.Context, list string, index int, at time.Time) error {
