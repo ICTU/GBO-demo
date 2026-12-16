@@ -17,9 +17,10 @@ and this project adheres to
   status list reference. An issuer can add `x5u` next to `x5t` in the protected
   header, as the PID annex of CIR 2024/2977 (as amended by CIR 2026/1731) asks.
   The MSO's status may hold other mechanisms, such as `identifier_list`, and a
-  `certificate` in `status_list`: only `status_list` is read, the verifier
-  names the mechanisms it found and returns the certificate as the trust anchor
-  of the status list. A status that names no mechanism is refused. The issuer does not use it yet.
+  `certificate` in `status_list`: only `status_list` is read, the verifier names
+  the mechanisms it found and returns the certificate as the trust anchor of the
+  status list. A status that names no mechanism is refused. The issuer does not
+  use it yet.
 
 - **Wallet provider status in the own credential issuer** (#740). A key
   attestation with `key_storage_status` is checked at every credential request,
