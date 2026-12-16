@@ -24,6 +24,8 @@ and this project adheres to
   without the status list EKU: the EU reference wallet provider signs them that
   way. The timeline shows each check, and the demo API on the internal port can
   mark a session's WIA or key attestation as revoked and run the round at once.
+  In the developer portal an open session has **WIA intrekken** and **KA
+  intrekken**, and part 3 of the lifecycle block has **Nu controleren**.
 - **Test cards in the developer portal** (#738). In the credential lifecycle
   block, a card sets the reuse policy, validity and refresh of one attestation
   type after a confirmation that lists the changes, lists the steps to take with

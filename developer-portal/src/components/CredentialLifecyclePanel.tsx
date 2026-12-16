@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents, serverNow } from '../api/devClient'
+import { checkWalletsNow, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents, serverNow } from '../api/devClient'
+import { roundText } from '../lib/walletStatus'
 import {
   hasLifetimeSettings, nextRPEvents, pollOrder, type LifecycleEvent, type LifecycleSettings, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
@@ -35,6 +36,11 @@ export default function CredentialLifecyclePanel() {
   const [mode, setMode] = useState<Mode>('card')
   const [clockOpen, setClockOpen] = useState(false)
   const [run, setRun] = useState<CardRun | null>(null)
+  // The last "nu controleren": what the round did, or why it failed.
+  const [round, setRound] = useState<{ text: string; error: boolean } | null>(null)
+  // A change of the wallet provider status or a round runs: one at a time,
+  // so a round cannot revoke copies whose mark is being lifted.
+  const [walletBusy, setWalletBusy] = useState(false)
   // The presentations known so far, for a poll that fails.
   const rpEventsRef = useRef<RPEvent[]>([])
   // Polls can overlap: only the answer of the latest is shown.
@@ -67,6 +73,13 @@ export default function CredentialLifecyclePanel() {
   // The issuer's settings and timeline need CREDENTIAL_ISSUER_INTERNAL_URL;
   // the presentation form and its list only TEST_RP_INTERNAL_URL.
   const issuerOn = settings.enabled
+  const checkNow = async () => {
+    setWalletBusy(true)
+    const answer = await checkWalletsNow()
+    setRound('error' in answer ? { text: answer.error, error: true } : { text: roundText(answer), error: false })
+    setWalletBusy(false)
+    if (!('error' in answer)) void reloadEvents()
+  }
   const rpOn = rpCatalog.enabled
 
   useEffect(() => {
@@ -166,9 +179,17 @@ export default function CredentialLifecyclePanel() {
             <span className="lc-n">{configuration ? 3 : 2}</span>
             <h3 id="lc-s3">Wat er gebeurde</h3>
             <span className="lc-mute">laatste 50 minuten · geen attribuutwaarden</span>
+            {issuerOn && (
+              <span className="lc-sec-a lc-row">
+                {round && <span className={round.error ? 'lc-fail' : 'lc-mute'}>{round.text}</span>}
+                <button className="mini" disabled={walletBusy} onClick={() => void checkNow()}
+                  title="De issuer controleert elk PID-exemplaar nu bij de wallet provider, niet pas na 24 uur">Nu controleren</button>
+              </span>
+            )}
           </div>
           <LifecycleTimeline events={issuerOn ? events : []} presentations={rpEvents} presentationsError={rpError}
-            configuration={typeId || null} vctOf={vctOf} followed={followed} />
+            configuration={typeId || null} vctOf={vctOf} followed={followed} walletStatus={issuerOn}
+            walletBusy={walletBusy} onWalletBusy={setWalletBusy} />
         </section>
       </div>
     </div>
