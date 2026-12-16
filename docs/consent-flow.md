@@ -671,7 +671,7 @@ sequenceDiagram
     participant CROUT as "cr-outway"
 
     IN->>SC: Aanvraag na de ALLOW (met consent-token)
-    Note over SC: De bron antwoordt 200; het doorgifterecord gaat naar het logboek van de bron, zoals altijd
+    Note over SC: De bron antwoordt 200, het doorgifterecord gaat naar het logboek van de bron, zoals altijd
     SC->>BOUT: POST /data-usage-index/registrations
     BOUT->>CRIN: FSC-dienst data-usage-index
     CRIN->>IDX: logbook_id, trace_id, consent_id
@@ -685,7 +685,7 @@ sequenceDiagram
     CRIN->>IDX: Registraties onder dit consent
     par per bron, met een tijdslimiet
         Register->>CROUT: POST /ldv-lezen-bd/data-processing-operations {traceId}
-        CROUT->>IN: FSC; de PDP van de bron toetst LDV_READ_FSC
+        CROUT->>IN: FSC: de PDP van de bron toetst LDV_READ_FSC
         IN->>LL: Leesfunctie (4018), beperkt antwoord
     end
     Register-->>Portal: Gebruik, en een melding per bron die niet te lezen is
