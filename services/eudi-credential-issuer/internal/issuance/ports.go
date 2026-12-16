@@ -190,7 +190,9 @@ type StatusLists interface {
 	// Allocate reserves a random free index in list, linked to reference
 	// when it is not empty.
 	Allocate(ctx context.Context, list string, size int, reference string) (int, error)
-	Revoke(ctx context.Context, list string, index int) error
+	// Revoke revokes an entry, and reports whether it was valid until now:
+	// false for an entry already revoked.
+	Revoke(ctx context.Context, list string, index int) (bool, error)
 	// RevokeReference revokes every entry linked to reference, records the
 	// reference as revoked for good, and returns how many entries it
 	// revoked.

@@ -297,10 +297,14 @@ func statusEntries(t *testing.T, s Store) {
 	if _, err := s.Allocate(ctx, "income", 16, ""); err == nil {
 		t.Fatal("a full list must refuse allocation")
 	}
-	if err := s.Revoke(ctx, "income", 3); err != nil {
-		t.Fatal(err)
+	if changed, err := s.Revoke(ctx, "income", 3); err != nil || !changed {
+		t.Fatalf("revoking: %v, %v; want a change", changed, err)
 	}
-	if err := s.Revoke(ctx, "other", 3); !errors.Is(err, issuance.ErrNotFound) {
+	// Revoked twice, as by two rounds at once: only the first changes it.
+	if changed, err := s.Revoke(ctx, "income", 3); err != nil || changed {
+		t.Fatalf("revoking again: %v, %v; want no change", changed, err)
+	}
+	if _, err := s.Revoke(ctx, "other", 3); !errors.Is(err, issuance.ErrNotFound) {
 		t.Fatalf("revoking an unallocated entry: %v", err)
 	}
 	revoked, err := s.Revoked(ctx, "income")
@@ -741,7 +745,7 @@ func walletChecks(t *testing.T, s Store) {
 		t.Fatalf("marking an unknown copy: %v", err)
 	}
 	// Revoked: no longer due.
-	if err := s.Revoke(ctx, "tax/income", idx[1]); err != nil {
+	if _, err := s.Revoke(ctx, "tax/income", idx[1]); err != nil {
 		t.Fatal(err)
 	}
 	if got := due(now.Add(time.Hour), now); len(got) != 2 {
