@@ -34,6 +34,16 @@ type Verified struct {
 	Signed, ValidFrom, ValidUntil time.Time
 	// Status is the copy's status list entry, nil when the MSO has none.
 	Status *statuslist.Reference
+	// StatusCertificate, when the issuer names one in status_list, is the
+	// certificate a caller must use as the trust anchor of the status list
+	// token (EAA-6.2.10.1-06.1.1); without it the anchor is the one that
+	// signed the signer's certificate (EAA-6.2.10.1-06.2.1).
+	StatusCertificate *x509.Certificate
+	// StatusMechanisms names the members of the MSO's status, sorted,
+	// such as status_list and identifier_list. Only status_list is read:
+	// a caller that requires a status it can check refuses a copy whose
+	// Status is nil while this is not empty.
+	StatusMechanisms []string
 	// Signer is the certificate that signed the MSO.
 	Signer *x509.Certificate
 	// Anchor names the anchor set that accepted the signer's chain.
@@ -83,15 +93,20 @@ func Verify(raw []byte, docType string, anchors []x5c.Anchors, now time.Time, ek
 	if v.DeviceKey, err = decodeDeviceKey(m.DeviceKeyInfo.DeviceKey); err != nil {
 		return Verified{}, err
 	}
-	if m.Status != nil {
-		if m.Status.StatusList == nil {
-			return Verified{}, errors.New("mdoc: the status structure has no status_list")
-		}
+	if m.Status != nil && m.Status.StatusList != nil {
 		sl := m.Status.StatusList
-		if !statusURI(sl.URI) || sl.Index == nil || *sl.Index > uint64(maxIndex) {
+		if !httpsURI(sl.URI) || sl.Index == nil || *sl.Index > uint64(maxIndex) {
 			return Verified{}, errors.New("mdoc: the status list reference needs a uri and an index")
 		}
 		v.Status = &statuslist.Reference{URI: sl.URI, Index: int(*sl.Index)}
+		if sl.Certificate != nil {
+			if v.StatusCertificate, err = x509.ParseCertificate(sl.Certificate); err != nil {
+				return Verified{}, fmt.Errorf("mdoc: the status_list certificate: %w", err)
+			}
+		}
+	}
+	if m.Status != nil {
+		v.StatusMechanisms = m.Status.Mechanisms
 	}
 	for _, ns := range slices.Sorted(maps.Keys(is.NameSpaces)) {
 		if len(m.ValueDigests[ns]) == 0 || len(is.NameSpaces[ns]) == 0 {
@@ -241,8 +256,12 @@ func verifyIssuerAuth(raw []byte, anchors []x5c.Anchors, now time.Time, eku asn1
 	if err := decMode.Unmarshal(inner, &m); err != nil {
 		return mso{}, nil, "", false, fmt.Errorf("mdoc: MSO: %w", err)
 	}
-	if err := checkMSOTypes(inner); err != nil {
+	mechanisms, err := checkMSOTypes(inner)
+	if err != nil {
 		return mso{}, nil, "", false, err
+	}
+	if m.Status != nil {
+		m.Status.Mechanisms = mechanisms
 	}
 	if err := checkDigestTable(m.ValueDigests); err != nil {
 		return mso{}, nil, "", false, err
@@ -301,85 +320,94 @@ func checkX5T(h cose.ProtectedHeader, leaf *x509.Certificate) error {
 // decoding would convert: the digest table holds byte strings under
 // unsigned digestIDs, and a status is a map whose status_list is a map with
 // an unsigned idx (draft-ietf-oauth-status-list section 6.3).
-func checkMSOTypes(inner []byte) error {
+func checkMSOTypes(inner []byte) ([]string, error) {
 	var generic map[string]any
 	if err := decMode.Unmarshal(inner, &generic); err != nil {
-		return fmt.Errorf("mdoc: MSO: %w", err)
+		return nil, fmt.Errorf("mdoc: MSO: %w", err)
 	}
 	for _, f := range []string{"version", "digestAlgorithm", "docType"} {
 		if _, ok := generic[f].(string); !ok {
-			return fmt.Errorf("mdoc: the MSO's %s must be a text string", f)
+			return nil, fmt.Errorf("mdoc: the MSO's %s must be a text string", f)
 		}
 	}
 	for _, f := range []string{"deviceKeyInfo", "validityInfo"} {
 		if _, ok := generic[f].(map[any]any); !ok {
-			return fmt.Errorf("mdoc: the MSO's %s must be a map", f)
+			return nil, fmt.Errorf("mdoc: the MSO's %s must be a map", f)
 		}
 	}
 	// null and undefined decode like an absent expectedUpdate.
 	if u, present := generic["validityInfo"].(map[any]any)["expectedUpdate"]; present && u == nil {
-		return errors.New("mdoc: expectedUpdate is present but not a tdate")
+		return nil, errors.New("mdoc: expectedUpdate is present but not a tdate")
 	}
 	if err := checkDeviceKeyInfo(generic["deviceKeyInfo"].(map[any]any)); err != nil {
-		return err
+		return nil, err
 	}
 	table, ok := generic["valueDigests"].(map[any]any)
 	if !ok {
-		return errors.New("mdoc: the MSO's valueDigests must be a map")
+		return nil, errors.New("mdoc: the MSO's valueDigests must be a map")
 	}
 	if !textKeys(table) {
-		return errors.New("mdoc: a namespace in valueDigests must be a text string")
+		return nil, errors.New("mdoc: a namespace in valueDigests must be a text string")
 	}
 	for _, ids := range table {
 		digests, ok := ids.(map[any]any)
 		if !ok {
-			return errors.New("mdoc: the MSO's digests of a namespace must be a map")
+			return nil, errors.New("mdoc: the MSO's digests of a namespace must be a map")
 		}
 		for id, d := range digests {
 			_, uintID := id.(uint64)
 			_, bytes := d.([]byte)
 			if !uintID || !bytes {
-				return errors.New("mdoc: an MSO digest must be a byte string under an unsigned digestID")
+				return nil, errors.New("mdoc: an MSO digest must be a byte string under an unsigned digestID")
 			}
 		}
 	}
 	status, present := generic["status"]
 	if !present {
-		return nil
+		return nil, nil
 	}
 	sm, ok := status.(map[any]any)
 	if !ok {
-		return errors.New("mdoc: the MSO's status must be a map")
+		return nil, errors.New("mdoc: the MSO's status must be a map")
 	}
-	// Only the status list mechanism is read; another one is refused rather
-	// than ignored.
+	// Other mechanisms and future members are allowed (EAA-6.2.10.1-17);
+	// so are members of status_list other than idx and uri, such as the
+	// certificate of EAA-6.2.10.1-06.
+	if !textKeys(sm) {
+		return nil, errors.New("mdoc: a status mechanism must be a text string")
+	}
+	// A present status names at least one mechanism
+	// (draft-ietf-oauth-status-list section 6.3).
+	if len(sm) == 0 {
+		return nil, errors.New("mdoc: the MSO's status names no mechanism")
+	}
+	mechanisms := make([]string, 0, len(sm))
 	for k := range sm {
-		if k != "status_list" {
-			return fmt.Errorf("mdoc: status mechanism %v is not supported", k)
-		}
+		mechanisms = append(mechanisms, k.(string))
 	}
+	slices.Sort(mechanisms)
 	if list, present := sm["status_list"]; present {
 		lm, ok := list.(map[any]any)
 		if !ok {
-			return errors.New("mdoc: status_list must be a map")
-		}
-		for k := range lm {
-			if name, ok := k.(string); !ok || !statusListFields[name] {
-				return fmt.Errorf("mdoc: status_list member %v is not supported", k)
-			}
+			return nil, errors.New("mdoc: status_list must be a map")
 		}
 		if idx, present := lm["idx"]; present {
 			if _, ok := idx.(uint64); !ok {
-				return errors.New("mdoc: the status idx must be an unsigned integer")
+				return nil, errors.New("mdoc: the status idx must be an unsigned integer")
 			}
 		}
 		if uri, present := lm["uri"]; present {
 			if _, ok := uri.(string); !ok {
-				return errors.New("mdoc: the status uri must be a text string")
+				return nil, errors.New("mdoc: the status uri must be a text string")
+			}
+		}
+		if c, present := lm["certificate"]; present {
+			if _, ok := c.([]byte); !ok {
+				return nil, errors.New("mdoc: the status_list certificate must be a byte string")
 			}
 		}
 	}
-	return nil
+	return mechanisms, nil
 }
 
 // checkDeviceKeyInfo checks the optional members of deviceKeyInfo:

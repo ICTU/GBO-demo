@@ -170,6 +170,12 @@ type Document struct {
 	DeviceKey *ecdsa.PublicKey
 	// Status is the copy's entry in a status list, or nil.
 	Status *statuslist.Reference
+	// X5U, when set, is an https URI of the signer's certificate chain,
+	// put in the protected header next to x5t (RFC 9360 section 2), as
+	// the PID annex of CIR 2024/2977 (as amended by CIR 2026/1731) asks.
+	// The x5chain stays in the unprotected header for readers that do not
+	// fetch x5u.
+	X5U string
 }
 
 // issuerSignedItem is an IssuerSignedItem.
@@ -204,21 +210,23 @@ type validityInfo struct {
 }
 
 // msoStatus is the Status CBOR structure of draft-ietf-oauth-status-list
-// section 6.3 with the status_list mechanism.
+// section 6.3. Only the status_list mechanism is read; another mechanism,
+// such as the identifier_list of CIR 2024/2979 (as amended by CIR
+// 2026/1731, EAA-6.2.10.1-17), is reported by name only.
 type msoStatus struct {
 	StatusList *statusListRef `cbor:"status_list,omitempty"`
+	// Mechanisms are the names of the status members, read by Verify.
+	Mechanisms []string `cbor:"-"`
 }
 
 type statusListRef struct {
 	// Index is a pointer so an absent idx is told apart from 0.
 	Index *uint64 `cbor:"idx"`
 	URI   string  `cbor:"uri"`
+	// Certificate is the trust anchor of the status list's signer when
+	// the issuer names one (EAA-6.2.10.1-06); Issue leaves it out.
+	Certificate []byte `cbor:"certificate,omitempty"`
 }
-
-// statusListFields are the members of a status_list this package reads.
-// Others, such as a certificate that delegates the list's signer, are
-// refused rather than ignored.
-var statusListFields = map[string]bool{"idx": true, "uri": true}
 
 // issuerSigned is the IssuerSigned structure; the items stay encoded, as
 // the digests are over their exact bytes.
@@ -299,13 +307,16 @@ func Issue(d Document, key *ecdsa.PrivateKey, chain []*x509.Certificate) ([]byte
 		ValidityInfo: validityInfo{Signed: tdate(signed), ValidFrom: tdate(from), ValidUntil: tdate(until)},
 	}
 	if d.Status != nil {
-		if d.Status.Index < 0 || d.Status.Index > maxIndex || !statusURI(d.Status.URI) {
+		if d.Status.Index < 0 || d.Status.Index > maxIndex || !httpsURI(d.Status.URI) {
 			return nil, errors.New("mdoc: a status reference needs an absolute uri and an index below 2^31")
 		}
 		idx := uint64(d.Status.Index)
 		m.Status = &msoStatus{StatusList: &statusListRef{Index: &idx, URI: d.Status.URI}}
 	}
-	issuerAuth, err := signMSO(m, key, chain)
+	if d.X5U != "" && !httpsURI(d.X5U) {
+		return nil, errors.New("mdoc: x5u must be an https URI")
+	}
+	issuerAuth, err := signMSO(m, key, chain, d.X5U)
 	if err != nil {
 		return nil, err
 	}
@@ -489,7 +500,7 @@ func digestOf(item cbor.Tag) ([]byte, error) {
 
 // signMSO signs the MSO, wrapped as MobileSecurityObjectBytes, in an
 // untagged COSE_Sign1.
-func signMSO(m mso, key *ecdsa.PrivateKey, chain []*x509.Certificate) (cbor.RawMessage, error) {
+func signMSO(m mso, key *ecdsa.PrivateKey, chain []*x509.Certificate, x5u string) (cbor.RawMessage, error) {
 	raw, err := encMode.Marshal(m)
 	if err != nil {
 		return nil, err
@@ -512,9 +523,13 @@ func signMSO(m mso, key *ecdsa.PrivateKey, chain []*x509.Certificate) (cbor.RawM
 		}
 		x5chain = certs
 	}
+	protected := cose.ProtectedHeader{cose.HeaderLabelAlgorithm: cose.AlgorithmES256, cose.HeaderLabelX5T: x5t(chain[0])}
+	if x5u != "" {
+		protected[cose.HeaderLabelX5U] = x5u
+	}
 	msg := cose.UntaggedSign1Message{
 		Headers: cose.Headers{
-			Protected:   cose.ProtectedHeader{cose.HeaderLabelAlgorithm: cose.AlgorithmES256, cose.HeaderLabelX5T: x5t(chain[0])},
+			Protected:   protected,
 			Unprotected: cose.UnprotectedHeader{cose.HeaderLabelX5Chain: x5chain},
 		},
 		Payload: payload,
@@ -540,10 +555,10 @@ func privateMatchesPublic(key *ecdsa.PrivateKey) bool {
 	return err == nil && priv.PublicKey().Equal(pub)
 }
 
-// statusURI reports whether s is an https URI with a host, as a status
-// list reference needs to be resolvable (draft-ietf-oauth-status-list
-// section 6.3, RFC 3986).
-func statusURI(s string) bool {
+// httpsURI reports whether s is an https URI with a host, as a status
+// list reference and an x5u need to be resolvable
+// (draft-ietf-oauth-status-list section 6.3, RFC 9360, RFC 3986).
+func httpsURI(s string) bool {
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
 		case c == '%':

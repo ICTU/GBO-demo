@@ -107,3 +107,48 @@ func TestIssuerAuthPayload(t *testing.T) {
 		refused(t, err, "P-256")
 	})
 }
+
+// x5u next to x5t in the protected header, as the PID annex of CIR
+// 2024/2977 (as amended by CIR 2026/1731) asks, with the x5chain kept for
+// readers that do not fetch x5u.
+func TestX5U(t *testing.T) {
+	f := newFixture(t)
+	const chainURI = "https://issuer.test/pid/chain.pem"
+	t.Run("x5u and x5t protected, x5chain unprotected", func(t *testing.T) {
+		d := f.document()
+		d.X5U = chainURI
+		raw := f.issue(t, d)
+		ph := protectedHeader(t, raw)
+		if ph[int(cose.HeaderLabelX5U)] != chainURI {
+			t.Errorf("x5u %v", ph[int(cose.HeaderLabelX5U)])
+		}
+		if _, ok := ph[int(cose.HeaderLabelX5T)]; !ok {
+			t.Error("no x5t next to x5u")
+		}
+		if _, ok := ph[int(cose.HeaderLabelX5Chain)]; ok {
+			t.Error("x5chain is protected")
+		}
+		var unprotected map[int]cbor.RawMessage
+		if err := decMode.Unmarshal(coseSign1(t, raw)[1], &unprotected); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := unprotected[int(cose.HeaderLabelX5Chain)]; !ok {
+			t.Error("no x5chain in the unprotected header")
+		}
+		v, err := f.verify(raw)
+		if err != nil || !v.SignerBound {
+			t.Errorf("bound %v, %v", v.SignerBound, err)
+		}
+	})
+	t.Run("an x5u that is not https is not issued", func(t *testing.T) {
+		d := f.document()
+		d.X5U = "http://issuer.test/pid/chain.pem"
+		_, err := Issue(d, f.signer.Key, f.signer.Chain)
+		refused(t, err, "x5u must be an https URI")
+	})
+	t.Run("without x5u the header has none", func(t *testing.T) {
+		if _, ok := protectedHeader(t, f.issue(t, f.document()))[int(cose.HeaderLabelX5U)]; ok {
+			t.Error("x5u without asking for it")
+		}
+	})
+}

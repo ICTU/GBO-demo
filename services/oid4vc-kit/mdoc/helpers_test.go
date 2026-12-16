@@ -227,7 +227,7 @@ func signedBy(t *testing.T, raw []byte, key *ecdsa.PrivateKey, chain []*x509.Cer
 	if change != nil {
 		change(&m)
 	}
-	auth, err := signMSO(m, key, chain)
+	auth, err := signMSO(m, key, chain, "")
 	if err != nil {
 		t.Fatal(err)
 	}
