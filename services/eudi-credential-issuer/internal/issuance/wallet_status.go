@@ -256,14 +256,19 @@ func (s *Service) CheckWallets(ctx context.Context, all bool) (WalletRound, erro
 	}
 	events := roundEvents{counts: map[roundGroup]int{}}
 	for _, c := range revoke {
-		if err := s.status.Revoke(ctx, c.check.List, c.check.Index); err != nil && !errors.Is(err, ErrNotFound) {
+		// Only a copy this round revoked counts: another round at the same
+		// time, or the demo, may have revoked it first.
+		changed, err := s.status.Revoke(ctx, c.check.List, c.check.Index)
+		if err != nil && !errors.Is(err, ErrNotFound) {
 			return round, err
 		}
 		if err := s.cfg.WalletChecks.RemoveWalletCheck(ctx, c.check.List, c.check.Index); err != nil {
 			return round, err
 		}
-		round.Revoked++
-		events.note(c.check, c.reason, "")
+		if changed {
+			round.Revoked++
+			events.note(c.check, c.reason, "")
+		}
 	}
 	revoked := map[copyKey]bool{}
 	for _, c := range revoke {

@@ -749,3 +749,131 @@ func TestWalletStatusDeferredPID(t *testing.T) {
 		t.Fatalf("checks %+v %v", checks, err)
 	}
 }
+
+// deferredPID starts a deferred PID whose WIA and key attestation have a
+// status; the source is available, so the next request completes it.
+func deferredPID(t *testing.T, checks func(issuance.WalletChecks) issuance.WalletChecks) (deferredFlow, *fakeWalletStatus, *recordedEvents) {
+	t.Helper()
+	status := &fakeWalletStatus{revoked: map[statuslist.Reference]bool{}, down: map[string]bool{}}
+	store := newRecordingStore()
+	events := &recordedEvents{}
+	f := startDeferred(t, store, events, deferredOptions{
+		edit: func(cfg *issuance.Config) {
+			cfg.Providers[0].ReferencePerLogin = true
+			pidMetadata(&cfg.Configurations[0])
+			cfg.WalletStatus, cfg.WalletChecks = status, checks(store)
+		},
+		wia: maintained(wiaRef, farAway), ka: maintained(kaRef, farAway),
+	})
+	f.src.mu.Lock()
+	f.src.available = true
+	f.src.mu.Unlock()
+	return f, status, events
+}
+
+func keepChecks(c issuance.WalletChecks) issuance.WalletChecks { return c }
+
+// Review of #845, second round: the deferred PID is checked again when it
+// is issued, and keeps its transaction on a store error.
+func TestWalletStatusDeferredPIDCheckedAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		revoke statuslist.Reference
+		check  func(issuance.Event) bool
+	}{
+		"D1 key storage revoked while waiting": {kaRef, func(e issuance.Event) bool {
+			return e.KAStatus == issuance.WalletStatusRevoked && len(e.KAStatusRefs) == 1
+		}},
+		"D2 Wallet Instance revoked while waiting": {wiaRef, func(e issuance.Event) bool {
+			return e.WIAStatus == issuance.WalletStatusRevoked && e.WIAStatusRef != nil
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, status, events := deferredPID(t, keepChecks)
+			status.set(tc.revoke, true)
+			_, err := f.deferredRequest(t)
+			refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
+			if ev := lastOf(t, events, issuance.EventCredentialRefused); !tc.check(ev) {
+				t.Fatalf("refused %+v", ev)
+			}
+			if len(events.ofKind(issuance.EventCredentialIssued)) != 0 {
+				t.Fatal("issued")
+			}
+			// The transaction has ended.
+			status.set(tc.revoke, false)
+			_, err = f.deferredRequest(t)
+			refusedWith(t, err, oid4vci.ErrInvalidTransactionID)
+		})
+	}
+	t.Run("D3 a list that cannot be read is one more wait", func(t *testing.T) {
+		f, status, events := deferredPID(t, keepChecks)
+		status.setDown(kaList, true)
+		res, err := f.deferredRequest(t)
+		if err != nil || !res.Deferred || res.Response.TransactionID != f.txID {
+			t.Fatalf("deferred = %+v, %v; want 202 with the same transaction", res, err)
+		}
+		if ev := lastOf(t, events, issuance.EventCredentialDeferred); ev.Error != issuance.ErrTemporarilyUnavailable {
+			t.Fatalf("deferred event %+v", ev)
+		}
+		status.setDown(kaList, false)
+		if res, err := f.deferredRequest(t); err != nil || len(res.Response.Credentials) != 1 {
+			t.Fatalf("once readable: %+v, %v", res, err)
+		}
+	})
+	t.Run("D4 a store error keeps the transaction", func(t *testing.T) {
+		f, _, _ := deferredPID(t, func(c issuance.WalletChecks) issuance.WalletChecks {
+			return &flakyChecks{WalletChecks: c, failures: 1}
+		})
+		if _, err := f.deferredRequest(t); err == nil {
+			t.Fatal("issued while the checks could not be kept")
+		}
+		if res, err := f.deferredRequest(t); err != nil || len(res.Response.Credentials) != 1 {
+			t.Fatalf("again: %+v, %v; want the credential", res, err)
+		}
+	})
+}
+
+// staleChecks gives a round the copies another round read before it
+// revoked them: two rounds at once.
+type staleChecks struct {
+	issuance.WalletChecks
+	stale []issuance.WalletCheck
+}
+
+func (s *staleChecks) DueWalletChecks(ctx context.Context, before, now time.Time) ([]issuance.WalletCheck, error) {
+	if s.stale != nil {
+		return s.stale, nil
+	}
+	return s.WalletChecks.DueWalletChecks(ctx, before, now)
+}
+
+func (s *staleChecks) WalletChecksWith(ctx context.Context, ref statuslist.Reference, now time.Time) ([]issuance.WalletCheck, error) {
+	if s.stale != nil {
+		return s.stale, nil
+	}
+	return s.WalletChecks.WalletChecksWith(ctx, ref, now)
+}
+
+// Review of #845, second round: of two rounds at once, only the one that
+// revoked a copy reports it.
+func TestWalletStatusRoundsAtOnce(t *testing.T) {
+	ctx := context.Background()
+	var stale *staleChecks
+	w := newWalletEnv(t, func(cfg *issuance.Config) {
+		stale = &staleChecks{WalletChecks: cfg.WalletChecks}
+		cfg.WalletChecks = stale
+	})
+	issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+	read := due(t, w)
+	w.status.set(wiaRef, true)
+	if round, err := w.svc.CheckWallets(ctx, true); err != nil || round.Revoked != 1 {
+		t.Fatalf("first round %+v, %v", round, err)
+	}
+	stale.stale = read
+	round, err := w.svc.CheckWallets(ctx, true)
+	if err != nil || round.Revoked != 0 {
+		t.Fatalf("second round %+v, %v; want nothing revoked", round, err)
+	}
+	if n := len(w.events.ofKind(issuance.EventCredentialRevoked)); n != 1 {
+		t.Fatalf("%d revoked events, want 1", n)
+	}
+}

@@ -280,15 +280,16 @@ func (s *Store) Allocate(_ context.Context, list string, size int, reference str
 	}
 }
 
-func (s *Store) Revoke(_ context.Context, list string, index int) error {
+func (s *Store) Revoke(_ context.Context, list string, index int) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.status[list][index]
 	if !ok {
-		return issuance.ErrNotFound
+		return false, issuance.ErrNotFound
 	}
+	was := !e.revoked
 	e.revoked = true
-	return nil
+	return was, nil
 }
 
 func (s *Store) RevokeReference(_ context.Context, reference string) (int, error) {

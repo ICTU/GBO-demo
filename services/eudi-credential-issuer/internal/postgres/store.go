@@ -519,15 +519,24 @@ func allocate(ctx context.Context, tx pgx.Tx, list string, size int, reference s
 	}
 }
 
-func (s *Store) Revoke(ctx context.Context, list string, index int) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE status_entries SET revoked = true WHERE list = $1 AND idx = $2`, list, index)
+func (s *Store) Revoke(ctx context.Context, list string, index int) (bool, error) {
+	// Of two at once, the second waits for the first's row lock and then
+	// finds the entry revoked: only one sees it change.
+	tag, err := s.pool.Exec(ctx, `UPDATE status_entries SET revoked = true WHERE list = $1 AND idx = $2 AND NOT revoked`, list, index)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if tag.RowsAffected() == 0 {
-		return issuance.ErrNotFound
+	if tag.RowsAffected() == 1 {
+		return true, nil
 	}
-	return nil
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM status_entries WHERE list = $1 AND idx = $2)`, list, index).Scan(&exists); err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, issuance.ErrNotFound
+	}
+	return false, nil
 }
 
 func (s *Store) RevokeReference(ctx context.Context, reference string) (int, error) {
