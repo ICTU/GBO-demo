@@ -580,6 +580,19 @@ const STATUS_LABELS: Record<string, string> = {
   valid: 'geldig', revoked: 'ingetrokken', expired: 'verlopen', short_lived: 'geldig · zonder status (kortlevend)',
 }
 
+const OUTCOMES: Record<string, string> = {
+  presented: 'de wallet toonde een exemplaar', declined: 'de wallet weigerde', rejected: 'de testpartij wees de presentatie af',
+}
+
+/** The answer to a presentation request, for the request's own block: a
+    presented copy with the status the test relying party read, which
+    records a revoked or expired copy instead of rejecting it. */
+export function answerText(e: RPEvent): string {
+  const outcome = OUTCOMES[e.kind] ?? e.kind
+  const status = e.kind === 'presented' && e.status ? STATUS_LABELS[e.status] ?? e.status : ''
+  return status ? `${outcome} · ${status}` : outcome
+}
+
 /** What a presentation event says, in one line. */
 export function describeRP(e: RPEvent, origin: CopyOrigin | null): string {
   const what = `${e.configuration} (${e.claims.join(', ')})`

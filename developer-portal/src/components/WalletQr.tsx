@@ -1,16 +1,12 @@
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { createTestPidOffer, loadTestPersons, requestPresentation } from '../api/devClient'
-import { requestState, type RPEvent, type RPRequest } from '../lib/lifecycle'
+import { answerText, requestState, type RPEvent, type RPRequest } from '../lib/lifecycle'
 import { personLabel, type TestPersons, type TestPidOffer } from '../lib/testPid'
 import { OFFERS_CHANGED } from '../lib/revocation'
 
 /** The source of the test PID: its offers come from the test PID routes. */
 export const TEST_PID_PROVIDER = 'test-pid'
-
-const OUTCOMES: Record<string, string> = {
-  presented: 'de wallet toonde een exemplaar', declined: 'de wallet weigerde', rejected: 'de testpartij wees de presentatie af',
-}
 
 /** A QR with a same-device link and the command that opens it in an iOS simulator. */
 export function QrBlock({ link, lines }: { link: string; lines: React.ReactNode[] }) {
@@ -120,7 +116,7 @@ export function PresentQr({ party, partyName, credential, claims, events, label,
       <div aria-live="polite">
         {result && 'error' in result && <div className="lc-err">{result.error}</div>}
         {state?.state === 'answered' && (
-          <div className="lc-note">Beantwoord: {OUTCOMES[state.event.kind] ?? state.event.kind}. Een verzoek geldt één keer.</div>
+          <div className="lc-note">Beantwoord: {answerText(state.event)}. Een verzoek geldt één keer.</div>
         )}
         {state?.state === 'expired' && <div className="lc-note">Verlopen zonder antwoord. Vraag een nieuwe.</div>}
         {state?.state === 'open' && result && 'link' in result && (
