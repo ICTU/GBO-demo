@@ -56,7 +56,7 @@ func writeLoadFixture(t *testing.T) (string, string) {
 	      "source_url": "https://src.test/a", "status_list": "income",
 	      "claims": [{"path": ["year"], "mandatory": true}], "display": [{"name": "Income", "locale": "en"}]}]}],
 	  "profiles": [{"name": "eudi", "kind": "eudi", "wallet_provider_roots_file": "roots.pem",
-	    "key_attestation_roots_file": "roots.pem",
+	    "key_attestation_roots_file": "roots.pem", "wallet_status_roots_file": "roots.pem",
 	    "key_storage": ["iso_18045_high"], "user_authentication": ["iso_18045_high"]}],
 	  "disclosure_offers": [{"key": "income-2025", "provider": "tax", "credential_configuration_ids": ["income"], "parameters": {"jaar": "2025"}}],
 	  "pid_trust_anchors": [{"name": "test-pid", "roots_file": "roots.pem"}],
@@ -76,7 +76,8 @@ func checkLoaded(t *testing.T, loaded config.Loaded) {
 	if loaded.SourceEndpoints["income"] != "https://src.test/a" {
 		t.Fatalf("source endpoints %v", loaded.SourceEndpoints)
 	}
-	if len(cfg.Profiles) != 1 || cfg.Profiles[0].Kind != issuance.KindEUDI || len(cfg.Profiles[0].KeyAttestationProviders) != 1 || cfg.Profiles[0].KeyStorage[0] != "iso_18045_high" {
+	if len(cfg.Profiles) != 1 || cfg.Profiles[0].Kind != issuance.KindEUDI || len(cfg.Profiles[0].KeyAttestationProviders) != 1 ||
+		len(cfg.Profiles[0].WalletStatusProviders) != 1 || cfg.Profiles[0].KeyStorage[0] != "iso_18045_high" {
 		t.Fatalf("profiles %+v", cfg.Profiles)
 	}
 	if len(cfg.Providers) != 1 || cfg.Providers[0].Name != "tax" || string(cfg.Providers[0].RegistrationCertificate) != "wrprc" ||

@@ -2290,7 +2290,9 @@ services:
   #     for every source in the active release
   #   - the trusted wallet providers in WALLET_ROOTS_DIR
   #     (nl-wallet-providers.pem and/or eudi-wallet-providers.pem; eudi also
-  #     needs ISSUER_EUDI_KEY_STORAGE and ISSUER_EUDI_USER_AUTHENTICATION)
+  #     needs ISSUER_EUDI_KEY_STORAGE and ISSUER_EUDI_USER_AUTHENTICATION;
+  #     optionally eudi-wallet-status-roots.pem for the provider's status
+  #     lists)
   #   - ISSUER_PUBLIC_URL and EUDI_TRUST_PUBLIC_URL: the public hosts of the
   #     issuer and the trust host (tunnel routes in
   #     docker-compose.cloudflare-tunnel.yml)

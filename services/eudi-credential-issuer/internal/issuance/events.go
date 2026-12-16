@@ -26,6 +26,14 @@ const (
 	EventCredentialRefused  = "credential_refused"
 	// EventNotificationReceived: a wallet's notification (section 11).
 	EventNotificationReceived = "notification_received"
+	// EventCredentialRevoked: the round of wallet checks revoked copies of
+	// a PID, as the wallet provider revoked the Wallet Instance or the key
+	// storage (Reason).
+	EventCredentialRevoked = "credential_revoked"
+	// EventWalletStatusUnavailable: the round of wallet checks could not
+	// read the wallet provider's status for copies of a session; they are
+	// checked again in the next round.
+	EventWalletStatusUnavailable = "wallet_status_unavailable"
 )
 
 // Flows a session starts with.
@@ -89,6 +97,21 @@ type Event struct {
 	ErrorDescription string `json:"error_description,omitempty"`
 	// Notification is the event a wallet notified.
 	Notification string `json:"notification,omitempty"`
+	// WIAStatus (token_issued, token_refused) and KAStatus
+	// (credential_issued, credential_refused): whether the wallet
+	// provider's status of the Wallet Instance and the key storage was
+	// checked (valid), not there to check (missing) or revoked; empty when
+	// the issuer does not check it or refused the request on other
+	// grounds. WIAStatusRef and KAStatusRefs name the entries.
+	WIAStatus    string      `json:"wia_status,omitempty"`
+	WIAStatusRef *StatusRef  `json:"wia_status_ref,omitempty"`
+	KAStatus     string      `json:"ka_status,omitempty"`
+	KAStatusRefs []StatusRef `json:"ka_status_refs,omitempty"`
+	// ExpiresCappedBy: credential_issued, the entry ("wia" or "ka") that
+	// ended a PID copy earlier than its validity (LC_GEN-3).
+	ExpiresCappedBy string `json:"expires_capped_by,omitempty"`
+	// Reason: credential_revoked.
+	Reason string `json:"reason,omitempty"`
 	// ClockOffsetSeconds is how far the test clock of the issuer's timers
 	// was ahead of At, the real time.
 	ClockOffsetSeconds int64 `json:"clock_offset_seconds,omitempty"`
