@@ -951,3 +951,24 @@ func TestWalletStatusRoundsOverlap(t *testing.T) {
 		t.Fatalf("%d revoked events, want 1", n)
 	}
 }
+
+// stuckChecks cannot clean up a copy's check.
+type stuckChecks struct{ issuance.WalletChecks }
+
+func (stuckChecks) RemoveWalletCheck(context.Context, string, int) error {
+	return errors.New("the database is away")
+}
+
+// Review of #845, fourth round: a copy revoked has its event, also when
+// cleaning up its check fails.
+func TestWalletStatusRoundCleanUpFails(t *testing.T) {
+	w := newWalletEnv(t, func(cfg *issuance.Config) { cfg.WalletChecks = stuckChecks{cfg.WalletChecks} })
+	issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+	w.status.set(wiaRef, true)
+	if _, err := w.svc.CheckWallets(context.Background(), true); err == nil {
+		t.Fatal("the round hid the failed clean-up")
+	}
+	if n := len(w.events.ofKind(issuance.EventCredentialRevoked)); n != 1 {
+		t.Fatalf("%d revoked events, want 1", n)
+	}
+}
