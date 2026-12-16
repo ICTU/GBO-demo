@@ -1,0 +1,134 @@
+package democontrol_test
+
+// The demo override of the wallet provider's status, #740: cases V23 to
+// V27. That the issuer uses the override at issuance and in the round
+// alike follows from it being the issuer's one WalletStatus; the issuance
+// tests cover both uses.
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"testing"
+	"time"
+
+	"gbo-demo/eudi-credential-issuer/internal/democontrol"
+	"gbo-demo/eudi-credential-issuer/internal/issuance"
+	"gbo-demo/oid4vc-kit/statuslist"
+	"gbo-demo/oid4vc-kit/x5c"
+)
+
+// listStatus is the status the wallet provider's lists give.
+type listStatus map[statuslist.Reference]bool
+
+func (l listStatus) Revoked(_ context.Context, ref statuslist.Reference, _ []x5c.Anchors) (bool, error) {
+	return l[ref], nil
+}
+
+var (
+	wia = issuance.StatusRef{URI: "https://wallet-provider.test/wia", Index: 1}
+	ka1 = issuance.StatusRef{URI: "https://wallet-provider.test/ka", Index: 2}
+	ka2 = issuance.StatusRef{URI: "https://wallet-provider.test/ka", Index: 3}
+)
+
+func ref(r issuance.StatusRef) statuslist.Reference {
+	return statuslist.Reference{URI: r.URI, Index: r.Index}
+}
+
+type walletStatusEnv struct {
+	overrides *democontrol.WalletStatusOverrides
+	handler   http.Handler
+	rounds    int
+}
+
+func newWalletStatusEnv(t *testing.T, lists listStatus) *walletStatusEnv {
+	t.Helper()
+	store := &democontrol.MemoryEvents{}
+	log := democontrol.NewEventLog(store, time.Now, slog.Default())
+	ctx := context.Background()
+	now := time.Now()
+	log.Record(ctx, issuance.Event{At: now, Kind: issuance.EventTokenIssued, Session: "s1", WIAStatus: issuance.WalletStatusValid, WIAStatusRef: &wia})
+	log.Record(ctx, issuance.Event{At: now, Kind: issuance.EventCredentialIssued, Session: "s1", KAStatus: issuance.WalletStatusValid,
+		KAStatusRefs: []issuance.StatusRef{ka1, ka2}})
+	log.Record(ctx, issuance.Event{At: now, Kind: issuance.EventTokenIssued, Session: "s2", WIAStatus: issuance.WalletStatusMissing})
+	e := &walletStatusEnv{overrides: democontrol.NewWalletStatusOverrides(lists)}
+	e.handler = democontrol.WalletStatusHandler(e.overrides, log, func(context.Context) (issuance.WalletRound, error) {
+		e.rounds++
+		return issuance.WalletRound{Checked: 2, Revoked: 1}, nil
+	})
+	return e
+}
+
+func (e *walletStatusEnv) revoked(t *testing.T, r issuance.StatusRef) bool {
+	t.Helper()
+	got, err := e.overrides.Revoked(context.Background(), ref(r), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestWalletStatusOverride(t *testing.T) {
+	t.Run("V23 marking a session's WIA revokes its entry, nothing else", func(t *testing.T) {
+		e := newWalletStatusEnv(t, listStatus{})
+		code, body := call(t, e.handler, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":true}`)
+		if code != http.StatusOK || len(body["overrides"].([]any)) != 1 {
+			t.Fatalf("%d %v", code, body)
+		}
+		if !e.revoked(t, wia) || e.revoked(t, ka1) {
+			t.Fatal("wrong entries marked")
+		}
+	})
+	t.Run("V24 marking a session's key attestations revokes each of their entries", func(t *testing.T) {
+		e := newWalletStatusEnv(t, listStatus{})
+		code, body := call(t, e.handler, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"ka","revoked":true}`)
+		if code != http.StatusOK || len(body["overrides"].([]any)) != 2 {
+			t.Fatalf("%d %v", code, body)
+		}
+		if !e.revoked(t, ka1) || !e.revoked(t, ka2) || e.revoked(t, wia) {
+			t.Fatal("wrong entries marked")
+		}
+	})
+	t.Run("V25 lifting the mark gives the list's status again", func(t *testing.T) {
+		e := newWalletStatusEnv(t, listStatus{ref(ka2): true})
+		call(t, e.handler, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"ka","revoked":true}`)
+		code, body := call(t, e.handler, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"ka","revoked":false}`)
+		if code != http.StatusOK || len(body["overrides"].([]any)) != 0 {
+			t.Fatalf("%d %v", code, body)
+		}
+		if e.revoked(t, ka1) || !e.revoked(t, ka2) {
+			t.Fatal("the list's status does not apply")
+		}
+	})
+	t.Run("V26 a session without status entries, or an invalid request, is refused", func(t *testing.T) {
+		e := newWalletStatusEnv(t, listStatus{})
+		for _, body := range []string{
+			`{"session":"s2","attestation":"wia","revoked":true}`,
+			`{"session":"unknown","attestation":"ka","revoked":true}`,
+			`{"session":"s1","attestation":"pid","revoked":true}`,
+			`{"session":"s1","attestation":"wia"}`,
+		} {
+			if code, _ := call(t, e.handler, http.MethodPut, "/demo/wallet-status/overrides", body); code != http.StatusBadRequest {
+				t.Errorf("%s: %d", body, code)
+			}
+		}
+	})
+	t.Run("V27 the marks live in memory: a new issuer has none", func(t *testing.T) {
+		e := newWalletStatusEnv(t, listStatus{})
+		call(t, e.handler, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":true}`)
+		restarted := newWalletStatusEnv(t, listStatus{})
+		if code, body := call(t, restarted.handler, http.MethodGet, "/demo/wallet-status", ""); code != http.StatusOK || len(body["overrides"].([]any)) != 0 {
+			t.Fatalf("%d %v", code, body)
+		}
+		if restarted.revoked(t, wia) {
+			t.Fatal("still marked")
+		}
+	})
+	t.Run("V22 checking now runs a round and returns what it did", func(t *testing.T) {
+		e := newWalletStatusEnv(t, listStatus{})
+		code, body := call(t, e.handler, http.MethodPost, "/demo/wallet-status/check", "")
+		if code != http.StatusOK || e.rounds != 1 || body["checked"] != float64(2) || body["revoked"] != float64(1) {
+			t.Fatalf("%d %v, %d rounds", code, body, e.rounds)
+		}
+	})
+}

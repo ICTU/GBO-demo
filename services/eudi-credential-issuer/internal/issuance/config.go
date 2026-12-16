@@ -219,6 +219,13 @@ type Config struct {
 	// TimerClock moves the issuer's own timers ahead for scenario runs;
 	// without it they keep the real time.
 	TimerClock TimerClock
+	// WalletStatus reads the wallet provider's status lists; without it the
+	// issuer checks no Wallet Instance or key storage status. WalletChecks
+	// keeps the PID copies to check again every WalletStatusInterval;
+	// without it they are checked at issuance only.
+	WalletStatus         WalletStatus
+	WalletChecks         WalletChecks
+	WalletStatusInterval time.Duration
 }
 
 // TimerClock is a test clock for the issuer's own timers: the expiry of

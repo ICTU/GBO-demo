@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 //go:embed migrations/*.sql
@@ -142,6 +143,7 @@ func (s *Store) Purge(ctx context.Context, now time.Time, tokenTTL time.Duration
 		{`DELETE FROM seen_identifiers WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM access_tokens WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM disclosure_sessions WHERE expires_at <= $1`, []any{now}},
+		{`DELETE FROM wallet_checks WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM pending_authorizations WHERE kind <> '` + pendingRefresh + `' AND expires_at <= $1`, []any{now}},
 		{`DELETE FROM pending_authorizations WHERE kind = '` + pendingRefresh + `' AND expires_at <= $1`, []any{now.Add(-kept)}},
 		{`DELETE FROM sessions WHERE expires_at <= $1
@@ -267,8 +269,79 @@ func decodeDocuments(raw []byte, sess *issuance.Session) error {
 }
 
 func (s *Store) SaveToken(ctx context.Context, t issuance.AccessToken) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO access_tokens (hash, session_id, jkt, client_id, wallet_provider, expires_at, clock_expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		t.Hash, t.SessionID, t.JKT, t.ClientID, t.WalletProvider, realOr(t.RealExpiresAt, t.ExpiresAt), t.ExpiresAt)
+	uri, idx, until := fromMaintained(t.WIAStatus)
+	_, err := s.pool.Exec(ctx, `INSERT INTO access_tokens (hash, session_id, jkt, client_id, wallet_provider, expires_at, clock_expires_at,
+			wia_status_uri, wia_status_idx, wia_status_until) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		t.Hash, t.SessionID, t.JKT, t.ClientID, t.WalletProvider, realOr(t.RealExpiresAt, t.ExpiresAt), t.ExpiresAt, uri, idx, until)
+	return err
+}
+
+// fromMaintained and toMaintained store a wallet provider's status entry
+// in three columns: an empty uri is none.
+func fromMaintained(m *statuslist.Maintained) (string, int, *time.Time) {
+	if m == nil {
+		return "", 0, nil
+	}
+	until := m.Until
+	return m.Reference.URI, m.Reference.Index, &until
+}
+
+func toMaintained(uri string, idx int, until *time.Time) *statuslist.Maintained {
+	if uri == "" || until == nil {
+		return nil
+	}
+	return &statuslist.Maintained{Reference: statuslist.Reference{URI: uri, Index: idx}, Until: *until}
+}
+
+func (s *Store) AddWalletChecks(ctx context.Context, checks []issuance.WalletCheck) error {
+	batch := &pgx.Batch{}
+	for _, c := range checks {
+		wu, wi, wt := fromMaintained(c.WIA)
+		ku, ki, kt := fromMaintained(c.KA)
+		batch.Queue(`INSERT INTO wallet_checks (list, idx, provider, profile, session_id, configuration, expires_at,
+				wia_status_uri, wia_status_idx, wia_status_until, ka_status_uri, ka_status_idx, ka_status_until, checked_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			ON CONFLICT (list, idx) DO NOTHING`,
+			c.List, c.Index, c.Provider, c.Profile, c.Session, c.Configuration, c.Expires, wu, wi, wt, ku, ki, kt, c.CheckedAt)
+	}
+	return s.pool.SendBatch(ctx, batch).Close()
+}
+
+func (s *Store) DueWalletChecks(ctx context.Context, checkedBefore, now time.Time) ([]issuance.WalletCheck, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.list, c.idx, c.provider, c.profile, c.session_id, c.configuration, c.expires_at,
+			c.wia_status_uri, c.wia_status_idx, c.wia_status_until, c.ka_status_uri, c.ka_status_idx, c.ka_status_until, c.checked_at
+		FROM wallet_checks c
+		WHERE c.checked_at <= $1 AND c.expires_at > $2
+			AND NOT EXISTS (SELECT 1 FROM status_entries e WHERE e.list = c.list AND e.idx = c.idx AND e.revoked)
+		ORDER BY c.list, c.idx`, checkedBefore, now)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (issuance.WalletCheck, error) {
+		var c issuance.WalletCheck
+		var wu, ku string
+		var wi, ki int
+		var wt, kt *time.Time
+		err := row.Scan(&c.List, &c.Index, &c.Provider, &c.Profile, &c.Session, &c.Configuration, &c.Expires,
+			&wu, &wi, &wt, &ku, &ki, &kt, &c.CheckedAt)
+		c.WIA, c.KA = toMaintained(wu, wi, wt), toMaintained(ku, ki, kt)
+		return c, err
+	})
+}
+
+func (s *Store) MarkWalletChecked(ctx context.Context, list string, index int, at time.Time) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE wallet_checks SET checked_at = $3 WHERE list = $1 AND idx = $2`, list, index, at)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return issuance.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) RemoveWalletCheck(ctx context.Context, list string, index int) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM wallet_checks WHERE list = $1 AND idx = $2`, list, index)
 	return err
 }
 
@@ -277,11 +350,17 @@ func (s *Store) Token(ctx context.Context, tokenHash string) (issuance.AccessTok
 	var sess issuance.Session
 	var docs []byte
 	var pending []byte
+	var wiaURI string
+	var wiaIdx int
+	var wiaUntil *time.Time
 	err := s.pool.QueryRow(ctx, `SELECT t.session_id, t.jkt, t.client_id, t.wallet_provider, coalesce(t.clock_expires_at, t.expires_at), t.expires_at,
+			t.wia_status_uri, t.wia_status_idx, t.wia_status_until,
 			s.id, s.provider, s.profile, s.code_hash, coalesce(s.clock_expires_at, s.expires_at), s.expires_at, s.reference, s.documents, s.pending_source
 		FROM access_tokens t JOIN sessions s ON s.id = t.session_id
 		WHERE t.hash = $1`, tokenHash).
-		Scan(&t.SessionID, &t.JKT, &t.ClientID, &t.WalletProvider, &t.ExpiresAt, &t.RealExpiresAt, &sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &pending)
+		Scan(&t.SessionID, &t.JKT, &t.ClientID, &t.WalletProvider, &t.ExpiresAt, &t.RealExpiresAt, &wiaURI, &wiaIdx, &wiaUntil,
+			&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &pending)
+	t.WIAStatus = toMaintained(wiaURI, wiaIdx, wiaUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.AccessToken{}, issuance.Session{}, issuance.ErrNotFound
 	}

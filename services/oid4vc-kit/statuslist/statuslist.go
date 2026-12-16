@@ -158,6 +158,8 @@ var SignerEKU = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 127}
 type List struct {
 	// Signer is the certificate that signed the token.
 	Signer *x509.Certificate
+	// TTL is how long the token may be cached, zero when it says nothing.
+	TTL time.Duration
 
 	bits int
 	lst  []byte
@@ -186,6 +188,7 @@ func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, erro
 		Sub        string `json:"sub"`
 		IssuedAt   *int64 `json:"iat"`
 		Expires    *int64 `json:"exp"`
+		TTL        int64  `json:"ttl"`
 		StatusList struct {
 			Bits int    `json:"bits"`
 			Lst  string `json:"lst"`
@@ -214,7 +217,11 @@ func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, erro
 	if err != nil {
 		return List{}, errors.New("statuslist: lst does not decode")
 	}
-	return List{Signer: leaf, bits: c.StatusList.Bits, lst: lst}, nil
+	var ttl time.Duration
+	if c.TTL > 0 {
+		ttl = time.Duration(c.TTL) * time.Second
+	}
+	return List{Signer: leaf, TTL: ttl, bits: c.StatusList.Bits, lst: lst}, nil
 }
 
 // Status returns the status of entry idx: 0 is valid (section 7). An

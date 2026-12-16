@@ -51,3 +51,27 @@ func TestVerify(t *testing.T) {
 		})
 	}
 }
+
+// The client_status of the WIA (TS3 section 2.3.2): read when there,
+// nil when not, refused when malformed.
+func TestClientStatus(t *testing.T) {
+	provider := testwallet.NewProvider(t, "nl provider")
+	anchors := []x5c.Anchors{provider.Anchors("nl")}
+	key := testpki.NewKey(t)
+	now := time.Now()
+	until := now.Add(48 * time.Hour).Truncate(time.Second)
+	verify := func(extra map[string]any) (clientattest.Verified, error) {
+		wia := provider.WIAClaims(t, "w", key, now.Add(time.Hour), extra)
+		return clientattest.Verify(wia, testwallet.PoP(t, key, "w", aud, ""), anchors, aud, now)
+	}
+	v, err := verify(map[string]any{"client_status": testwallet.StatusClaim("https://wp.test/wia", 4, until)})
+	if err != nil || v.Status == nil || v.Status.Reference.Index != 4 || v.Status.Reference.URI != "https://wp.test/wia" || !v.Status.Until.Equal(until) {
+		t.Fatalf("with: %+v %v", v.Status, err)
+	}
+	if v, err := verify(nil); err != nil || v.Status != nil {
+		t.Fatalf("without: %+v %v", v.Status, err)
+	}
+	if _, err := verify(map[string]any{"client_status": map[string]any{"exp": until.Unix()}}); err == nil {
+		t.Fatal("malformed: accepted")
+	}
+}

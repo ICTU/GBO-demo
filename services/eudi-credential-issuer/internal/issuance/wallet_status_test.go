@@ -1,0 +1,561 @@
+package issuance_test
+
+// The wallet provider's status of the Wallet Instance (client_status in
+// the WIA) and of the key storage (key_storage_status in the key
+// attestation), #740: cases V1 to V22. The demo override, V23 to V27, is
+// tested in democontrol.
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"gbo-demo/eudi-credential-issuer/internal/issuance"
+	"gbo-demo/eudi-credential-issuer/internal/memstore"
+	"gbo-demo/oid4vc-kit/oid4vci"
+	"gbo-demo/oid4vc-kit/statuslist"
+	"gbo-demo/oid4vc-kit/testpki"
+	"gbo-demo/oid4vc-kit/testwallet"
+	"gbo-demo/oid4vc-kit/x5c"
+)
+
+// fakeWalletStatus answers from a set of revoked entries; a list in down
+// cannot be read.
+type fakeWalletStatus struct {
+	mu      sync.Mutex
+	revoked map[statuslist.Reference]bool
+	down    map[string]bool
+}
+
+func (f *fakeWalletStatus) Revoked(_ context.Context, ref statuslist.Reference, _ []x5c.Anchors) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down[ref.URI] {
+		return false, errors.New("the list is unreachable")
+	}
+	return f.revoked[ref], nil
+}
+
+func (f *fakeWalletStatus) set(ref statuslist.Reference, revoked bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revoked[ref] = revoked
+}
+
+func (f *fakeWalletStatus) setDown(uri string, down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down[uri] = down
+}
+
+const (
+	wiaList = "https://wallet-provider.test/status/wia"
+	kaList  = "https://wallet-provider.test/status/ka"
+)
+
+var (
+	wiaRef  = statuslist.Reference{URI: wiaList, Index: 7}
+	kaRef   = statuslist.Reference{URI: kaList, Index: 3}
+	kaRef2  = statuslist.Reference{URI: kaList, Index: 4}
+	farAway = time.Now().Add(2 * 365 * 24 * time.Hour)
+)
+
+type walletEnv struct {
+	env
+	status *fakeWalletStatus
+	events *recordedEvents
+	mem    *memstore.Store
+	// offset moves the service's clock.
+	offset *time.Duration
+}
+
+// newWalletEnv has tax issue a PID (income, valid 365 days with a
+// reference) and civil a death certificate, with wallet status checks.
+func newWalletEnv(t *testing.T) walletEnv {
+	t.Helper()
+	cfg, provider := validConfig(t)
+	pidMetadata(&cfg.Configurations[0])
+	status := &fakeWalletStatus{revoked: map[statuslist.Reference]bool{}, down: map[string]bool{}}
+	events := &recordedEvents{}
+	mem := memstore.New()
+	store := &countingStore{Store: mem}
+	cfg.Events, cfg.WalletStatus, cfg.WalletChecks = events, status, store
+	offset := new(time.Duration)
+	src := &fakeSource{}
+	svc, err := issuance.New(cfg, &metadataSource{}, store, store, store, func() time.Time { return time.Now().Add(*offset) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return walletEnv{env: env{svc: svc, store: store, source: src, provider: provider}, status: status, events: events, mem: mem, offset: offset}
+}
+
+// offerAt makes an offer of the target's configuration.
+func offerAt(t *testing.T, w walletEnv, target issuance.Target, reference string) string {
+	t.Helper()
+	id := "income"
+	if target.Provider == "civil" {
+		id = "death"
+	}
+	offer, err := w.svc.CreateOffer(context.Background(), issuance.OfferRequest{
+		Profile: target.Profile, ConfigurationIDs: []string{id}, Subject: map[string]any{"bsn": "1"}, Reference: reference,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return offer.CredentialOffer.Grants[oid4vci.GrantPreAuthorizedCode].(oid4vci.PreAuthorizedCodeGrant).PreAuthorizedCode
+}
+
+// tokenWith redeems c with a WIA whose client_status is wia (none when
+// nil), and returns the token, the DPoP key and the WIA key.
+func tokenWith(t *testing.T, w walletEnv, target issuance.Target, grant, c string, wia *statuslist.Maintained, dpopKey *ecdsa.PrivateKey) (oid4vci.TokenResponse, error) {
+	t.Helper()
+	ctx := context.Background()
+	wiaKey := testpki.NewKey(t)
+	challenge, err := w.svc.Challenge(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra map[string]any
+	if wia != nil {
+		extra = map[string]any{"client_status": testwallet.StatusClaim(wia.Reference.URI, wia.Reference.Index, wia.Until)}
+	}
+	id := w.svc.Identifier(target)
+	req := issuance.TokenRequest{
+		Target: target, GrantType: grant,
+		ClientAttestation:    w.provider.WIAClaims(t, client, wiaKey, time.Now().Add(time.Hour), extra),
+		ClientAttestationPoP: testwallet.PoP(t, wiaKey, client, id, challenge),
+		DPoP:                 []string{testwallet.DPoP(t, dpopKey, "POST", id+"/token", "")},
+	}
+	if grant == oid4vci.GrantRefreshToken {
+		req.RefreshToken = c
+	} else {
+		req.PreAuthorizedCode = c
+	}
+	return w.svc.Token(ctx, req)
+}
+
+// attested is a set of holder keys under one key attestation with
+// key_storage_status ka (none when nil).
+type attested struct {
+	keys []*ecdsa.PrivateKey
+	ka   *statuslist.Maintained
+}
+
+// credentialWith asks for the token's credential with one jwt proof per
+// key attestation in sets, or, for one set, an attestation proof.
+func credentialWith(t *testing.T, w walletEnv, target issuance.Target, tok oid4vci.TokenResponse, dpopKey *ecdsa.PrivateKey, sets ...attested) (oid4vci.CredentialResponse, error) {
+	t.Helper()
+	ctx := context.Background()
+	nonce, err := w.svc.Nonce(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kaFor := func(s attested) string {
+		claims := map[string]any{"exp": time.Now().Add(time.Hour).Unix(), "nonce": nonce,
+			"key_storage": []string{"iso_18045_high"}, "user_authentication": []string{"iso_18045_high"}}
+		if s.ka != nil {
+			claims["key_storage_status"] = testwallet.StatusClaim(s.ka.Reference.URI, s.ka.Reference.Index, s.ka.Until)
+		}
+		return w.provider.KeyAttestationClaims(t, s.keys, claims)
+	}
+	id := w.svc.Identifier(target)
+	proofs := &oid4vci.Proofs{}
+	if len(sets) == 1 {
+		proofs.Attestation = []string{kaFor(sets[0])}
+	} else {
+		for _, s := range sets {
+			proofs.JWT = append(proofs.JWT, testwallet.JWTProof(t, s.keys[0], id, nonce, kaFor(s)))
+		}
+	}
+	res, err := w.svc.Credential(ctx, issuance.CredentialCall{
+		Target: target, Authorization: "DPoP " + tok.AccessToken,
+		DPoP:    []string{testwallet.DPoP(t, dpopKey, "POST", id+"/credential", tok.AccessToken)},
+		Request: oid4vci.CredentialRequest{CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0], Proofs: proofs},
+	})
+	return res.Response, err
+}
+
+func maintained(ref statuslist.Reference, until time.Time) *statuslist.Maintained {
+	return &statuslist.Maintained{Reference: ref, Until: until.Truncate(time.Second)}
+}
+
+// issuePID runs the PID flow with wia and the key sets, and fails the test
+// on a refusal.
+func issuePID(t *testing.T, w walletEnv, reference string, wia *statuslist.Maintained, sets ...attested) oid4vci.CredentialResponse {
+	t.Helper()
+	dpopKey := testpki.NewKey(t)
+	tok, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), reference), wia, dpopKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := credentialWith(t, w, tax("eudi"), tok, dpopKey, sets...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func one(t *testing.T, ka *statuslist.Maintained) attested {
+	return attested{keys: []*ecdsa.PrivateKey{testpki.NewKey(t)}, ka: ka}
+}
+
+// due returns every copy the round would check now.
+func due(t *testing.T, w walletEnv) []issuance.WalletCheck {
+	t.Helper()
+	now := time.Now().Add(*w.offset)
+	checks, err := w.mem.DueWalletChecks(context.Background(), now.Add(time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return checks
+}
+
+func lastOf(t *testing.T, events *recordedEvents, kind string) issuance.Event {
+	t.Helper()
+	list := events.ofKind(kind)
+	if len(list) == 0 {
+		t.Fatalf("no %s event in %+v", kind, events.all())
+	}
+	return list[len(list)-1]
+}
+
+func TestWalletStatusAtIssuanceOfAPID(t *testing.T) {
+	t.Run("V1 WIA and key storage valid: issued, and the copy is kept with both entries", func(t *testing.T) {
+		w := newWalletEnv(t)
+		resp := issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		if len(resp.Credentials) != 1 {
+			t.Fatalf("%d credentials", len(resp.Credentials))
+		}
+		checks := due(t, w)
+		if len(checks) != 1 || checks[0].WIA == nil || checks[0].WIA.Reference != wiaRef || checks[0].KA == nil || checks[0].KA.Reference != kaRef {
+			t.Fatalf("checks %+v", checks)
+		}
+		tokenEv, credEv := lastOf(t, w.events, issuance.EventTokenIssued), lastOf(t, w.events, issuance.EventCredentialIssued)
+		if tokenEv.WIAStatus != issuance.WalletStatusValid || tokenEv.WIAStatusRef == nil || tokenEv.WIAStatusRef.Index != wiaRef.Index {
+			t.Errorf("token event %+v", tokenEv)
+		}
+		if credEv.KAStatus != issuance.WalletStatusValid || len(credEv.KAStatusRefs) != 1 || credEv.KAStatusRefs[0].Index != kaRef.Index {
+			t.Errorf("credential event %+v", credEv)
+		}
+	})
+	t.Run("V2 a revoked Wallet Instance: the token request is refused, in the session's timeline", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.set(wiaRef, true)
+		_, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), "ref"), maintained(wiaRef, farAway), testpki.NewKey(t))
+		refusedWith(t, err, oid4vci.ErrInvalidClientAttestation)
+		started, refused := lastOf(t, w.events, issuance.EventSessionStarted), lastOf(t, w.events, issuance.EventTokenRefused)
+		if refused.Session != started.Session || refused.Error != oid4vci.ErrInvalidClientAttestation || refused.WIAStatusRef == nil {
+			t.Fatalf("refusal %+v, session %s", refused, started.Session)
+		}
+	})
+	t.Run("V3 a revoked key storage: the credential request is refused with invalid_proof", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.set(kaRef, true)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = credentialWith(t, w, tax("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway)))
+		refusedWith(t, err, oid4vci.ErrInvalidProof)
+		if ev := lastOf(t, w.events, issuance.EventCredentialRefused); ev.Error != oid4vci.ErrInvalidProof {
+			t.Fatalf("refusal %+v", ev)
+		}
+	})
+	t.Run("V4 the WIA's list cannot be read: 503, and the code is not used up", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.setDown(wiaList, true)
+		c := offerAt(t, w, tax("eudi"), "ref")
+		_, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, c, maintained(wiaRef, farAway), testpki.NewKey(t))
+		refusedWith(t, err, issuance.ErrTemporarilyUnavailable)
+		w.status.setDown(wiaList, false)
+		if _, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, c, maintained(wiaRef, farAway), testpki.NewKey(t)); err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+	})
+	t.Run("V5 the key attestation's list cannot be read: 503, and the wallet can try again", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.setDown(kaList, true)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = credentialWith(t, w, tax("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway)))
+		refusedWith(t, err, issuance.ErrTemporarilyUnavailable)
+		w.status.setDown(kaList, false)
+		if _, err := credentialWith(t, w, tax("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway))); err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+	})
+	t.Run("V6 a WIA without client_status: issued, the timeline says it could not be checked", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", nil, one(t, maintained(kaRef, farAway)))
+		if ev := lastOf(t, w.events, issuance.EventTokenIssued); ev.WIAStatus != issuance.WalletStatusMissing || ev.WIAStatusRef != nil {
+			t.Fatalf("token event %+v", ev)
+		}
+	})
+	t.Run("V7 a key attestation without key_storage_status: issued, the timeline says it could not be checked", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, nil))
+		if ev := lastOf(t, w.events, issuance.EventCredentialIssued); ev.KAStatus != issuance.WalletStatusMissing {
+			t.Fatalf("credential event %+v", ev)
+		}
+	})
+	t.Run("V8 the PID ends before the WIA's or the key storage's entry stops being kept, whichever is first", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			wia, ka  time.Time
+			by       string
+			endsWith time.Time
+		}{
+			{"WIA first", time.Now().Add(10 * 24 * time.Hour), farAway, "wia", time.Now().Add(10 * 24 * time.Hour)},
+			{"key storage first", time.Now().Add(10 * 24 * time.Hour), time.Now().Add(5 * 24 * time.Hour), "ka", time.Now().Add(5 * 24 * time.Hour)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				w := newWalletEnv(t)
+				wia, ka := maintained(wiaRef, tc.wia), maintained(kaRef, tc.ka)
+				issuePID(t, w, "ref", wia, one(t, ka))
+				ev := lastOf(t, w.events, issuance.EventCredentialIssued)
+				want := tc.endsWith.Truncate(time.Second).Add(-time.Second)
+				if ev.ExpiresCappedBy != tc.by || ev.ExpiresAt == nil || !ev.ExpiresAt.Equal(want) {
+					t.Fatalf("capped by %q, expires %v, want %q and %v", ev.ExpiresCappedBy, ev.ExpiresAt, tc.by, want)
+				}
+				if checks := due(t, w); len(checks) != 1 || !checks[0].Expires.Equal(want) {
+					t.Fatalf("checks %+v", checks)
+				}
+			})
+		}
+	})
+	t.Run("V9 entries kept longer than the validity: the PID keeps its validity", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		ev := lastOf(t, w.events, issuance.EventCredentialIssued)
+		if ev.ExpiresCappedBy != "" || ev.ExpiresAt == nil || ev.ExpiresAt.After(farAway) || ev.ExpiresAt.Before(time.Now().Add(300*24*time.Hour)) {
+			t.Fatalf("event %+v", ev)
+		}
+	})
+	t.Run("V10 a refresh with a revoked Wallet Instance is refused, in the session's timeline", func(t *testing.T) {
+		w := newWalletEnv(t)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tok.RefreshToken == "" {
+			t.Fatal("no refresh token")
+		}
+		w.status.set(wiaRef, true)
+		_, err = tokenWith(t, w, tax("eudi"), oid4vci.GrantRefreshToken, tok.RefreshToken, maintained(wiaRef, farAway), dpopKey)
+		refusedWith(t, err, oid4vci.ErrInvalidClientAttestation)
+		if ev := lastOf(t, w.events, issuance.EventTokenRefused); ev.GrantType != oid4vci.GrantRefreshToken || ev.Session != lastOf(t, w.events, issuance.EventTokenIssued).Session {
+			t.Fatalf("refusal %+v", ev)
+		}
+	})
+}
+
+func TestWalletStatusAtIssuanceOfOtherTypes(t *testing.T) {
+	t.Run("V11 a revoked key storage: refused with invalid_proof", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.set(kaRef, true)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, civil("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, civil("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = credentialWith(t, w, civil("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway)))
+		refusedWith(t, err, oid4vci.ErrInvalidProof)
+	})
+	t.Run("V12 a revoked Wallet Instance is not checked: issued, and nothing kept to check again", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.set(wiaRef, true)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, civil("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, civil("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatalf("token: %v", err)
+		}
+		if _, err := credentialWith(t, w, civil("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway))); err != nil {
+			t.Fatal(err)
+		}
+		if ev := lastOf(t, w.events, issuance.EventTokenIssued); ev.WIAStatus != "" {
+			t.Errorf("token event %+v", ev)
+		}
+		if checks := due(t, w); len(checks) != 0 {
+			t.Errorf("checks %+v", checks)
+		}
+	})
+	t.Run("V13 the key attestation's list cannot be read: 503", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.setDown(kaList, true)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, civil("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, civil("eudi"), "ref"), nil, dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = credentialWith(t, w, civil("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway)))
+		refusedWith(t, err, issuance.ErrTemporarilyUnavailable)
+	})
+	t.Run("V14 the nl profile, without key attestation: issued as before", func(t *testing.T) {
+		w := newWalletEnv(t)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, tax("nl"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("nl"), "ref"), nil, dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := credentialAt(t, w.env, tax("nl"), tok, dpopKey, jwtProofAt(t, w.env, tax("nl"), tax("nl"))); err != nil {
+			t.Fatal(err)
+		}
+		ev := lastOf(t, w.events, issuance.EventCredentialIssued)
+		if ev.KAStatus != "" || ev.ExpiresCappedBy != "" {
+			t.Fatalf("credential event %+v", ev)
+		}
+	})
+}
+
+func TestWalletStatusRound(t *testing.T) {
+	ctx := context.Background()
+	revokedIndices := func(t *testing.T, w walletEnv) []int {
+		t.Helper()
+		idx, err := w.mem.Revoked(ctx, "tax/income")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return idx
+	}
+	t.Run("V15 a Wallet Instance revoked later: every copy issued under it is revoked", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), attested{keys: newKeys(t, 2), ka: maintained(kaRef, farAway)})
+		w.status.set(wiaRef, true)
+		round, err := w.svc.CheckWallets(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if round.Checked != 2 || round.Revoked != 2 || len(revokedIndices(t, w)) != 2 {
+			t.Fatalf("round %+v, revoked %v", round, revokedIndices(t, w))
+		}
+		ev := lastOf(t, w.events, issuance.EventCredentialRevoked)
+		if ev.Reason != issuance.RevokedWalletInstance || ev.Credentials != 2 || ev.Session != lastOf(t, w.events, issuance.EventCredentialIssued).Session {
+			t.Fatalf("event %+v", ev)
+		}
+	})
+	t.Run("V16 a key storage revoked later: only the copies of its keys are revoked", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)), one(t, maintained(kaRef2, farAway)))
+		w.status.set(kaRef, true)
+		round, err := w.svc.CheckWallets(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left := due(t, w)
+		if round.Revoked != 1 || len(revokedIndices(t, w)) != 1 || len(left) != 1 || left[0].KA.Reference != kaRef2 {
+			t.Fatalf("round %+v, left %+v", round, left)
+		}
+		if ev := lastOf(t, w.events, issuance.EventCredentialRevoked); ev.Reason != issuance.RevokedKeyStorage || ev.Credentials != 1 {
+			t.Fatalf("event %+v", ev)
+		}
+	})
+	t.Run("V17 a list that cannot be read: nothing revoked, noted, and checked again in the next round", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		w.status.set(wiaRef, true)
+		w.status.setDown(wiaList, true)
+		*w.offset = issuance.DefaultWalletStatusInterval + time.Minute
+		round, err := w.svc.CheckWallets(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if round.Failed != 1 || round.Revoked != 0 || len(revokedIndices(t, w)) != 0 {
+			t.Fatalf("round %+v", round)
+		}
+		if ev := lastOf(t, w.events, issuance.EventWalletStatusUnavailable); ev.Error != issuance.ErrTemporarilyUnavailable || ev.Credentials != 1 {
+			t.Fatalf("event %+v", ev)
+		}
+		// Not marked as checked: the next round on schedule, a minute
+		// later, takes it again.
+		w.status.setDown(wiaList, false)
+		*w.offset += time.Minute
+		round, err = w.svc.CheckWallets(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if round.Revoked != 1 {
+			t.Fatalf("next round %+v", round)
+		}
+	})
+	t.Run("V18 a PID valid 24 hours or less is not checked again", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		if checks := due(t, w); len(checks) != 0 {
+			t.Fatalf("checks %+v", checks)
+		}
+	})
+	t.Run("V19 another type is never checked again", func(t *testing.T) {
+		w := newWalletEnv(t)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, civil("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, civil("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := credentialWith(t, w, civil("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway))); err != nil {
+			t.Fatal(err)
+		}
+		if checks := due(t, w); len(checks) != 0 {
+			t.Fatalf("checks %+v", checks)
+		}
+	})
+	t.Run("V20 expired or already revoked copies are no longer checked", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		*w.offset = 400 * 24 * time.Hour
+		if checks := due(t, w); len(checks) != 0 {
+			t.Fatalf("expired: %+v", checks)
+		}
+		*w.offset = 0
+		if _, err := w.mem.RevokeReference(ctx, "ref"); err != nil {
+			t.Fatal(err)
+		}
+		if checks := due(t, w); len(checks) != 0 {
+			t.Fatalf("revoked: %+v", checks)
+		}
+	})
+	t.Run("V21 copies whose attestations had no status entries are not checked again", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", nil, one(t, nil))
+		if checks := due(t, w); len(checks) != 0 {
+			t.Fatalf("checks %+v", checks)
+		}
+	})
+	t.Run("V22 a round now checks every copy; a round on schedule only those not checked within the interval", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		if round, err := w.svc.CheckWallets(ctx, false); err != nil || round.Checked != 0 {
+			t.Fatalf("on schedule, just issued: %+v %v", round, err)
+		}
+		if round, err := w.svc.CheckWallets(ctx, true); err != nil || round.Checked != 1 || round.Revoked != 0 {
+			t.Fatalf("now: %+v %v", round, err)
+		}
+		*w.offset = issuance.DefaultWalletStatusInterval + time.Minute
+		if round, err := w.svc.CheckWallets(ctx, false); err != nil || round.Checked != 1 {
+			t.Fatalf("after the interval: %+v %v", round, err)
+		}
+	})
+	t.Run("V25 a revoked copy stays revoked when the entry is valid again", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "ref", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		w.status.set(wiaRef, true)
+		if _, err := w.svc.CheckWallets(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		w.status.set(wiaRef, false)
+		round, err := w.svc.CheckWallets(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if round.Checked != 0 || len(revokedIndices(t, w)) != 1 {
+			t.Fatalf("round %+v, revoked %v", round, revokedIndices(t, w))
+		}
+	})
+}

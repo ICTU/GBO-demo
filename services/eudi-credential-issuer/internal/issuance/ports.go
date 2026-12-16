@@ -3,8 +3,10 @@ package issuance
 import (
 	"context"
 	"errors"
-	"gbo-demo/oid4vc-kit/x5c"
 	"time"
+
+	"gbo-demo/oid4vc-kit/statuslist"
+	"gbo-demo/oid4vc-kit/x5c"
 )
 
 // PIDTrust supplies the current PID issuer roots. An unavailable source
@@ -281,7 +283,10 @@ type AccessToken struct {
 	ClientID string
 	// WalletProvider names the anchor set that accepted the client's WIA.
 	WalletProvider string
-	ExpiresAt      time.Time
+	// WIAStatus is the client_status of that WIA, when it had one and the
+	// issuer checks it: the PID copies issued under the token depend on it.
+	WIAStatus *statuslist.Maintained
+	ExpiresAt time.Time
 	// RealExpiresAt is the expiry in real time; ExpiresAt is by the test
 	// clock (TimerClock), which a demo can move. A record has expired once
 	// either has passed, so a reset or a restart of the clock cannot make

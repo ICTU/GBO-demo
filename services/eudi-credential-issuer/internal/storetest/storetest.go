@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 // Store is what an issuer store implements.
@@ -20,6 +21,7 @@ type Store interface {
 	issuance.Sessions
 	issuance.OneTime
 	issuance.StatusLists
+	issuance.WalletChecks
 }
 
 // Run runs the contract against a fresh store from newStore per subtest.
@@ -47,6 +49,8 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"a pending session is completed per document", pendingSession},
 		{"a pending authorization is read without taking it", readPending},
 		{"the real expiry is kept next to the test clock's", realExpiry},
+		{"a token keeps the WIA's status entry", tokenWIAStatus},
+		{"wallet checks: due, checked, revoked, expired", walletChecks},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.test(t, newStore(t)) })
 	}
@@ -654,5 +658,106 @@ func realExpiry(t *testing.T, s Store) {
 	}
 	if got, err := s.Pending(ctx, "par", "p-real", now); err != nil || !got.RealExpiresAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("a zero real expiry is the expiry itself: %v, %v", got.RealExpiresAt, err)
+	}
+}
+
+func tokenWIAStatus(t *testing.T, s Store) {
+	if err := s.CreateSession(ctx, issuance.Session{ID: "s1", Provider: "tax", Profile: "eudi", CodeHash: "c1", ExpiresAt: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	wia := &statuslist.Maintained{Reference: statuslist.Reference{URI: "https://wp.test/wia", Index: 9}, Until: now.Add(48 * time.Hour)}
+	for hash, st := range map[string]*statuslist.Maintained{"with": wia, "without": nil} {
+		if err := s.SaveToken(ctx, issuance.AccessToken{Hash: hash, SessionID: "s1", ExpiresAt: now.Add(time.Minute), WIAStatus: st}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tok, _, err := s.Token(ctx, "with")
+	if err != nil || tok.WIAStatus == nil || tok.WIAStatus.Reference != wia.Reference || !tok.WIAStatus.Until.Equal(wia.Until) {
+		t.Fatalf("with: %+v %v", tok.WIAStatus, err)
+	}
+	if tok, _, err := s.Token(ctx, "without"); err != nil || tok.WIAStatus != nil {
+		t.Fatalf("without: %+v %v", tok.WIAStatus, err)
+	}
+}
+
+// walletChecks: the PID copies to check again come back while they have
+// not expired, not been revoked, and not been checked since the cut-off;
+// both status entries are kept, or none of one.
+func walletChecks(t *testing.T, s Store) {
+	wia := &statuslist.Maintained{Reference: statuslist.Reference{URI: "https://wp.test/wia", Index: 1}, Until: now.Add(48 * time.Hour)}
+	ka := &statuslist.Maintained{Reference: statuslist.Reference{URI: "https://wp.test/ka", Index: 2}, Until: now.Add(72 * time.Hour)}
+	var idx [3]int
+	for i := range idx {
+		n, err := s.Allocate(ctx, "tax/income", 16, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		idx[i] = n
+	}
+	check := func(i int, w, k *statuslist.Maintained, expires time.Time) issuance.WalletCheck {
+		return issuance.WalletCheck{List: "tax/income", Index: idx[i], Provider: "tax", Profile: "eudi", Session: "s1", Configuration: "income",
+			Expires: expires, WIA: w, KA: k, CheckedAt: now}
+	}
+	if err := s.AddWalletChecks(ctx, []issuance.WalletCheck{
+		check(0, wia, ka, now.Add(24*time.Hour)), check(1, nil, ka, now.Add(24*time.Hour)), check(2, wia, nil, now.Add(time.Hour)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	due := func(checkedBefore, at time.Time) []issuance.WalletCheck {
+		t.Helper()
+		got, err := s.DueWalletChecks(ctx, checkedBefore, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := due(now.Add(-time.Second), now); len(got) != 0 {
+		t.Fatalf("checked at now, cut-off before: %+v", got)
+	}
+	got := due(now, now)
+	if len(got) != 3 {
+		t.Fatalf("all due: %+v", got)
+	}
+	byIdx := map[int]issuance.WalletCheck{}
+	for _, c := range got {
+		byIdx[c.Index] = c
+	}
+	c0, c1 := byIdx[idx[0]], byIdx[idx[1]]
+	if c0.WIA == nil || c0.WIA.Reference != wia.Reference || !c0.WIA.Until.Equal(wia.Until) || c0.KA == nil || c0.KA.Reference != ka.Reference ||
+		c0.Session != "s1" || c0.Configuration != "income" || c0.Provider != "tax" || c0.Profile != "eudi" || !c0.Expires.Equal(now.Add(24*time.Hour)) {
+		t.Fatalf("copy 0: %+v", c0)
+	}
+	if c1.WIA != nil || c1.KA == nil {
+		t.Fatalf("copy 1: %+v", c1)
+	}
+	// Checked later: not due before that.
+	if err := s.MarkWalletChecked(ctx, "tax/income", idx[0], now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := due(now, now); len(got) != 2 {
+		t.Fatalf("after marking copy 0: %+v", got)
+	}
+	if err := s.MarkWalletChecked(ctx, "tax/income", 99, now); !errors.Is(err, issuance.ErrNotFound) {
+		t.Fatalf("marking an unknown copy: %v", err)
+	}
+	// Revoked: no longer due.
+	if err := s.Revoke(ctx, "tax/income", idx[1]); err != nil {
+		t.Fatal(err)
+	}
+	if got := due(now.Add(time.Hour), now); len(got) != 2 {
+		t.Fatalf("after revoking copy 1: %+v", got)
+	}
+	// Expired: no longer due.
+	if got := due(now.Add(2*time.Hour), now.Add(time.Hour)); len(got) != 1 || got[0].Index != idx[0] {
+		t.Fatalf("after copy 2 expired: %+v", got)
+	}
+	// Removed: gone; removing twice is fine.
+	for range 2 {
+		if err := s.RemoveWalletCheck(ctx, "tax/income", idx[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := due(now.Add(2*time.Hour), now.Add(time.Hour)); len(got) != 0 {
+		t.Fatalf("after removing copy 0: %+v", got)
 	}
 }

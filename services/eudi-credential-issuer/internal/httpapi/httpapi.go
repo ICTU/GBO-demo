@@ -397,6 +397,10 @@ func (h *handler) fail(w http.ResponseWriter, err error) {
 			status = http.StatusUnauthorized
 		case oid4vci.ErrServerError:
 			status = http.StatusInternalServerError
+		case issuance.ErrTemporarilyUnavailable:
+			// The wallet provider's status list could not be read: the
+			// wallet may try again later.
+			status = http.StatusServiceUnavailable
 		}
 		if pe.Challenge != "" {
 			w.Header().Set(clientattest.ChallengeHeader, pe.Challenge)

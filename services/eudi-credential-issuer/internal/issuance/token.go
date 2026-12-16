@@ -80,9 +80,21 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	} else if !ok {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP proof has been used before")
 	}
+	// The WIA's status, for a provider of a PID. A status that cannot be
+	// read is refused before the code is used, so the wallet can try again;
+	// a revoked Wallet Instance once the code names its session, so the
+	// refusal goes in that session's timeline.
+	wia, err := s.checkWIA(ctx, req.Target.Provider, p, att)
+	var wiaRevoked error
+	if hasCode(err, oid4vci.ErrInvalidClientAttestation) {
+		wiaRevoked, err = err, nil
+	}
+	if err != nil {
+		return oid4vci.TokenResponse{}, err
+	}
 
 	if req.GrantType == oid4vci.GrantRefreshToken {
-		return s.refresh(ctx, req, att, proof.JKT, now)
+		return s.refresh(ctx, req, att, wia, wiaRevoked, proof.JKT, now)
 	}
 	session, err := s.sessions.RedeemCode(ctx, req.Target.Provider, p.Name, hash(code), txCodeHash(code, req.TxCode), s.timers(now))
 	switch {
@@ -115,6 +127,10 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	case b != nil && b.DPoPJKT != "" && b.DPoPJKT != proof.JKT:
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is bound to another DPoP key")
 	}
+	if wiaRevoked != nil {
+		s.recordTokenRefused(ctx, req, p, session.ID, att, wiaRevoked)
+		return oid4vci.TokenResponse{}, wiaRevoked
+	}
 	if revoked, err := s.referenceRevoked(ctx, session); err != nil {
 		return oid4vci.TokenResponse{}, err
 	} else if revoked {
@@ -128,23 +144,42 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the credentials of the offer have expired; ask for a new offer")
 	}
 
-	resp, err := s.grant(ctx, req.Target, p, session, att, proof.JKT, now, nil, "")
+	resp, err := s.grant(ctx, req.Target, p, session, att, wia, proof.JKT, now, nil, "")
 	if err == nil {
-		s.recordToken(ctx, req, p, session.ID, "", att, now)
+		s.recordToken(ctx, req, p, session.ID, "", att, wia, now)
 	}
 	return resp, err
 }
 
+// hasCode reports whether err is a refusal with code.
+func hasCode(err error, code string) bool {
+	var pe *Error
+	return errors.As(err, &pe) && pe.Code == code
+}
+
 // recordToken records a token issued in session; previous is the session a
-// refresh continues, if it is another.
-func (s *Service) recordToken(ctx context.Context, req TokenRequest, p Profile, session, previous string, att clientattest.Verified, now time.Time) {
+// refresh continues, if it is another. wia is the WIA's status as checked.
+func (s *Service) recordToken(ctx context.Context, req TokenRequest, p Profile, session, previous string, att clientattest.Verified, wia string, now time.Time) {
 	expires := s.timers(now).Add(s.cfg.TokenTTL)
 	e := Event{Kind: EventTokenIssued, Provider: req.Target.Provider, Profile: p.Name, Session: sessionLabel(session),
-		GrantType: req.GrantType, WalletProvider: att.Anchor, TokenExpiresAt: &expires}
+		GrantType: req.GrantType, WalletProvider: att.Anchor, TokenExpiresAt: &expires, WIAStatus: wia}
+	if wia == WalletStatusValid {
+		e.WIAStatusRef = statusRef(att.Status)
+	}
 	if previous != "" {
 		e.PreviousSession = sessionLabel(previous)
 	}
 	s.record(ctx, e)
+}
+
+// recordTokenRefused records a token request of session refused for the
+// WIA's status.
+func (s *Service) recordTokenRefused(ctx context.Context, req TokenRequest, p Profile, session string, att clientattest.Verified, refusal error) {
+	var pe *Error
+	errors.As(refusal, &pe)
+	s.record(ctx, Event{Kind: EventTokenRefused, Provider: req.Target.Provider, Profile: p.Name, Session: sessionLabel(session),
+		GrantType: req.GrantType, WalletProvider: att.Anchor, Error: pe.Code, ErrorDescription: pe.Description,
+		WIAStatusRef: statusRef(att.Status)})
 }
 
 // grantCode checks the parameters of the request's grant on profile p and
@@ -204,16 +239,20 @@ const ExpiredRefreshKept = 24 * time.Hour
 // session's claims are then kept until the refresh token expires. A refresh
 // passes its refresh token and its expiry: it is not rotated (FAPI 2.0
 // section 5.3.2.1), so it keeps the lifetime it was issued with.
-func (s *Service) grant(ctx context.Context, t Target, p Profile, session Session, att clientattest.Verified, jkt string, now time.Time, refreshing *PendingAuthorization, refreshToken string) (oid4vci.TokenResponse, error) {
+func (s *Service) grant(ctx context.Context, t Target, p Profile, session Session, att clientattest.Verified, wia string, jkt string, now time.Time, refreshing *PendingAuthorization, refreshToken string) (oid4vci.TokenResponse, error) {
 	token, err := randomToken()
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
 	at := s.timers(now)
-	if err := s.sessions.SaveToken(ctx, AccessToken{
+	saved := AccessToken{
 		Hash: hash(token), SessionID: session.ID, JKT: jkt, ClientID: att.ClientID,
 		WalletProvider: att.Anchor, ExpiresAt: at.Add(s.cfg.TokenTTL), RealExpiresAt: now.Add(s.cfg.TokenTTL),
-	}); err != nil {
+	}
+	if wia == WalletStatusValid {
+		saved.WIAStatus = att.Status
+	}
+	if err := s.sessions.SaveToken(ctx, saved); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
 	resp := oid4vci.TokenResponse{
@@ -252,7 +291,7 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 // key it was issued to, for an offer not revoked. The new session holds the
 // claims of the first issuance under new credential identifiers (R2): the
 // source is not asked again.
-func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattest.Verified, jkt string, now time.Time) (oid4vci.TokenResponse, error) {
+func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattest.Verified, wia string, wiaRevoked error, jkt string, now time.Time) (oid4vci.TokenResponse, error) {
 	_, p, err := s.resolve(req.Target)
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
@@ -281,6 +320,9 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	switch {
 	case g.Provider != req.Target.Provider || g.Profile != p.Name:
 		return refused("the refresh token is unknown or expired")
+	case wiaRevoked != nil:
+		s.recordTokenRefused(ctx, req, p, g.SessionID, att, wiaRevoked)
+		return oid4vci.TokenResponse{}, wiaRevoked
 	case !at.Before(rec.ExpiresAt) || !now.Before(rec.RealExpiresAt):
 		return refused("the refresh token has expired")
 	case g.ClientID != att.ClientID:
@@ -308,9 +350,9 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 		if !old.Pending.Until.IsZero() && !now.Before(old.Pending.Until) {
 			return refused("the deferral has expired")
 		}
-		resp, err := s.grant(ctx, req.Target, p, old, att, jkt, now, &rec, req.RefreshToken)
+		resp, err := s.grant(ctx, req.Target, p, old, att, wia, jkt, now, &rec, req.RefreshToken)
 		if err == nil {
-			s.recordToken(ctx, req, p, old.ID, "", att, now)
+			s.recordToken(ctx, req, p, old.ID, "", att, wia, now)
 		}
 		return resp, err
 	}
@@ -338,9 +380,9 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	if err := s.sessions.CreateSession(ctx, next); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	resp, err := s.grant(ctx, req.Target, p, next, att, jkt, now, &rec, req.RefreshToken)
+	resp, err := s.grant(ctx, req.Target, p, next, att, wia, jkt, now, &rec, req.RefreshToken)
 	if err == nil {
-		s.recordToken(ctx, req, p, next.ID, old.ID, att, now)
+		s.recordToken(ctx, req, p, next.ID, old.ID, att, wia, now)
 	}
 	return resp, err
 }

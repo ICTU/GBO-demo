@@ -10,6 +10,17 @@ and this project adheres to
 
 ### Added
 
+- **Wallet provider status in the own credential issuer** (#740). A key
+  attestation with `key_storage_status` is checked at every credential request,
+  and refused with `invalid_proof` when the wallet provider revoked the key
+  storage. For the test PID the issuer also checks the WIA's `client_status` at
+  the token endpoint (`401 invalid_client_attestation` when revoked), ends the
+  PID before the wallet provider stops keeping either entry, and checks every
+  copy valid longer than 24 hours again each day: a copy whose Wallet Instance
+  or key storage was revoked since is revoked. A list that cannot be read is a
+  `503 temporarily_unavailable` at issuance, and revokes nothing in the round.
+  The timeline shows each check, and the demo API on the internal port can mark
+  a session's WIA or key attestation as revoked and run the round at once.
 - **Test cards in the developer portal** (#738). In the credential lifecycle
   block, a card sets the reuse policy, validity and refresh of one attestation
   type after a confirmation that lists the changes, lists the steps to take with

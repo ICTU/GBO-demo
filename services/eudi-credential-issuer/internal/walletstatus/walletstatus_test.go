@@ -1,0 +1,151 @@
+package walletstatus_test
+
+import (
+	"context"
+	"encoding/asn1"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"gbo-demo/eudi-credential-issuer/internal/walletstatus"
+	"gbo-demo/oid4vc-kit/statuslist"
+	"gbo-demo/oid4vc-kit/testpki"
+	"gbo-demo/oid4vc-kit/x5c"
+)
+
+const uri = "https://wallet-provider.test/status/1"
+
+// lists serves the Status List Tokens of a wallet provider and counts the
+// fetches.
+type lists struct {
+	signer  testpki.Cert
+	revoked []int
+	ttl     time.Duration
+	down    bool
+	fetches int
+}
+
+func (l *lists) fetch(t *testing.T, now func() time.Time) walletstatus.Fetcher {
+	return func(_ context.Context, u string) (string, error) {
+		l.fetches++
+		if l.down {
+			return "", errors.New("unreachable")
+		}
+		token, err := statuslist.Sign(statuslist.Token{URI: u, IssuedAt: now(), Expires: now().Add(24 * time.Hour), TTL: l.ttl, Size: 16, Revoked: l.revoked},
+			l.signer.Key, x5c.Header(l.signer.Chain))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token, nil
+	}
+}
+
+func setup(t *testing.T) (*lists, *walletstatus.Checker, []x5c.Anchors, *time.Time) {
+	t.Helper()
+	root := testpki.NewRoot(t, "wallet provider")
+	l := &lists{signer: root.Issue(t, testpki.Options{EKU: []asn1.ObjectIdentifier{statuslist.SignerEKU}}), revoked: []int{5}}
+	now := time.Now()
+	clock := func() time.Time { return now }
+	return l, &walletstatus.Checker{Fetch: l.fetch(t, clock), Now: clock}, []x5c.Anchors{x5c.NewAnchors("wp", root.Cert)}, &now
+}
+
+func TestRevoked(t *testing.T) {
+	ctx := context.Background()
+	t.Run("an entry that is set is revoked, another is not", func(t *testing.T) {
+		_, c, anchors, _ := setup(t)
+		for idx, want := range map[int]bool{5: true, 6: false} {
+			got, err := c.Revoked(ctx, statuslist.Reference{URI: uri, Index: idx}, anchors)
+			if err != nil || got != want {
+				t.Errorf("entry %d: %v %v", idx, got, err)
+			}
+		}
+	})
+	t.Run("a list signed under another root is an error, not a status", func(t *testing.T) {
+		_, c, _, _ := setup(t)
+		other := []x5c.Anchors{x5c.NewAnchors("other", testpki.NewRoot(t, "other").Cert)}
+		if _, err := c.Revoked(ctx, statuslist.Reference{URI: uri, Index: 5}, other); err == nil {
+			t.Fatal("no error")
+		}
+	})
+	t.Run("an unreachable list is an error", func(t *testing.T) {
+		l, c, anchors, _ := setup(t)
+		l.down = true
+		if _, err := c.Revoked(ctx, statuslist.Reference{URI: uri, Index: 5}, anchors); err == nil {
+			t.Fatal("no error")
+		}
+	})
+	t.Run("an entry outside the list is an error", func(t *testing.T) {
+		_, c, anchors, _ := setup(t)
+		if _, err := c.Revoked(ctx, statuslist.Reference{URI: uri, Index: 999}, anchors); err == nil {
+			t.Fatal("no error")
+		}
+	})
+}
+
+func TestCache(t *testing.T) {
+	ctx := context.Background()
+	ref := statuslist.Reference{URI: uri, Index: 6}
+	t.Run("a list is cached for its ttl", func(t *testing.T) {
+		l, c, anchors, now := setup(t)
+		l.ttl = time.Minute
+		c.Revoked(ctx, ref, anchors)
+		*now = now.Add(30 * time.Second)
+		c.Revoked(ctx, ref, anchors)
+		if l.fetches != 1 {
+			t.Fatalf("%d fetches within the ttl", l.fetches)
+		}
+		l.revoked = []int{6}
+		*now = now.Add(31 * time.Second)
+		if got, _ := c.Revoked(ctx, ref, anchors); !got || l.fetches != 2 {
+			t.Fatalf("after the ttl: revoked %v, %d fetches", got, l.fetches)
+		}
+	})
+	t.Run("at most five minutes, whatever the ttl", func(t *testing.T) {
+		l, c, anchors, now := setup(t)
+		l.ttl = time.Hour
+		c.Revoked(ctx, ref, anchors)
+		*now = now.Add(walletstatus.MaxAge + time.Second)
+		c.Revoked(ctx, ref, anchors)
+		if l.fetches != 2 {
+			t.Fatalf("%d fetches", l.fetches)
+		}
+	})
+	t.Run("a failure is not cached", func(t *testing.T) {
+		l, c, anchors, _ := setup(t)
+		l.down = true
+		c.Revoked(ctx, ref, anchors)
+		l.down = false
+		if _, err := c.Revoked(ctx, ref, anchors); err != nil || l.fetches != 2 {
+			t.Fatalf("%v, %d fetches", err, l.fetches)
+		}
+	})
+	t.Run("a list verified against other anchors is fetched again", func(t *testing.T) {
+		l, c, anchors, _ := setup(t)
+		c.Revoked(ctx, ref, anchors)
+		other := []x5c.Anchors{x5c.NewAnchors("other", testpki.NewRoot(t, "other").Cert)}
+		if _, err := c.Revoked(ctx, ref, other); err == nil || l.fetches != 2 {
+			t.Fatalf("%v, %d fetches", err, l.fetches)
+		}
+	})
+}
+
+func TestHTTPFetcher(t *testing.T) {
+	t.Run("only https", func(t *testing.T) {
+		_, err := walletstatus.HTTPFetcher(http.DefaultClient)(context.Background(), "http://wallet-provider.test/status/1")
+		if err == nil || !strings.Contains(err.Error(), "https") {
+			t.Fatalf("%v", err)
+		}
+	})
+	t.Run("no redirects", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://elsewhere.test/list", http.StatusFound)
+		}))
+		defer srv.Close()
+		if _, err := walletstatus.HTTPFetcher(srv.Client())(context.Background(), srv.URL); err == nil {
+			t.Fatal("a redirect was followed")
+		}
+	})
+}
