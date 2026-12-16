@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Status List Tokens in CWT format in the kit** (#743). `statuslist.SignCWT`
+  signs a list as a CWT (a tagged COSE_Sign1 with `typ`, `x5chain` in the
+  protected header and a required `exp`), `VerifyCWT` checks one, and `FetchCWT`
+  asks for `application/statuslist+cwt`, so one URI can serve a list in both
+  formats. An mdoc refers to its list in this format (CIR 2024/2979 Annex II as
+  amended by CIR 2026/1731, EAA-6.2.10.1-07).
+
 - **ISO mdoc in the kit** (#743). `oid4vc-kit/mdoc` issues and verifies an
   `mso_mdoc` credential: the data elements per namespace, each with a random and
   a digest in the Mobile Security Object, the MSO signed as a COSE_Sign1 with

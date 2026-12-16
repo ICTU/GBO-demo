@@ -16,7 +16,7 @@ and host provisioning.
 | `oid4vci`               | OpenID4VCI 1.0 messages, `jwt` key proof verification (Appendix F.1) and encrypted credential requests and responses (section 10; ECDH-ES, A128GCM/A256GCM) |
 | `sdjwtvc`               | issue and parse SD-JWT VC (`dc+sd-jwt`)                                                                                                                     |
 | `mdoc`                  | issue and verify ISO mdoc (`mso_mdoc`): IssuerSigned with the MSO as COSE_Sign1, a status list reference in the MSO                                         |
-| `statuslist`            | encode, decode and sign Token Status Lists (one bit per entry)                                                                                              |
+| `statuslist`            | encode, decode, sign and verify Token Status Lists (one bit per entry), as JWT or as CWT                                                                    |
 | `testpki`, `testwallet` | for tests only: throwaway certificate chains and the messages a wallet and its provider send                                                                |
 
 Only ES256 is supported. Dependencies are the standard library, `go-jose`, and
