@@ -156,3 +156,20 @@ func TestWalletStatusOverrideOutlivesTheTimeline(t *testing.T) {
 		t.Fatalf("lift again: %d, want 400: nothing marked and nothing in the timeline", code)
 	}
 }
+
+// An entry shared by the WIA and a key attestation is one mark: lifting it
+// for either lifts it (review of #846).
+func TestWalletStatusOverrideOfASharedEntry(t *testing.T) {
+	now := time.Now()
+	log := democontrol.NewEventLog(&democontrol.MemoryEvents{}, func() time.Time { return now }, slog.Default())
+	log.Record(context.Background(), issuance.Event{At: now, Kind: issuance.EventTokenIssued, Session: "s1", WIAStatus: issuance.WalletStatusValid, WIAStatusRef: &wia})
+	log.Record(context.Background(), issuance.Event{At: now, Kind: issuance.EventCredentialIssued, Session: "s1", KAStatus: issuance.WalletStatusValid, KAStatusRefs: []issuance.StatusRef{wia}})
+	overrides := democontrol.NewWalletStatusOverrides(listStatus{})
+	h := democontrol.WalletStatusHandler(overrides, log, func(context.Context) (issuance.WalletRound, error) { return issuance.WalletRound{}, nil })
+	if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":true}`); code != http.StatusOK {
+		t.Fatalf("mark: %d %v", code, body)
+	}
+	if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"ka","revoked":false}`); code != http.StatusOK || len(body["overrides"].([]any)) != 0 {
+		t.Fatalf("lift through the key attestation: %d %v", code, body)
+	}
+}
