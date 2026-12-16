@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"gbo-demo/oid4vc-kit/clientattest"
@@ -59,6 +60,10 @@ type WalletChecks interface {
 	// checkedBefore that have not expired at now and whose status entry is
 	// not revoked.
 	DueWalletChecks(ctx context.Context, checkedBefore, now time.Time) ([]WalletCheck, error)
+	// WalletChecksWith returns the copies whose WIA or key storage entry is
+	// ref, that have not expired at now and whose status entry is not
+	// revoked: those a revoked entry revokes.
+	WalletChecksWith(ctx context.Context, ref statuslist.Reference, now time.Time) ([]WalletCheck, error)
 	MarkWalletChecked(ctx context.Context, list string, index int, at time.Time) error
 	// RemoveWalletCheck forgets a copy: it has been revoked.
 	RemoveWalletCheck(ctx context.Context, list string, index int) error
@@ -71,6 +76,7 @@ const DefaultWalletStatusInterval = 24 * time.Hour
 const (
 	WalletStatusValid   = "valid"
 	WalletStatusMissing = "missing"
+	WalletStatusRevoked = "revoked"
 )
 
 // Why the round revoked a copy.
@@ -128,9 +134,37 @@ func (s *Service) checkKA(ctx context.Context, p Profile, status *statuslist.Mai
 		return refuse(ErrTemporarilyUnavailable, "the status of the key storage cannot be read: "+err.Error())
 	}
 	if revoked {
-		return refuse(oid4vci.ErrInvalidProof, "the key storage of the key attestation has been revoked")
+		return errKeyStorageRevoked
 	}
 	return nil
+}
+
+// errKeyStorageRevoked is the refusal of a revoked key storage, apart so
+// the timeline can tell it from other invalid proofs.
+var errKeyStorageRevoked error = &Error{Code: oid4vci.ErrInvalidProof, Description: "the key storage of the key attestation has been revoked"}
+
+// checkKAs checks each key storage entry once.
+func (s *Service) checkKAs(ctx context.Context, p Profile, kas []*statuslist.Maintained) error {
+	checked := map[statuslist.Reference]bool{}
+	for _, st := range kas {
+		if st == nil || checked[st.Reference] {
+			continue
+		}
+		checked[st.Reference] = true
+		if err := s.checkKA(ctx, p, st); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pidExpiry is the expiry of a copy of c: for a PID, capped by capPID when
+// the issuer checks wallets; otherwise expires as it is.
+func (s *Service) pidExpiry(c CredentialConfiguration, notBefore, expires time.Time, wia, ka *statuslist.Maintained, now time.Time) (time.Time, string, error) {
+	if c.PIDMetadata == nil || !s.checksWallets() {
+		return expires, "", nil
+	}
+	return capPID(notBefore, expires, wia, ka, now)
 }
 
 // capPID ends a PID copy before the wallet provider stops keeping the
@@ -193,95 +227,193 @@ func (s *Service) CheckWallets(ctx context.Context, all bool) (WalletRound, erro
 	if err != nil {
 		return round, err
 	}
-	type key struct {
-		ref     statuslist.Reference
-		anchors string
-	}
-	type answer struct {
-		revoked bool
-		err     error
-	}
-	// Each entry is read once per round.
-	answers := map[key]answer{}
-	read := func(m *statuslist.Maintained, profile Profile, ka bool) answer {
-		anchors, name := profile.WalletProviders, "wia"
-		if ka {
-			anchors, name = profile.KeyAttestationProviders, "ka"
-		}
-		k := key{m.Reference, profile.Name + "/" + name}
-		if a, ok := answers[k]; ok {
-			return a
-		}
-		revoked, err := s.cfg.WalletStatus.Revoked(ctx, m.Reference, anchors)
-		answers[k] = answer{revoked, err}
-		return answers[k]
-	}
-	// Events per session and outcome, so a batch is one line.
-	type group struct{ session, provider, profile, configuration, outcome, description string }
-	counts := map[group]int{}
-	var order []group
-	note := func(g group) {
-		if counts[g] == 0 {
-			order = append(order, g)
-		}
-		counts[g]++
-	}
+	// Read each entry of the due copies once.
+	r := roundReads{s: s, ctx: ctx, answers: map[roundRead]roundAnswer{}}
+	revokedRefs := map[statuslist.Reference]bool{}
+	var checked []WalletCheck
+	failures := map[copyKey]error{}
 	for _, c := range due {
 		p, ok := s.profiles[c.Profile]
 		if !ok {
 			continue
 		}
 		round.Checked++
-		var reason string
-		var failure error
-		for _, m := range []struct {
-			st     *statuslist.Maintained
-			ka     bool
-			reason string
-		}{{c.WIA, false, RevokedWalletInstance}, {c.KA, true, RevokedKeyStorage}} {
-			if m.st == nil || reason != "" {
+		ref, failure := r.check(c, p)
+		switch {
+		case ref != nil:
+			revokedRefs[*ref] = true
+		case failure != nil:
+			failures[copyKey{c.List, c.Index}] = failure
+		default:
+			checked = append(checked, c)
+		}
+	}
+	// A revoked entry revokes every copy issued with it, also those not
+	// due in this round.
+	revoke, err := s.copiesWith(ctx, revokedRefs, now)
+	if err != nil {
+		return round, err
+	}
+	events := roundEvents{counts: map[roundGroup]int{}}
+	for _, c := range revoke {
+		if err := s.status.Revoke(ctx, c.check.List, c.check.Index); err != nil && !errors.Is(err, ErrNotFound) {
+			return round, err
+		}
+		if err := s.cfg.WalletChecks.RemoveWalletCheck(ctx, c.check.List, c.check.Index); err != nil {
+			return round, err
+		}
+		round.Revoked++
+		events.note(c.check, c.reason, "")
+	}
+	revoked := map[copyKey]bool{}
+	for _, c := range revoke {
+		revoked[copyKey{c.check.List, c.check.Index}] = true
+	}
+	for _, c := range due {
+		if err, failed := failures[copyKey{c.List, c.Index}]; failed && !revoked[copyKey{c.List, c.Index}] {
+			round.Failed++
+			events.note(c, "failed", err.Error())
+		}
+	}
+	for _, c := range checked {
+		if revoked[copyKey{c.List, c.Index}] {
+			continue
+		}
+		if err := s.cfg.WalletChecks.MarkWalletChecked(ctx, c.List, c.Index, now); err != nil {
+			return round, err
+		}
+	}
+	events.record(ctx, s)
+	return round, nil
+}
+
+type copyKey struct {
+	list  string
+	index int
+}
+
+// roundReads reads each entry once per round, per profile and attestation:
+// the anchors differ.
+type roundReads struct {
+	s       *Service
+	ctx     context.Context
+	answers map[roundRead]roundAnswer
+}
+
+type roundRead struct {
+	ref     statuslist.Reference
+	anchors string
+}
+
+type roundAnswer struct {
+	revoked bool
+	err     error
+}
+
+func (r *roundReads) read(m *statuslist.Maintained, profile Profile, ka bool) roundAnswer {
+	anchors, name := profile.WalletProviders, "wia"
+	if ka {
+		anchors, name = profile.KeyAttestationProviders, "ka"
+	}
+	k := roundRead{m.Reference, profile.Name + "/" + name}
+	if a, ok := r.answers[k]; ok {
+		return a
+	}
+	revoked, err := r.s.cfg.WalletStatus.Revoked(r.ctx, m.Reference, anchors)
+	r.answers[k] = roundAnswer{revoked, err}
+	return r.answers[k]
+}
+
+// check returns the revoked entry of a copy, or the failure to read one;
+// both nil when its entries are valid.
+func (r *roundReads) check(c WalletCheck, p Profile) (*statuslist.Reference, error) {
+	var failure error
+	for _, m := range []struct {
+		st *statuslist.Maintained
+		ka bool
+	}{{c.WIA, false}, {c.KA, true}} {
+		if m.st == nil {
+			continue
+		}
+		a := r.read(m.st, p, m.ka)
+		switch {
+		case a.err != nil:
+			failure = a.err
+		case a.revoked:
+			return &m.st.Reference, nil
+		}
+	}
+	return nil, failure
+}
+
+type revocation struct {
+	check  WalletCheck
+	reason string
+}
+
+// copiesWith returns the copies to revoke for the revoked entries, each
+// once, with the reason: the Wallet Instance before the key storage.
+func (s *Service) copiesWith(ctx context.Context, refs map[statuslist.Reference]bool, now time.Time) ([]revocation, error) {
+	sorted := make([]statuslist.Reference, 0, len(refs))
+	for ref := range refs {
+		sorted = append(sorted, ref)
+	}
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].URI != sorted[j].URI {
+			return sorted[i].URI < sorted[j].URI
+		}
+		return sorted[i].Index < sorted[j].Index
+	})
+	seen := map[copyKey]bool{}
+	var out []revocation
+	for _, ref := range sorted {
+		checks, err := s.cfg.WalletChecks.WalletChecksWith(ctx, ref, now)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range checks {
+			reason := RevokedKeyStorage
+			if c.WIA != nil && refs[c.WIA.Reference] {
+				reason = RevokedWalletInstance
+			}
+			k := copyKey{c.List, c.Index}
+			if seen[k] {
 				continue
 			}
-			a := read(m.st, p, m.ka)
-			switch {
-			case a.err != nil:
-				failure = a.err
-			case a.revoked:
-				reason = m.reason
-			}
-		}
-		g := group{session: c.Session, provider: c.Provider, profile: c.Profile, configuration: c.Configuration}
-		switch {
-		case reason != "":
-			if err := s.status.Revoke(ctx, c.List, c.Index); err != nil && !errors.Is(err, ErrNotFound) {
-				return round, err
-			}
-			if err := s.cfg.WalletChecks.RemoveWalletCheck(ctx, c.List, c.Index); err != nil {
-				return round, err
-			}
-			round.Revoked++
-			g.outcome = reason
-			note(g)
-		case failure != nil:
-			round.Failed++
-			g.outcome, g.description = "failed", failure.Error()
-			note(g)
-		default:
-			if err := s.cfg.WalletChecks.MarkWalletChecked(ctx, c.List, c.Index, now); err != nil {
-				return round, err
-			}
+			seen[k] = true
+			out = append(out, revocation{c, reason})
 		}
 	}
-	for _, g := range order {
-		e := Event{Provider: g.provider, Profile: g.profile, Session: sessionLabel(g.session), Configuration: g.configuration, Credentials: counts[g]}
+	return out, nil
+}
+
+// roundEvents groups a round's outcomes per session, so a batch is one
+// line in the timeline.
+type roundEvents struct {
+	counts map[roundGroup]int
+	order  []roundGroup
+}
+
+type roundGroup struct{ session, provider, profile, configuration, outcome, description string }
+
+func (e *roundEvents) note(c WalletCheck, outcome, description string) {
+	g := roundGroup{session: c.Session, provider: c.Provider, profile: c.Profile, configuration: c.Configuration, outcome: outcome, description: description}
+	if e.counts[g] == 0 {
+		e.order = append(e.order, g)
+	}
+	e.counts[g]++
+}
+
+func (e *roundEvents) record(ctx context.Context, s *Service) {
+	for _, g := range e.order {
+		ev := Event{Provider: g.provider, Profile: g.profile, Session: sessionLabel(g.session), Configuration: g.configuration, Credentials: e.counts[g]}
 		if g.outcome == "failed" {
-			e.Kind, e.Error, e.ErrorDescription = EventWalletStatusUnavailable, ErrTemporarilyUnavailable, g.description
+			ev.Kind, ev.Error, ev.ErrorDescription = EventWalletStatusUnavailable, ErrTemporarilyUnavailable, g.description
 		} else {
-			e.Kind, e.Reason = EventCredentialRevoked, g.outcome
+			ev.Kind, ev.Reason = EventCredentialRevoked, g.outcome
 		}
-		s.record(ctx, e)
+		s.record(ctx, ev)
 	}
-	return round, nil
 }
 
 // walletChecks are the checks to keep for copies issued at indices, with

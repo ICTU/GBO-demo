@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 // Store implements issuance.Sessions, issuance.OneTime and
@@ -76,6 +77,30 @@ func (s *Store) DueWalletChecks(_ context.Context, checkedBefore, now time.Time)
 			continue
 		}
 		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].List != out[j].List {
+			return out[i].List < out[j].List
+		}
+		return out[i].Index < out[j].Index
+	})
+	return out, nil
+}
+
+func (s *Store) WalletChecksWith(_ context.Context, ref statuslist.Reference, now time.Time) ([]issuance.WalletCheck, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []issuance.WalletCheck
+	for k, c := range s.checks {
+		if !now.Before(c.Expires) {
+			continue
+		}
+		if e, ok := s.status[k.list][k.index]; ok && e.revoked {
+			continue
+		}
+		if (c.WIA != nil && c.WIA.Reference == ref) || (c.KA != nil && c.KA.Reference == ref) {
+			out = append(out, c)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].List != out[j].List {

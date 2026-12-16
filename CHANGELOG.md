@@ -17,7 +17,8 @@ and this project adheres to
   the token endpoint (`401 invalid_client_attestation` when revoked), ends the
   PID before the wallet provider stops keeping either entry, and checks every
   copy valid longer than 24 hours again each day: a copy whose Wallet Instance
-  or key storage was revoked since is revoked. A list that cannot be read is a
+  or key storage was revoked since is revoked, and with it every copy issued
+  with the same entry. A list that cannot be read is a
   `503 temporarily_unavailable` at issuance, and revokes nothing in the round.
   The timeline shows each check, and the demo API on the internal port can mark
   a session's WIA or key attestation as revoked and run the round at once.

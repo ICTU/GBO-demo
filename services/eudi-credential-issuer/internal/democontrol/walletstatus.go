@@ -3,6 +3,7 @@ package democontrol
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 
@@ -22,12 +23,20 @@ type WalletStatusOverrides struct {
 	base issuance.WalletStatus
 
 	mu      sync.Mutex
-	revoked map[statuslist.Reference]string
+	revoked map[statuslist.Reference]*mark
+}
+
+// mark is an entry marked as revoked: of which attestation, and through
+// which sessions. It is lifted through any of them, also once the session
+// has left the timeline.
+type mark struct {
+	attestation string
+	sessions    []string
 }
 
 // NewWalletStatusOverrides wraps base.
 func NewWalletStatusOverrides(base issuance.WalletStatus) *WalletStatusOverrides {
-	return &WalletStatusOverrides{base: base, revoked: map[statuslist.Reference]string{}}
+	return &WalletStatusOverrides{base: base, revoked: map[statuslist.Reference]*mark{}}
 }
 
 // Revoked implements issuance.WalletStatus.
@@ -41,11 +50,13 @@ func (w *WalletStatusOverrides) Revoked(ctx context.Context, ref statuslist.Refe
 	return w.base.Revoked(ctx, ref, anchors)
 }
 
-// Override is an entry marked as revoked, and of which attestation.
+// Override is an entry marked as revoked, of which attestation, and the
+// sessions it was marked through.
 type Override struct {
-	URI         string `json:"uri"`
-	Index       int    `json:"idx"`
-	Attestation string `json:"attestation"`
+	URI         string   `json:"uri"`
+	Index       int      `json:"idx"`
+	Attestation string   `json:"attestation"`
+	Sessions    []string `json:"sessions"`
 }
 
 // Overrides lists the marked entries.
@@ -53,8 +64,8 @@ func (w *WalletStatusOverrides) Overrides() []Override {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	out := []Override{}
-	for ref, att := range w.revoked {
-		out = append(out, Override{URI: ref.URI, Index: ref.Index, Attestation: att})
+	for ref, m := range w.revoked {
+		out = append(out, Override{URI: ref.URI, Index: ref.Index, Attestation: m.attestation, Sessions: append([]string{}, m.sessions...)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].URI != out[j].URI {
@@ -65,16 +76,35 @@ func (w *WalletStatusOverrides) Overrides() []Override {
 	return out
 }
 
-func (w *WalletStatusOverrides) set(refs []statuslist.Reference, attestation string, revoked bool) {
+// mark marks refs as revoked through session.
+func (w *WalletStatusOverrides) mark(refs []statuslist.Reference, attestation, session string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, ref := range refs {
-		if revoked {
-			w.revoked[ref] = attestation
-		} else {
-			delete(w.revoked, ref)
+		m := w.revoked[ref]
+		if m == nil {
+			m = &mark{attestation: attestation}
+			w.revoked[ref] = m
+		}
+		if !slices.Contains(m.sessions, session) {
+			m.sessions = append(m.sessions, session)
 		}
 	}
+}
+
+// lift lifts the marks of attestation on refs and those marked through
+// session; it reports whether there was any to lift.
+func (w *WalletStatusOverrides) lift(refs []statuslist.Reference, attestation, session string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	found := false
+	for ref, m := range w.revoked {
+		if m.attestation == attestation && (slices.Contains(refs, ref) || slices.Contains(m.sessions, session)) {
+			delete(w.revoked, ref)
+			found = true
+		}
+	}
+	return found
 }
 
 // Attestations whose entries can be marked.
@@ -141,11 +171,15 @@ func WalletStatusHandler(w *WalletStatusOverrides, events *EventLog, check func(
 			return
 		}
 		refs := sessionRefs(list, body.Session, body.Attestation)
-		if len(refs) == 0 {
-			fail(rw, http.StatusBadRequest, "no_status_reference", "the timeline shows no status entry of that attestation for the session")
+		switch {
+		case *body.Revoked && len(refs) > 0:
+			w.mark(refs, body.Attestation, body.Session)
+		case !*body.Revoked && (w.lift(refs, body.Attestation, body.Session) || len(refs) > 0):
+			// Lifted, or nothing marked: either way not revoked now.
+		default:
+			fail(rw, http.StatusBadRequest, "no_status_reference", "the timeline shows no status entry of that attestation for the session, and none is marked through it")
 			return
 		}
-		w.set(refs, body.Attestation, *body.Revoked)
 		writeJSON(rw, http.StatusOK, map[string]any{"overrides": w.Overrides()})
 	})
 	mux.HandleFunc("POST /demo/wallet-status/check", func(rw http.ResponseWriter, r *http.Request) {

@@ -74,7 +74,7 @@ type walletEnv struct {
 
 // newWalletEnv has tax issue a PID (income, valid 365 days with a
 // reference) and civil a death certificate, with wallet status checks.
-func newWalletEnv(t *testing.T) walletEnv {
+func newWalletEnv(t *testing.T, edit ...func(*issuance.Config)) walletEnv {
 	t.Helper()
 	cfg, provider := validConfig(t)
 	pidMetadata(&cfg.Configurations[0])
@@ -84,6 +84,9 @@ func newWalletEnv(t *testing.T) walletEnv {
 	store := &countingStore{Store: mem}
 	cfg.Events, cfg.WalletStatus, cfg.WalletChecks = events, status, store
 	offset := new(time.Duration)
+	for _, f := range edit {
+		f(&cfg)
+	}
 	src := &fakeSource{}
 	svc, err := issuance.New(cfg, &metadataSource{}, store, store, store, func() time.Time { return time.Now().Add(*offset) })
 	if err != nil {
@@ -291,6 +294,9 @@ func TestWalletStatusAtIssuanceOfAPID(t *testing.T) {
 			t.Fatalf("retry: %v", err)
 		}
 	})
+}
+
+func TestWalletStatusAtIssuanceOfAPIDNotes(t *testing.T) {
 	t.Run("V6 a WIA without client_status: issued, the timeline says it could not be checked", func(t *testing.T) {
 		w := newWalletEnv(t)
 		issuePID(t, w, "ref", nil, one(t, maintained(kaRef, farAway)))
@@ -492,6 +498,18 @@ func TestWalletStatusRound(t *testing.T) {
 			t.Fatalf("checks %+v", checks)
 		}
 	})
+}
+
+func TestWalletStatusRoundScope(t *testing.T) {
+	ctx := context.Background()
+	revokedIndices := func(t *testing.T, w walletEnv) []int {
+		t.Helper()
+		idx, err := w.mem.Revoked(ctx, "tax/income")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return idx
+	}
 	t.Run("V19 another type is never checked again", func(t *testing.T) {
 		w := newWalletEnv(t)
 		dpopKey := testpki.NewKey(t)
@@ -558,4 +576,176 @@ func TestWalletStatusRound(t *testing.T) {
 			t.Fatalf("round %+v, revoked %v", round, revokedIndices(t, w))
 		}
 	})
+}
+
+// flakyChecks fails to keep wallet checks a number of times.
+type flakyChecks struct {
+	issuance.WalletChecks
+	failures int
+}
+
+func (f *flakyChecks) AddWalletChecks(ctx context.Context, checks []issuance.WalletCheck) error {
+	if f.failures > 0 {
+		f.failures--
+		return errors.New("the database is away")
+	}
+	return f.WalletChecks.AddWalletChecks(ctx, checks)
+}
+
+// Findings of the review of #845, each reproduced first.
+func TestWalletStatusReviewFindings(t *testing.T) {
+	ctx := context.Background()
+	t.Run("a key in two key attestations with a different status is refused, in either order", func(t *testing.T) {
+		key := testpki.NewKey(t)
+		short, long := attested{keys: []*ecdsa.PrivateKey{key}, ka: maintained(kaRef, time.Now().Add(48*time.Hour))},
+			attested{keys: []*ecdsa.PrivateKey{key}, ka: maintained(kaRef2, farAway)}
+		for name, sets := range map[string][]attested{"short first": {short, long}, "long first": {long, short}} {
+			t.Run(name, func(t *testing.T) {
+				w := newWalletEnv(t)
+				dpopKey := testpki.NewKey(t)
+				tok, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = credentialWith(t, w, tax("eudi"), tok, dpopKey, sets...)
+				refusedWith(t, err, oid4vci.ErrInvalidProof)
+			})
+		}
+		w := newWalletEnv(t)
+		resp := issuePID(t, w, "ref", maintained(wiaRef, farAway), long, attested{keys: []*ecdsa.PrivateKey{key}, ka: maintained(kaRef2, farAway)})
+		if len(resp.Credentials) != 1 {
+			t.Fatalf("the same status twice: %d credentials, want 1", len(resp.Credentials))
+		}
+	})
+	t.Run("the timeline says revoked, not valid, for a refused key storage; nothing when the list cannot be read", func(t *testing.T) {
+		w := newWalletEnv(t)
+		w.status.set(kaRef, true)
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := credentialWith(t, w, tax("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway))); err == nil {
+			t.Fatal("issued")
+		}
+		ev := lastOf(t, w.events, issuance.EventCredentialRefused)
+		if ev.KAStatus != issuance.WalletStatusRevoked || len(ev.KAStatusRefs) != 1 || ev.KAStatusRefs[0].Index != kaRef.Index {
+			t.Fatalf("revoked: %+v", ev)
+		}
+		w.status.set(kaRef, false)
+		w.status.setDown(kaList, true)
+		if _, err := credentialWith(t, w, tax("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway))); err == nil {
+			t.Fatal("issued")
+		}
+		if ev := lastOf(t, w.events, issuance.EventCredentialRefused); ev.KAStatus != "" || len(ev.KAStatusRefs) != 1 {
+			t.Fatalf("unreadable: %+v", ev)
+		}
+		if ev := lastOf(t, w.events, issuance.EventTokenIssued); ev.WIAStatus != issuance.WalletStatusValid {
+			t.Fatalf("token: %+v", ev)
+		}
+	})
+	t.Run("a revoked Wallet Instance revokes every copy issued under it, also those not due", func(t *testing.T) {
+		w := newWalletEnv(t)
+		issuePID(t, w, "first", maintained(wiaRef, farAway), one(t, maintained(kaRef, farAway)))
+		issuePID(t, w, "second", maintained(wiaRef, farAway), one(t, maintained(kaRef2, farAway)))
+		// The first batch was last checked a day ago, the second just now.
+		for _, c := range due(t, w) {
+			if c.KA.Reference == kaRef {
+				if err := w.mem.MarkWalletChecked(ctx, c.List, c.Index, time.Now().Add(-25*time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		w.status.set(wiaRef, true)
+		round, err := w.svc.CheckWallets(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if round.Checked != 1 || round.Revoked != 2 {
+			t.Fatalf("round %+v: want the due copy checked and both revoked", round)
+		}
+		if left := due(t, w); len(left) != 0 {
+			t.Fatalf("left %+v", left)
+		}
+	})
+}
+
+// Findings of the review of #845 about issuing, each reproduced first.
+func TestWalletStatusReviewFindingsAtIssue(t *testing.T) {
+	ctx := context.Background()
+	t.Run("checks that cannot be kept leave the issue open, so the wallet can ask again", func(t *testing.T) {
+		var flaky *flakyChecks
+		w := newWalletEnv(t, func(cfg *issuance.Config) {
+			flaky = &flakyChecks{WalletChecks: cfg.WalletChecks, failures: 1}
+			cfg.WalletChecks = flaky
+		})
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, tax("eudi"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("eudi"), "ref"), maintained(wiaRef, farAway), dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := credentialWith(t, w, tax("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway))); err == nil {
+			t.Fatal("issued while the checks could not be kept")
+		}
+		if _, err := credentialWith(t, w, tax("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway))); err != nil {
+			t.Fatalf("again: %v", err)
+		}
+		if checks := due(t, w); len(checks) != 1 {
+			t.Fatalf("checks %+v", checks)
+		}
+	})
+	t.Run("the NL Wallet's preview has the expiry the PID gets", func(t *testing.T) {
+		w := newWalletEnv(t)
+		wia := maintained(wiaRef, time.Now().Add(48*time.Hour))
+		dpopKey := testpki.NewKey(t)
+		tok, err := tokenWith(t, w, tax("nl"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("nl"), "ref"), wia, dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview, err := w.svc.CredentialPreview(ctx, tax("nl"), "Bearer "+tok.AccessToken)
+		if err != nil || len(preview.CredentialPreviews) != 1 {
+			t.Fatalf("preview %+v %v", preview, err)
+		}
+		if _, err := credentialAt(t, w.env, tax("nl"), tok, dpopKey, jwtProofAt(t, w.env, tax("nl"), tax("nl"))); err != nil {
+			t.Fatal(err)
+		}
+		issued := lastOf(t, w.events, issuance.EventCredentialIssued)
+		want := wia.Until.Add(-time.Second)
+		if exp := preview.CredentialPreviews[0].Payload["exp"]; exp != want.Unix() || issued.ExpiresAt == nil || !issued.ExpiresAt.Equal(want) {
+			t.Fatalf("preview exp %v, issued %v, want %v", exp, issued.ExpiresAt, want)
+		}
+	})
+}
+
+// A deferred PID: the statuses read at the credential request cap it and
+// are kept to check it again once the source answers.
+func TestWalletStatusDeferredPID(t *testing.T) {
+	status := &fakeWalletStatus{revoked: map[statuslist.Reference]bool{}, down: map[string]bool{}}
+	store := newRecordingStore()
+	events := &recordedEvents{}
+	wia := maintained(wiaRef, time.Now().Add(48*time.Hour))
+	f := startDeferred(t, store, events, deferredOptions{
+		edit: func(cfg *issuance.Config) {
+			// A reference, so the PID is valid in days.
+			cfg.Providers[0].ReferencePerLogin = true
+			pidMetadata(&cfg.Configurations[0])
+			cfg.WalletStatus, cfg.WalletChecks = status, store
+		},
+		wia: wia, ka: maintained(kaRef, farAway),
+	})
+	f.src.mu.Lock()
+	f.src.available = true
+	f.src.mu.Unlock()
+	if _, err := f.deferredRequest(t); err != nil {
+		t.Fatal(err)
+	}
+	ev := lastOf(t, events, issuance.EventCredentialIssued)
+	want := wia.Until.Add(-time.Second)
+	if ev.ExpiresCappedBy != "wia" || ev.ExpiresAt == nil || !ev.ExpiresAt.Equal(want) {
+		t.Fatalf("issued %+v, want capped to %v", ev, want)
+	}
+	checks, err := store.DueWalletChecks(context.Background(), time.Now().Add(time.Hour), time.Now())
+	if err != nil || len(checks) != 1 || checks[0].WIA == nil || checks[0].WIA.Reference != wiaRef || checks[0].KA == nil || checks[0].KA.Reference != kaRef {
+		t.Fatalf("checks %+v %v", checks, err)
+	}
 }

@@ -751,6 +751,7 @@ func walletChecks(t *testing.T, s Store) {
 	if got := due(now.Add(2*time.Hour), now.Add(time.Hour)); len(got) != 1 || got[0].Index != idx[0] {
 		t.Fatalf("after copy 2 expired: %+v", got)
 	}
+	walletChecksWith(t, s, idx, wia, ka)
 	// Removed: gone; removing twice is fine.
 	for range 2 {
 		if err := s.RemoveWalletCheck(ctx, "tax/income", idx[0]); err != nil {
@@ -759,5 +760,38 @@ func walletChecks(t *testing.T, s Store) {
 	}
 	if got := due(now.Add(2*time.Hour), now.Add(time.Hour)); len(got) != 0 {
 		t.Fatalf("after removing copy 0: %+v", got)
+	}
+}
+
+// walletChecksWith: the live copies with a WIA or key storage entry, after
+// walletChecks revoked copy 1 and copy 2 expired at now plus an hour.
+func walletChecksWith(t *testing.T, s Store, idx [3]int, wia, ka *statuslist.Maintained) {
+	// By entry: the live copies with that WIA or key storage entry.
+	with := func(ref statuslist.Reference, at time.Time) []int {
+		t.Helper()
+		got, err := s.WalletChecksWith(ctx, ref, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []int
+		for _, c := range got {
+			out = append(out, c.Index)
+		}
+		slices.Sort(out)
+		return out
+	}
+	both := []int{idx[0], idx[2]}
+	slices.Sort(both)
+	if got := with(wia.Reference, now); !slices.Equal(got, both) {
+		t.Fatalf("with the WIA entry: %v, want %v (copy 1 is revoked)", got, both)
+	}
+	if got := with(ka.Reference, now); !slices.Equal(got, []int{idx[0]}) {
+		t.Fatalf("with the key storage entry: %v, want copy 0", got)
+	}
+	if got := with(wia.Reference, now.Add(time.Hour)); !slices.Equal(got, []int{idx[0]}) {
+		t.Fatalf("with the WIA entry once copy 2 expired: %v", got)
+	}
+	if got := with(statuslist.Reference{URI: wia.Reference.URI, Index: 99}, now); len(got) != 0 {
+		t.Fatalf("another entry: %v", got)
 	}
 }
