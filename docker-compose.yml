@@ -1379,7 +1379,8 @@ services:
       - ONBOARDING_REGISTER_URL=http://dvtp-onboarding-register:4015
       # The data sets the portal can describe to a citizen; a request for any
       # other is refused. Demo shortcut until a service catalogue holds them.
-      - CONSENT_KNOWN_SCOPES=${CONSENT_KNOWN_SCOPES:-bd:ib:2025,bd:ib:2024,lvg:vbo:eigendom}
+      # Unset, the service uses its built-in default.
+      - CONSENT_KNOWN_SCOPES
       # Providers push their request to start a consent flow (POST /par) to
       # this listener, published as the FSC service consent-authorization of
       # the consent register's peer through cr-inway

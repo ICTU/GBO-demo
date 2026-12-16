@@ -135,7 +135,7 @@ func (f *ConsentFlow) handleComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.As(err, &refusal):
 		log.Warn("code exchange refused", "error", refusal.Code, "description", refusal.Description)
-		writeJSON(w, http.StatusBadGateway, flowError{Error: "code_exchange_failed", Reason: refusal.Code})
+		writeJSON(w, refusalStatus(refusal), flowError{Error: "code_exchange_failed", Reason: refusal.Code})
 		return
 	case err != nil:
 		log.Error("code exchange failed", "err", err.Error())
@@ -149,18 +149,17 @@ func (f *ConsentFlow) handleComplete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, completeResponse{Outcome: done.Outcome, ConsentID: done.ConsentID, Scopes: done.Scopes})
 }
 
-// refusalStatus is 400 for a refusal the caller's request caused, such as an
-// unknown data set or an unregistered service, 503 when the portal could not
-// check the request, and 502 when the provider's own registration or
-// configuration is at fault (an inactive or unknown client, an unregistered
-// return location): the browser cannot fix those.
+// refusalStatus maps a portal refusal: 503 temporarily_unavailable, 502 the
+// portal's own server_error, 500 a fault in the provider's registration, else 400.
 func refusalStatus(refusal *consentrequest.Refusal) int {
 	switch {
 	case refusal.Code == "temporarily_unavailable":
 		return http.StatusServiceUnavailable
+	case refusal.Code == "server_error":
+		return http.StatusBadGateway
 	case refusal.Code == "unauthorized_client", refusal.Code == "invalid_client",
 		refusal.Reason == "RETURN_URL_NOT_REGISTERED":
-		return http.StatusBadGateway
+		return http.StatusInternalServerError
 	default:
 		return http.StatusBadRequest
 	}
