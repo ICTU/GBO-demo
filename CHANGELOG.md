@@ -55,6 +55,13 @@ and this project adheres to
 
 ### Changed
 
+- **The test PID and revocation blocks of the developer portal take less room**.
+  They sit side by side above the credential lifecycle block. The test PID block
+  puts the test person and "Maak QR" on one line, with a smaller QR. The
+  revocation block shows the newest three offers, newest first ("toon alle"
+  shows the rest), with time and BSN under the offer, the reference shortened
+  (in full on hover), and the status lists in one line per list; the list
+  details and revoking a single entry open behind a button.
 - **The credential lifecycle block works per attestation type**. The type is
   chosen in the block's header, next to the test clock, which is now a chip that
   turns yellow when the clock is ahead and opens its controls. Below, in three

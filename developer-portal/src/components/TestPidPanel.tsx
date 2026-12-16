@@ -41,20 +41,19 @@ export default function TestPidPanel() {
       <div className="panel-h">
         <span className="t">Test-PID · EU-wallet</span>
       </div>
-      <div className="panel-b" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="hint" style={{ fontSize: 12, color: 'var(--mute)' }}>
-          Zet een test-PID van een BRP-mockpersoon in de GBO-testbuild van de EUDI-referentiewallet,
-          zodat je daarna een product kunt ophalen of kunt inloggen. Niet voor de NL Wallet: die
-          haalt zijn PID bij de eigen pre-productie-issuer.
-        </div>
+      <div className="panel-b">
+        <p className="pr-lead">
+          Een PID van een BRP-mockpersoon voor de GBO-testbuild van de EUDI-referentiewallet, om daarna een product
+          op te halen of in te loggen. Niet voor de NL Wallet.
+        </p>
         {persons.error ? (
-          <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>{persons.error}</div>
+          <div className="lc-err">{persons.error}</div>
         ) : (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <label htmlFor="test-pid-person" style={{ fontSize: 12 }}>Testpersoon</label>
+          <div className="lc-row">
+            <label className="sr-only" htmlFor="test-pid-person">Testpersoon</label>
             <select
               id="test-pid-person"
-              className="sel mono"
+              className="lc-sel mono pr-person"
               value={bsn}
               onChange={(e) => {
                 setBsn(e.target.value)
@@ -65,27 +64,25 @@ export default function TestPidPanel() {
                 <option key={person.bsn} value={person.bsn}>{personLabel(person)}</option>
               ))}
             </select>
-            <button className="btn" onClick={makeOffer} disabled={busy || !bsn}>
+            <button className="mini pri" onClick={makeOffer} disabled={busy || !bsn}>
               {busy ? 'bezig…' : offer && 'link' in offer ? 'Nieuwe QR' : 'Maak QR'}
             </button>
           </div>
         )}
         <div aria-live="polite">
-          {offer && 'error' in offer && (
-            <div style={{ color: 'var(--danger, #d33)', fontSize: 12 }}>{offer.error}</div>
-          )}
+          {offer && 'error' in offer && <div className="lc-err">{offer.error}</div>}
           {offer && 'link' in offer && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
-              <QRCodeSVG value={offer.link} size={220} bgColor="#ffffff" fgColor="#000000" includeMargin />
-              <div style={{ fontSize: 12, color: 'var(--mute)', textAlign: 'center' }}>
-                Scan met de EUDI-referentiewallet. De QR is 5 minuten geldig en eenmalig te gebruiken.
+            <div className="pr-qr">
+              <QRCodeSVG value={offer.link} size={150} bgColor="#ffffff" fgColor="#000000" includeMargin />
+              <div className="lc-mute">
+                <div>Scan met de EUDI-referentiewallet. De QR is 5 minuten geldig en eenmalig te gebruiken.</div>
+                <a className="mini" href={offer.link} style={{ display: 'inline-block', margin: '8px 0' }}>same-device link</a>
+                {offer.reference && (
+                  <div>
+                    Kenmerk <code className="mono">{offer.reference}</code>: hierop trekt de issuer deze uitgifte in.
+                  </div>
+                )}
               </div>
-              <a className="btn mini" href={offer.link}>same-device link</a>
-              {offer.reference && (
-                <div style={{ fontSize: 12, color: 'var(--mute)', textAlign: 'center' }}>
-                  Kenmerk <code className="mono">{offer.reference}</code>: hierop trekt de issuer deze uitgifte in.
-                </div>
-              )}
             </div>
           )}
         </div>
