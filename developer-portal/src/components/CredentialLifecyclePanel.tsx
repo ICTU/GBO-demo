@@ -38,7 +38,9 @@ export default function CredentialLifecyclePanel() {
   const [run, setRun] = useState<CardRun | null>(null)
   // The last "nu controleren": what the round did, or why it failed.
   const [round, setRound] = useState<{ text: string; error: boolean } | null>(null)
-  const [checking, setChecking] = useState(false)
+  // A change of the wallet provider status or a round runs: one at a time,
+  // so a round cannot revoke copies whose mark is being lifted.
+  const [walletBusy, setWalletBusy] = useState(false)
   // The presentations known so far, for a poll that fails.
   const rpEventsRef = useRef<RPEvent[]>([])
   // Polls can overlap: only the answer of the latest is shown.
@@ -72,10 +74,10 @@ export default function CredentialLifecyclePanel() {
   // the presentation form and its list only TEST_RP_INTERNAL_URL.
   const issuerOn = settings.enabled
   const checkNow = async () => {
-    setChecking(true)
+    setWalletBusy(true)
     const answer = await checkWalletsNow()
     setRound('error' in answer ? { text: answer.error, error: true } : { text: roundText(answer), error: false })
-    setChecking(false)
+    setWalletBusy(false)
     if (!('error' in answer)) void reloadEvents()
   }
   const rpOn = rpCatalog.enabled
@@ -180,13 +182,14 @@ export default function CredentialLifecyclePanel() {
             {issuerOn && (
               <span className="lc-sec-a lc-row">
                 {round && <span className={round.error ? 'lc-fail' : 'lc-mute'}>{round.text}</span>}
-                <button className="mini" disabled={checking} onClick={() => void checkNow()}
+                <button className="mini" disabled={walletBusy} onClick={() => void checkNow()}
                   title="De issuer controleert elk PID-exemplaar nu bij de wallet provider, niet pas na 24 uur">Nu controleren</button>
               </span>
             )}
           </div>
           <LifecycleTimeline events={issuerOn ? events : []} presentations={rpEvents} presentationsError={rpError}
-            configuration={typeId || null} vctOf={vctOf} followed={followed} walletStatus={issuerOn} />
+            configuration={typeId || null} vctOf={vctOf} followed={followed} walletStatus={issuerOn}
+            walletBusy={walletBusy} onWalletBusy={setWalletBusy} />
         </section>
       </div>
     </div>

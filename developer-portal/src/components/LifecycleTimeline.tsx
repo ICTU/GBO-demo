@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadWalletOverrides, setWalletOverride } from '../api/devClient'
 import {
-  byTime, clockNote, copyOrigin, describe, describeRP, kindLabel, sessionChains, walletStatusWarning,
+  byTime, clockNote, copyOrigin, describe, describeRP, kindLabel, pollOrder, sessionChains, walletStatusWarning,
   type LifecycleEvent, type RPEvent, type SessionChain,
 } from '../lib/lifecycle'
 import { chainPresentations, chainsOfType, chainSummary, unplacedPresentations } from '../lib/lifecycleView'
-import { chainOverridden, chainRefs, type Attestation, type WalletOverride } from '../lib/walletStatus'
+import { chainMarked, chainRefs, type Attestation, type Marked, type WalletOverride } from '../lib/walletStatus'
 
 // A colour per key fingerprint, so a copy is recognisable across events.
 function fingerprintColour(fp: string): string {
@@ -66,32 +66,42 @@ function Rows({ rows, chains, vctOf }: { rows: Row[]; chains: SessionChain[]; vc
 
 const ATTESTATION_NAMES: Record<Attestation, string> = { wia: 'WIA', ka: 'KA' }
 
+const MARKED_TAGS: Record<Exclude<Marked, 'none'>, string> = { all: 'ingetrokken (demo)', some: 'deels ingetrokken (demo)' }
+
 // The demo buttons of a session: mark the wallet provider's entries of its
-// WIA or key attestations as revoked, or lift the mark. Only for an
-// attestation whose entry the timeline shows.
-function WalletStatusActions({ chain, overrides, onChanged }: {
-  chain: SessionChain; overrides: WalletOverride[]; onChanged: () => void
+// WIA or key attestations as revoked, or lift the marks. Only for an
+// attestation whose entry the timeline shows. With some entries marked,
+// both: "intrekken" marks the rest again. busy is shared with "Nu
+// controleren": a round during a change could revoke copies for good.
+function WalletStatusActions({ chain, overrides, busy, onBusy, onChanged }: {
+  chain: SessionChain; overrides: WalletOverride[]; busy: boolean; onBusy: (busy: boolean) => void
+  onChanged: (overrides: WalletOverride[] | null) => void
 }) {
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const refs = chainRefs(chain)
   const shown = (['wia', 'ka'] as const).filter((a) => refs[a].sessions.length > 0)
   if (shown.length === 0) return null
   const change = async (a: Attestation, revoked: boolean) => {
-    setBusy(true)
-    setError(await setWalletOverride(refs[a].sessions, a, revoked))
-    setBusy(false)
-    onChanged()
+    onBusy(true)
+    const result = await setWalletOverride(refs[a].sessions, a, revoked)
+    setError(result.error)
+    onChanged(result.overrides)
+    onBusy(false)
   }
   return (
     <div className="lc-ws">
       <span className="lc-mute">Wallet provider (demo):</span>
       {shown.map((a) => {
-        const revoked = chainOverridden(chain, overrides, a)
+        const marked = chainMarked(chain, overrides, a)
         return (
-          <button key={a} className={revoked ? 'mini' : 'mini danger'} disabled={busy} onClick={() => void change(a, !revoked)}>
-            {ATTESTATION_NAMES[a]} {revoked ? 'herstellen' : 'intrekken'}
-          </button>
+          <span key={a} className="lc-ws-a">
+            {marked !== 'all' && (
+              <button className="mini danger" disabled={busy} onClick={() => void change(a, true)}>{ATTESTATION_NAMES[a]} intrekken</button>
+            )}
+            {marked !== 'none' && (
+              <button className="mini" disabled={busy} onClick={() => void change(a, false)}>{ATTESTATION_NAMES[a]} herstellen</button>
+            )}
+          </span>
         )
       })}
       {error && <span className="lc-err">{error}</span>}
@@ -105,7 +115,8 @@ function WalletStatusActions({ chain, overrides, onChanged }: {
 // others folded; presentations no issuance in the timeline explains
 // (declined, rejected, or of a copy whose issuance is gone) are a group of
 // their own.
-export default function LifecycleTimeline({ events, presentations, presentationsError, configuration, vctOf, followed, walletStatus }: {
+export default function LifecycleTimeline({ events, presentations, presentationsError, configuration, vctOf, followed, walletStatus,
+  walletBusy = false, onWalletBusy = () => {} }: {
   events: LifecycleEvent[] | { error: string } | null
   presentations: RPEvent[]
   presentationsError: string
@@ -116,22 +127,36 @@ export default function LifecycleTimeline({ events, presentations, presentations
   followed?: string
   /** Whether the issuer's demo API for the wallet provider status is there. */
   walletStatus?: boolean
+  /** Whether a change of the wallet provider status or a round runs. */
+  walletBusy?: boolean
+  onWalletBusy?: (busy: boolean) => void
 }) {
   const [allTypes, setAllTypes] = useState(false)
   // Sessions folded or opened by hand, by their first session.
   const [toggled, setToggled] = useState<Set<string>>(new Set())
   useEffect(() => { setToggled(new Set()) }, [configuration, allTypes])
   // The entries the issuer treats as revoked, read again with every new
-  // timeline: a restart of the issuer drops them.
+  // timeline: a restart of the issuer drops them. Loads can overlap with a
+  // change: only the latest answer counts, so an older one cannot undo it.
   const [overrides, setOverrides] = useState<WalletOverride[]>([])
   const [overridesError, setOverridesError] = useState('')
+  const overrideLoads = useRef(pollOrder())
   const reloadOverrides = useCallback(async () => {
+    const load = overrideLoads.current.start()
     const answer = await loadWalletOverrides()
+    if (!overrideLoads.current.apply(load)) return
     if (Array.isArray(answer)) {
       setOverrides(answer)
       setOverridesError('')
     } else setOverridesError(answer.error)
   }, [])
+  const changedOverrides = useCallback((changed: WalletOverride[] | null) => {
+    if (changed) {
+      overrideLoads.current.apply(overrideLoads.current.start())
+      setOverrides(changed)
+      setOverridesError('')
+    } else void reloadOverrides()
+  }, [reloadOverrides])
   useEffect(() => { if (walletStatus) void reloadOverrides() }, [walletStatus, events, reloadOverrides])
 
   const all = Array.isArray(events) ? sessionChains(events) : []
@@ -171,14 +196,15 @@ export default function LifecycleTimeline({ events, presentations, presentations
               <span className="mono lc-mute">sessie {chain.sessions.map((s) => s.slice(0, 8)).join(' → ')}</span>
               <span className="lc-mute">{chainSummary(chain, shown)}</span>
               {followed && chain.sessions.includes(followed) && <span className="lc-tag">testkaart</span>}
-              {walletStatus && (['wia', 'ka'] as const).filter((a) => chainOverridden(chain, overrides, a)).map((a) => (
-                <span key={a} className="lc-tag lc-tag-bad">{ATTESTATION_NAMES[a]} ingetrokken (demo)</span>
-              ))}
+              {walletStatus && (['wia', 'ka'] as const).map((a) => {
+                const marked = chainMarked(chain, overrides, a)
+                return marked !== 'none' && <span key={a} className="lc-tag lc-tag-bad">{ATTESTATION_NAMES[a]} {MARKED_TAGS[marked]}</span>
+              })}
               <span className="lc-chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
             </button>
             {open && (
               <div className="lc-sess-b">
-                {walletStatus && <WalletStatusActions chain={chain} overrides={overrides} onChanged={() => void reloadOverrides()} />}
+                {walletStatus && <WalletStatusActions chain={chain} overrides={overrides} busy={walletBusy} onBusy={onWalletBusy} onChanged={changedOverrides} />}
                 <Rows rows={rowsOf(chain)} chains={all} vctOf={vctOf} />
               </div>
             )}

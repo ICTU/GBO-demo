@@ -204,11 +204,19 @@ provider the demo does not run, so the issuer cannot revoke them there. Instead:
   session in the chain as revoked, in the issuer only: from then on a token
   request or credential request with them is refused, and the round revokes the
   test PID copies issued with them. The session gets the tag **WIA ingetrokken
-  (demo)** or **KA ingetrokken (demo)**; **… herstellen** lifts the mark. A
-  revoked copy stays revoked, and a restart of the issuer drops the marks.
+  (demo)** or **KA ingetrokken (demo)**; **… herstellen** lifts the mark. When
+  only some sessions took the mark, the tag says **deels ingetrokken (demo)**
+  and both buttons stay: **… intrekken** marks the rest. A mark is on the entry:
+  an entry the WIA and a key attestation share counts for both. A revoked copy
+  stays revoked, and a restart of the issuer drops the marks.
 - **Nu controleren** in the header of part 3 has the issuer check every test PID
   copy at once instead of after 24 hours, and says how many it checked, revoked
-  and could not read. A copy valid 24 hours or less is not checked again.
+  and could not read. A copy valid 24 hours or less is not checked again. While
+  a round or a change of a mark runs, the buttons of both wait for it.
+- A session whose copies the daily check revoked after their issuance left the
+  timeline says **uitgifte niet meer in de tijdlijn** instead of a number of
+  copies. A refusal for a revoked WIA or key storage says **WIA-status
+  ingetrokken** or **KA-status ingetrokken**.
 
 A colour per key fingerprint makes a copy recognisable: the same colour on two
 presentations is the same copy shown twice. Presentations of a copy whose

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, kindLabel, sessionChains, walletStatusWarning, type LifecycleEvent } from '../src/lib/lifecycle.ts'
 import { chainSummary } from '../src/lib/lifecycleView.ts'
 import {
-  chainOverridden, chainRefs, overrideSessions, roundText, walletOverridesFrom, walletRoundFrom, type WalletOverride,
+  chainMarked, chainRefs, overrideSessions, roundText, walletOverridesFrom, walletRoundFrom, type WalletOverride,
 } from '../src/lib/walletStatus.ts'
 
 // The wallet provider's status of the WIA and key attestations in the
@@ -77,20 +77,23 @@ test('K1: the buttons follow the entries the timeline shows, over the whole chai
 
 test('K2: one click marks every session of the chain; K3: the first refusal is shown', async () => {
   const sent: unknown[] = []
-  const ok = async (body: unknown) => { sent.push(body); return { status: 200, body: { overrides: [] } } }
-  assert.equal(await overrideSessions(ok, ['s1', 's2'], 'wia', true), '')
+  const marks: WalletOverride[] = [{ ...WIA, attestation: 'wia', sessions: ['s1', 's2'] }]
+  const ok = async (body: unknown) => { sent.push(body); return { status: 200, body: { overrides: marks } } }
+  assert.deepEqual(await overrideSessions(ok, ['s1', 's2'], 'wia', true), { error: '', overrides: marks })
   assert.deepEqual(sent, [{ session: 's1', attestation: 'wia', revoked: true }, { session: 's2', attestation: 'wia', revoked: true }])
   const refused = async () => ({ status: 400, body: { error: 'no_status_reference', error_description: 'the timeline shows no status entry' } })
-  assert.equal(await overrideSessions(refused, ['s1'], 'ka', true), 'De tijdlijn toont voor deze sessie geen statusvermelding van de wallet provider: the timeline shows no status entry')
-  assert.equal(await overrideSessions(async () => ({ status: null, body: undefined }), ['s1'], 'ka', false), 'De portal-backend is niet bereikbaar.')
+  assert.deepEqual(await overrideSessions(refused, ['s1'], 'ka', true),
+    { error: 'De tijdlijn toont voor deze sessie geen statusvermelding van de wallet provider: the timeline shows no status entry', overrides: null })
+  assert.deepEqual(await overrideSessions(async () => ({ status: null, body: undefined }), ['s1'], 'ka', false),
+    { error: 'De portal-backend is niet bereikbaar.', overrides: null })
 })
 
 test('K4: the tag and "herstellen" follow the overrides the issuer reports', () => {
-  const overrides: WalletOverride[] = [{ ...KA2, attestation: 'ka' }]
-  assert.equal(chainOverridden(chain, overrides, 'ka'), true)
-  assert.equal(chainOverridden(chain, overrides, 'wia'), false)
-  assert.equal(chainOverridden(chain, [{ ...WIA, idx: 9, attestation: 'wia' }], 'wia'), false, 'another entry')
-  assert.equal(chainOverridden(chain, [], 'ka'), false, 'after a restart of the issuer')
+  const overrides: WalletOverride[] = [{ ...KA1, attestation: 'ka' }, { ...KA2, attestation: 'ka' }]
+  assert.equal(chainMarked(chain, overrides, 'ka'), 'all')
+  assert.equal(chainMarked(chain, overrides, 'wia'), 'none')
+  assert.equal(chainMarked(chain, [{ ...WIA, idx: 9, attestation: 'wia' }], 'wia'), 'none', 'another entry')
+  assert.equal(chainMarked(chain, [], 'ka'), 'none', 'after a restart of the issuer')
   assert.deepEqual(walletOverridesFrom(200, { overrides }), overrides)
   assert.deepEqual(walletOverridesFrom(502, { error: 'issuer_unavailable' }),
     { error: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?' })
@@ -103,4 +106,46 @@ test('N1: "nu controleren" says what the round did; N2: why it failed', () => {
   assert.equal(roundText({ checked: 3, revoked: 0, failed: 1 }), '3 gecontroleerd · 0 ingetrokken · 1 niet te lezen')
   assert.deepEqual(walletRoundFrom(500, { error: 'check_failed' }), { error: 'De controle bij de wallet provider mislukte.' })
   assert.deepEqual(walletRoundFrom(200, {}), { error: 'Mislukt (HTTP 200).' })
+})
+
+// Review of #846.
+
+test('R2: a mark that reached one session of two is partial, so both buttons stay', async () => {
+  assert.equal(chainMarked(chain, [{ ...KA1, attestation: 'ka' }], 'ka'), 'some')
+  // The first session is marked, the second refused: the marks of the
+  // first answer are kept, with the reason of the refusal.
+  let n = 0
+  const second = async () => (++n === 1
+    ? { status: 200, body: { overrides: [{ ...KA1, attestation: 'ka', sessions: ['s1'] }] } }
+    : { status: 502, body: { error: 'issuer_unavailable' } })
+  const result = await overrideSessions(second, ['s1', 's2'], 'ka', true)
+  assert.deepEqual(result.overrides, [{ ...KA1, attestation: 'ka', sessions: ['s1'] }])
+  assert.match(result.error, /niet bereikbaar/)
+  assert.equal(chainMarked(chain, result.overrides!, 'ka'), 'some')
+})
+
+test('R5: a session whose issuance has left the timeline shows no copy count', () => {
+  const revokedOnly = sessionChains([
+    ev(1, 'credential_revoked', 's1', { configuration: 'pid', credentials: 2, reason: 'wallet_instance_revoked' }),
+  ])[0]
+  assert.match(chainSummary(revokedOnly, 0), / · uitgifte niet meer in de tijdlijn · 2 ingetrokken$/)
+  const refusedOnly = sessionChains([ev(1, 'token_refused', 's1', { error: 'invalid_client_attestation' })])[0]
+  assert.match(chainSummary(refusedOnly, 0), / · 0 exemplaren · 1 geweigerd$/, 'nothing revoked: the count stays')
+})
+
+test('R6: a mark counts by entry, whichever attestation it was marked for', () => {
+  const shared = sessionChains([
+    ev(1, 'token_issued', 's1', { wia_status: 'valid', wia_status_ref: WIA }),
+    ev(2, 'credential_issued', 's1', { ka_status: 'valid', ka_status_refs: [WIA] }),
+  ])[0]
+  assert.equal(chainMarked(shared, [{ ...WIA, attestation: 'wia' }], 'ka'), 'all')
+})
+
+test('R7: a refusal for a revoked Wallet Instance or key storage says so', () => {
+  assert.equal(describe(ev(1, 'token_refused', 's1', { grant_type: 'refresh_token', error: 'invalid_client_attestation', wia_status: 'revoked', wia_status_ref: WIA })),
+    'refresh token · invalid_client_attestation · WIA-status ingetrokken')
+  assert.equal(describe(ev(1, 'credential_refused', 's1', { error: 'invalid_proof', keys_offered: 1, ka_status: 'revoked', ka_status_refs: [KA1] })),
+    'invalid_proof · 1 sleutels aangeboden · KA-status ingetrokken')
+  assert.equal(describe(ev(1, 'credential_refused', 's1', { error: 'temporarily_unavailable', ka_status_refs: [KA1] })),
+    'temporarily_unavailable', 'a list that could not be read: no status')
 })

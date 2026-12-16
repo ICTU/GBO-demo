@@ -400,7 +400,7 @@ const PROOFS: Record<string, string> = {
   'jwt+key_attestation': 'jwt proof met key attestation',
 }
 
-const STATUS_TEXT: Record<string, string> = { valid: 'geldig', missing: 'niet te controleren' }
+const STATUS_TEXT: Record<string, string> = { valid: 'geldig', missing: 'niet te controleren', revoked: 'ingetrokken' }
 
 /** The wallet provider's status of the WIA or the key storage, as checked. */
 function walletStatusText(what: 'WIA' | 'KA', status: string | undefined): string {
@@ -451,14 +451,16 @@ export function describe(e: LifecycleEvent): string {
       return [`statuslijst niet te lezen, ${copies(e.credentials)} van ${e.configuration}`, 'volgende ronde opnieuw',
         e.error_description].filter(Boolean).join(' · ')
     case 'token_refused':
-      return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`]
+      return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
+        e.wia_status === 'revoked' && walletStatusText('WIA', e.wia_status)]
         .filter(Boolean).join(' · ')
     case 'credential_deferred':
       return [`${e.configuration}: de bron antwoordde nog niet`, `${e.keys_offered ?? 0} sleutels aangeboden`]
         .join(' · ')
     case 'credential_refused':
       return [`${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
-        e.keys_offered ? `${e.keys_offered} sleutels aangeboden` : '', batchText(e)]
+        e.keys_offered ? `${e.keys_offered} sleutels aangeboden` : '', batchText(e),
+        e.ka_status === 'revoked' && walletStatusText('KA', e.ka_status)]
         .filter(Boolean).join(' · ')
     case 'notification_received':
       return e.notification ?? ''

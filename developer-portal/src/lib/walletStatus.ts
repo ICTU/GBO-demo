@@ -9,8 +9,9 @@ import { lifecycleMessage, type SessionChain, type StatusRef } from './lifecycle
 
 export type Attestation = 'wia' | 'ka'
 
-/** An entry the issuer treats as revoked for the demo. */
-export type WalletOverride = StatusRef & { attestation: Attestation }
+/** An entry the issuer treats as revoked for the demo: of which
+    attestation it was marked for, and through which sessions. */
+export type WalletOverride = StatusRef & { attestation: Attestation; sessions?: string[] }
 
 /** What a round of checks did. */
 export type WalletRound = { checked: number; revoked: number; failed: number }
@@ -54,21 +55,35 @@ export function chainRefs(chain: SessionChain): Record<Attestation, { refs: Stat
   return out
 }
 
-/** Whether the issuer treats an entry of the chain's attestation as
-    revoked for the demo. */
-export function chainOverridden(chain: SessionChain, overrides: WalletOverride[], a: Attestation): boolean {
-  return chainRefs(chain)[a].refs.some((r) => overrides.some((o) => o.attestation === a && same(o, r)))
+/** How many of the entries the timeline shows for the chain's attestation
+    the issuer treats as revoked for the demo: none, some or all. The
+    issuer applies a mark to the entry, whichever attestation it was marked
+    for, so only the entry counts. */
+export type Marked = 'none' | 'some' | 'all'
+
+export function chainMarked(chain: SessionChain, overrides: WalletOverride[], a: Attestation): Marked {
+  const refs = chainRefs(chain)[a].refs
+  const marked = refs.filter((r) => overrides.some((o) => same(o, r))).length
+  if (marked === 0) return 'none'
+  return marked === refs.length ? 'all' : 'some'
 }
 
 type Send = (body: { session: string; attestation: Attestation; revoked: boolean }) => Promise<{ status: number | null; body: unknown }>
 
+/** What marking the sessions of a chain did: '' when the issuer took it
+    for each, else its reason for the first it refused; and the marks of
+    the last answer it gave, null when it gave none. */
+export type OverrideResult = { error: string; overrides: WalletOverride[] | null }
+
 /** Marks the entries of attestation in every session of a chain as
-    revoked, or lifts the mark; '' when the issuer took it for each, else
-    its reason for the first it refused. */
-export async function overrideSessions(send: Send, sessions: string[], attestation: Attestation, revoked: boolean): Promise<string> {
+    revoked, or lifts the marks, one session after the other. */
+export async function overrideSessions(send: Send, sessions: string[], attestation: Attestation, revoked: boolean): Promise<OverrideResult> {
+  let overrides: WalletOverride[] | null = null
   for (const session of sessions) {
     const answer = await send({ session, attestation, revoked })
-    if (answer.status !== 200) return lifecycleMessage(answer.status, answer.body)
+    if (answer.status !== 200) return { error: lifecycleMessage(answer.status, answer.body), overrides }
+    const read = walletOverridesFrom(answer.status, answer.body)
+    if (Array.isArray(read)) overrides = read
   }
-  return ''
+  return { error: '', overrides }
 }
