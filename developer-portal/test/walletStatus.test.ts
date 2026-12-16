@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, kindLabel, sessionChains, walletStatusWarning, type LifecycleEvent } from '../src/lib/lifecycle.ts'
 import { chainSummary } from '../src/lib/lifecycleView.ts'
 import {
-  chainMarked, chainRefs, overrideSessions, roundText, walletOverridesFrom, walletRoundFrom, type WalletOverride,
+  chainMarked, chainRefs, chainSessions, orphanMarks, overrideSessions, roundText, walletOverridesFrom, walletRoundFrom, type WalletOverride,
 } from '../src/lib/walletStatus.ts'
 
 // The wallet provider's status of the WIA and key attestations in the
@@ -148,4 +148,43 @@ test('R7: a refusal for a revoked Wallet Instance or key storage says so', () =>
     'invalid_proof · 1 sleutels aangeboden · KA-status ingetrokken')
   assert.equal(describe(ev(1, 'credential_refused', 's1', { error: 'temporarily_unavailable', ka_status_refs: [KA1] })),
     'temporarily_unavailable', 'a list that could not be read: no status')
+})
+
+// Review of #846, second round.
+
+test('P1: a mark stays reachable after the token and issuance left the timeline', () => {
+  const roundOnly = sessionChains([
+    ev(30, 'credential_revoked', 's1', { configuration: 'pid', credentials: 2, reason: 'key_storage_revoked' }),
+  ])[0]
+  const marks: WalletOverride[] = [{ ...KA1, attestation: 'ka', sessions: ['s1'] }]
+  assert.equal(chainMarked(roundOnly, marks, 'ka'), 'all')
+  assert.deepEqual(chainSessions(roundOnly, marks, 'ka'), ['s1'], 'herstellen sends the session of the mark')
+  assert.equal(chainMarked(roundOnly, marks, 'wia'), 'none')
+  assert.deepEqual(chainSessions(roundOnly, marks, 'wia'), [], 'no entry and no mark: no button')
+  assert.deepEqual(orphanMarks([roundOnly], marks), { count: 0, lifts: [] }, 'the chain explains the mark')
+})
+
+test('P2: marks of sessions no longer in the timeline get a row of their own', () => {
+  const marks: WalletOverride[] = [
+    { ...WIA, attestation: 'wia', sessions: ['gone1', 'gone2'] },
+    { ...KA1, attestation: 'ka', sessions: ['s1'] },
+    { uri: KA2.uri, idx: 9, attestation: 'ka', sessions: ['gone1'] },
+  ]
+  assert.deepEqual(orphanMarks([chain], marks), { count: 1, lifts: [{ attestation: 'ka', sessions: ['gone1'] }] },
+    'the WIA entry is in the chain, marked through other sessions: the chain shows it, so no row')
+  assert.deepEqual(orphanMarks([], marks.slice(0, 1)), { count: 1, lifts: [{ attestation: 'wia', sessions: ['gone1', 'gone2'] }] })
+})
+
+test('P3: a round that could not read the status of copies no longer in the timeline', () => {
+  const unknownOnly = sessionChains([
+    ev(30, 'wallet_status_unavailable', 's1', { configuration: 'pid', credentials: 2, error: 'temporarily_unavailable' }),
+  ])[0]
+  assert.match(chainSummary(unknownOnly, 0), /^\d\d:\d\d · uitgifte niet meer in de tijdlijn$/)
+})
+
+test('P4: a deferred request that waits for a status list says so', () => {
+  assert.equal(describe(ev(1, 'credential_deferred', 's1', { configuration: 'pid', keys_offered: 1, error: 'temporarily_unavailable' })),
+    'pid: wallet-status niet te lezen · 1 sleutels aangeboden')
+  assert.equal(describe(ev(1, 'credential_deferred', 's1', { configuration: 'pid', keys_offered: 1 })),
+    'pid: de bron antwoordde nog niet · 1 sleutels aangeboden')
 })

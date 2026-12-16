@@ -5,7 +5,7 @@ import {
   type LifecycleEvent, type RPEvent, type SessionChain,
 } from '../lib/lifecycle'
 import { chainPresentations, chainsOfType, chainSummary, unplacedPresentations } from '../lib/lifecycleView'
-import { chainMarked, chainRefs, type Attestation, type Marked, type WalletOverride } from '../lib/walletStatus'
+import { chainMarked, chainRefs, chainSessions, orphanMarks, type Attestation, type Marked, type WalletOverride } from '../lib/walletStatus'
 
 // A colour per key fingerprint, so a copy is recognisable across events.
 function fingerprintColour(fp: string): string {
@@ -79,11 +79,12 @@ function WalletStatusActions({ chain, overrides, busy, onBusy, onChanged }: {
 }) {
   const [error, setError] = useState('')
   const refs = chainRefs(chain)
-  const shown = (['wia', 'ka'] as const).filter((a) => refs[a].sessions.length > 0)
+  const sessions = { wia: chainSessions(chain, overrides, 'wia'), ka: chainSessions(chain, overrides, 'ka') }
+  const shown = (['wia', 'ka'] as const).filter((a) => sessions[a].length > 0)
   if (shown.length === 0) return null
   const change = async (a: Attestation, revoked: boolean) => {
     onBusy(true)
-    const result = await setWalletOverride(refs[a].sessions, a, revoked)
+    const result = await setWalletOverride(sessions[a], a, revoked)
     setError(result.error)
     onChanged(result.overrides)
     onBusy(false)
@@ -95,7 +96,7 @@ function WalletStatusActions({ chain, overrides, busy, onBusy, onChanged }: {
         const marked = chainMarked(chain, overrides, a)
         return (
           <span key={a} className="lc-ws-a">
-            {marked !== 'all' && (
+            {marked !== 'all' && refs[a].refs.length > 0 && (
               <button className="mini danger" disabled={busy} onClick={() => void change(a, true)}>{ATTESTATION_NAMES[a]} intrekken</button>
             )}
             {marked !== 'none' && (
@@ -104,6 +105,35 @@ function WalletStatusActions({ chain, overrides, busy, onBusy, onChanged }: {
           </span>
         )
       })}
+      {error && <span className="lc-err">{error}</span>}
+    </div>
+  )
+}
+
+// Marks of sessions that have left the timeline, with one button that
+// lifts them all: the issuer keeps a mark until it is lifted or restarts.
+function OrphanMarks({ lifts, count, busy, onBusy, onChanged }: {
+  lifts: { attestation: Attestation; sessions: string[] }[]; count: number; busy: boolean
+  onBusy: (busy: boolean) => void; onChanged: (overrides: WalletOverride[] | null) => void
+}) {
+  const [error, setError] = useState('')
+  const lift = async () => {
+    onBusy(true)
+    let last: WalletOverride[] | null = null
+    let failed = ''
+    for (const l of lifts) {
+      const result = await setWalletOverride(l.sessions, l.attestation, false)
+      if (result.overrides) last = result.overrides
+      if (result.error) { failed = result.error; break }
+    }
+    setError(failed)
+    onChanged(last)
+    onBusy(false)
+  }
+  return (
+    <div className="lc-ws">
+      <span className="lc-mute">Wallet provider (demo): {count} {count === 1 ? 'markering' : 'markeringen'} van sessies buiten de tijdlijn</span>
+      <button className="mini" disabled={busy} onClick={() => void lift()}>herstellen</button>
       {error && <span className="lc-err">{error}</span>}
     </div>
   )
@@ -162,6 +192,7 @@ export default function LifecycleTimeline({ events, presentations, presentations
   const all = Array.isArray(events) ? sessionChains(events) : []
   const chains = chainsOfType(all, allTypes ? null : configuration)
   const unplaced = unplacedPresentations(all, presentations, vctOf, allTypes ? null : configuration)
+  const orphans = orphanMarks(all, overrides)
   const openByDefault = (c: SessionChain, i: number) => (followed ? c.sessions.includes(followed) : i === 0)
   const isOpen = (key: string, byDefault: boolean) => byDefault !== toggled.has(key)
   const toggle = (key: string) => setToggled((t) => { const n = new Set(t); if (n.has(key)) n.delete(key); else n.add(key); return n })
@@ -182,6 +213,9 @@ export default function LifecycleTimeline({ events, presentations, presentations
       {events && !Array.isArray(events) && <div className="lc-err">{events.error}</div>}
       {presentationsError && <div className="lc-err">Presentaties niet bijgewerkt: {presentationsError} Hieronder de laatst bekende stand.</div>}
       {walletStatus && overridesError && <div className="lc-err">Wallet-status niet bijgewerkt: {overridesError}</div>}
+      {walletStatus && orphans.count > 0 && (
+        <OrphanMarks lifts={orphans.lifts} count={orphans.count} busy={walletBusy} onBusy={onWalletBusy} onChanged={changedOverrides} />
+      )}
       {Array.isArray(events) && chains.length === 0 && unplaced.length === 0 && (
         <div className="lc-empty">Nog niets in de laatste 50 minuten{allTypes || !configuration ? '' : ' voor dit type'}. Haal het credential op met een wallet.</div>
       )}

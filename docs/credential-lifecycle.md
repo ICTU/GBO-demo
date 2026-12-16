@@ -213,10 +213,12 @@ provider the demo does not run, so the issuer cannot revoke them there. Instead:
   copy at once instead of after 24 hours, and says how many it checked, revoked
   and could not read. A copy valid 24 hours or less is not checked again. While
   a round or a change of a mark runs, the buttons of both wait for it.
-- A session whose copies the daily check revoked after their issuance left the
-  timeline says **uitgifte niet meer in de tijdlijn** instead of a number of
-  copies. A refusal for a revoked WIA or key storage says **WIA-status
-  ingetrokken** or **KA-status ingetrokken**.
+- A session whose copies the daily check revoked, or could not check, after
+  their issuance left the timeline says **uitgifte niet meer in de tijdlijn**
+  instead of a number of copies; its **… herstellen** still lifts the marks made
+  through it. Marks of sessions that have left the timeline altogether get a
+  line of their own at the top, with **herstellen**. A refusal for a revoked WIA
+  or key storage says **WIA-status ingetrokken** or **KA-status ingetrokken**.
 
 A colour per key fingerprint makes a copy recognisable: the same colour on two
 presentations is the same copy shown twice. Presentations of a copy whose

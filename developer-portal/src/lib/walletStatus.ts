@@ -63,9 +63,42 @@ export type Marked = 'none' | 'some' | 'all'
 
 export function chainMarked(chain: SessionChain, overrides: WalletOverride[], a: Attestation): Marked {
   const refs = chainRefs(chain)[a].refs
+  // The token and issuance events may have left the timeline while the
+  // round's events are still there: then the marks made through the
+  // chain's sessions count.
+  if (refs.length === 0) return sessionMarks(chain, overrides, a).length > 0 ? 'all' : 'none'
   const marked = refs.filter((r) => overrides.some((o) => same(o, r))).length
   if (marked === 0) return 'none'
   return marked === refs.length ? 'all' : 'some'
+}
+
+/** The marks of attestation made through a session of the chain. */
+function sessionMarks(chain: SessionChain, overrides: WalletOverride[], a: Attestation): WalletOverride[] {
+  return overrides.filter((o) => o.attestation === a && (o.sessions ?? []).some((s) => chain.sessions.includes(s)))
+}
+
+/** The sessions of a chain to send a mark or a lift for: those whose
+    entries the timeline shows, and those a mark was made through. */
+export function chainSessions(chain: SessionChain, overrides: WalletOverride[], a: Attestation): string[] {
+  const out = [...chainRefs(chain)[a].sessions]
+  for (const o of sessionMarks(chain, overrides, a)) {
+    for (const s of o.sessions ?? []) if (chain.sessions.includes(s) && !out.includes(s)) out.push(s)
+  }
+  return out
+}
+
+/** Marks that no session in the timeline explains: their sessions, and the
+    entries, have left it. They are lifted through the sessions they were
+    made through, per attestation. */
+export function orphanMarks(chains: SessionChain[], overrides: WalletOverride[]): { count: number; lifts: { attestation: Attestation; sessions: string[] }[] } {
+  const known = (o: WalletOverride) => chains.some((c) =>
+    (o.sessions ?? []).some((s) => c.sessions.includes(s)) || (['wia', 'ka'] as const).some((a) => chainRefs(c)[a].refs.some((r) => same(r, o))))
+  const orphans = overrides.filter((o) => !known(o) && (o.sessions ?? []).length > 0)
+  const lifts = (['wia', 'ka'] as const).map((attestation) => ({
+    attestation,
+    sessions: [...new Set(orphans.filter((o) => o.attestation === attestation).flatMap((o) => o.sessions ?? []))],
+  })).filter((l) => l.sessions.length > 0)
+  return { count: orphans.length, lifts }
 }
 
 type Send = (body: { session: string; attestation: Attestation; revoked: boolean }) => Promise<{ status: number | null; body: unknown }>

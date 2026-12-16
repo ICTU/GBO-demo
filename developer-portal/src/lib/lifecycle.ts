@@ -455,7 +455,10 @@ export function describe(e: LifecycleEvent): string {
         e.wia_status === 'revoked' && walletStatusText('WIA', e.wia_status)]
         .filter(Boolean).join(' · ')
     case 'credential_deferred':
-      return [`${e.configuration}: de bron antwoordde nog niet`, `${e.keys_offered ?? 0} sleutels aangeboden`]
+      // At the deferred request the issuer also waits for a wallet
+      // provider status list it cannot read.
+      return [`${e.configuration}: ${e.error === 'temporarily_unavailable' ? 'wallet-status niet te lezen' : 'de bron antwoordde nog niet'}`,
+        `${e.keys_offered ?? 0} sleutels aangeboden`]
         .join(' · ')
     case 'credential_refused':
       return [`${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
