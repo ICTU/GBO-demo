@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **ISO mdoc in the kit** (#743). `oid4vc-kit/mdoc` issues and verifies an
+  `mso_mdoc` credential: the data elements per namespace, each with a random and
+  a digest in the Mobile Security Object, the MSO signed as a COSE_Sign1 with
+  ES256 and its certificate chain, the holder key as a COSE_Key, and an optional
+  status list reference. The issuer does not use it yet.
+
 - **Wallet provider status in the own credential issuer** (#740). A key
   attestation with `key_storage_status` is checked at every credential request,
   and refused with `invalid_proof` when the wallet provider revoked the key
@@ -70,6 +76,13 @@ and this project adheres to
   client of the demo is registered statically, so the line is fixed text.
 
 ### Changed
+
+- **Certificate chains of issuers and status lists** (#743). A chain is refused
+  when an intermediate CA restricts its extended key usages and leaves out the
+  one required of the signer, also for a usage such as the SD-JWT VC issuer or
+  status list signer that the certificate library does not know. An anchor set
+  without root certificates accepts nothing, and a signing certificate whose key
+  usage leaves out digitalSignature is refused.
 
 - **The test PID and revocation blocks of the developer portal take less room**.
   They sit side by side above the credential lifecycle block. The test PID block

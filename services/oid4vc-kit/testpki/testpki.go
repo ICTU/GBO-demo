@@ -23,21 +23,33 @@ type Cert struct {
 	Chain []*x509.Certificate
 }
 
-// Options shape a leaf certificate.
+// Options shape a certificate.
 type Options struct {
 	Subject pkix.Name
 	DNS     []string
 	URIs    []*url.URL
 	EKU     []asn1.ObjectIdentifier
+	// Key is the key to certify; nil for a fresh P-256 key.
+	Key *ecdsa.PrivateKey
+	// Template, when set, adjusts the certificate before it is signed, such
+	// as its key usage, extensions, path length or validity.
+	Template func(*x509.Certificate)
 }
 
 // NewRoot returns a self-signed P-256 root.
 func NewRoot(t testing.TB, cn string) Cert {
 	t.Helper()
+	return NewRootSubject(t, pkix.Name{CommonName: cn})
+}
+
+// NewRootSubject is NewRoot with a subject of choice, such as one that names
+// a country.
+func NewRootSubject(t testing.TB, subject pkix.Name) Cert {
+	t.Helper()
 	key := newKey(t)
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial(t),
-		Subject:               pkix.Name{CommonName: cn},
+		Subject:               subject,
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),
 		IsCA:                  true,
@@ -64,26 +76,41 @@ func (parent Cert) Issue(t testing.TB, opts Options) Cert {
 		URIs:               opts.URIs,
 		KeyUsage:           x509.KeyUsageDigitalSignature,
 		UnknownExtKeyUsage: opts.EKU,
-	})
+	}, opts)
 }
 
 // IssueCA returns an intermediate CA signed by parent.
 func (parent Cert) IssueCA(t testing.TB, cn string) Cert {
 	t.Helper()
+	return parent.IssueCAWith(t, Options{Subject: pkix.Name{CommonName: cn}})
+}
+
+// IssueCAWith is IssueCA shaped by opts.
+func (parent Cert) IssueCAWith(t testing.TB, opts Options) Cert {
+	t.Helper()
 	return parent.issue(t, &x509.Certificate{
-		Subject:               pkix.Name{CommonName: cn},
+		Subject:               opts.Subject,
+		DNSNames:              opts.DNS,
+		URIs:                  opts.URIs,
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-	})
+		UnknownExtKeyUsage:    opts.EKU,
+	}, opts)
 }
 
-func (parent Cert) issue(t testing.TB, tmpl *x509.Certificate) Cert {
-	key := newKey(t)
+func (parent Cert) issue(t testing.TB, tmpl *x509.Certificate, opts Options) Cert {
+	key := opts.Key
+	if key == nil {
+		key = newKey(t)
+	}
 	tmpl.SerialNumber = serial(t)
 	tmpl.NotBefore = time.Now().Add(-time.Hour)
 	tmpl.NotAfter = time.Now().Add(24 * time.Hour)
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent.Cert, &key.PublicKey, parent.Key)
+	if opts.Template != nil {
+		opts.Template(tmpl)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent.Cert, key.Public(), parent.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
