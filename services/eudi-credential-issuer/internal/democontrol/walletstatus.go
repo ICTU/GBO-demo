@@ -92,14 +92,16 @@ func (w *WalletStatusOverrides) mark(refs []statuslist.Reference, attestation, s
 	}
 }
 
-// lift lifts the marks of attestation on refs and those marked through
-// session; it reports whether there was any to lift.
+// lift lifts the marks on refs, whichever attestation they were marked
+// for: a mark is on the entry, and the issuer applies it to both. It also
+// lifts the marks of attestation made through session. It reports whether
+// there was any to lift.
 func (w *WalletStatusOverrides) lift(refs []statuslist.Reference, attestation, session string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	found := false
 	for ref, m := range w.revoked {
-		if m.attestation == attestation && (slices.Contains(refs, ref) || slices.Contains(m.sessions, session)) {
+		if slices.Contains(refs, ref) || (m.attestation == attestation && slices.Contains(m.sessions, session)) {
 			delete(w.revoked, ref)
 			found = true
 		}
