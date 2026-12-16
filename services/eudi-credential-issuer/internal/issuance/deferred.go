@@ -160,6 +160,9 @@ type DeferredCall struct {
 	EncryptedRequest string
 }
 
+// keepTimeout bounds putting a deferred transaction back.
+const keepTimeout = 5 * time.Second
+
 // takeDeferral takes the deferred transaction of session, with keep to put
 // it back for a later request. A transaction of another session is unknown.
 // One whose offer reference was revoked while the source was away ends with
@@ -174,7 +177,14 @@ func (s *Service) takeDeferral(ctx context.Context, session Session, transaction
 	if err != nil {
 		return deferral{}, nil, err
 	}
-	keep := func() error { return s.sessions.PutPending(ctx, pending) }
+	// Putting the transaction back must outlive the request: a wallet that
+	// drops the connection while the issuer waits on a list or the source
+	// would otherwise lose its transaction.
+	keep := func() error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keepTimeout)
+		defer cancel()
+		return s.sessions.PutPending(ctx, pending)
+	}
 	var d deferral
 	if err := json.Unmarshal(pending.Payload, &d); err != nil {
 		return deferral{}, nil, err

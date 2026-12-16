@@ -152,8 +152,13 @@ func TestWalletStatusOverrideOutlivesTheTimeline(t *testing.T) {
 	if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":false}`); code != http.StatusOK || len(body["overrides"].([]any)) != 0 {
 		t.Fatalf("lift after the timeline forgot s1: %d %v", code, body)
 	}
-	if code, _ := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":false}`); code != http.StatusBadRequest {
-		t.Fatalf("lift again: %d, want 400: nothing marked and nothing in the timeline", code)
+	// Lifting is idempotent (review of #846): another session that shared
+	// the mark lifts nothing, and that is fine.
+	if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":false}`); code != http.StatusOK || len(body["overrides"].([]any)) != 0 {
+		t.Fatalf("lift again: %d %v, want 200 with no marks", code, body)
+	}
+	if code, _ := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":true}`); code != http.StatusBadRequest {
+		t.Fatalf("mark without an entry in the timeline: %d, want 400", code)
 	}
 }
 
