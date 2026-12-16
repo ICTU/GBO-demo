@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  card, cardBlockers, cardChanges, cardSteps, evaluateCard, nextLast, RESTORE_STEPS, rollbackSteps, type CardId, type CardInput,
-} from '../src/lib/scenarioCards.ts'
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, evaluateCard, nextLast, RESTORE_STEPS, rollbackSteps, type CardId, type CardInput,
+} from '../src/lib/testCards.ts'
 import type { ConfigurationSettings, LifecycleEvent, RPEvent } from '../src/lib/lifecycle.ts'
 
-// Scenario cards (#738): per card a run that passes, for C and D a run in
+// Test cards (#738): per card a run that passes, for C and D a run in
 // which the wallet falls back on the base method, and a run that fails.
 
 const CONFIG = 'test-pid-pid'
@@ -442,4 +442,63 @@ test('S37 B: the validity is nbf to exp, so an offer made before Start with a va
   const unknown = run('B', [started(1, 's1'), issued(1, 's1', ['k1'], { expires_at: at(31) })], [], at(5))
   assert.deepEqual(states(unknown), ['passed', 'open'])
   assert.equal(unknown.checks[1].note, 'de issuer gaf geen nbf en exp mee')
+})
+
+/* ── Step progress ────────────────────────────────────────────────────── */
+
+const progress = (id: CardId, issuer: LifecycleEvent[], presentations: RPEvent[], clock: number | null = null) =>
+  cardProgress({ run: { card: id, configuration: CONFIG, start: START }, issuer, presentations, vct: VCT }, clock)
+const done = (p: ReturnType<typeof progress>) => p.map((s) => s.done)
+
+test('P1 no issuance after the start: no step is done', () => {
+  assert.deepEqual(done(progress('A', [started(1, 's1')], [shown(2, 'a', 'k1')])), [false, false, false, false])
+})
+
+test('P2 the first issuance after the start makes step 1 done, at its time', () => {
+  const p = progress('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])], [])
+  assert.deepEqual(p[0], { done: true, at: at(1) })
+  assert.deepEqual(done(p), [true, false, false, false])
+})
+
+test('P3 card A shown to A, then B: steps 2 and 3 are done at their times, step 4 is open', () => {
+  const p = progress('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])], [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')])
+  assert.deepEqual(p.slice(1), [{ done: true, at: at(2) }, { done: true, at: at(3) }, { done: false }])
+})
+
+test('P4 a presentation to the other party is not a step: B, then A makes only step 2 done', () => {
+  const p = progress('A', [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])], [shown(2, 'b', 'k1'), shown(3, 'a', 'k2')])
+  assert.deepEqual(done(p), [true, true, false, false])
+  assert.equal(p[1].at, at(3))
+})
+
+test('P5 a copy of another wallet, another type or shown before the start does not count', () => {
+  const issuer = [started(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), started(2, 's2'), issued(2, 's2', ['x1', 'x2', 'x3'])]
+  const p = progress('A', issuer, [
+    shown(-1, 'a', 'k1'),
+    shown(3, 'a', 'x1'),
+    shown(4, 'a', 'k2', { configuration: 'other', vct: 'urn:other' }),
+  ])
+  assert.deepEqual(done(p), [true, false, false, false])
+})
+
+test('P6 card R: the clock step is done once the clock is far enough ahead; step 4 counts only after a token by refresh token', () => {
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
+  const shownBefore = [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')]
+  // The clock not far enough ahead: step 3 open, so step 4 too.
+  assert.deepEqual(done(progress('R', issuer, shownBefore, 600)), [true, true, false, false])
+  // Ahead, but no refresh yet: B shown before does not make step 4 done.
+  assert.deepEqual(done(progress('R', issuer, shownBefore, 660)), [true, true, true, false])
+  // After the refresh, a presentation to B does.
+  const after = progress('R', [...issuer, refreshed(15, 's2', 's1', 660)], [...shownBefore, shown(16, 'b', 'k3')], 660)
+  assert.deepEqual(after[2], { done: true })
+  assert.deepEqual(after[3], { done: true, at: at(16) })
+  // B shown before the refresh still does not count.
+  assert.deepEqual(done(progress('R', [...issuer, refreshed(15, 's2', 's1', 660)], shownBefore, 660)), [true, true, true, false])
+})
+
+test('P7 card B: waiting is done at the second issuance of the type', () => {
+  const first = [started(1, 's1'), issued(1, 's1', ['k1'])]
+  assert.deepEqual(done(progress('B', first, [])), [true, false])
+  const p = progress('B', [...first, issued(6, 's1', ['k2'])], [])
+  assert.deepEqual(p[1], { done: true, at: at(6) })
 })

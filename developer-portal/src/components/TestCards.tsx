@@ -1,22 +1,18 @@
 import { useEffect, useState } from 'react'
 import { changeLifecycleSetting, changeLifetimeSetting, changeTestClock, loadLifecycleSettings, serverNow } from '../api/devClient'
-import { durationText, type ConfigurationSettings, type LifecycleEvent, type ProviderSettings, type RPEvent } from '../lib/lifecycle'
+import { durationText, type ConfigurationSettings, type LifecycleEvent, type ProviderSettings, type RPEvent, type RPParty } from '../lib/lifecycle'
 import {
-  card, cardBlockers, cardChanges, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps,
-  type CardId, type CardRun, type CheckState, type SettingStep,
-} from '../lib/scenarioCards'
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps,
+  type CardId, type CardRun, type CardStep, type CheckState, type SettingStep,
+} from '../lib/testCards'
+import { OfferQr, PresentQr } from './WalletQr'
 
-const STORAGE_KEY = 'gbo.scenarioCard'
+const STORAGE_KEY = 'gbo.testCard'
 
-const STATE_MARK: Record<CheckState['state'], { mark: string; colour: string; label: string }> = {
-  open: { mark: '○', colour: 'var(--mute)', label: 'open' },
-  passed: { mark: '✓', colour: 'var(--ok, #2a7)', label: 'geslaagd' },
-  failed: { mark: '✗', colour: 'var(--danger, #d33)', label: 'mislukt' },
-}
-
-const selectStyle = {
-  color: 'var(--fg)', background: 'var(--bg-alt)', border: '1px solid var(--border)', borderRadius: 4,
-  padding: '4px 8px', fontFamily: 'monospace',
+const STATE_MARK: Record<CheckState['state'], { mark: string; label: string }> = {
+  open: { mark: '○', label: 'open' },
+  passed: { mark: '✓', label: 'geslaagd' },
+  failed: { mark: '✗', label: 'mislukt' },
 }
 
 function savedRun(): CardRun | null {
@@ -53,14 +49,21 @@ async function send(configuration: string, steps: SettingStep[]): Promise<string
   return ''
 }
 
-// The scenario cards: a card sets the settings of one attestation type,
+// The test cards: a card sets the settings of one attestation type,
 // lists the steps to take with a wallet and checks the timeline against
-// what it expects. The run is kept in the browser, so a reload keeps it.
-export default function ScenarioCards({ configurations, providers, parties, clockOffset, events, timelineAt, presentations, vctOf, onChanged }: {
+// what it expects. The type is the one the block shows; a run on another
+// type is shown with the way there. The run is kept in the browser, so a
+// reload keeps it.
+export default function TestCards({ configuration, configurations, providers, parties, claims, clockOffset, events, timelineAt,
+  presentations, vctOf, onChanged, onPickType, onRun }: {
+  /** The attestation type the block shows. */
+  configuration: string
   configurations: ConfigurationSettings[]
   providers: ProviderSettings[]
-  /** How many test relying parties there are; 0 without the test relying party. */
-  parties: number
+  /** The test relying parties; none without the test relying party. */
+  parties: RPParty[]
+  /** The claims a step asks a party for. */
+  claims: string[][]
   /** null when the issuer has no test clock. */
   clockOffset: number | null
   events: LifecycleEvent[]
@@ -70,10 +73,13 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
   presentations: RPEvent[]
   vctOf: (configuration: string) => string | undefined
   onChanged: () => Promise<unknown>
+  onPickType: (configuration: string) => void
+  /** The run kept in the browser, whenever it changes. */
+  onRun: (run: CardRun | null) => void
 }) {
   const [chosen, setChosen] = useState<CardId>('A')
-  const [configuration, setConfiguration] = useState(
-    () => configurations.find((c) => c.id.includes('pid'))?.id ?? configurations[0]?.id ?? '')
+  // The step whose QR code is open.
+  const [openStep, setOpenStep] = useState<number | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [run, setRun] = useState<CardRun | null>(savedRun)
   const [message, setMessage] = useState('')
@@ -88,6 +94,10 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
     if (r) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(r))
     else window.localStorage.removeItem(STORAGE_KEY)
   }
+
+  useEffect(() => { onRun(run) }, [run, onRun])
+  // A new run, or none: no step's QR code stays open.
+  useEffect(() => { setOpenStep(null) }, [run?.start])
 
   // Another tab of the portal starts, follows or ends a run: follow it.
   useEffect(() => {
@@ -136,7 +146,7 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
       return
     }
     const blocked = cardBlockers(shownCard, type, fresh.providers.find((p) => p.name === type.provider)?.batch_size,
-      { parties, knowsType: vctOf(type.id) !== undefined })
+      { parties: parties.length, knowsType: vctOf(type.id) !== undefined })
     if (blocked.length) {
       setMessage(blocked.join(' '))
       setConfirming(false)
@@ -249,101 +259,144 @@ export default function ScenarioCards({ configurations, providers, parties, cloc
   const changes = current ? cardChanges(shownCard, current) : []
   const blockers = current && !run
     ? cardBlockers(shownCard, current, providers.find((p) => p.name === current.provider)?.batch_size,
-      { parties, knowsType: vctOf(current.id) !== undefined })
+      { parties: parties.length, knowsType: vctOf(current.id) !== undefined })
     : []
 
+  // How far the steps are, while the run's events are in the timeline.
+  const progress = judged && timeline && !result?.lost
+    ? cardProgress({ run: judged, issuer: events, presentations, vct: vctOf(judged.configuration) }, clockOffset)
+    : null
+  const here = configurations.find((c) => c.id === configuration)
+  const partyName = (id: string) => parties.find((p) => p.id === id)?.name ?? `testpartij ${id.toUpperCase()}`
+  const typeName = (id: string) => configurations.find((c) => c.id === id)?.name || id
+
+  if (run && run.configuration !== configuration) {
+    return (
+      <div className="lc-card">
+        <div className="lc-elsewhere">
+          <span>Testkaart {run.card} loopt op {typeName(run.configuration)}.</span>
+          <button className="mini" onClick={() => onPickType(run.configuration)}>Naar {typeName(run.configuration)}</button>
+          <button className="mini danger" disabled={busy || settingElsewhere} onClick={restore}>Herstel</button>
+        </div>
+        {message && <div aria-live="polite" className="lc-note">{message}</div>}
+      </div>
+    )
+  }
+
+  // A step's button: only while the run is under way, not while its
+  // settings are set or reset.
+  const live = !!run && !run.starting && !run.restoring
+  const action = (step: CardStep, i: number) => {
+    if (!live) return null
+    if (step.do === 'clock') {
+      return clockOffset === null
+        ? <span className="lc-note">geen testklok: wacht 10 minuten</span>
+        : <button className="mini" disabled={busy} onClick={() => moveClock(shownCard.clockStep!)}>Klok {durationText(shownCard.clockStep!)} vooruit</button>
+    }
+    if (step.do === 'wait') return null
+    if ((step.do === 'a' || step.do === 'b') && !parties.some((p) => p.id === step.do)) return null
+    const label = step.do === 'fetch' ? 'Aanbod-QR' : `QR voor ${step.do.toUpperCase()}`
+    return (
+      <button className={`mini${progress && !progress[i]?.done && progress.findIndex((p) => !p.done) === i ? ' pri' : ''}`}
+        aria-expanded={openStep === i} onClick={() => setOpenStep(openStep === i ? null : i)}>{label}</button>
+    )
+  }
+
   return (
-    <section aria-label="Scenariokaarten" style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 10, fontSize: 12 }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-        <strong>Scenariokaart</strong>
-        <select aria-label="kaart" style={selectStyle} value={shownCard.id} disabled={!!run || busy}
+    <div className="lc-card">
+      <div className="lc-row">
+        <select aria-label="testkaart" className="lc-sel lc-grow" value={shownCard.id} disabled={!!run || busy}
           onChange={(e) => { setChosen(e.target.value as CardId); setConfirming(false) }}>
           {CARDS.map((c) => <option key={c.id} value={c.id}>{c.id} · {c.title}</option>)}
         </select>
-        <select aria-label="attestatietype van de kaart" style={selectStyle} value={run?.configuration ?? configuration} disabled={!!run || busy}
-          onChange={(e) => { setConfiguration(e.target.value); setConfirming(false) }}>
-          {configurations.map((c) => <option key={c.id} value={c.id}>{c.name || c.id}</option>)}
-        </select>
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-          {!run && !confirming && <button className="btn mini" disabled={busy || !current || blockers.length > 0} onClick={openConfirm}>Start</button>}
-          {run && <button className="btn mini" disabled={busy || settingElsewhere} onClick={restore}>Herstel</button>}
-        </span>
+        {!run && !confirming && <button className="mini pri" disabled={busy || !current || blockers.length > 0} onClick={openConfirm}>Start</button>}
+        {run && <button className="mini danger" disabled={busy || settingElsewhere} onClick={restore}>Herstel</button>}
       </div>
-
-      <div style={{ color: 'var(--mute)', marginBottom: 6 }}>
-        {policyText(shownCard.settings.policy)}
+      <div className="lc-note">
+        Zet {here?.name || configuration} op: {policyText(shownCard.settings.policy)}
         {shownCard.settings.validity?.kind === 'minutes' && ` · geldig ${shownCard.settings.validity.minutes} minuten`}
         {' · refresh aan'}
       </div>
 
       {blockers.length > 0 && (
-        <div role="status" style={{ color: 'var(--warn, #c80)', marginBottom: 6 }}>
-          {blockers.map((b) => <div key={b}>{b}</div>)}
-        </div>
+        <div role="status" className="lc-warn">{blockers.map((b) => <div key={b}>{b}</div>)}</div>
       )}
 
       {confirming && !run && blockers.length === 0 && (
-        <div role="alertdialog" aria-label="kaart starten" style={{ border: '1px solid var(--warn, #c80)', borderRadius: 4, padding: 8, marginBottom: 8 }}>
+        <div role="alertdialog" aria-label="kaart starten" className="lc-confirm">
           {changes.length ? (
             <>
               <div>Kaart {shownCard.id} wijzigt {current?.name || configuration}, voor alle wallets op deze issuer:</div>
-              <ul style={{ margin: '4px 0 6px 16px', padding: 0 }}>{changes.map((c) => <li key={c}>{c}</li>)}</ul>
+              <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul>
             </>
           ) : <div>{current?.name || configuration} heeft de instellingen van kaart {shownCard.id} al.</div>}
-          <span style={{ display: 'flex', gap: 6 }}>
-            <button className="btn mini" disabled={busy} onClick={start}>Bevestig en start</button>
-            <button className="btn mini" disabled={busy} onClick={() => setConfirming(false)}>Annuleer</button>
+          <span className="lc-row">
+            <button className="mini pri" disabled={busy} onClick={start}>Bevestig en start</button>
+            <button className="mini" disabled={busy} onClick={() => setConfirming(false)}>Annuleer</button>
           </span>
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>Stappen</div>
-          <ol style={{ margin: 0, paddingLeft: 18 }}>
-            {shownCard.steps.map((s, i) => <li key={`${shownCard.id}-${i}`}>{s}</li>)}
-          </ol>
-          {run && shownCard.clockStep && (
-            clockOffset === null
-              ? <div style={{ color: 'var(--warn, #c80)', marginTop: 6 }}>Deze issuer heeft geen testklok: wacht de 10 minuten in echte tijd.</div>
-              : <button className="btn mini" style={{ marginTop: 6 }} disabled={busy} onClick={() => moveClock(shownCard.clockStep!)}>
-                  Testklok {durationText(shownCard.clockStep)} vooruit
-                </button>
-          )}
+      <ol className="lc-steps">
+        {shownCard.steps.map((step, i) => {
+          const p = progress?.[i]
+          return (
+            <li key={`${shownCard.id}-${i}`} className={p?.done ? 'done' : undefined}>
+              <div className="lc-step">
+                <span className="lc-no" aria-label={p?.done ? `stap ${i + 1} gedaan` : `stap ${i + 1}`}>{p?.done ? '✓' : i + 1}</span>
+                <span>{step.text}{p?.at && <span className="lc-when">{time(p.at)}</span>}</span>
+                {action(step, i)}
+              </div>
+              {live && openStep === i && (
+                <div className="lc-step-qr">
+                  {step.do === 'fetch' && <OfferQr provider={here?.provider ?? ''} label={here?.name || configuration} />}
+                  {(step.do === 'a' || step.do === 'b') && (
+                    <PresentQr autoStart party={step.do} partyName={partyName(step.do)} credential={configuration} claims={claims}
+                      events={presentations} label="Nieuwe QR" />
+                  )}
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+
+      <div className="lc-sub">Uitkomst</div>
+      <ul className="lc-checks">
+        {shownCard.checks.map((label, i) => {
+          const check = result?.checks[i]
+          const look = STATE_MARK[check?.state ?? 'open']
+          return (
+            <li key={label}>
+              <span aria-label={run ? look.label : 'nog niet gestart'} className={`lc-ck ${run ? check?.state ?? 'open' : 'idle'}`}>{run ? look.mark : '·'}</span>
+              <span>
+                {label}
+                {check?.note && <span className={check.state === 'failed' ? 'lc-fail' : 'lc-mute'}> · {check.note}</span>}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {result?.method && <div className="lc-note">De wallet koos <span className="mono">{result.method}</span>.</div>}
+
+      {run && (
+        <div className="lc-follow">
+          {run.restoring
+            ? <span>Herstel zet {typeName(run.configuration)} terug naar de configuratie. Blijft dit staan, dan is het herstel onderbroken: druk opnieuw op Herstel.</span>
+            : run.starting
+            ? <span>De kaart werd gestart, maar de instellingen zijn misschien niet allemaal gezet. Herstel zet {typeName(run.configuration)} terug naar de configuratie.</span>
+            : result?.root
+            ? <>
+                <span>Volgt de uitgifte van {time(result.root.at)}: {result.root.credentials ?? 0} ex., sessie <span className="mono">{result.root.session.slice(0, 8)}</span></span>
+                {!result.lost && <button className="ghost" disabled={busy} onClick={followAnother}>Andere wallet volgen</button>}
+              </>
+            : <span>Gestart {time(run.start)}. Telt: de wallet van de eerste uitgifte daarna, zijn refreshes en de exemplaren die hij toonde.
+                {(run.skip?.length ?? 0) > 0 && ' Wacht op een uitgifte aan een andere wallet.'}</span>}
         </div>
-        <div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>Verwacht op de tijdlijn</div>
-          <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
-            {shownCard.checks.map((label, i) => {
-              const check = result?.checks[i]
-              const look = STATE_MARK[check?.state ?? 'open']
-              return (
-                <li key={label} style={{ display: 'flex', gap: 6, marginBottom: 2 }}>
-                  <span aria-label={run ? look.label : 'nog niet gestart'} style={{ color: look.colour, width: 12 }}>{run ? look.mark : '·'}</span>
-                  <span>
-                    {label}
-                    {check?.note && <span style={{ color: check.state === 'failed' ? look.colour : 'var(--mute)' }}> — {check.note}</span>}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-          {run && <div style={{ color: 'var(--mute)', marginTop: 6 }}>
-            {run.restoring
-              ? <>Herstel zet {run.configuration} terug naar de configuratie. Blijft dit staan, dan is het herstel onderbroken: druk opnieuw op Herstel.</>
-              : run.starting
-              ? <>De kaart werd gestart, maar de instellingen zijn misschien niet allemaal gezet. Herstel zet {run.configuration} terug naar de configuratie.</>
-              : <>Gestart {time(run.start)} op {run.configuration}. Telt: de wallet van de eerste uitgifte daarna, zijn refreshes en de exemplaren die hij toonde.</>}
-            {result?.root && <> Volgt de uitgifte van {time(result.root.at)}: {result.root.credentials ?? 0} ex., sessie <span className="mono">{result.root.session.slice(0, 8)}</span>.{' '}
-              {!result.lost && <button className="btn mini" disabled={busy} onClick={followAnother}>Andere wallet volgen</button>}</>}
-            {!result?.root && result && !result.lost && (run.skip?.length ?? 0) > 0 && <> Wacht op een uitgifte aan een andere wallet.</>}
-            {result?.method && <> De wallet koos <span className="mono">{result.method}</span>.</>}
-            {result?.lost && <> De eerste uitgifte staat niet meer in de tijdlijn (die bewaart 50 minuten en ten hoogste 1000 gebeurtenissen): dit is de laatste stand.</>}
-            {run && !run.starting && !run.restoring && !timeline && <> De tijdlijn is (nog) niet gelezen: dit is de laatste stand.</>}
-          </div>}
-        </div>
-      </div>
-      {message && <div aria-live="polite" style={{ marginTop: 6 }}>{message}</div>}
-    </section>
+      )}
+      {result?.lost && <div className="lc-note">De eerste uitgifte staat niet meer in de tijdlijn (die bewaart 50 minuten en ten hoogste 1000 gebeurtenissen): dit is de laatste stand.</div>}
+      {run && !run.starting && !run.restoring && !timeline && <div className="lc-note">De tijdlijn is (nog) niet gelezen: dit is de laatste stand.</div>}
+      {message && <div aria-live="polite" className="lc-note">{message}</div>}
+    </div>
   )
 }
