@@ -66,12 +66,33 @@ export type LifecycleEvent = {
   batch_size_from?: string
   credentials?: number
   key_fingerprints?: string[]
+  /** credential_issued: the nbf and exp of the copies, RFC 3339. */
+  not_before?: string
+  expires_at?: string
+  /** token_issued: when the access token expires by the issuer's test clock. */
+  token_expires_at?: string
   error?: string
   error_description?: string
   notification?: string
   /** How far the test clock was ahead of the real time in at. */
   clock_offset_seconds?: number
+  /** token_issued: the wallet provider's status of the Wallet Instance,
+      valid or missing (no client_status in the WIA); absent when the
+      issuer does not check it. */
+  wia_status?: string
+  /** token_issued, token_refused: the WIA's status entry. */
+  wia_status_ref?: StatusRef
+  /** credential_issued: the status of the key storage, as wia_status. */
+  ka_status?: string
+  ka_status_refs?: StatusRef[]
+  /** credential_issued: the entry, wia or ka, that shortened a PID. */
+  expires_capped_by?: string
+  /** credential_revoked: wallet_instance_revoked or key_storage_revoked. */
+  reason?: string
 }
+
+/** An entry of a wallet provider's status list. */
+export type StatusRef = { uri: string; idx: number }
 
 /** A wallet session and the sessions its refreshes started, newest event last. */
 export type SessionChain = {
@@ -90,6 +111,8 @@ const MESSAGES: Record<string, string> = {
   unknown_configuration: 'De issuer kent dit attestatietype niet.',
   issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?',
   events_unavailable: 'De issuer kon de tijdlijn niet lezen.',
+  no_status_reference: 'De tijdlijn toont voor deze sessie geen statusvermelding van de wallet provider.',
+  check_failed: 'De controle bij de wallet provider mislukte.',
 }
 
 /** The message for a refusal: the issuer's own reason when it gives one. */
@@ -298,43 +321,6 @@ export function lifetimeDraftOf(c: ConfigurationSettings): LifetimeDraft {
   }
 }
 
-const VALIDITY_FIELDS = ['kind', 'amount'] as const
-const REFRESH_FIELDS = ['refresh', 'lifetime', 'unit'] as const
-
-/** The drafts after the issuer's settings were reloaded. server holds the
-    drafts of the settings before the reload, so an edited field is told
-    from an unchanged one. Per type and setting: the setting just saved or
-    reset (replaced) and an unchanged draft take the issuer's values; an
-    unsaved change stays. */
-export function mergeLifetimeDrafts(
-  drafts: Record<string, LifetimeDraft>,
-  server: Record<string, LifetimeDraft>,
-  configurations: ConfigurationSettings[],
-  replaced: { id: string; setting: 'validity' | 'refresh' } | null,
-): { drafts: Record<string, LifetimeDraft>; server: Record<string, LifetimeDraft> } {
-  const next: Record<string, LifetimeDraft> = {}
-  const nextServer: Record<string, LifetimeDraft> = {}
-  for (const c of configurations) {
-    const fresh = lifetimeDraftOf(c)
-    nextServer[c.id] = fresh
-    const draft = drafts[c.id]
-    const before = server[c.id]
-    if (!draft || !before) {
-      next[c.id] = fresh
-      continue
-    }
-    const merged = { ...draft }
-    for (const [setting, fields] of [['validity', VALIDITY_FIELDS], ['refresh', REFRESH_FIELDS]] as const) {
-      const unchanged = fields.every((f) => draft[f] === before[f])
-      if (unchanged || (replaced?.id === c.id && replaced.setting === setting)) {
-        for (const f of fields) (merged as Record<string, unknown>)[f] = fresh[f]
-      }
-    }
-    next[c.id] = merged
-  }
-  return { drafts: next, server: nextServer }
-}
-
 /** The note on an event that happened while the test clock was ahead. */
 export function clockNote(e: LifecycleEvent): string {
   return e.clock_offset_seconds ? `testklok +${durationText(e.clock_offset_seconds)}` : ''
@@ -394,6 +380,8 @@ const KIND_LABELS: Record<string, string> = {
   credential_deferred: 'uitgesteld',
   credential_refused: 'geweigerd',
   notification_received: 'notificatie',
+  credential_revoked: 'ingetrokken',
+  wallet_status_unavailable: 'status onbekend',
 }
 
 export function kindLabel(kind: string): string {
@@ -412,6 +400,31 @@ const PROOFS: Record<string, string> = {
   'jwt+key_attestation': 'jwt proof met key attestation',
 }
 
+const STATUS_TEXT: Record<string, string> = { valid: 'geldig', missing: 'niet te controleren', revoked: 'ingetrokken' }
+
+/** The wallet provider's status of the WIA or the key storage, as checked. */
+function walletStatusText(what: 'WIA' | 'KA', status: string | undefined): string {
+  return status ? `${what}-status ${STATUS_TEXT[status] ?? status}` : ''
+}
+
+const CAPPED_BY: Record<string, string> = { wia: 'WIA-status', ka: 'KA-status' }
+
+const REVOKED_FOR: Record<string, string> = {
+  wallet_instance_revoked: 'Wallet Instance ingetrokken door de wallet provider',
+  key_storage_revoked: 'sleutelopslag ingetrokken door de wallet provider',
+}
+
+function copies(n: number | undefined): string {
+  return plural(n ?? 0, 'exemplaar', 'exemplaren')
+}
+
+/** A wallet status that could not be checked: shown as a warning. */
+export function walletStatusWarning(e: LifecycleEvent): string {
+  if (e.wia_status === 'missing') return walletStatusText('WIA', e.wia_status)
+  if (e.ka_status === 'missing') return walletStatusText('KA', e.ka_status)
+  return ''
+}
+
 function batchText(e: LifecycleEvent): string {
   if (!e.batch_size) return ''
   return `batch size ${e.batch_size} (${e.batch_size_from === 'reuse_policy' ? 'beleid van het type' : 'bron'})`
@@ -423,21 +436,34 @@ export function describe(e: LifecycleEvent): string {
     case 'session_started':
       return `${e.flow === 'authorization_code' ? 'Login' : 'Aanbod'} voor ${(e.configurations ?? []).join(', ')}`
     case 'token_issued':
-      return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, e.wallet_provider && `wallet provider ${e.wallet_provider}`]
+      return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, e.wallet_provider && `wallet provider ${e.wallet_provider}`,
+        e.wia_status === 'valid' && walletStatusText('WIA', e.wia_status)]
         .filter(Boolean).join(' · ')
     case 'credential_issued':
       return [`${e.credentials ?? 0} ${e.credentials === 1 ? 'exemplaar' : 'exemplaren'} van ${e.configuration}`,
-        `${e.keys_offered ?? 0} sleutels aangeboden`, batchText(e), PROOFS[e.proof_type ?? ''] ?? e.proof_type]
+        `${e.keys_offered ?? 0} sleutels aangeboden`, batchText(e), PROOFS[e.proof_type ?? ''] ?? e.proof_type,
+        e.ka_status === 'valid' && walletStatusText('KA', e.ka_status),
+        e.expires_capped_by && `geldigheid afgekapt vóór einde ${CAPPED_BY[e.expires_capped_by] ?? e.expires_capped_by}`]
         .filter(Boolean).join(' · ')
+    case 'credential_revoked':
+      return `${copies(e.credentials)} van ${e.configuration} ingetrokken: ${REVOKED_FOR[e.reason ?? ''] ?? e.reason}`
+    case 'wallet_status_unavailable':
+      return [`statuslijst niet te lezen, ${copies(e.credentials)} van ${e.configuration}`, 'volgende ronde opnieuw',
+        e.error_description].filter(Boolean).join(' · ')
     case 'token_refused':
-      return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`]
+      return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
+        e.wia_status === 'revoked' && walletStatusText('WIA', e.wia_status)]
         .filter(Boolean).join(' · ')
     case 'credential_deferred':
-      return [`${e.configuration}: de bron antwoordde nog niet`, `${e.keys_offered ?? 0} sleutels aangeboden`]
+      // At the deferred request the issuer also waits for a wallet
+      // provider status list it cannot read.
+      return [`${e.configuration}: ${e.error === 'temporarily_unavailable' ? 'wallet-status niet te lezen' : 'de bron antwoordde nog niet'}`,
+        `${e.keys_offered ?? 0} sleutels aangeboden`]
         .join(' · ')
     case 'credential_refused':
       return [`${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
-        e.keys_offered ? `${e.keys_offered} sleutels aangeboden` : '', batchText(e)]
+        e.keys_offered ? `${e.keys_offered} sleutels aangeboden` : '', batchText(e),
+        e.ka_status === 'revoked' && walletStatusText('KA', e.ka_status)]
         .filter(Boolean).join(' · ')
     case 'notification_received':
       return e.notification ?? ''
@@ -554,6 +580,19 @@ const STATUS_LABELS: Record<string, string> = {
   valid: 'geldig', revoked: 'ingetrokken', expired: 'verlopen', short_lived: 'geldig · zonder status (kortlevend)',
 }
 
+const OUTCOMES: Record<string, string> = {
+  presented: 'de wallet toonde een exemplaar', declined: 'de wallet weigerde', rejected: 'de testpartij wees de presentatie af',
+}
+
+/** The answer to a presentation request, for the request's own block: a
+    presented copy with the status the test relying party read, which
+    records a revoked or expired copy instead of rejecting it. */
+export function answerText(e: RPEvent): string {
+  const outcome = OUTCOMES[e.kind] ?? e.kind
+  const status = e.kind === 'presented' && e.status ? STATUS_LABELS[e.status] ?? e.status : ''
+  return status ? `${outcome} · ${status}` : outcome
+}
+
 /** What a presentation event says, in one line. */
 export function describeRP(e: RPEvent, origin: CopyOrigin | null): string {
   const what = `${e.configuration} (${e.claims.join(', ')})`
@@ -610,4 +649,15 @@ export function pollOrder(): { start: () => number; apply: (poll: number) => boo
 /** The claim paths as the form shows them. */
 export function claimLabel(path: string[]): string {
   return path.join('.')
+}
+
+/** How far a server's clock is ahead of the local one, from its Date header
+    (whole seconds, so the skew is known to within a second); the previous
+    skew when the header is missing or unreadable. */
+export function skewFrom(dateHeader: string | null, localMs: number, previous: number): number {
+  const server = dateHeader ? Date.parse(dateHeader) : NaN
+  if (Number.isNaN(server)) return previous
+  const skew = server - localMs
+  // Within a second the header cannot tell: keep 0 rather than jitter.
+  return Math.abs(skew) < 1000 ? 0 : skew
 }

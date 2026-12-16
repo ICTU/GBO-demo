@@ -108,6 +108,16 @@ func TestVerify(t *testing.T) {
 			t.Errorf("%s: %v, want a refusal with %q", name, err, tc.want)
 		}
 	}
+	// Without an EKU requirement a signer without it passes, but the chain
+	// still has to verify.
+	noEKU := signed(t, root.Issue(t, testpki.Options{}), claims(nil))
+	if _, err := statuslist.VerifySigner(noEKU, uri, anchors, now, nil); err != nil {
+		t.Errorf("no EKU required: %v", err)
+	}
+	other := signed(t, testpki.NewRoot(t, "other").Issue(t, testpki.Options{}), claims(nil))
+	if _, err := statuslist.VerifySigner(other, uri, anchors, now, nil); err == nil || !strings.Contains(err.Error(), "chain does not verify") {
+		t.Errorf("no EKU required, another root: %v", err)
+	}
 }
 
 func encodeBytes(t *testing.T, raw []byte) string {

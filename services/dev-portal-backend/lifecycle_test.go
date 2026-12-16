@@ -56,6 +56,11 @@ func TestLifecyclePassesOn(t *testing.T) {
 		"reset refresh":        {http.MethodDelete, "/credential-lifecycle/settings/configurations/test-pid-pid/refresh", "", "/demo/settings/configurations/test-pid-pid/refresh", http.StatusOK},
 		"test clock":           {http.MethodPut, "/credential-lifecycle/clock", `{"offset_seconds":7200}`, "/demo/clock", http.StatusOK},
 		"reset test clock":     {http.MethodDelete, "/credential-lifecycle/clock", "", "/demo/clock", http.StatusOK},
+		// B1 to B3: the wallet provider status of the WIA and key attestations.
+		"wallet status":          {http.MethodGet, "/credential-lifecycle/wallet-status", "", "/demo/wallet-status", http.StatusOK},
+		"wallet status override": {http.MethodPut, "/credential-lifecycle/wallet-status/overrides", `{"session":"s1","attestation":"wia","revoked":true}`, "/demo/wallet-status/overrides", http.StatusOK},
+		"override refused":       {http.MethodPut, "/credential-lifecycle/wallet-status/overrides", `{"session":"s2","attestation":"ka","revoked":true}`, "/demo/wallet-status/overrides", http.StatusBadRequest},
+		"check the wallets now":  {http.MethodPost, "/credential-lifecycle/wallet-status/check", "", "/demo/wallet-status/check", http.StatusOK},
 	} {
 		t.Run(name, func(t *testing.T) {
 			issuer := &fakeIssuer{status: tc.status, answer: `{"from":"issuer"}`}
@@ -85,13 +90,20 @@ func TestLifecycleUnknownSetting(t *testing.T) {
 	}
 }
 
+// B4: an issuer that cannot be reached, also for the wallet status.
 func TestLifecycleIssuerUnreachable(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	rec := httptest.NewRecorder()
-	lifecycleMux(srv.URL).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/credential-lifecycle/settings", nil))
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "issuer_unavailable") {
-		t.Errorf("%d %s, want 502 issuer_unavailable", rec.Code, rec.Body.String())
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/credential-lifecycle/settings"},
+		{http.MethodGet, "/credential-lifecycle/wallet-status"},
+		{http.MethodPost, "/credential-lifecycle/wallet-status/check"},
+	} {
+		rec := httptest.NewRecorder()
+		lifecycleMux(srv.URL).ServeHTTP(rec, httptest.NewRequest(c.method, c.path, nil))
+		if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "issuer_unavailable") {
+			t.Errorf("%s %s: %d %s, want 502 issuer_unavailable", c.method, c.path, rec.Code, rec.Body.String())
+		}
 	}
 }
 

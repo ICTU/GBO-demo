@@ -1379,7 +1379,8 @@ services:
       - ONBOARDING_REGISTER_URL=http://dvtp-onboarding-register:4015
       # The data sets the portal can describe to a citizen; a request for any
       # other is refused. Demo shortcut until a service catalogue holds them.
-      - CONSENT_KNOWN_SCOPES=${CONSENT_KNOWN_SCOPES:-bd:ib:2025,bd:ib:2024,lvg:vbo:eigendom}
+      # Unset, the service uses its built-in default.
+      - CONSENT_KNOWN_SCOPES
       # Providers push their request to start a consent flow (POST /par) to
       # this listener, published as the FSC service consent-authorization of
       # the consent register's peer through cr-inway
@@ -2289,7 +2290,9 @@ services:
   #     for every source in the active release
   #   - the trusted wallet providers in WALLET_ROOTS_DIR
   #     (nl-wallet-providers.pem and/or eudi-wallet-providers.pem; eudi also
-  #     needs ISSUER_EUDI_KEY_STORAGE and ISSUER_EUDI_USER_AUTHENTICATION)
+  #     needs ISSUER_EUDI_KEY_STORAGE and ISSUER_EUDI_USER_AUTHENTICATION;
+  #     optionally eudi-wallet-status-roots.pem for the provider's status
+  #     lists)
   #   - ISSUER_PUBLIC_URL and EUDI_TRUST_PUBLIC_URL: the public hosts of the
   #     issuer and the trust host (tunnel routes in
   #     docker-compose.cloudflare-tunnel.yml)

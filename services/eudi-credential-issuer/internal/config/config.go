@@ -108,7 +108,10 @@ type ProfileFile struct {
 	WalletProviderRootsFile string `json:"wallet_provider_roots_file"`
 	// KeyAttestationRootsFile holds the PEM roots for key attestations.
 	KeyAttestationRootsFile string `json:"key_attestation_roots_file"`
-	UniversalLinkBase       string `json:"universal_link_base"`
+	// WalletStatusRootsFile holds extra PEM roots for the status lists of
+	// the WIA and key attestations, next to their own providers' roots.
+	WalletStatusRootsFile string `json:"wallet_status_roots_file"`
+	UniversalLinkBase     string `json:"universal_link_base"`
 	// PlainJWTWalletProvidersFile is a second roots file on a combined
 	// profile: wallets attested by these providers (the NL Wallet's) may
 	// skip key attestation.
@@ -286,6 +289,11 @@ func loadProfile(dir string, pf ProfileFile) (issuance.Profile, error) {
 	}
 	if pf.KeyAttestationRootsFile != "" {
 		if p.KeyAttestationProviders, err = loadAnchors(dir, pf.KeyAttestationRootsFile, pf.Name+" key attestation"); err != nil {
+			return p, err
+		}
+	}
+	if pf.WalletStatusRootsFile != "" {
+		if p.WalletStatusProviders, err = loadAnchors(dir, pf.WalletStatusRootsFile, pf.Name+" wallet status"); err != nil {
 			return p, err
 		}
 	}

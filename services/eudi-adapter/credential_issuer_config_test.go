@@ -160,6 +160,20 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 		}
 		f.options.eudiPIDTrustedAuthorities = nil
 	})
+	t.Run("wallet status roots: only when mounted, on eudi and the combined profile", func(t *testing.T) {
+		for _, p := range f.materialized(t).Profiles {
+			if p.WalletStatusRootsFile != "" {
+				t.Fatalf("not mounted, profile %+v", p)
+			}
+		}
+		copyTestFile(t, filepath.Join(caDir, "issuer-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletStatusFile))
+		defer func() { _ = os.Remove(filepath.Join(f.options.rootsDir, eudiWalletStatusFile)) }()
+		for _, p := range f.materialized(t).Profiles {
+			if want := p.Name != "nl"; (p.WalletStatusRootsFile == eudiWalletStatusFile) != want {
+				t.Errorf("profile %s: wallet_status_roots_file %q", p.Name, p.WalletStatusRootsFile)
+			}
+		}
+	})
 	t.Run("key attestation roots mounted separately", func(t *testing.T) {
 		copyTestFile(t, filepath.Join(caDir, "issuer-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiKeyAttestationFile))
 		if eudi := f.materialized(t).Profiles[1]; eudi.KeyAttestationRootsFile != eudiKeyAttestationFile {

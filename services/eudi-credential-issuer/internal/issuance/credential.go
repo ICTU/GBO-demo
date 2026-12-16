@@ -19,6 +19,7 @@ import (
 	"gbo-demo/oid4vc-kit/keyattest"
 	"gbo-demo/oid4vc-kit/oid4vci"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 // Nonce returns a fresh c_nonce (section 7); it is accepted once.
@@ -84,10 +85,13 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	id := s.Identifier(call.Target)
 
 	token, session, err := s.authorize(ctx, call.Target, call.Authorization, "DPoP")
+	if session.ID != "" {
+		// Also for an expired token: its refusal belongs to its session.
+		*ev = Event{Provider: prov.Name, Profile: p.Name, Session: sessionLabel(session.ID)}
+	}
 	if err != nil {
 		return CredentialResult{}, err
 	}
-	*ev = Event{Provider: prov.Name, Profile: p.Name, Session: sessionLabel(session.ID)}
 	accessToken := strings.TrimSpace(call.Authorization[len("DPoP"):])
 	proof, err := dpop.Verify(call.DPoP, dpop.Expected{Method: "POST", URL: id + "/credential", AccessToken: accessToken}, now)
 	if err != nil {
@@ -132,26 +136,83 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	ev.Configuration = c.ID
 	toNLWallet := p.toNLWallet(token.WalletProvider)
 	ev.BatchSize, ev.BatchSizeFrom = s.batchSize(p, c, toNLWallet)
-	keys, proofType, err := s.holderKeys(ctx, p, p.requiresKeyAttestation(token.WalletProvider), id, req.Proofs, ev.BatchSize)
+	keys, kas, proofType, err := s.holderKeys(ctx, p, p.requiresKeyAttestation(token.WalletProvider), id, req.Proofs, ev.BatchSize)
 	ev.ProofType, ev.KeysOffered = proofType, len(keys)
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
+	}
+	noteKAs(ev, s.checksWallets(), kas, err)
+	// A PID ends before the wallet provider stops keeping the status of
+	// its Wallet Instance and key storage (LC_GEN-3); a deferred one when
+	// the source has answered.
+	deferring := session.Pending != nil && doc.Claims == nil
+	if err == nil && !deferring {
+		var by string
+		if doc.Expires, by, err = s.pidExpiry(c, doc.NotBefore, doc.Expires, token.WIAStatus, earliest(kas), now); err == nil {
+			ev.ExpiresCappedBy = by
+		}
+	}
+	if !doc.Expires.IsZero() {
+		nbf, exp := doc.NotBefore, doc.Expires
+		ev.NotBefore, ev.ExpiresAt = &nbf, &exp
 	}
 	if err != nil {
 		return CredentialResult{}, err
 	}
 
-	if session.Pending != nil && doc.Claims == nil {
-		return s.deferCredential(ctx, prov, session, doc, keys, encrypter, now)
+	if deferring {
+		return s.deferCredential(ctx, prov, session, doc, keys, encrypter, now, token.WIAStatus, kas)
 	}
-	return s.issueOnce(ctx, prov, p, c, session, doc, toNLWallet, keys, encrypter, now)
+	return s.issueOnce(ctx, prov, p, c, session, doc, toNLWallet, keys, encrypter, now, token.WIAStatus, kas)
+}
+
+// noteKAs sets the key storage status of a credential request's event:
+// valid when every key attestation was checked, missing when one had no
+// status to check, revoked when the check refused the request, and none
+// when the request was refused before or without the check deciding.
+func noteKAs(ev *Event, checks bool, kas []*statuslist.Maintained, err error) {
+	if !checks || len(kas) == 0 {
+		return
+	}
+	status := ""
+	switch {
+	case err == nil:
+		status = WalletStatusValid
+	case errors.Is(err, errKeyStorageRevoked):
+		status = WalletStatusRevoked
+	}
+	ev.KAStatus = status
+	seen := map[statuslist.Reference]bool{}
+	for _, st := range kas {
+		if st == nil {
+			if err == nil {
+				ev.KAStatus = WalletStatusMissing
+			}
+			continue
+		}
+		if !seen[st.Reference] {
+			seen[st.Reference] = true
+			ev.KAStatusRefs = append(ev.KAStatusRefs, *statusRef(st))
+		}
+	}
+}
+
+// earliest is the key storage status kept for the shortest time.
+func earliest(kas []*statuslist.Maintained) *statuslist.Maintained {
+	var out *statuslist.Maintained
+	for _, st := range kas {
+		if st != nil && (out == nil || st.Until.Before(out.Until)) {
+			out = st
+		}
+	}
+	return out
 }
 
 // issueOnce issues the credentials of one document to keys, once: the
 // credential is reserved first, and the response carries a notification id
 // on the eudi profile.
 func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c CredentialConfiguration, session Session, doc Document, toNLWallet bool,
-	keys []jose.JSONWebKey, encrypter jose.Encrypter, now time.Time) (CredentialResult, error) {
+	keys []jose.JSONWebKey, encrypter jose.Encrypter, now time.Time, wia *statuslist.Maintained, kas []*statuslist.Maintained) (CredentialResult, error) {
 	// The credential is reserved before anything is allocated for it, so a
 	// repeated or concurrent request uses up no status list entries. The
 	// reservation is released when issuing fails, and expires if the
@@ -166,7 +227,7 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "this credential has been issued already or is being issued")
 	}
 	iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, toNLWallet)
-	resp, err := s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
+	resp, indices, err := s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
 	// The eudi profile tells the wallet where to notify (section 11); the
 	// id is good for one notification about this session.
 	if err == nil && p.Kind == KindEUDI {
@@ -182,6 +243,14 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 	if err == nil && encrypter != nil {
 		out, err = encryptResult(encrypter, resp)
 	}
+	// A PID valid longer than 24 hours is checked again (LC_GEN-4). Kept
+	// before the issue completes: when keeping them fails, the reservation
+	// is released and the wallet can ask again. A completion that fails
+	// after it leaves checks of entries no wallet got, which only revoke
+	// those entries.
+	if err == nil {
+		err = s.keepWalletChecks(ctx, prov, p, c, session, doc, indices, wia, kas, now)
+	}
 	if err != nil {
 		if rerr := s.sessions.ReleaseIssue(ctx, session.ID, doc.CredentialID, owner); rerr != nil {
 			return CredentialResult{}, errors.Join(err, rerr)
@@ -196,6 +265,20 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "the reservation for this credential was lost to another request")
 	}
 	return out, nil
+}
+
+// keepWalletChecks keeps the copies of a PID valid longer than 24 hours
+// to check again.
+func (s *Service) keepWalletChecks(ctx context.Context, prov *provider, p Profile, c CredentialConfiguration, session Session, doc Document,
+	indices []int, wia *statuslist.Maintained, kas []*statuslist.Maintained, now time.Time) error {
+	if !s.checksWallets() || s.cfg.WalletChecks == nil || !pidChecked(c, doc) {
+		return nil
+	}
+	checks := walletChecks(prov.Name, p, session, c, doc.Expires, statusKey(prov.Name, c.StatusList), indices, wia, kas, now)
+	if len(checks) == 0 {
+		return nil
+	}
+	return s.cfg.WalletChecks.AddWalletChecks(ctx, checks)
 }
 
 // openRequest returns the credential request of a call, decrypted when the
@@ -271,18 +354,20 @@ func credentialContent(prov *provider, id string, c CredentialConfiguration, doc
 // issue signs one credential per holder key, each with its own status list
 // entry unless the document goes without, with the iss and claims of
 // credentialContent.
-func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims map[string]any, c CredentialConfiguration, doc Document, reference string, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, error) {
+func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims map[string]any, c CredentialConfiguration, doc Document, reference string, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, []int, error) {
 	// iat is rounded to the day, so the copies of a batch cannot be linked
 	// by it (RFC 9901 section 10.1).
 	issuedAt := now.UTC().Truncate(24 * time.Hour)
 	out := oid4vci.CredentialResponse{}
+	var indices []int
 	for _, k := range keys {
 		var status *sdjwtvc.StatusReference
 		if !doc.WithoutStatus {
 			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)
 			if err != nil {
-				return oid4vci.CredentialResponse{}, err
+				return oid4vci.CredentialResponse{}, nil, err
 			}
+			indices = append(indices, idx)
 			status = &sdjwtvc.StatusReference{Index: idx, URI: s.StatusListURI(prov.Name, c.StatusList)}
 		}
 		cred, err := prov.signer.Issue(sdjwtvc.Credential{
@@ -296,11 +381,11 @@ func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims 
 			Claims:    claims,
 		})
 		if err != nil {
-			return oid4vci.CredentialResponse{}, err
+			return oid4vci.CredentialResponse{}, nil, err
 		}
 		out.Credentials = append(out.Credentials, oid4vci.IssuedCredential{Credential: cred})
 	}
-	return out, nil
+	return out, indices, nil
 }
 
 // referenceRevoked reports whether the session's offer reference has been
@@ -313,112 +398,196 @@ func (s *Service) referenceRevoked(ctx context.Context, session Session) (bool, 
 }
 
 // authorize resolves the access token of an Authorization header with the
-// given scheme to an unexpired token and its session of this profile.
+// given scheme to an unexpired token and its session of this profile. For
+// a token of this profile that has expired, by the test clock or in real
+// time, it returns the token and its session with the refusal, so the
+// refusal can go in that session's timeline; the wallet gets the same
+// answer as for an unknown token.
 func (s *Service) authorize(ctx context.Context, t Target, header, scheme string) (AccessToken, Session, error) {
 	parts := strings.SplitN(header, " ", 2)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], scheme) || strings.TrimSpace(parts[1]) == "" {
 		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "a "+scheme+" access token is required")
 	}
-	now := s.now()
-	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])), s.timers(now))
-	// The store checked the test clock's expiry; this is the real one.
-	if errors.Is(err, ErrNotFound) || (err == nil && (session.Provider != t.Provider || session.Profile != t.Profile || !now.Before(token.RealExpiresAt))) {
-		return AccessToken{}, Session{}, refuse(oid4vci.ErrInvalidToken, "the access token is unknown or expired")
+	refused := refuse(oid4vci.ErrInvalidToken, "the access token is unknown or expired")
+	token, session, err := s.sessions.Token(ctx, hash(strings.TrimSpace(parts[1])))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return AccessToken{}, Session{}, refused
+	case err != nil:
+		return AccessToken{}, Session{}, err
+	case session.Provider != t.Provider || session.Profile != t.Profile:
+		return AccessToken{}, Session{}, refused
 	}
-	return token, session, err
+	now := s.now()
+	if !s.timers(now).Before(token.ExpiresAt) || !now.Before(token.RealExpiresAt) {
+		return token, session, refused
+	}
+	return token, session, nil
 }
 
 // holderKeys verifies the key proofs and returns the keys to bind the
-// credentials to, at most batchSize, and the proof type. All proofs must
+// credentials to, at most batchSize, the key storage status of each key's
+// key attestation (nil without one), and the proof type. All proofs must
 // carry the same c_nonce, which is used up. More keys than batchSize are
-// refused, and returned with the refusal for the timeline.
-func (s *Service) holderKeys(ctx context.Context, p Profile, mustAttest bool, id string, proofs *oid4vci.Proofs, batchSize int) (keys []jose.JSONWebKey, pt string, err error) {
+// refused, and returned with the refusal for the timeline. A key
+// attestation whose key storage has been revoked is refused (TS3 section
+// 2.4.3), with the statuses for the timeline.
+func (s *Service) holderKeys(ctx context.Context, p Profile, mustAttest bool, id string, proofs *oid4vci.Proofs, batchSize int) (keys []jose.JSONWebKey, kas []*statuslist.Maintained, pt string, err error) {
 	if proofs == nil || (len(proofs.JWT) == 0) == (len(proofs.Attestation) == 0) {
-		return nil, "", refuse(oid4vci.ErrInvalidProof, "proofs must contain jwt or attestation proofs")
+		return nil, nil, "", refuse(oid4vci.ErrInvalidProof, "proofs must contain jwt or attestation proofs")
 	}
 	now := s.now()
+	storages := keyStorages{}
 	var nonces []string
-
-	switch {
-	case len(proofs.Attestation) > 0:
+	if len(proofs.Attestation) > 0 {
 		pt = ProofTypeAttestation
-		if !p.servesEUDI() {
-			return nil, pt, refuse(oid4vci.ErrInvalidProof, "the attestation proof type is not supported for this profile")
-		}
-		if len(proofs.Attestation) != 1 {
-			return nil, pt, refuse(oid4vci.ErrInvalidProof, "exactly one attestation proof is expected")
-		}
-		ka, err := keyattest.Verify(proofs.Attestation[0], p.KeyAttestationProviders, now, false)
-		if err != nil {
-			return nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
-		}
-		if err := checkLevels(p, ka); err != nil {
-			return nil, pt, err
-		}
-		keys = ka.Keys
-		nonces = append(nonces, ka.Nonce)
-	default:
-		pt = ProofTypeJWT
-		for _, raw := range proofs.JWT {
-			jp, err := oid4vci.VerifyJWTProof(raw, id, now)
-			if err != nil {
-				return nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
-			}
-			nonces = append(nonces, jp.Nonce)
-			// A wallet that need not attest its keys may still do so where
-			// the profile knows key attestation.
-			if !mustAttest && (jp.KeyAttestation == "" || !p.servesEUDI()) {
-				// One credential per proof: two proofs with one key would
-				// silently yield fewer credentials than proofs.
-				if containsKey(keys, jp.Key) {
-					return nil, pt, refuse(oid4vci.ErrInvalidProof, "two proofs use the same key")
-				}
-				keys = append(keys, jp.Key)
-				continue
-			}
-			// HAIP and the ARF: the proof key must be attested, and every
-			// attested key gets a credential.
-			pt = ProofTypeJWTKeyAttestation
-			if jp.KeyAttestation == "" {
-				return nil, pt, refuse(oid4vci.ErrInvalidProof, "a key attestation is required")
-			}
-			ka, err := keyattest.Verify(jp.KeyAttestation, p.KeyAttestationProviders, now, true)
-			if err != nil {
-				return nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
-			}
-			if err := checkLevels(p, ka); err != nil {
-				return nil, pt, err
-			}
-			if !containsKey(ka.Keys, jp.Key) {
-				return nil, pt, refuse(oid4vci.ErrInvalidProof, "the proof is not signed by an attested key")
-			}
-			if ka.Nonce != jp.Nonce {
-				return nil, pt, refuse(oid4vci.ErrInvalidProof, "the key attestation carries another nonce than the proof")
-			}
-			keys = append(keys, ka.Keys...)
-		}
+		keys, nonces, err = attestationProofKeys(p, proofs.Attestation, now, &storages)
+	} else {
+		keys, nonces, pt, err = jwtProofKeys(p, mustAttest, id, proofs.JWT, now, &storages)
 	}
-
+	if err != nil {
+		return nil, nil, pt, err
+	}
+	if storages.conflict {
+		return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "a key is attested twice with a different key storage status")
+	}
 	if keys, err = distinct(keys); err != nil {
-		return nil, pt, err
+		return nil, nil, pt, err
+	}
+	if pt != ProofTypeJWT {
+		kas = storages.of(keys)
 	}
 	// More keys than the batch size are refused rather than capped; which
 	// of the two is an open question in the technical design.
 	if len(keys) > batchSize {
-		return keys, pt, refuse(oid4vci.ErrInvalidProof, fmt.Sprintf("at most %d keys per request", batchSize))
+		return keys, nil, pt, refuse(oid4vci.ErrInvalidProof, fmt.Sprintf("at most %d keys per request", batchSize))
+	}
+	// Before the nonce is used, so the wallet can try again when the
+	// status could not be read.
+	if err := s.checkKAs(ctx, p, kas); err != nil {
+		return keys, kas, pt, err
 	}
 	for _, n := range nonces {
 		// A proof without c_nonce is an invalid proof (section 8.3.1.2).
 		if n == "" || n != nonces[0] {
-			return nil, pt, refuse(oid4vci.ErrInvalidProof, "every proof must carry the same c_nonce")
+			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "every proof must carry the same c_nonce")
 		}
 	}
 	if ok, err := s.onetime.Take(ctx, scoped(kindNonce, id), nonces[0], now); err != nil {
-		return nil, pt, err
+		return nil, nil, pt, err
 	} else if !ok {
-		return nil, pt, refuse(oid4vci.ErrInvalidNonce, "the c_nonce is unknown, expired or used")
+		return nil, nil, pt, refuse(oid4vci.ErrInvalidNonce, "the c_nonce is unknown, expired or used")
 	}
-	return keys, pt, nil
+	return keys, kas, pt, nil
+}
+
+// attestationProofKeys verifies one attestation proof (a key attestation)
+// and returns its keys and nonce.
+func attestationProofKeys(p Profile, proofs []string, now time.Time, storages *keyStorages) ([]jose.JSONWebKey, []string, error) {
+	if !p.servesEUDI() {
+		return nil, nil, refuse(oid4vci.ErrInvalidProof, "the attestation proof type is not supported for this profile")
+	}
+	if len(proofs) != 1 {
+		return nil, nil, refuse(oid4vci.ErrInvalidProof, "exactly one attestation proof is expected")
+	}
+	ka, err := keyattest.Verify(proofs[0], p.KeyAttestationProviders, now, false)
+	if err != nil {
+		return nil, nil, refuse(oid4vci.ErrInvalidProof, err.Error())
+	}
+	if err := checkLevels(p, ka); err != nil {
+		return nil, nil, err
+	}
+	storages.add(ka)
+	return ka.Keys, []string{ka.Nonce}, nil
+}
+
+// jwtProofKeys verifies jwt proofs and returns their keys, nonces and the
+// proof type: jwt, or jwt with key attestation when the keys are attested.
+func jwtProofKeys(p Profile, mustAttest bool, id string, proofs []string, now time.Time, storages *keyStorages) ([]jose.JSONWebKey, []string, string, error) {
+	pt := ProofTypeJWT
+	var keys []jose.JSONWebKey
+	var nonces []string
+	for _, raw := range proofs {
+		jp, err := oid4vci.VerifyJWTProof(raw, id, now)
+		if err != nil {
+			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
+		}
+		nonces = append(nonces, jp.Nonce)
+		// A wallet that need not attest its keys may still do so where
+		// the profile knows key attestation.
+		if !mustAttest && (jp.KeyAttestation == "" || !p.servesEUDI()) {
+			// One credential per proof: two proofs with one key would
+			// silently yield fewer credentials than proofs.
+			if containsKey(keys, jp.Key) {
+				return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "two proofs use the same key")
+			}
+			keys = append(keys, jp.Key)
+			continue
+		}
+		// HAIP and the ARF: the proof key must be attested, and every
+		// attested key gets a credential.
+		pt = ProofTypeJWTKeyAttestation
+		if jp.KeyAttestation == "" {
+			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "a key attestation is required")
+		}
+		ka, err := keyattest.Verify(jp.KeyAttestation, p.KeyAttestationProviders, now, true)
+		if err != nil {
+			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
+		}
+		if err := checkLevels(p, ka); err != nil {
+			return nil, nil, pt, err
+		}
+		if !containsKey(ka.Keys, jp.Key) {
+			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "the proof is not signed by an attested key")
+		}
+		if ka.Nonce != jp.Nonce {
+			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "the key attestation carries another nonce than the proof")
+		}
+		storages.add(ka)
+		keys = append(keys, ka.Keys...)
+	}
+	return keys, nonces, pt, nil
+}
+
+// keyStorages is the key storage status of each attested key, by
+// thumbprint. A key attested twice with a different status is a conflict:
+// which of the two would decide its validity and its revocation?
+type keyStorages struct {
+	status   map[string]*statuslist.Maintained
+	conflict bool
+}
+
+func (k *keyStorages) add(ka keyattest.Verified) {
+	if k.status == nil {
+		k.status = map[string]*statuslist.Maintained{}
+	}
+	for _, key := range ka.Keys {
+		tp, err := thumbprint(key)
+		if err != nil {
+			continue
+		}
+		if prev, seen := k.status[tp]; seen && !sameMaintained(prev, ka.Status) {
+			k.conflict = true
+		}
+		k.status[tp] = ka.Status
+	}
+}
+
+// of returns the status of each key, in order.
+func (k *keyStorages) of(keys []jose.JSONWebKey) []*statuslist.Maintained {
+	out := make([]*statuslist.Maintained, len(keys))
+	for i, key := range keys {
+		tp, _ := thumbprint(key)
+		out[i] = k.status[tp]
+	}
+	return out
+}
+
+func sameMaintained(a, b *statuslist.Maintained) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Reference == b.Reference && a.Until.Equal(b.Until)
 }
 
 // distinct removes repeated keys: a key attested in more than one key

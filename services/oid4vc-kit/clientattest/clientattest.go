@@ -6,6 +6,7 @@
 package clientattest
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"gbo-demo/oid4vc-kit/jwttyp"
+	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -55,6 +57,10 @@ type Verified struct {
 	PoPExpiry time.Time
 	// Challenge is the server challenge the PoP carries, if any.
 	Challenge string
+	// Status is the client_status claim: where the wallet provider keeps
+	// the revocation status of the Wallet Instance, and until when (EUDI
+	// TS3 section 2.3.1). nil when the attestation has none.
+	Status *statuslist.Maintained
 }
 
 type attestationClaims struct {
@@ -64,6 +70,7 @@ type attestationClaims struct {
 	Cnf struct {
 		JWK *jose.JSONWebKey `json:"jwk"`
 	} `json:"cnf"`
+	ClientStatus json.RawMessage `json:"client_status"`
 }
 
 type popClaims struct {
@@ -103,6 +110,10 @@ func Verify(attestation, pop string, anchors []x5c.Anchors, audience string, now
 	if a.Nbf != nil && now.Before(a.Nbf.Time()) {
 		return Verified{}, errors.New("the client attestation is not yet valid")
 	}
+	status, err := statuslist.ParseMaintained(a.ClientStatus)
+	if err != nil {
+		return Verified{}, errors.New("the client attestation has a malformed client_status")
+	}
 
 	ptok, err := jwt.ParseSigned(pop, Algorithms)
 	if err != nil {
@@ -135,5 +146,6 @@ func Verify(attestation, pop string, anchors []x5c.Anchors, audience string, now
 		PoPID:     p.JTI,
 		PoPExpiry: iat.Add(popWindow),
 		Challenge: p.Challenge,
+		Status:    status,
 	}, nil
 }

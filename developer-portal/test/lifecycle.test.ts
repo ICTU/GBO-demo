@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  byTime, describe, lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, sessionChains, wholeNumber,
+  byTime, describe, lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, sessionChains, skewFrom, wholeNumber,
   type LifecycleEvent,
 } from '../src/lib/lifecycle.ts'
 
@@ -243,4 +243,31 @@ test('review: an issuance a fraction of a millisecond after the presentation is 
   ])
   assert.equal(copyOrigin(chains, { at: '2026-11-25T10:00:00.0001Z', configuration: 'pid', vct: 'urn:pid', key_fingerprint: 'k1' }), null)
   assert.ok(copyOrigin(chains, { at: '2026-11-25T10:00:00.0003Z', configuration: 'pid', vct: 'urn:pid', key_fingerprint: 'k1' }))
+})
+
+test('skewFrom reads how far the server clock is ahead from its Date header', () => {
+  const local = Date.parse('2026-12-15T10:00:00.400Z')
+  assert.equal(skewFrom('Tue, 15 Dec 2026 10:02:00 GMT', local, 0), 119_600)
+  assert.equal(skewFrom('Tue, 15 Dec 2026 09:59:00 GMT', local, 0), -60_400)
+  // Within a second the header cannot tell.
+  assert.equal(skewFrom('Tue, 15 Dec 2026 10:00:00 GMT', local, 5000), 0)
+  // Missing or unreadable: the previous skew stays.
+  assert.equal(skewFrom(null, local, 5000), 5000)
+  assert.equal(skewFrom('gisteren', local, 5000), 5000)
+})
+
+test('#740: the answer to a request names the status the test relying party read', async () => {
+  const { answerText } = await import('../src/lib/lifecycle.ts')
+  const base = { at: '2026-12-16T13:28:01Z', session: 's', relying_party: 'a', relying_party_name: 'GBO testpartij A', configuration: 'test-pid-pid', vct: 'v', claims: ['bsn'] }
+  for (const [status, want] of [
+    ['revoked', 'de wallet toonde een exemplaar · ingetrokken'],
+    ['expired', 'de wallet toonde een exemplaar · verlopen'],
+    ['valid', 'de wallet toonde een exemplaar · geldig'],
+    ['short_lived', 'de wallet toonde een exemplaar · geldig · zonder status (kortlevend)'],
+    [undefined, 'de wallet toonde een exemplaar'],
+  ] as const) {
+    assert.equal(answerText({ ...base, kind: 'presented', status }), want, String(status))
+  }
+  assert.equal(answerText({ ...base, kind: 'declined', error: 'access_denied' }), 'de wallet weigerde')
+  assert.equal(answerText({ ...base, kind: 'rejected', error: 'invalid_presentation' }), 'de testpartij wees de presentatie af')
 })

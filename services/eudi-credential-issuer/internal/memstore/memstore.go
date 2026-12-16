@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 // Store implements issuance.Sessions, issuance.OneTime and
@@ -31,6 +32,12 @@ type Store struct {
 	disclose map[string]issuance.DisclosureSession
 	pending  map[string]issuance.PendingAuthorization
 	attempts map[string]int
+	checks   map[checkKey]issuance.WalletCheck
+}
+
+type checkKey struct {
+	list  string
+	index int
 }
 
 type entry struct {
@@ -45,7 +52,82 @@ func New() *Store {
 		tokens: map[string]issuance.AccessToken{}, issued: map[string]bool{}, reserved: map[string]reservation{}, values: map[string]time.Time{},
 		status: map[string]map[int]*entry{}, revoked: map[string]bool{}, disclose: map[string]issuance.DisclosureSession{},
 		pending: map[string]issuance.PendingAuthorization{}, attempts: map[string]int{},
+		checks: map[checkKey]issuance.WalletCheck{},
 	}
+}
+
+func (s *Store) AddWalletChecks(_ context.Context, checks []issuance.WalletCheck) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range checks {
+		s.checks[checkKey{c.List, c.Index}] = c
+	}
+	return nil
+}
+
+func (s *Store) DueWalletChecks(_ context.Context, checkedBefore, now time.Time) ([]issuance.WalletCheck, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []issuance.WalletCheck
+	for k, c := range s.checks {
+		if c.CheckedAt.After(checkedBefore) || !now.Before(c.Expires) {
+			continue
+		}
+		if e, ok := s.status[k.list][k.index]; ok && e.revoked {
+			continue
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].List != out[j].List {
+			return out[i].List < out[j].List
+		}
+		return out[i].Index < out[j].Index
+	})
+	return out, nil
+}
+
+func (s *Store) WalletChecksWith(_ context.Context, ref statuslist.Reference, now time.Time) ([]issuance.WalletCheck, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []issuance.WalletCheck
+	for k, c := range s.checks {
+		if !now.Before(c.Expires) {
+			continue
+		}
+		if e, ok := s.status[k.list][k.index]; ok && e.revoked {
+			continue
+		}
+		if (c.WIA != nil && c.WIA.Reference == ref) || (c.KA != nil && c.KA.Reference == ref) {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].List != out[j].List {
+			return out[i].List < out[j].List
+		}
+		return out[i].Index < out[j].Index
+	})
+	return out, nil
+}
+
+func (s *Store) MarkWalletChecked(_ context.Context, list string, index int, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.checks[checkKey{list, index}]
+	if !ok {
+		return issuance.ErrNotFound
+	}
+	c.CheckedAt = at
+	s.checks[checkKey{list, index}] = c
+	return nil
+}
+
+func (s *Store) RemoveWalletCheck(_ context.Context, list string, index int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.checks, checkKey{list, index})
+	return nil
 }
 
 func (s *Store) CreateSession(_ context.Context, sess issuance.Session) error {
@@ -95,11 +177,11 @@ func (s *Store) SaveToken(_ context.Context, t issuance.AccessToken) error {
 	return nil
 }
 
-func (s *Store) Token(_ context.Context, tokenHash string, now time.Time) (issuance.AccessToken, issuance.Session, error) {
+func (s *Store) Token(_ context.Context, tokenHash string) (issuance.AccessToken, issuance.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tokens[tokenHash]
-	if !ok || !now.Before(t.ExpiresAt) {
+	if !ok {
 		return issuance.AccessToken{}, issuance.Session{}, issuance.ErrNotFound
 	}
 	return t, s.sessions[t.SessionID], nil
@@ -198,15 +280,16 @@ func (s *Store) Allocate(_ context.Context, list string, size int, reference str
 	}
 }
 
-func (s *Store) Revoke(_ context.Context, list string, index int) error {
+func (s *Store) Revoke(_ context.Context, list string, index int) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.status[list][index]
 	if !ok {
-		return issuance.ErrNotFound
+		return false, issuance.ErrNotFound
 	}
+	was := !e.revoked
 	e.revoked = true
-	return nil
+	return was, nil
 }
 
 func (s *Store) RevokeReference(_ context.Context, reference string) (int, error) {

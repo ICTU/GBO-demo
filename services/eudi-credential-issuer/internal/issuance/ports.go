@@ -3,8 +3,10 @@ package issuance
 import (
 	"context"
 	"errors"
-	"gbo-demo/oid4vc-kit/x5c"
 	"time"
+
+	"gbo-demo/oid4vc-kit/statuslist"
+	"gbo-demo/oid4vc-kit/x5c"
 )
 
 // PIDTrust supplies the current PID issuer roots. An unavailable source
@@ -105,9 +107,10 @@ type Sessions interface {
 	// doc's credential id; once every document has its claims, the session
 	// is no longer pending. ErrNotFound for an unknown session or document.
 	CompleteDocument(ctx context.Context, id string, doc Document) error
-	// Token returns an unexpired access token and its session, or
-	// ErrNotFound.
-	Token(ctx context.Context, tokenHash string, now time.Time) (AccessToken, Session, error)
+	// Token returns an access token and its session, also once the token
+	// has expired, for as long as the store keeps it; ErrNotFound for a
+	// token it does not have. The caller checks the expiry.
+	Token(ctx context.Context, tokenHash string) (AccessToken, Session, error)
 	// ReserveIssue reserves a credential of the session for owner until the
 	// given time, atomically, and reports whether it got the reservation.
 	// It does not when the credential has been issued, or is reserved by
@@ -187,7 +190,9 @@ type StatusLists interface {
 	// Allocate reserves a random free index in list, linked to reference
 	// when it is not empty.
 	Allocate(ctx context.Context, list string, size int, reference string) (int, error)
-	Revoke(ctx context.Context, list string, index int) error
+	// Revoke revokes an entry, and reports whether it was valid until now:
+	// false for an entry already revoked.
+	Revoke(ctx context.Context, list string, index int) (bool, error)
 	// RevokeReference revokes every entry linked to reference, records the
 	// reference as revoked for good, and returns how many entries it
 	// revoked.
@@ -280,7 +285,10 @@ type AccessToken struct {
 	ClientID string
 	// WalletProvider names the anchor set that accepted the client's WIA.
 	WalletProvider string
-	ExpiresAt      time.Time
+	// WIAStatus is the client_status of that WIA, when it had one and the
+	// issuer checks it: the PID copies issued under the token depend on it.
+	WIAStatus *statuslist.Maintained
+	ExpiresAt time.Time
 	// RealExpiresAt is the expiry in real time; ExpiresAt is by the test
 	// clock (TimerClock), which a demo can move. A record has expired once
 	// either has passed, so a reset or a restart of the clock cannot make
