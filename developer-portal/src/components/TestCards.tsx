@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { changeLifecycleSetting, changeLifetimeSetting, changeTestClock, loadLifecycleSettings, serverNow } from '../api/devClient'
 import { durationText, type ConfigurationSettings, type LifecycleEvent, type ProviderSettings, type RPEvent, type RPParty } from '../lib/lifecycle'
 import {
-  card, cardBlockers, cardChanges, cardProgress, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps, runFrom,
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, CARDS, evaluateCard, nextLast, policyText, readRun, RESTORE_STEPS, rollbackSteps,
   type CardId, type CardRun, type CardStep, type CheckState, type SettingStep,
 } from '../lib/testCards'
 import { OfferQr, PresentQr } from './WalletQr'
@@ -16,7 +16,7 @@ const STATE_MARK: Record<CheckState['state'], { mark: string; label: string }> =
 }
 
 function savedRun(): CardRun | null {
-  return runFrom(window.localStorage.getItem(STORAGE_KEY))
+  return readRun(() => window.localStorage.getItem(STORAGE_KEY))
 }
 
 /** How long Herstel waits for another tab that is setting or resetting the
@@ -78,8 +78,11 @@ export default function TestCards({ configuration, configurations, providers, pa
 
   const keep = (r: CardRun | null) => {
     setRun(r)
-    if (r) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(r))
-    else window.localStorage.removeItem(STORAGE_KEY)
+    // Blocked storage keeps the run in this tab only.
+    try {
+      if (r) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(r))
+      else window.localStorage.removeItem(STORAGE_KEY)
+    } catch { /* not kept across reloads and tabs */ }
   }
 
   useEffect(() => { onRun(run) }, [run, onRun])

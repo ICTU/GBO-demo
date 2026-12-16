@@ -177,6 +177,16 @@ export type CardRun = {
   clockMovedAt?: string
 }
 
+/** The run in the browser's storage, through read; null also when the
+    storage cannot be read (blocked by the browser). */
+export function readRun(read: () => string | null): CardRun | null {
+  try {
+    return runFrom(read())
+  } catch {
+    return null
+  }
+}
+
 /** A run as stored in the browser, read back: fields of the wrong type
     are dropped, and a run that is not one gives null. */
 export function runFrom(text: string | null): CardRun | null {
@@ -357,8 +367,12 @@ export function evaluateCard(input: CardInput): CardResult {
   const shown = runPresentations(input, events)
   const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
   const result = CHECKS[run.card]({ events, issued, shown, now: input.now, start: run.start })
+  // A refused access token is resolved once the wallet refreshed after it,
+  // also before the new issuance.
+  const refreshedAfter = (e: LifecycleEvent) =>
+    events.some((t) => t.kind === 'token_issued' && t.grant_type === 'refresh_token' && byTime(t.at, e.at) >= 0)
   const unresolved = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
-    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0))
+    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0) && !(e.error === 'invalid_token' && refreshedAfter(e)))
   // A refused access token only waits for a refresh: any other refusal the
   // wallet did not get past goes first, so it is not hidden behind it.
   const refusal = unresolved.find((e) => e.error !== 'invalid_token') ?? unresolved[0]

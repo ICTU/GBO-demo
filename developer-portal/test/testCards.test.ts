@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  card, cardBlockers, cardChanges, cardProgress, cardSteps, evaluateCard, nextLast, RESTORE_STEPS, rollbackSteps, runFrom, type CardId, type CardInput,
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, evaluateCard, nextLast, readRun, RESTORE_STEPS, rollbackSteps, runFrom, type CardId, type CardInput,
 } from '../src/lib/testCards.ts'
 import type { ConfigurationSettings, LifecycleEvent, RPEvent } from '../src/lib/lifecycle.ts'
 
@@ -555,4 +555,18 @@ test('R1 a stored run keeps when the card moved the clock; a field of the wrong 
   assert.equal(runFrom(JSON.stringify(stored))?.clockMovedAt, at(4))
   assert.equal(runFrom(JSON.stringify({ ...stored, clockMovedAt: 4 }))?.clockMovedAt, undefined)
   assert.equal(runFrom('not json'), null)
+})
+
+test('R2 storage the browser blocks reads as no run, instead of an error', () => {
+  assert.equal(readRun(() => { throw new Error('SecurityError: access to localStorage is denied') }), null)
+  assert.equal(readRun(() => JSON.stringify({ card: 'A', configuration: CONFIG, start: START }))?.card, 'A')
+})
+
+test('K4 card R: once the wallet refreshed after an invalid_token, the note "wacht op een refresh" goes, also before the new issuance', () => {
+  const tokenRefused: LifecycleEvent = { at: at(6), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's1', error: 'invalid_token' }
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), tokenRefused, refreshed(11, 's2', 's1', 660)]
+  const r = run('R', issuer, [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')], at(11.5))
+  assert.ok(!r.checks.some((c) => /wacht op een refresh/.test(c.note)), JSON.stringify(r.checks))
+  assert.equal(r.checks[1].state, 'passed')
+  assert.equal(r.checks[2].state, 'open')
 })
