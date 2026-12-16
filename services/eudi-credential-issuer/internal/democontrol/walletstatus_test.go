@@ -9,6 +9,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -176,5 +177,38 @@ func TestWalletStatusOverrideOfASharedEntry(t *testing.T) {
 	}
 	if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"ka","revoked":false}`); code != http.StatusOK || len(body["overrides"].([]any)) != 0 {
 		t.Fatalf("lift through the key attestation: %d %v", code, body)
+	}
+}
+
+// A mark is lifted by its entry, without the other marks of its sessions
+// (review of #846, fourth round).
+func TestWalletStatusOverrideLiftOneEntry(t *testing.T) {
+	now := time.Now()
+	log := democontrol.NewEventLog(&democontrol.MemoryEvents{}, func() time.Time { return now }, slog.Default())
+	log.Record(context.Background(), issuance.Event{At: now, Kind: issuance.EventTokenIssued, Session: "s1", WIAStatus: issuance.WalletStatusValid, WIAStatusRef: &wia})
+	log.Record(context.Background(), issuance.Event{At: now, Kind: issuance.EventCredentialIssued, Session: "s1", KAStatus: issuance.WalletStatusValid, KAStatusRefs: []issuance.StatusRef{ka1}})
+	overrides := democontrol.NewWalletStatusOverrides(listStatus{})
+	h := democontrol.WalletStatusHandler(overrides, log, func(context.Context) (issuance.WalletRound, error) { return issuance.WalletRound{}, nil })
+	for _, a := range []string{"wia", "ka"} {
+		if code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", `{"session":"s1","attestation":"`+a+`","revoked":true}`); code != http.StatusOK {
+			t.Fatalf("mark %s: %d %v", a, code, body)
+		}
+	}
+	lift := `{"uri":"` + ka1.URI + `","idx":` + strconv.Itoa(ka1.Index) + `,"revoked":false}`
+	code, body := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", lift)
+	if got := body["overrides"].([]any); code != http.StatusOK || len(got) != 1 || got[0].(map[string]any)["uri"] != wia.URI {
+		t.Fatalf("lift the key attestation's entry: %d %v; want only the WIA's mark left", code, body)
+	}
+	if code, _ := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", lift); code != http.StatusOK {
+		t.Fatalf("lift it again: %d, want 200", code)
+	}
+	for _, bad := range []string{
+		`{"uri":"` + ka1.URI + `","idx":` + strconv.Itoa(ka1.Index) + `,"revoked":true}`,
+		`{"uri":"` + ka1.URI + `","idx":` + strconv.Itoa(ka1.Index) + `,"revoked":false,"session":"s1"}`,
+		`{"uri":"` + ka1.URI + `","revoked":false}`,
+	} {
+		if code, _ := call(t, h, http.MethodPut, "/demo/wallet-status/overrides", bad); code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", bad, code)
+		}
 	}
 }

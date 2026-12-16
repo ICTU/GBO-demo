@@ -265,12 +265,14 @@ func (s *Service) CheckWallets(ctx context.Context, all bool) (WalletRound, erro
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return round, err
 		}
-		if err := s.cfg.WalletChecks.RemoveWalletCheck(ctx, c.check.List, c.check.Index); err != nil {
-			return round, err
-		}
+		// Noted before the clean-up: the copy is revoked, whatever happens
+		// to its check.
 		if changed {
 			round.Revoked++
 			events.note(c.check, c.reason, "")
+		}
+		if err := s.cfg.WalletChecks.RemoveWalletCheck(ctx, c.check.List, c.check.Index); err != nil {
+			return round, err
 		}
 	}
 	revoked := map[copyKey]bool{}

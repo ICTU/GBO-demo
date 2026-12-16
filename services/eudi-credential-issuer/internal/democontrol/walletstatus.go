@@ -105,6 +105,13 @@ func (w *WalletStatusOverrides) lift(refs []statuslist.Reference, attestation, s
 	}
 }
 
+// liftEntry lifts the mark on ref, if there is one.
+func (w *WalletStatusOverrides) liftEntry(ref statuslist.Reference) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.revoked, ref)
+}
+
 // Attestations whose entries can be marked.
 const (
 	AttestationWIA = "wia"
@@ -155,8 +162,21 @@ func WalletStatusHandler(w *WalletStatusOverrides, events *EventLog, check func(
 			Session     string `json:"session"`
 			Attestation string `json:"attestation"`
 			Revoked     *bool  `json:"revoked"`
+			URI         string `json:"uri"`
+			Index       *int   `json:"idx"`
 		}
 		if !decode(rw, r, &body) {
+			return
+		}
+		if body.URI != "" || body.Index != nil {
+			// One entry: only lifting, so a mark whose sessions have left
+			// the timeline is lifted without the others of those sessions.
+			if body.URI == "" || body.Index == nil || *body.Index < 0 || body.Session != "" || body.Revoked == nil || *body.Revoked {
+				fail(rw, http.StatusBadRequest, "invalid_setting", "an entry (uri, idx) is only lifted: revoked false, without a session")
+				return
+			}
+			w.liftEntry(statuslist.Reference{URI: body.URI, Index: *body.Index})
+			writeJSON(rw, http.StatusOK, map[string]any{"overrides": w.Overrides()})
 			return
 		}
 		if body.Session == "" || (body.Attestation != AttestationWIA && body.Attestation != AttestationKA) || body.Revoked == nil {
