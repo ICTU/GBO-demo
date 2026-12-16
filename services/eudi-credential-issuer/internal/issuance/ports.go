@@ -105,9 +105,10 @@ type Sessions interface {
 	// doc's credential id; once every document has its claims, the session
 	// is no longer pending. ErrNotFound for an unknown session or document.
 	CompleteDocument(ctx context.Context, id string, doc Document) error
-	// Token returns an unexpired access token and its session, or
-	// ErrNotFound.
-	Token(ctx context.Context, tokenHash string, now time.Time) (AccessToken, Session, error)
+	// Token returns an access token and its session, also once the token
+	// has expired, for as long as the store keeps it; ErrNotFound for a
+	// token it does not have. The caller checks the expiry.
+	Token(ctx context.Context, tokenHash string) (AccessToken, Session, error)
 	// ReserveIssue reserves a credential of the session for owner until the
 	// given time, atomically, and reports whether it got the reservation.
 	// It does not when the credential has been issued, or is reserved by

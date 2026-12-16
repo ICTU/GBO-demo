@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { QRCodeSVG } from 'qrcode.react'
+import { QrBlock } from './WalletQr'
 import { createTestPidOffer, loadTestPersons } from '../api/devClient'
 import { personLabel, type TestPersons, type TestPidOffer } from '../lib/testPid'
 import { OFFERS_CHANGED } from '../lib/revocation'
@@ -72,18 +72,15 @@ export default function TestPidPanel() {
         <div aria-live="polite">
           {offer && 'error' in offer && <div className="lc-err">{offer.error}</div>}
           {offer && 'link' in offer && (
-            <div className="pr-qr">
-              <QRCodeSVG value={offer.link} size={150} bgColor="#ffffff" fgColor="#000000" includeMargin />
-              <div className="lc-mute">
-                <div>Scan met de EUDI-referentiewallet. De QR is 5 minuten geldig en eenmalig te gebruiken.</div>
-                <a className="mini" href={offer.link} style={{ display: 'inline-block', margin: '8px 0' }}>same-device link</a>
-                {offer.reference && (
-                  <div>
-                    Kenmerk <code className="mono">{offer.reference}</code>: hierop trekt de issuer deze uitgifte in.
-                  </div>
-                )}
-              </div>
-            </div>
+            <QrBlock
+              link={offer.link}
+              lines={[
+                'Scan met de EUDI-referentiewallet. De QR is 5 minuten geldig en eenmalig te gebruiken.',
+                ...(offer.reference
+                  ? [<>Kenmerk <code className="mono">{offer.reference}</code>: hierop trekt de issuer deze uitgifte in.</>]
+                  : []),
+              ]}
+            />
           )}
         </div>
       </div>

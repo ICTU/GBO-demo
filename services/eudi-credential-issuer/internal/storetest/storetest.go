@@ -123,14 +123,16 @@ func tokens(t *testing.T, s Store) {
 	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t1", SessionID: "s1", JKT: "k", ClientID: "w", WalletProvider: "nl", ExpiresAt: now.Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	tok, sess, err := s.Token(ctx, "t1", now)
+	tok, sess, err := s.Token(ctx, "t1")
 	if err != nil || tok.JKT != "k" || tok.ClientID != "w" || tok.WalletProvider != "nl" || sess.Provider != "tax" || sess.Profile != "eudi" {
 		t.Fatalf("%+v %+v %v", tok, sess, err)
 	}
-	if _, _, err := s.Token(ctx, "t1", now.Add(time.Minute)); !errors.Is(err, issuance.ErrNotFound) {
-		t.Fatalf("expired token: %v", err)
+	// E6: the store returns a token with its expiry, also an expired one:
+	// the issuer checks the expiry and puts the refusal in the session.
+	if !tok.ExpiresAt.Equal(now.Add(time.Minute)) || sess.ID != "s1" {
+		t.Fatalf("token expires %v, session %q", tok.ExpiresAt, sess.ID)
 	}
-	if _, _, err := s.Token(ctx, "unknown", now); !errors.Is(err, issuance.ErrNotFound) {
+	if _, _, err := s.Token(ctx, "unknown"); !errors.Is(err, issuance.ErrNotFound) {
 		t.Fatalf("unknown token: %v", err)
 	}
 }
@@ -610,7 +612,7 @@ func realExpiry(t *testing.T, s Store) {
 	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t-real", SessionID: "real", ExpiresAt: ahead.Add(10 * time.Minute), RealExpiresAt: now.Add(10 * time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	tok, sess, err := s.Token(ctx, "t-real", now)
+	tok, sess, err := s.Token(ctx, "t-real")
 	if err != nil || !tok.RealExpiresAt.Equal(now.Add(10*time.Minute)) || !sess.RealExpiresAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("token %v, session %v, %v", tok.RealExpiresAt, sess.RealExpiresAt, err)
 	}

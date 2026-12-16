@@ -57,11 +57,13 @@ and this project adheres to
 
 - **The test PID and revocation blocks of the developer portal take less room**.
   They sit side by side above the credential lifecycle block. The test PID block
-  puts the test person and "Maak QR" on one line, with a smaller QR. The
-  revocation block shows the newest three offers, newest first ("toon alle"
-  shows the rest), with time and BSN under the offer, the reference shortened
-  (in full on hover), and the status lists in one line per list; the list
-  details and revoking a single entry open behind a button.
+  puts the test person and "Maak QR" on one line, with a smaller QR and, as the
+  QRs of the lifecycle block, the command that opens the offer in an iOS
+  simulator (`xcrun simctl openurl booted …`). The revocation block shows the
+  newest three offers, newest first ("toon alle" shows the rest), with time and
+  BSN under the offer, the reference shortened (in full on hover), and the
+  status lists in one line per list; the list details and revoking a single
+  entry open behind a button.
 - **The credential lifecycle block works per attestation type**. The type is
   chosen in the block's header, next to the test clock, which is now a chip that
   turns yellow when the clock is ahead and opens its controls. Below, in three
@@ -94,6 +96,19 @@ and this project adheres to
   a UUID; the PDP only requires a non-empty string.
 
 ### Fixed
+
+- **A credential request with an expired access token is in the timeline**. The
+  own credential issuer refused it (`invalid_token`) without an event, so the
+  timeline showed nothing while a wallet tried to re-issue with a token the test
+  clock had expired. It now records `credential_refused` in the token's session;
+  the answer to the wallet is unchanged, and a token the issuer does not know
+  stays out. A test card only notes an `invalid_token` refusal and waits for the
+  wallet to refresh, instead of failing after a few polls.
+- **Step 4 of test card R gets its tick again**. After the clock step, a
+  presentation counted only after a token by refresh token, which comes after
+  that very presentation. The card now records when its clock step moved the
+  clock and counts the presentation after it; with the clock moved by the clock
+  bar, the presentation after the previous step counts.
 
 - **Consent revocation no longer reveals whether another citizen's consent
   exists** (#602). `DELETE /portal/consents/{id}` returns the same

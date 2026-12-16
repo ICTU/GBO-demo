@@ -446,8 +446,8 @@ test('S37 B: the validity is nbf to exp, so an offer made before Start with a va
 
 /* ── Step progress ────────────────────────────────────────────────────── */
 
-const progress = (id: CardId, issuer: LifecycleEvent[], presentations: RPEvent[], clock: number | null = null) =>
-  cardProgress({ run: { card: id, configuration: CONFIG, start: START }, issuer, presentations, vct: VCT }, clock)
+const progress = (id: CardId, issuer: LifecycleEvent[], presentations: RPEvent[], clock: number | null = null, clockMovedAt?: string) =>
+  cardProgress({ run: { card: id, configuration: CONFIG, start: START, clockMovedAt }, issuer, presentations, vct: VCT }, clock)
 const done = (p: ReturnType<typeof progress>) => p.map((s) => s.done)
 
 test('P1 no issuance after the start: no step is done', () => {
@@ -481,19 +481,52 @@ test('P5 a copy of another wallet, another type or shown before the start does n
   assert.deepEqual(done(p), [true, false, false, false])
 })
 
-test('P6 card R: the clock step is done once the clock is far enough ahead; step 4 counts only after a token by refresh token', () => {
+test('P6a card R: the card moved the clock at t; a presentation to B after t makes step 4 done', () => {
   const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
-  const shownBefore = [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')]
-  // The clock not far enough ahead: step 3 open, so step 4 too.
-  assert.deepEqual(done(progress('R', issuer, shownBefore, 600)), [true, true, false, false])
-  // Ahead, but no refresh yet: B shown before does not make step 4 done.
-  assert.deepEqual(done(progress('R', issuer, shownBefore, 660)), [true, true, true, false])
-  // After the refresh, a presentation to B does.
-  const after = progress('R', [...issuer, refreshed(15, 's2', 's1', 660)], [...shownBefore, shown(16, 'b', 'k3')], 660)
-  assert.deepEqual(after[2], { done: true })
-  assert.deepEqual(after[3], { done: true, at: at(16) })
-  // B shown before the refresh still does not count.
-  assert.deepEqual(done(progress('R', [...issuer, refreshed(15, 's2', 's1', 660)], shownBefore, 660)), [true, true, true, false])
+  const p = progress('R', issuer, [shown(2, 'a', 'k1'), shown(4, 'b', 'k2')], 660, at(3))
+  assert.deepEqual(p.slice(2), [{ done: true, at: at(3) }, { done: true, at: at(4) }])
+})
+
+test('P6b card R: B shown before the card moved the clock does not count; B after it does', () => {
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
+  const before = [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')]
+  assert.deepEqual(done(progress('R', issuer, before, 660, at(4))), [true, true, true, false])
+  const p = progress('R', issuer, [...before, shown(5, 'b', 'k3')], 660, at(4))
+  assert.deepEqual(p[3], { done: true, at: at(5) })
+})
+
+test('P6c card R: the clock moved by the clock bar, so no moment known: B after A counts', () => {
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
+  const p = progress('R', issuer, [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')], 660)
+  assert.deepEqual(p.slice(2), [{ done: true }, { done: true, at: at(3) }])
+})
+
+test('P6d card R: the clock less than 11 minutes ahead: steps 3 and 4 open', () => {
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3'])]
+  const shownAll = [shown(2, 'a', 'k1'), shown(4, 'b', 'k2')]
+  assert.deepEqual(done(progress('R', issuer, shownAll, 600, at(3))), [true, true, false, false])
+  assert.deepEqual(done(progress('R', issuer, shownAll, null)), [true, true, false, false])
+})
+
+test('K1 card R: an expired access token refused (invalid_token) is noted, and the card passes once the wallet refreshes', () => {
+  const tokenRefused: LifecycleEvent = {
+    at: at(6), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's1',
+    error: 'invalid_token', error_description: 'the access token is unknown or expired', clock_offset_seconds: 660,
+  }
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), tokenRefused]
+  const shownAll = [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')]
+  // Five minutes later, still waiting: noted, not failed.
+  const waiting = run('R', issuer, shownAll, at(11))
+  assert.deepEqual(states(waiting), ['passed', 'open', 'open'])
+  assert.match(waiting.checks[1].note, /invalid_token.*wacht op een refresh/)
+  const after = run('R', [...issuer, refreshed(11, 's2', 's1', 660), issued(11, 's2', ['k4', 'k5', 'k6'], { clock_offset_seconds: 660 })], shownAll, at(12))
+  assert.deepEqual(states(after), ['passed', 'passed', 'passed'])
+})
+
+test('K2 another refusal the wallet does not get past still fails after a few polls', () => {
+  const proofRefused: LifecycleEvent = { at: at(6), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's1', configuration: CONFIG, error: 'invalid_proof' }
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), proofRefused]
+  assert.deepEqual(states(run('R', issuer, [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')], at(7))), ['passed', 'failed', 'open'])
 })
 
 test('P7 card B: waiting is done at the second issuance of the type', () => {

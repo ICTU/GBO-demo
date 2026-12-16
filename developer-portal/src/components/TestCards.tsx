@@ -214,6 +214,9 @@ export default function TestCards({ configuration, configurations, providers, pa
         : 'De kaart wordt hersteld; testklok teruggezet.')
       return
     }
+    // The step after the clock step counts only later presentations.
+    const stored = savedRun()
+    if (!error && stored && run && stored.start === run.start && !stored.restoring && !stored.clockMovedAt) keep({ ...stored, clockMovedAt: serverNow().toISOString() })
     setMessage(error ? `Testklok niet verzet: ${error}` : '')
   })
 
@@ -254,7 +257,7 @@ export default function TestCards({ configuration, configurations, providers, pa
   // Follow the next wallet that gets the type instead of this one.
   const followAnother = () => {
     if (!run || !result?.root) return
-    keep({ card: run.card, configuration: run.configuration, start: run.start, skip: [...(run.skip ?? []), result.root.session] })
+    keep({ card: run.card, configuration: run.configuration, start: run.start, skip: [...(run.skip ?? []), result.root.session], clockMovedAt: run.clockMovedAt })
   }
   const changes = current ? cardChanges(shownCard, current) : []
   const blockers = current && !run

@@ -172,6 +172,9 @@ export type CardRun = {
   skip?: string[]
   /** The last result while the run's first issuance was in the timeline. */
   last?: { checks: CheckState[]; method: string }
+  /** When the card's clock step moved the test clock, RFC 3339 by the
+      server's clock: the step after it counts only later presentations. */
+  clockMovedAt?: string
 }
 
 export type CardInput = {
@@ -263,10 +266,11 @@ export function runPresentations(input: Pick<CardInput, 'run' | 'presentations' 
     to a party when, in time order after the steps before it, the run's
     wallet showed a copy of the type to that party (a presentation to the
     other party is not a step taken); moving the clock when the clock is at
-    least the card's step ahead, after which a presentation counts only once
-    the wallet got a token by refresh token, as the card means to show;
-    waiting when the wallet got a second issuance of the type. A step is
-    only done after the steps before it. */
+    least the card's step ahead, after which a presentation counts only
+    when it came after the card's clock step moved the clock (moved by the
+    clock bar, the card does not know when, and the presentation after the
+    previous step counts); waiting when the wallet got a second issuance of
+    the type. A step is only done after the steps before it. */
 export type StepProgress = { done: boolean; at?: string }
 
 export function cardProgress(input: Pick<CardInput, 'run' | 'issuer' | 'presentations' | 'vct'>, clockOffset: number | null): StepProgress[] {
@@ -284,10 +288,9 @@ export function cardProgress(input: Pick<CardInput, 'run' | 'issuer' | 'presenta
       out[i] = { done: true, at: root.at }
     } else if (step.do === 'clock') {
       if ((clockOffset ?? 0) < (c.clockStep ?? 0)) break
-      out[i] = { done: true }
-      const refresh = events.filter((e) => e.kind === 'token_issued' && e.grant_type === 'refresh_token').sort((a, b) => byTime(a.at, b.at))[0]
-      if (!refresh) break
-      while (next < shown.length && byTime(shown[next].at, refresh.at) < 0) next++
+      const moved = input.run.clockMovedAt
+      out[i] = moved ? { done: true, at: moved } : { done: true }
+      if (moved) while (next < shown.length && byTime(shown[next].at, moved) < 0) next++
     } else if (step.do === 'wait') {
       if (issued.length < 2) break
       out[i] = { done: true, at: issued[1].at }
@@ -319,7 +322,8 @@ export type CardResult = {
     run's type, that the wallet did not get past (no issuance of the type
     after it in its lineage, a few polls later) fails the first check that
     is still open; a wallet that retries with a new nonce, or refreshes
-    after a refusal, did get past it. A refusal before the run's first
+    after a refusal, did get past it. A refused access token (invalid_token)
+    is only noted, as the wallet renews it when it chooses. A refusal before the run's first
     issuance, which may be another wallet's, is only noted, as is a
     rejected presentation of the type: the test relying party cannot say
     whose copy it was. A check that passed or failed keeps its verdict. */
@@ -342,6 +346,9 @@ export function evaluateCard(input: CardInput): CardResult {
     const i = result.checks.findIndex((c) => c.state === 'open')
     if (i >= 0) {
       if (pending) note(i, `een wallet kreeg: ${refusalNote(refusal)}`)
+      // An expired access token is the wallet's to renew with its refresh
+      // token, on its own schedule: noted, the check waits for it.
+      else if (refusal.error === 'invalid_token') note(i, `${refusalNote(refusal)}; wacht op een refresh`)
       else if (input.now.getTime() < ms(refusal.at) + POLL_GRACE_MS) note(i, refusalNote(refusal))
       else result.checks[i] = failed(refusalNote(refusal))
     }
