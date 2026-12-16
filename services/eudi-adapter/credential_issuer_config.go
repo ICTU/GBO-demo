@@ -42,6 +42,10 @@ const (
 	nlWalletProvidersFile   = "nl-wallet-providers.pem"
 	eudiWalletProvidersFile = "eudi-wallet-providers.pem"
 	eudiKeyAttestationFile  = "eudi-key-attestation-roots.pem"
+	// eudiWalletStatusFile holds extra roots for the status lists of the
+	// eudi wallets' WIA and key attestations: the EU reference wallet
+	// provider has them signed under another CA than its attestations.
+	eudiWalletStatusFile = "eudi-wallet-status-roots.pem"
 	// combinedProfileName is the profile both wallets share.
 	combinedProfileName = "wallet"
 )
@@ -178,6 +182,7 @@ type issuerProfileFile struct {
 	Kind                    string   `json:"kind"`
 	WalletProviderRootsFile string   `json:"wallet_provider_roots_file"`
 	KeyAttestationRootsFile string   `json:"key_attestation_roots_file,omitempty"`
+	WalletStatusRootsFile   string   `json:"wallet_status_roots_file,omitempty"`
 	UniversalLinkBase       string   `json:"universal_link_base,omitempty"`
 	KeyStorage              []string `json:"key_storage,omitempty"`
 	UserAuthentication      []string `json:"user_authentication,omitempty"`
@@ -395,7 +400,7 @@ func rootsMounted(path string) (bool, error) {
 func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileFile, error) {
 	var profiles []issuerProfileFile
 	mounted := map[string]bool{}
-	for _, name := range []string{nlWalletProvidersFile, eudiWalletProvidersFile, eudiKeyAttestationFile} {
+	for _, name := range []string{nlWalletProvidersFile, eudiWalletProvidersFile, eudiKeyAttestationFile, eudiWalletStatusFile} {
 		ok, err := rootsMounted(filepath.Join(options.rootsDir, name))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
@@ -425,14 +430,21 @@ func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileF
 				return nil, err
 			}
 		}
+		var statusRoots string
+		if mounted[eudiWalletStatusFile] {
+			if statusRoots, err = copyRoots(options, eudiWalletStatusFile); err != nil {
+				return nil, err
+			}
+		}
 		profiles = append(profiles, issuerProfileFile{Name: "eudi", Kind: "eudi", WalletProviderRootsFile: roots,
-			KeyAttestationRootsFile: attestationRoots, KeyStorage: options.eudiKeyStorage, UserAuthentication: options.eudiUserAuthentication,
-			PIDTrustedAuthorities: options.eudiPIDTrustedAuthorities})
+			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.eudiKeyStorage,
+			UserAuthentication: options.eudiUserAuthentication, PIDTrustedAuthorities: options.eudiPIDTrustedAuthorities})
 		// One identifier for both wallets, for an offer behind one QR code
 		// (the reference QTSP's). The NL Wallet joins once its providers
 		// are mounted.
 		combined := issuerProfileFile{Name: combinedProfileName, Kind: "combined", WalletProviderRootsFile: roots,
-			KeyAttestationRootsFile: attestationRoots, KeyStorage: options.eudiKeyStorage, UserAuthentication: options.eudiUserAuthentication}
+			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.eudiKeyStorage,
+			UserAuthentication: options.eudiUserAuthentication}
 		if mounted[nlWalletProvidersFile] {
 			if err := disjointRoots(options, nlWalletProvidersFile, eudiWalletProvidersFile); err != nil {
 				return nil, err

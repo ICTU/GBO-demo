@@ -462,7 +462,7 @@ func (s *Service) recheckWallet(ctx context.Context, p Profile, d deferral, ev *
 	}
 	if d.WIA != nil {
 		ev.WIAStatusRef = statusRef(d.WIA)
-		revoked, err := s.cfg.WalletStatus.Revoked(ctx, d.WIA.Reference, p.WalletProviders)
+		revoked, err := s.cfg.WalletStatus.Revoked(ctx, d.WIA.Reference, p.statusAnchors(false))
 		switch {
 		case err != nil:
 			return refuse(ErrTemporarilyUnavailable, "the status of the wallet instance cannot be read: "+err.Error())

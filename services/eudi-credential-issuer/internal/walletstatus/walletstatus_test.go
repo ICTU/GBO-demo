@@ -69,6 +69,15 @@ func TestRevoked(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a list whose signer lacks the status list EKU is read", func(t *testing.T) {
+		l, c, anchors, _ := setup(t)
+		root := testpki.NewRoot(t, "reference wallet provider")
+		l.signer = root.Issue(t, testpki.Options{})
+		anchors = append(anchors, x5c.NewAnchors("lists", root.Cert))
+		if got, err := c.Revoked(ctx, statuslist.Reference{URI: uri, Index: 5}, anchors); err != nil || !got {
+			t.Fatalf("entry 5: %v %v", got, err)
+		}
+	})
 	t.Run("a list signed under another root is an error, not a status", func(t *testing.T) {
 		_, c, _, _ := setup(t)
 		other := []x5c.Anchors{x5c.NewAnchors("other", testpki.NewRoot(t, "other").Cert)}

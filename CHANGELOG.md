@@ -20,8 +20,10 @@ and this project adheres to
   or key storage was revoked since is revoked, and with it every copy issued
   with the same entry. A list that cannot be read is a
   `503 temporarily_unavailable` at issuance, and revokes nothing in the round.
-  The timeline shows each check, and the demo API on the internal port can mark
-  a session's WIA or key attestation as revoked and run the round at once.
+  The lists may be signed under extra roots (`eudi-wallet-status-roots.pem`),
+  without the status list EKU: the EU reference wallet provider signs them that
+  way. The timeline shows each check, and the demo API on the internal port can
+  mark a session's WIA or key attestation as revoked and run the round at once.
 - **Test cards in the developer portal** (#738). In the credential lifecycle
   block, a card sets the reuse policy, validity and refresh of one attestation
   type after a confirmation that lists the changes, lists the steps to take with
