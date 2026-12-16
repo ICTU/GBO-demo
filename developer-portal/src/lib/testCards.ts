@@ -177,13 +177,31 @@ export type CardRun = {
   clockMovedAt?: string
 }
 
-/** The run in the browser's storage, through read; null also when the
-    storage cannot be read (blocked by the browser). */
-export function readRun(read: () => string | null): CardRun | null {
-  try {
-    return runFrom(read())
-  } catch {
-    return null
+/** Where the running card is kept: in the browser's storage, so other tabs
+    and a reload see it, or, while the browser blocks that storage, in this
+    tab only. */
+export function runStore(storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key: string) {
+  let tab: CardRun | null = null
+  let blocked = false
+  return {
+    read(): CardRun | null {
+      if (blocked) return tab
+      try {
+        return runFrom(storage().getItem(key))
+      } catch {
+        return tab
+      }
+    },
+    write(r: CardRun | null) {
+      tab = r
+      try {
+        if (r) storage().setItem(key, JSON.stringify(r))
+        else storage().removeItem(key)
+        blocked = false
+      } catch {
+        blocked = true
+      }
+    },
   }
 }
 

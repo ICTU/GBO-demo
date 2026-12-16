@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  card, cardBlockers, cardChanges, cardProgress, cardSteps, evaluateCard, nextLast, readRun, RESTORE_STEPS, rollbackSteps, runFrom, type CardId, type CardInput,
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, evaluateCard, nextLast, RESTORE_STEPS, rollbackSteps, runFrom, runStore, type CardId, type CardInput,
 } from '../src/lib/testCards.ts'
 import type { ConfigurationSettings, LifecycleEvent, RPEvent } from '../src/lib/lifecycle.ts'
 
@@ -557,9 +557,33 @@ test('R1 a stored run keeps when the card moved the clock; a field of the wrong 
   assert.equal(runFrom('not json'), null)
 })
 
-test('R2 storage the browser blocks reads as no run, instead of an error', () => {
-  assert.equal(readRun(() => { throw new Error('SecurityError: access to localStorage is denied') }), null)
-  assert.equal(readRun(() => JSON.stringify({ card: 'A', configuration: CONFIG, start: START }))?.card, 'A')
+test('R2 with storage the browser blocks, the run is kept in the tab: read back, updated and ended', () => {
+  const blocked = { getItem: () => { throw new Error('SecurityError') }, setItem: () => { throw new Error('SecurityError') }, removeItem: () => { throw new Error('SecurityError') } }
+  const runs = runStore(() => blocked, 'k')
+  assert.equal(runs.read(), null)
+  const r: CardRun = { card: 'R', configuration: CONFIG, start: START }
+  runs.write(r)
+  assert.deepEqual(runs.read(), r)
+  runs.write({ ...r, clockMovedAt: at(4) })
+  assert.equal(runs.read()?.clockMovedAt, at(4))
+  runs.write(null)
+  assert.equal(runs.read(), null)
+})
+
+test('R3 with storage that only refuses writes, the tab\'s run goes before the stale stored one', () => {
+  const items = new Map<string, string>([['k', JSON.stringify({ card: 'A', configuration: CONFIG, start: START })]])
+  const full = { getItem: (k: string) => items.get(k) ?? null, setItem: () => { throw new Error('QuotaExceededError') }, removeItem: () => { throw new Error('QuotaExceededError') } }
+  const runs = runStore(() => full, 'k')
+  assert.equal(runs.read()?.card, 'A')
+  runs.write(null)
+  assert.equal(runs.read(), null)
+})
+
+test('R4 with working storage, the run is in it, so other tabs see it', () => {
+  const items = new Map<string, string>()
+  const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v) }, removeItem: (k: string) => { items.delete(k) } }
+  runStore(() => storage, 'k').write({ card: 'R', configuration: CONFIG, start: START })
+  assert.equal(runStore(() => storage, 'k').read()?.card, 'R')
 })
 
 test('K4 card R: once the wallet refreshed after an invalid_token, the note "wacht op een refresh" goes, also before the new issuance', () => {
