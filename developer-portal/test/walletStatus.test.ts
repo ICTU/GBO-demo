@@ -161,7 +161,7 @@ test('P1: a mark stays reachable after the token and issuance left the timeline'
   assert.deepEqual(chainSessions(roundOnly, marks, 'ka'), ['s1'], 'herstellen sends the session of the mark')
   assert.equal(chainMarked(roundOnly, marks, 'wia'), 'none')
   assert.deepEqual(chainSessions(roundOnly, marks, 'wia'), [], 'no entry and no mark: no button')
-  assert.deepEqual(orphanMarks([roundOnly], marks), { count: 0, lifts: [] }, 'the chain explains the mark')
+  assert.deepEqual(orphanMarks([roundOnly], marks, true), { count: 0, lifts: [] }, 'the chain explains the mark')
 })
 
 test('P2: marks of sessions no longer in the timeline get a row of their own', () => {
@@ -170,9 +170,9 @@ test('P2: marks of sessions no longer in the timeline get a row of their own', (
     { ...KA1, attestation: 'ka', sessions: ['s1'] },
     { uri: KA2.uri, idx: 9, attestation: 'ka', sessions: ['gone1'] },
   ]
-  assert.deepEqual(orphanMarks([chain], marks), { count: 1, lifts: [{ attestation: 'ka', sessions: ['gone1'] }] },
+  assert.deepEqual(orphanMarks([chain], marks, true), { count: 1, lifts: [{ attestation: 'ka', sessions: ['gone1'] }] },
     'the WIA entry is in the chain, marked through other sessions: the chain shows it, so no row')
-  assert.deepEqual(orphanMarks([], marks.slice(0, 1)), { count: 1, lifts: [{ attestation: 'wia', sessions: ['gone1', 'gone2'] }] })
+  assert.deepEqual(orphanMarks([], marks.slice(0, 1), true), { count: 1, lifts: [{ attestation: 'wia', sessions: ['gone1', 'gone2'] }] })
 })
 
 test('P3: a round that could not read the status of copies no longer in the timeline', () => {
@@ -187,4 +187,31 @@ test('P4: a deferred request that waits for a status list says so', () => {
     'pid: wallet-status niet te lezen · 1 sleutels aangeboden')
   assert.equal(describe(ev(1, 'credential_deferred', 's1', { configuration: 'pid', keys_offered: 1 })),
     'pid: de bron antwoordde nog niet · 1 sleutels aangeboden')
+})
+
+// Review of #846, third round.
+
+test('Q3: sessions that share a mark are each sent, and a lift with nothing left is no error', async () => {
+  const sent: unknown[] = []
+  const issuer = async (body: unknown) => { sent.push(body); return { status: 200, body: { overrides: [] } } }
+  assert.deepEqual(await overrideSessions(issuer, ['gone1', 'gone2'], 'wia', false), { error: '', overrides: [] })
+  assert.equal(sent.length, 2)
+})
+
+test('Q4: an older key attestation marked through the chain counts, though only the newer is in the timeline', () => {
+  const refreshed = sessionChains([
+    ev(40, 'token_issued', 's2', { previous_session: 's1', wia_status: 'valid', wia_status_ref: WIA }),
+    ev(41, 'credential_issued', 's2', { ka_status: 'valid', ka_status_refs: [KA2] }),
+  ])[0]
+  const chainOf = { ...refreshed, sessions: ['s1', 's2'] }
+  const marks: WalletOverride[] = [{ ...KA1, attestation: 'ka', sessions: ['s1'] }]
+  assert.equal(chainMarked(chainOf, marks, 'ka'), 'some')
+  assert.deepEqual(chainSessions(chainOf, marks, 'ka'), ['s2', 's1'], 'herstellen also sends the session of the older mark')
+  assert.equal(chainMarked(chainOf, [...marks, { ...KA2, attestation: 'ka', sessions: ['s2'] }], 'ka'), 'all')
+})
+
+test('Q5: a timeline that could not be read makes no mark an orphan', () => {
+  const marks: WalletOverride[] = [{ ...WIA, attestation: 'wia', sessions: ['s1'] }]
+  assert.deepEqual(orphanMarks([], marks, false), { count: 0, lifts: [] })
+  assert.equal(orphanMarks([], marks, true).count, 1)
 })

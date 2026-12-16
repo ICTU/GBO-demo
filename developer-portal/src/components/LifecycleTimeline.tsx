@@ -192,7 +192,7 @@ export default function LifecycleTimeline({ events, presentations, presentations
   const all = Array.isArray(events) ? sessionChains(events) : []
   const chains = chainsOfType(all, allTypes ? null : configuration)
   const unplaced = unplacedPresentations(all, presentations, vctOf, allTypes ? null : configuration)
-  const orphans = orphanMarks(all, overrides)
+  const orphans = orphanMarks(all, overrides, Array.isArray(events))
   const openByDefault = (c: SessionChain, i: number) => (followed ? c.sessions.includes(followed) : i === 0)
   const isOpen = (key: string, byDefault: boolean) => byDefault !== toggled.has(key)
   const toggle = (key: string) => setToggled((t) => { const n = new Set(t); if (n.has(key)) n.delete(key); else n.add(key); return n })

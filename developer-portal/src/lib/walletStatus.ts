@@ -63,13 +63,14 @@ export type Marked = 'none' | 'some' | 'all'
 
 export function chainMarked(chain: SessionChain, overrides: WalletOverride[], a: Attestation): Marked {
   const refs = chainRefs(chain)[a].refs
-  // The token and issuance events may have left the timeline while the
-  // round's events are still there: then the marks made through the
-  // chain's sessions count.
-  if (refs.length === 0) return sessionMarks(chain, overrides, a).length > 0 ? 'all' : 'none'
-  const marked = refs.filter((r) => overrides.some((o) => same(o, r))).length
+  // The entries of the chain are those the timeline shows and those marked
+  // through its sessions: the token or issuance events of an older entry
+  // (an earlier key attestation, say) may have left the timeline while its
+  // mark stays.
+  const older = sessionMarks(chain, overrides, a).filter((o) => !refs.some((r) => same(r, o)))
+  const marked = refs.filter((r) => overrides.some((o) => same(o, r))).length + older.length
   if (marked === 0) return 'none'
-  return marked === refs.length ? 'all' : 'some'
+  return marked === refs.length + older.length ? 'all' : 'some'
 }
 
 /** The marks of attestation made through a session of the chain. */
@@ -89,8 +90,12 @@ export function chainSessions(chain: SessionChain, overrides: WalletOverride[], 
 
 /** Marks that no session in the timeline explains: their sessions, and the
     entries, have left it. They are lifted through the sessions they were
-    made through, per attestation. */
-export function orphanMarks(chains: SessionChain[], overrides: WalletOverride[]): { count: number; lifts: { attestation: Attestation; sessions: string[] }[] } {
+    made through, per attestation; a mark that sessions share is lifted by
+    the first, and the issuer takes the others as done. */
+export function orphanMarks(chains: SessionChain[], overrides: WalletOverride[], timelineRead: boolean): { count: number; lifts: { attestation: Attestation; sessions: string[] }[] } {
+  // A timeline that could not be read explains nothing: every mark would
+  // look like an orphan, also those of sessions still running.
+  if (!timelineRead) return { count: 0, lifts: [] }
   const known = (o: WalletOverride) => chains.some((c) =>
     (o.sessions ?? []).some((s) => c.sessions.includes(s)) || (['wia', 'ka'] as const).some((a) => chainRefs(c)[a].refs.some((r) => same(r, o))))
   const orphans = overrides.filter((o) => !known(o) && (o.sessions ?? []).length > 0)

@@ -216,9 +216,11 @@ provider the demo does not run, so the issuer cannot revoke them there. Instead:
 - A session whose copies the daily check revoked, or could not check, after
   their issuance left the timeline says **uitgifte niet meer in de tijdlijn**
   instead of a number of copies; its **… herstellen** still lifts the marks made
-  through it. Marks of sessions that have left the timeline altogether get a
-  line of their own at the top, with **herstellen**. A refusal for a revoked WIA
-  or key storage says **WIA-status ingetrokken** or **KA-status ingetrokken**.
+  through it, also of an older key attestation that only the mark still names.
+  Marks of sessions that have left the timeline altogether get a line of their
+  own at the top, with **herstellen**, once the timeline could be read. A
+  refusal for a revoked WIA or key storage says **WIA-status ingetrokken** or
+  **KA-status ingetrokken**.
 
 A colour per key fingerprint makes a copy recognisable: the same colour on two
 presentations is the same copy shown twice. Presentations of a copy whose
