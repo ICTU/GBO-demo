@@ -177,6 +177,26 @@ export type CardRun = {
   clockMovedAt?: string
 }
 
+/** A run as stored in the browser, read back: fields of the wrong type
+    are dropped, and a run that is not one gives null. */
+export function runFrom(text: string | null): CardRun | null {
+  try {
+    const raw = JSON.parse(text ?? 'null') as CardRun | null
+    if (!raw || !CARDS.some((c) => c.id === raw.card) || typeof raw.configuration !== 'string' || typeof raw.start !== 'string') return null
+    return {
+      card: raw.card, configuration: raw.configuration, start: raw.start,
+      starting: raw.starting === true || undefined,
+      restoring: typeof raw.restoring === 'string' ? raw.restoring : undefined,
+      root: typeof raw.root === 'string' ? raw.root : undefined,
+      skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === 'string') : undefined,
+      last: raw.last && Array.isArray(raw.last.checks) && typeof raw.last.method === 'string' ? raw.last : undefined,
+      clockMovedAt: typeof raw.clockMovedAt === 'string' ? raw.clockMovedAt : undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
 export type CardInput = {
   run: CardRun
   issuer: LifecycleEvent[]
@@ -337,8 +357,11 @@ export function evaluateCard(input: CardInput): CardResult {
   const shown = runPresentations(input, events)
   const issued = events.filter((e) => e.kind === 'credential_issued' && e.configuration === run.configuration)
   const result = CHECKS[run.card]({ events, issued, shown, now: input.now, start: run.start })
-  const refusal = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
-    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0))[0]
+  const unresolved = events.filter((e) => ((e.kind === 'credential_refused' && (!e.configuration || e.configuration === run.configuration)) ||
+    e.kind === 'token_refused') && !issued.some((i) => byTime(i.at, e.at) >= 0))
+  // A refused access token only waits for a refresh: any other refusal the
+  // wallet did not get past goes first, so it is not hidden behind it.
+  const refusal = unresolved.find((e) => e.error !== 'invalid_token') ?? unresolved[0]
   const note = (i: number, text: string) => {
     result.checks[i] = open(result.checks[i].note ? `${result.checks[i].note}; ${text}` : text)
   }

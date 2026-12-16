@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  card, cardBlockers, cardChanges, cardProgress, cardSteps, evaluateCard, nextLast, RESTORE_STEPS, rollbackSteps, type CardId, type CardInput,
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, evaluateCard, nextLast, RESTORE_STEPS, rollbackSteps, runFrom, type CardId, type CardInput,
 } from '../src/lib/testCards.ts'
 import type { ConfigurationSettings, LifecycleEvent, RPEvent } from '../src/lib/lifecycle.ts'
 
@@ -534,4 +534,25 @@ test('P7 card B: waiting is done at the second issuance of the type', () => {
   assert.deepEqual(done(progress('B', first, [])), [true, false])
   const p = progress('B', [...first, issued(6, 's1', ['k2'])], [])
   assert.deepEqual(p[1], { done: true, at: at(6) })
+})
+
+test('K3 a later refusal the wallet does not get past is not hidden behind an earlier invalid_token', () => {
+  const tokenRefused: LifecycleEvent = { at: at(6), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's1', error: 'invalid_token' }
+  const requestRefused: LifecycleEvent = {
+    at: at(11), kind: 'credential_refused', provider: 'pid', profile: 'eudi', session: 's2', configuration: CONFIG,
+    error: 'invalid_credential_request', error_description: 'ask for a credential_identifier from the token response',
+  }
+  const issuer = [started(1, 's1'), granted(1, 's1'), issued(1, 's1', ['k1', 'k2', 'k3']), tokenRefused, refreshed(11, 's2', 's1', 660), requestRefused]
+  const r = run('R', issuer, [shown(2, 'a', 'k1'), shown(3, 'b', 'k2')], at(12))
+  const failedCheck = r.checks.find((c) => c.state === 'failed')
+  assert.ok(failedCheck, JSON.stringify(r.checks))
+  assert.match(failedCheck.note, /invalid_credential_request/)
+  assert.ok(!r.checks.some((c) => /wacht op een refresh/.test(c.note)), JSON.stringify(r.checks))
+})
+
+test('R1 a stored run keeps when the card moved the clock; a field of the wrong type is dropped', () => {
+  const stored = { card: 'R', configuration: CONFIG, start: START, clockMovedAt: at(4) }
+  assert.equal(runFrom(JSON.stringify(stored))?.clockMovedAt, at(4))
+  assert.equal(runFrom(JSON.stringify({ ...stored, clockMovedAt: 4 }))?.clockMovedAt, undefined)
+  assert.equal(runFrom('not json'), null)
 })

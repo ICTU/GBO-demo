@@ -80,8 +80,10 @@ and this project adheres to
   scenario library. A running card locks the type's settings until Herstel, and
   each of its steps has its own button (an offer QR for the test PID, a
   presentation QR for party A or B, moving the clock) and a tick with the time
-  once the timeline shows the step was taken (after card R's clock step, a
-  presentation counts once the wallet got a token by refresh token).
+  once the timeline shows the step was taken. After card R's clock step, a
+  presentation counts only when it came after the card moved the clock (#742);
+  with the clock moved by the clock bar, the presentation after the previous
+  step counts.
 - The demo settings API takes and shows a reuse policy as
   `{methods, batch_size?, reissue_trigger_unused?, reissue_trigger_lifetime_left?}`
   instead of `{method, batch_size, reissue_trigger_unused}`. The developer
@@ -97,19 +99,15 @@ and this project adheres to
 
 ### Fixed
 
-- **A credential request with an expired access token is in the timeline**. The
-  own credential issuer refused it (`invalid_token`) without an event, so the
-  timeline showed nothing while a wallet tried to re-issue with a token the test
-  clock had expired. It now records `credential_refused` in the token's session;
-  the answer to the wallet is unchanged, and a token the issuer does not know
-  stays out. A test card only notes an `invalid_token` refusal and waits for the
-  wallet to refresh, instead of failing after a few polls.
-- **Step 4 of test card R gets its tick again**. After the clock step, a
-  presentation counted only after a token by refresh token, which comes after
-  that very presentation. The card now records when its clock step moved the
-  clock and counts the presentation after it; with the clock moved by the clock
-  bar, the presentation after the previous step counts.
-
+- **A credential request with an expired access token is in the timeline**
+  (#742). The own credential issuer refused it (`invalid_token`) without an
+  event, so the timeline showed nothing while a wallet tried to re-issue with a
+  token the test clock had expired. It now records `credential_refused` in the
+  token's session; the answer to the wallet is unchanged, and a token the issuer
+  does not know stays out. A test card only notes an `invalid_token` refusal and
+  waits for the wallet to refresh, instead of failing after a few polls; another
+  refusal the wallet did not get past still fails the card, also after an
+  `invalid_token`.
 - **Consent revocation no longer reveals whether another citizen's consent
   exists** (#602). `DELETE /portal/consents/{id}` returns the same
   `404 CONSENT_NOT_FOUND` for another citizen's consent and an unknown ID. Both

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { changeLifecycleSetting, changeLifetimeSetting, changeTestClock, loadLifecycleSettings, serverNow } from '../api/devClient'
 import { durationText, type ConfigurationSettings, type LifecycleEvent, type ProviderSettings, type RPEvent, type RPParty } from '../lib/lifecycle'
 import {
-  card, cardBlockers, cardChanges, cardProgress, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps,
+  card, cardBlockers, cardChanges, cardProgress, cardSteps, CARDS, evaluateCard, nextLast, policyText, RESTORE_STEPS, rollbackSteps, runFrom,
   type CardId, type CardRun, type CardStep, type CheckState, type SettingStep,
 } from '../lib/testCards'
 import { OfferQr, PresentQr } from './WalletQr'
@@ -16,20 +16,7 @@ const STATE_MARK: Record<CheckState['state'], { mark: string; label: string }> =
 }
 
 function savedRun(): CardRun | null {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null') as CardRun | null
-    if (!raw || !CARDS.some((c) => c.id === raw.card) || typeof raw.configuration !== 'string' || typeof raw.start !== 'string') return null
-    return {
-      card: raw.card, configuration: raw.configuration, start: raw.start,
-      starting: raw.starting === true || undefined,
-      restoring: typeof raw.restoring === 'string' ? raw.restoring : undefined,
-      root: typeof raw.root === 'string' ? raw.root : undefined,
-      skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === 'string') : undefined,
-      last: raw.last && Array.isArray(raw.last.checks) && typeof raw.last.method === 'string' ? raw.last : undefined,
-    }
-  } catch {
-    return null
-  }
+  return runFrom(window.localStorage.getItem(STORAGE_KEY))
 }
 
 /** How long Herstel waits for another tab that is setting or resetting the
