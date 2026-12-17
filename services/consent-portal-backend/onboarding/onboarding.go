@@ -28,8 +28,9 @@ type participant struct {
 	Name     string `json:"name"`
 	Active   bool   `json:"active"`
 	Services []struct {
-		Service string `json:"service"`
-		Purpose string `json:"purpose"`
+		Service string   `json:"service"`
+		Purpose string   `json:"purpose"`
+		Scopes  []string `json:"scopes"`
 	} `json:"services"`
 	ReturnLocations []string `json:"return_locations"`
 }
@@ -60,6 +61,7 @@ func (c Client) Registration(ctx context.Context, peer consent.PeerID) (consent.
 		registration.Services = append(registration.Services, consent.RegisteredService{
 			Service: service.Service,
 			Purpose: service.Purpose,
+			Scopes:  service.Scopes,
 		})
 	}
 	return registration, nil

@@ -6,7 +6,9 @@ import {
   consentEnded,
   readPortalReturn,
   restartConsent,
+  startFailure,
   type Outcome,
+  type StartFailure,
 } from '../lib/consentFlow'
 import { hypotheekConsentRequest } from '../lib/consentRequest'
 import { demoSessionHeader } from '../lib/demoSession'
@@ -18,6 +20,7 @@ import {
   HeaderBar,
   HeaderStage,
 } from '../components/dossier'
+import { StartFailed } from '../components/startFailed'
 
 type Bedrag = { waarde: number; valuta?: string }
 
@@ -219,14 +222,14 @@ function ErrorPanel({
 // citizen revoked the consent or it has ended. Only a new consent helps.
 function ConsentEnded() {
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<StartFailure | null>(null)
   const again = async () => {
     setBusy(true)
-    setFailed(false)
+    setFailure(null)
     try {
       await restartConsent(hypotheekConsentRequest())
-    } catch {
-      setFailed(true)
+    } catch (err) {
+      setFailure(startFailure(err))
       setBusy(false)
     }
   }
@@ -244,12 +247,7 @@ function ConsentEnded() {
           <span className="label">{busy ? 'Bezig…' : 'Opnieuw toestemming geven'}</span>
         </button>
       </div>
-      {failed && (
-        <p className="hb-status-denied" role="alert">
-          Opnieuw toestemming vragen via MijnOverheid kan nu niet worden gestart. Probeer het later
-          opnieuw.
-        </p>
-      )}
+      {failure && <StartFailed what="Opnieuw toestemming vragen" failure={failure} />}
     </div>
   )
 }

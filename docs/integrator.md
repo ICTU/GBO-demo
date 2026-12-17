@@ -18,7 +18,7 @@ toestemmingsportaal toont hem daarom niet meer.
 | integrator-peer `…1100`         | eigen FSC-deelnemer (`int-*` in `fsc-infra`), met alleen een Outway                                 |
 | `integrator-backend` (9423)     | `dienstverlener-backend` via `int-outway`: dezelfde inkomensvraag, met het consent van Hypotheek-BV |
 | DelegatedServiceConnectionGrant | contract tussen integrator (delegatee), Hypotheek-BV (delegator) en BD (bron)                       |
-| DvTP-toelatingsregister         | `integrations`: integrator `…1100` handelt voor `…0300` in `DVT0001`                                |
+| DvTP-toelatingsregister         | `integrations`: integrator `…1100` handelt voor `…0300`                                             |
 | policy                          | consent aan de vertegenwoordigde partij, mandaat voor de handelende partij                          |
 
 ## Flow
@@ -38,7 +38,7 @@ sequenceDiagram
     O->>N: request + token
     N->>P: AuthZEN: subject.id=…1100, outway_delegator_peer_id=…0300
     R-->>P: acts_for van …1100 (live gelezen, per beslissing)
-    P->>P: consent.dienstverlener_oin == …0300?<br/>…1100 actief en gemandateerd voor …0300 in DVT0001?
+    P->>P: consent.dienstverlener_oin == …0300?<br/>…1100 actief en gemandateerd voor …0300?
     P-->>N: ALLOW / DENY
 ```
 
@@ -51,9 +51,12 @@ delegator uit de gedelegeerde verbinding, en bij een directe aanroep
 `subject.id` zoals voorheen. De integrator komt aan zijn bevoegdheid via een
 eigen mandaat, niet via het consent: de engine (`INTEGRATOR_NOT_REGISTERED`)
 eist dat de verbindende peer in het toelatingsregister actief is en voor die
-dienstverlener en die regel mag handelen. Dat geldt voor elke regel, ook als de
-regel het zelf niet noemt, en ook bij regels zonder consent. De binding wordt
-dus niet opgerekt: een integrator kan geen consent gebruiken dat aan een andere
+dienstverlener mag handelen. Het mandaat noemt alleen de dienstverlener, geen
+regel: wat de integrator mag opvragen volgt uit de consents van de
+dienstverlener. Een nauwere grens hoort in de verwerkersovereenkomst tussen
+dienstverlener en integrator. De controle geldt bij elke regel, ook als de regel
+het zelf niet noemt, en ook bij regels zonder consent. De binding wordt dus niet
+opgerekt: een integrator kan geen consent gebruiken dat aan een andere
 dienstverlener of aan hemzelf is gegeven (`CONSENT_ACTOR_MISMATCH`).
 
 OpenFSC vult de claims anders dan de FSC-spec doet vermoeden. De Manager van de
@@ -109,19 +112,27 @@ deploymentconfiguratie:
 
 ```json
 {"integrator_peer_id": "99999999900000001100",
- "service_provider_peer_id": "99999999900000000300",
- "rules": ["DVT0001"]}
+ "service_provider_peer_id": "99999999900000000300"}
 ```
 
-De use case is de policyregel. Dat past bij het model van de engine, waarin de
-regel de catalogus is ("model C"). Het register levert elke integratie aan
-OpenFTV als `acts_for` op de entry van de integrator. De autosign en de
-request-policy lezen hetzelfde feed.
+Het mandaat noemt alleen voor welke dienstverlener de integrator handelt, geen
+policyregels. Regel-ID's horen bij de policies van één bron; het register legt
+vast wat over bronnen heen geldt. Welke data sets een dienstverlener mag vragen
+staat per dienst in `service_providers` van hetzelfde register (zie
+[consent-flow.md](consent-flow.md#weigeringen-en-uitkomsten)). Een consent bevat
+daardoor alleen geregistreerde data sets, en de regel van de bron controleert
+dat het consent dekt wat er gevraagd wordt. Dat begrenst ook de integrator. Een
+configuratie die nog `rules` bij een integratie noemt, laat het register niet
+starten.
+
+Het register levert elke integratie aan OpenFTV als `acts_for` op de entry van
+de integrator: een lijst met per dienstverlener `{"peer_id": "…"}`. De autosign
+en de request-policy lezen hetzelfde feed.
 
 Het contract alleen is niet genoeg. Het zegt dat drie partijen mogen verbinden,
-maar niet voor welke regel, en het blijft geldig nadat een integrator is
-geschorst. Het register wordt per aanroep gelezen: schorsen of een mandaat
-intrekken werkt binnen één PIP-interval.
+en het blijft geldig nadat een integrator is geschorst. Het register wordt per
+aanroep gelezen: schorsen of een mandaat intrekken werkt binnen één
+PIP-interval.
 
 De integratie staat nog in configuratie en niet in de beheer-UI. Dat is bewust
 klein gehouden. Een integratie laat ook niemand toe: integrator en
@@ -198,12 +209,14 @@ dat een toestemming binnen haar geldigheid steeds bruikbaar is. De integrator
 krijgt de refresh zodra [#702](https://github.com/ICTU/GBO-demo/issues/702) hem
 naar de pushed-authorization flow brengt.
 
-| Situatie                                                       | Uitkomst                                                                                                      |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| consent aan Hypotheek-BV, integrator gemandateerd voor DVT0001 | ALLOW                                                                                                         |
-| consent aan een andere dienstverlener                          | `CONSENT_ACTOR_MISMATCH`                                                                                      |
-| integrator alleen gemandateerd voor LVG0001                    | `INTEGRATOR_NOT_REGISTERED`                                                                                   |
-| geen integratie in het register                                | `INTEGRATOR_NOT_REGISTERED`; een nieuw gedelegeerd contract blijft `proposed` met `DELEGATION_NOT_REGISTERED` |
+| Situatie                                                            | Uitkomst                                                                                                                                                                                         |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| consent aan Hypotheek-BV, integrator gemandateerd voor Hypotheek-BV | ALLOW                                                                                                                                                                                            |
+| consent aan een andere dienstverlener                               | `CONSENT_ACTOR_MISMATCH`                                                                                                                                                                         |
+| integrator alleen gemandateerd voor een andere dienstverlener       | `INTEGRATOR_NOT_REGISTERED`                                                                                                                                                                      |
+| geen integratie in het register                                     | `INTEGRATOR_NOT_REGISTERED`; een nieuw gedelegeerd contract blijft `proposed` met `DELEGATION_NOT_REGISTERED`                                                                                    |
+| integrator gepauzeerd in het register, mandaat aanwezig             | `INTEGRATOR_NOT_REGISTERED`; een nieuw gedelegeerd contract blijft `proposed` met `PARTY_NOT_ACTIVE`                                                                                             |
+| toelatingsregister onbereikbaar                                     | `PIP_UNAVAILABLE` (in de trace `INTEGRATOR_REGISTER_UNAVAILABLE`); de afnemer ziet alleen `ACCESS_DENIED`. Een nieuw gedelegeerd contract blijft `proposed` met `ADMISSION_REGISTER_UNAVAILABLE` |
 
 De policytests dekken dezelfde gevallen voor directe en gedelegeerde aanroepen
 (`dvt0001_test.rego`, `engine_test.rego`, `lvg_engine_test.rego`,

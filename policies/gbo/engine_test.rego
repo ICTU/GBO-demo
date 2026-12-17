@@ -720,7 +720,7 @@ _registered := {_integrator: {
 	"name": "Demo Integrator BV",
 	"active": true,
 	"allowed_source_peer_ids": ["99999999900000000200"],
-	"acts_for": [{"peer_id": "99999999900000000300", "rules": ["DVT0001"]}],
+	"acts_for": [{"peer_id": "99999999900000000300"}],
 }}
 
 _delegated_input(integrator) := object.union(
@@ -815,15 +815,27 @@ _with_mandate(acts_for, active) := {_integrator: object.union(_registered[_integ
 test_delegated_call_for_an_unregistered_provider_denied if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
-		with data.gbo.register.participants as _with_mandate([{"peer_id": "99999999900000000999", "rules": ["DVT0001"]}], true)
+		with data.gbo.register.participants as _with_mandate([{"peer_id": "99999999900000000999"}], true)
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
 
-test_delegated_call_for_an_unregistered_rule_denied if {
+# The mandate names the provider, not a rule: a rule ID on the register's
+# entry does not narrow it. What the integrator may ask for follows from the
+# provider's consent, which the rule checks.
+test_delegated_call_is_not_limited_to_a_rule_on_the_mandate if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent
 		with data.gbo.register.participants as _with_mandate([{"peer_id": "99999999900000000300", "rules": ["LVG0001"]}], true)
-	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+	result.decision == true
+	result.context.granted[0].rule == "DVT0001"
+}
+
+# One of several mandates is enough.
+test_delegated_call_for_one_of_several_registered_providers_allowed if {
+	result := gbo.response with input as _delegated_input(_integrator)
+		with data.gbo.consent.resolved as _consent
+		with data.gbo.register.participants as _with_mandate([{"peer_id": "99999999900000000999"}, {"peer_id": "99999999900000000300"}], true)
+	result.decision == true
 }
 
 test_delegated_call_from_a_suspended_integrator_denied if {
@@ -831,6 +843,55 @@ test_delegated_call_from_a_suspended_integrator_denied if {
 		with data.gbo.consent.resolved as _consent
 		with data.gbo.register.participants as _with_mandate(_registered[_integrator].acts_for, false)
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+}
+
+# The mandate without a rule ID keeps the refusals it had. A suspended
+# integrator is refused whatever it is registered to act for: the mandate does
+# not stand in for its own admission.
+test_delegated_call_from_a_suspended_integrator_denied_whatever_its_mandates if {
+	every acts_for in [
+		[],
+		[{"peer_id": "99999999900000000300"}],
+		[{"peer_id": "99999999900000000999"}, {"peer_id": "99999999900000000300"}],
+	] {
+		result := gbo.response with input as _delegated_input(_integrator)
+			with data.gbo.consent.resolved as _consent
+			with data.gbo.register.participants as _with_mandate(acts_for, false)
+		fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+		fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
+	}
+}
+
+# An active integrator without a mandate is refused: with an empty list, and
+# with an entry that has no acts_for at all.
+test_delegated_call_from_an_integrator_without_a_mandate_denied if {
+	without_acts_for := {_integrator: object.remove(_registered[_integrator], ["acts_for"])}
+	every participants in [_with_mandate([], true), without_acts_for] {
+		result := gbo.response with input as _delegated_input(_integrator)
+			with data.gbo.consent.resolved as _consent
+			with data.gbo.register.participants as participants
+		fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+		fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
+	}
+}
+
+# An unreachable register is not a missing mandate, also now the mandate
+# names no rule: every field is refused as a PIP failure, and the consumer
+# learns only that access was denied.
+test_delegated_call_without_admission_register_refuses_every_field_as_pip_unavailable if {
+	result := gbo.response with input as _delegated_input(_integrator)
+		with data.gbo.consent.resolved as _consent
+		with data.gbo.register.participants as null
+	result.decision == false
+	fx.client(result) == {"code": "ACCESS_DENIED"}
+	fx.request_code(result) == {"code": "PIP_UNAVAILABLE"}
+	fx.field_codes(result) == {"PIP_UNAVAILABLE"}
+	every d in fx.denied(result) {
+		every t in d.trace {
+			"INTEGRATOR_REGISTER_UNAVAILABLE" in t.reasons
+			not "INTEGRATOR_NOT_REGISTERED" in t.reasons
+		}
+	}
 }
 
 # The service provider cannot claim the delegator attribute for itself: a
@@ -849,10 +910,21 @@ test_delegator_equal_to_caller_is_a_direct_call if {
 test_mandate_comes_after_the_rules_own_reasons if {
 	req := object.union(fx.income(_integrator, "999991772", [2024], {}), {"subject": {"attributes": {"outway_delegator_peer_id": fx.hv}}})
 	result := gbo.response with input as req
-		with data.gbo.register.participants as _registered
+		with data.gbo.register.participants as _with_mandate([], true)
 	fx.field_codes(result) == {"ACTOR_NOT_ALLOWED"}
 	some d in fx.denied(result)
 	d.trace == [{"rule": "EUD0001", "code": "ACTOR_NOT_ALLOWED", "reasons": ["ACTOR_NOT_ALLOWED", "INTEGRATOR_NOT_REGISTERED"]}]
+}
+
+# With a mandate for the provider only the rule's own reason is left: the
+# mandate is the same for every rule, and admits the integrator to none.
+test_mandate_for_the_provider_leaves_the_rules_own_reasons if {
+	req := object.union(fx.income(_integrator, "999991772", [2024], {}), {"subject": {"attributes": {"outway_delegator_peer_id": fx.hv}}})
+	result := gbo.response with input as req
+		with data.gbo.register.participants as _registered
+	fx.field_codes(result) == {"ACTOR_NOT_ALLOWED"}
+	some d in fx.denied(result)
+	d.trace == [{"rule": "EUD0001", "code": "ACTOR_NOT_ALLOWED", "reasons": ["ACTOR_NOT_ALLOWED"]}]
 }
 
 # ── A rule's code is its most fundamental reason ────────────────────────
