@@ -32,6 +32,10 @@ type Verified struct {
 	DeviceKey *ecdsa.PublicKey
 	// Signed, ValidFrom and ValidUntil are the MSO's validityInfo.
 	Signed, ValidFrom, ValidUntil time.Time
+	// Expired is a copy past its ValidUntil, which only
+	// VerifyDeviceResponse returns: a verifier that records presentations
+	// reports it, any other refuses it.
+	Expired bool
 	// Status is the copy's status list entry, nil when the MSO has none.
 	Status *statuslist.Reference
 	// StatusCertificate, when the issuer names one in status_list, is the
@@ -44,8 +48,12 @@ type Verified struct {
 	// a caller that requires a status it can check refuses a copy whose
 	// Status is nil while this is not empty.
 	StatusMechanisms []string
-	// Signer is the certificate that signed the MSO.
-	Signer *x509.Certificate
+	// Signer is the certificate that signed the MSO, and SignerIssuer the
+	// CA that issued it in the verified path: the trust anchor of the
+	// status list when the MSO names no certificate for it
+	// (EAA-6.2.10.1-06.2.1).
+	Signer       *x509.Certificate
+	SignerIssuer *x509.Certificate
 	// Anchor names the anchor set that accepted the signer's chain.
 	Anchor string
 	// SignerBound reports whether the signature covers the signer's
@@ -69,22 +77,29 @@ type rawIssuerSigned struct {
 // item present. An item whose digest the MSO does not hold is refused; a
 // digest without an item is an element the holder did not disclose.
 func Verify(raw []byte, docType string, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier) (Verified, error) {
+	return verify(raw, docType, anchors, now, eku, false)
+}
+
+// verify is Verify; with allowExpired a copy past its validUntil is
+// returned with Expired set instead of refused.
+func verify(raw []byte, docType string, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier, allowExpired bool) (Verified, error) {
 	is, err := parseIssuerSigned(raw)
 	if err != nil {
 		return Verified{}, err
 	}
-	m, signer, anchor, bound, err := verifyIssuerAuth(is.IssuerAuth, anchors, now, eku)
+	var issuerCA *x509.Certificate
+	m, signer, anchor, bound, err := verifyIssuerAuth(is.IssuerAuth, anchors, now, eku, &issuerCA)
 	if err != nil {
 		return Verified{}, err
 	}
-	v := Verified{DocType: m.DocType, Signer: signer, Anchor: anchor, SignerBound: bound, Items: map[string]map[string]any{}}
+	v := Verified{DocType: m.DocType, Signer: signer, SignerIssuer: issuerCA, Anchor: anchor, SignerBound: bound, Items: map[string]map[string]any{}}
 	if m.Version != msoVersion || m.DigestAlgorithm != digestAlgorithm {
 		return Verified{}, fmt.Errorf("mdoc: MSO version %q or digest algorithm %q not supported", m.Version, m.DigestAlgorithm)
 	}
 	if m.DocType == "" || m.DocType != docType {
 		return Verified{}, fmt.Errorf("mdoc: docType is %q, not %q", m.DocType, docType)
 	}
-	if err := v.validity(m.ValidityInfo, now); err != nil {
+	if err := v.validity(m.ValidityInfo, now, allowExpired); err != nil {
 		return Verified{}, err
 	}
 	if v.Signed.Before(signer.NotBefore) || v.Signed.After(signer.NotAfter) || v.ValidUntil.After(signer.NotAfter) {
@@ -198,7 +213,7 @@ func parseIssuerSigned(raw []byte) (rawIssuerSigned, error) {
 
 // verifyIssuerAuth verifies the COSE_Sign1, tagged or not, and returns the
 // MSO it carries and the certificate that signed it.
-func verifyIssuerAuth(raw []byte, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier) (mso, *x509.Certificate, string, bool, error) {
+func verifyIssuerAuth(raw []byte, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier, issuerCA **x509.Certificate) (mso, *x509.Certificate, string, bool, error) {
 	var msg cose.Sign1Message
 	if err := msg.UnmarshalCBOR(raw); err != nil {
 		var untagged cose.UntaggedSign1Message
@@ -220,7 +235,13 @@ func verifyIssuerAuth(raw []byte, anchors []x5c.Anchors, now time.Time, eku asn1
 	if err := checkX5T(msg.Headers.Protected, chain[0]); err != nil {
 		return mso{}, nil, "", false, err
 	}
-	leaf, anchor, err := x5c.VerifyChainWith(chain, anchors, now, eku, documentSignerPath)
+	leaf, anchor, err := x5c.VerifyChainWith(chain, anchors, now, eku, func(path []*x509.Certificate) error {
+		if err := documentSignerPath(path); err != nil {
+			return err
+		}
+		*issuerCA = path[1]
+		return nil
+	})
 	if err != nil {
 		return mso{}, nil, "", false, err
 	}
@@ -700,7 +721,7 @@ func x5chain(h cose.Headers) ([]*x509.Certificate, error) {
 }
 
 // validity reads validityInfo and checks it at now.
-func (v *Verified) validity(vi validityInfo, now time.Time) error {
+func (v *Verified) validity(vi validityInfo, now time.Time, allowExpired bool) error {
 	var err error
 	if v.Signed, err = parseTdate(vi.Signed); err != nil {
 		return fmt.Errorf("mdoc: signed: %w", err)
@@ -723,6 +744,8 @@ func (v *Verified) validity(vi validityInfo, now time.Time) error {
 		return errors.New("mdoc: validFrom is not before validUntil")
 	case now.Before(v.ValidFrom):
 		return errors.New("mdoc: not valid yet")
+	case now.After(v.ValidUntil) && allowExpired:
+		v.Expired = true
 	case now.After(v.ValidUntil):
 		// Both ends of the validity are inclusive.
 		return errors.New("mdoc: has expired")
@@ -855,8 +878,9 @@ func decodeValue(v any) (any, error) {
 // (RFC 9052 section 7.1) rule out verifying an ES256 device signature.
 func deviceKeyForSignatures(k map[int]any) error {
 	if alg, ok := k[coseKeyAlg]; ok {
-		if n, isInt := alg.(int64); !isInt || n != int64(cose.AlgorithmES256) {
-			return errors.New("mdoc: deviceKey is restricted to another algorithm than ES256")
+		// ESP256 (-9) is the fully specified name of ES256 on P-256.
+		if n, isInt := alg.(int64); !isInt || !slices.Contains(DeviceSignatureAlgorithms, n) {
+			return errors.New("mdoc: deviceKey is restricted to another algorithm than ES256 or ESP256")
 		}
 	}
 	if ops, ok := k[coseKeyOps]; ok {

@@ -1,8 +1,9 @@
 // Package oid4vp holds the verifier side of OpenID for Verifiable
 // Presentations 1.0 as HAIP 1.0 profiles it: the signed request object a
 // wallet fetches by reference, and the verification of the encrypted
-// response (direct_post.jwt) with one SD-JWT VC and its key binding. HTTP
-// routes and sessions belong to the caller.
+// response (direct_post.jwt) with one SD-JWT VC and its key binding, or one
+// ISO mdoc and its device signature (appendix B.2). HTTP routes and sessions
+// belong to the caller.
 package oid4vp
 
 import (
@@ -17,6 +18,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 )
 
@@ -66,8 +68,10 @@ type Query struct {
 	Credentials []CredentialQuery `json:"credentials"`
 }
 
-// CredentialQuery asks for one SD-JWT VC of one of VCTValues with the
-// claims at the given paths.
+// CredentialQuery asks for one credential with the claims at the given
+// paths: an SD-JWT VC (dc+sd-jwt) of one of Meta.VCTValues, or an ISO mdoc
+// (mso_mdoc) of Meta.DocTypeValue, whose claim paths are a namespace and a
+// data element identifier (appendix B.2.3).
 type CredentialQuery struct {
 	ID     string       `json:"id"`
 	Format string       `json:"format"`
@@ -89,9 +93,11 @@ type TrustedAuthority struct {
 // TrustedAuthorityAKI is the aki type of trusted authorities query.
 const TrustedAuthorityAKI = "aki"
 
-// Meta holds the type constraint of an SD-JWT VC query.
+// Meta holds the type constraint of a credential query: vct_values for an
+// SD-JWT VC, doctype_value for an mdoc.
 type Meta struct {
-	VCTValues []string `json:"vct_values"`
+	VCTValues    []string `json:"vct_values,omitempty"`
+	DocTypeValue string   `json:"doctype_value,omitempty"`
 }
 
 // ClaimQuery names a claim by its path of property names.
@@ -106,7 +112,13 @@ func (s Session) validate() error {
 	if s.ClientID == "" || s.Nonce == "" || s.State == "" || s.Key.Key == nil || s.Key.KeyID == "" {
 		return errors.New("oid4vp: the session needs a client_id, nonce, state and response key")
 	}
-	return s.Query.validate()
+	if err := s.Query.validate(); err != nil {
+		return err
+	}
+	if s.Query.Credentials[0].Format == mdoc.Format && s.ResponseURI == "" {
+		return errors.New("oid4vp: a session for an mdoc needs its response_uri, for the session transcript")
+	}
+	return nil
 }
 
 func (q Query) validate() error {
@@ -114,12 +126,24 @@ func (q Query) validate() error {
 		return errors.New("oid4vp: the query must hold exactly one credential query")
 	}
 	c := q.Credentials[0]
-	if !queryID.MatchString(c.ID) || c.Format != sdjwtvc.Type || len(c.Meta.VCTValues) == 0 || len(c.Claims) == 0 {
-		return errors.New("oid4vp: the credential query needs an id, format dc+sd-jwt, vct_values and claims")
+	if !queryID.MatchString(c.ID) || len(c.Claims) == 0 {
+		return errors.New("oid4vp: the credential query needs an id and claims")
+	}
+	switch c.Format {
+	case sdjwtvc.Type:
+		if len(c.Meta.VCTValues) == 0 || c.Meta.DocTypeValue != "" {
+			return errors.New("oid4vp: an SD-JWT VC query needs vct_values and no doctype_value")
+		}
+	case mdoc.Format:
+		if c.Meta.DocTypeValue == "" || len(c.Meta.VCTValues) != 0 {
+			return errors.New("oid4vp: an mdoc query needs a doctype_value and no vct_values")
+		}
+	default:
+		return errors.New("oid4vp: the credential query's format must be dc+sd-jwt or mso_mdoc")
 	}
 	for _, cl := range c.Claims {
-		if len(cl.Path) == 0 {
-			return errors.New("oid4vp: a claim query needs a path")
+		if len(cl.Path) == 0 || (c.Format == mdoc.Format && len(cl.Path) != 2) {
+			return errors.New("oid4vp: a claim query needs a path; for an mdoc a namespace and a data element")
 		}
 	}
 	return nil
@@ -159,4 +183,8 @@ type Session struct {
 	State    string
 	Query    Query
 	Key      ResponseKey
+	// ResponseURI is the request's response_uri. An mdoc's device
+	// signature covers it (appendix B.2.6.1), so a session for an mdoc
+	// needs it, and the request object must carry the same.
+	ResponseURI string
 }
