@@ -33,24 +33,20 @@ const (
 	KindAttestation Kind = "attestation"
 )
 
-// The status list of the test PID: the provider and list names the issuer
-// configuration gives it (eudi-adapter provision-test-pid).
-const (
-	testPIDProvider = "test-pid"
-	testPIDList     = "pid"
-)
-
 // maxOffers bounds the offers kept in memory; the oldest go first.
 const maxOffers = 500
 
 // Offer is an offer the portal made, and its revocation.
 type Offer struct {
-	Reference string    `json:"reference"`
-	Kind      Kind      `json:"kind"`
-	Label     string    `json:"label"`
-	BSN       string    `json:"bsn"`
-	Provider  string    `json:"provider"`
-	List      string    `json:"list"`
+	Reference string `json:"reference"`
+	Kind      Kind   `json:"kind"`
+	Label     string `json:"label"`
+	BSN       string `json:"bsn"`
+	Provider  string `json:"provider"`
+	// Lists are the provider's status lists the offered credentials have
+	// their entries in: one per configuration, so two for a test PID offer
+	// with both formats.
+	Lists     []string  `json:"lists"`
 	OfferedAt time.Time `json:"offered_at"`
 	// RevokedAt is set once the offer is revoked.
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
@@ -148,10 +144,15 @@ func NewReference() string { return "devportal-" + uuid.NewString() }
 // make.
 func (s *Service) NewReference() string { return s.cfg.NewReference() }
 
-// RecordTestPID lists a test PID offer the portal made with reference.
-func (s *Service) RecordTestPID(reference, bsn string) {
+// RecordTestPID lists a test PID offer the portal made with reference, of
+// the configurations it offered.
+func (s *Service) RecordTestPID(reference, bsn string, configurationIDs []string) {
+	lists := make([]string, 0, len(configurationIDs))
+	for _, id := range configurationIDs {
+		lists = append(lists, testpid.StatusList(id))
+	}
 	s.record(Offer{Reference: reference, Kind: KindTestPID, Label: "Test-PID", BSN: bsn,
-		Provider: testPIDProvider, List: testPIDList})
+		Provider: testpid.Provider, Lists: lists})
 }
 
 // OfferAttestation asks the issuer for an offer of a source's attestation
@@ -201,7 +202,7 @@ func (s *Service) OfferAttestation(ctx context.Context, sourceID, key, bsn strin
 		return Offer{}, "", err
 	}
 	offer := s.record(Offer{Reference: reference, Kind: KindAttestation, Label: chosen.Label, BSN: bsn,
-		Provider: chosen.SourceID, List: chosen.TypeID})
+		Provider: chosen.SourceID, Lists: []string{chosen.TypeID}})
 	return offer, link, nil
 }
 

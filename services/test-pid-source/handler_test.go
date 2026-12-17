@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func TestPID(t *testing.T) {
 
 	t.Run("S1 a known BSN gets a PID with the mapped claims", func(t *testing.T) {
 		status, docs := post(t, h, `{"subject": {"bsn": "999991772"}}`)
-		if status != http.StatusOK || len(docs) != 1 {
+		if status != http.StatusOK || len(docs) != 2 {
 			t.Fatalf("%d %+v", status, docs)
 		}
 		d := docs[0]
@@ -83,6 +84,98 @@ func TestPID(t *testing.T) {
 			t.Fatalf("nationalities %v", docs[0].Attributes["nationalities"])
 		}
 	})
+}
+
+// The same PID as an ISO mdoc: the second document, its data elements
+// nested under the PID namespace in the encodings of the PID annex.
+func TestMDocPID(t *testing.T) {
+	h := newTestHandler(t, "2026-11-03")
+	mdocOf := func(t *testing.T, bsn string) string {
+		t.Helper()
+		status, docs := post(t, h, `{"subject": {"bsn": "`+bsn+`"}}`)
+		if status != http.StatusOK || len(docs) != 2 {
+			t.Fatalf("%d %+v", status, docs)
+		}
+		d := docs[1]
+		if d.Format != "mso_mdoc" || d.AttestationType != "eu.europa.ec.eudi.pid.1" {
+			t.Fatalf("document %+v", d)
+		}
+		got, err := json.Marshal(d.Attributes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(got)
+	}
+	t.Run("a person living in the Netherlands has the resident elements, the house number in the street", func(t *testing.T) {
+		want := `{"eu.europa.ec.eudi.pid.1":{"birth_date":"2000-03-24","family_name":"Jansen","given_name":"Frouke","nationality":["NL","BE"],` +
+			`"personal_administrative_number":"999991772","place_of_birth":{"country":"NL","locality":"Leeuwarden"},` +
+			`"resident_city":"Rotterdam","resident_country":"NL","resident_postal_code":"3011AD","resident_street":"Coolsingel 12B"}}`
+		if got := mdocOf(t, "999991772"); got != want {
+			t.Fatalf("elements\n got %s\nwant %s", got, want)
+		}
+	})
+	t.Run("a person living abroad has no resident elements", func(t *testing.T) {
+		want := `{"eu.europa.ec.eudi.pid.1":{"birth_date":"1982-05-08","family_name":"Willems","given_name":"Tom","nationality":["BE"],` +
+			`"personal_administrative_number":"555555555","place_of_birth":{"country":"BE","locality":"Antwerpen"}}}`
+		if got := mdocOf(t, "555555555"); got != want {
+			t.Fatalf("elements\n got %s\nwant %s", got, want)
+		}
+	})
+	t.Run("a place of birth with only a country or only a locality", func(t *testing.T) {
+		for _, tc := range []struct{ place, country, want string }{
+			{"Leeuwarden", "", `{"locality":"Leeuwarden"}`},
+			{"", "NL", `{"country":"NL"}`},
+		} {
+			p := person{BSN: "1", Geboortedatum: "1990-01-01", Geboorteplaats: tc.place, Geboorteland: tc.country}
+			p.Nationaliteits = append(p.Nationaliteits, struct {
+				Nationaliteit string `json:"nationaliteit"`
+			}{"NL"})
+			got, err := mdocAttributes(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			place, _ := json.Marshal(got[PIDDocType].(map[string]any)["place_of_birth"])
+			if string(place) != tc.want {
+				t.Errorf("place_of_birth %s, want %s", place, tc.want)
+			}
+		}
+	})
+}
+
+// mdocTestdata is what the stub gives each mock person as an mdoc. The
+// credential issuer's tests issue an mdoc from it with the configuration
+// the eudi-adapter materializes: a change here must hold there too.
+// UPDATE_TESTDATA=1 rewrites it.
+const mdocTestdata = "testdata/mdoc-pid.json"
+
+func TestMDocPIDTestdata(t *testing.T) {
+	persons, err := loadPersons(personsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]any{}
+	for bsn, p := range persons {
+		if out[bsn], err = mdocAttributes(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	if os.Getenv("UPDATE_TESTDATA") == "1" {
+		if err := os.WriteFile(mdocTestdata, got, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(mdocTestdata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s is not what the stub gives; run UPDATE_TESTDATA=1 go test and check the credential issuer's tests\n%s", mdocTestdata, got)
+	}
 }
 
 // S4: age_over_18 compares calendar dates in Amsterdam; born on 29
@@ -135,17 +228,34 @@ func TestNLForms(t *testing.T) {
 
 // A mock person the stub cannot map is refused at startup.
 func TestLoadPersonsRefuses(t *testing.T) {
-	for name, body := range map[string]string{
-		"duplicate bsn":       `[{"bsn":"1","geboortedatum":"1990-01-01"},{"bsn":"1","geboortedatum":"1990-01-01"}]`,
-		"bad birthdate":       `[{"bsn":"1","geboortedatum":"01-01-1990"}]`,
-		"unknown nationality": `[{"bsn":"1","geboortedatum":"1990-01-01","heeftNationaliteit":[{"nationaliteit":"XX"}]}]`,
+	const mappable = `{"bsn":"1","geboortedatum":"1990-01-01","geboorteland":"NL","heeftNationaliteit":[{"nationaliteit":"NL"}]}`
+	for name, tc := range map[string]struct{ body, want string }{
+		"duplicate bsn":       {`[` + mappable + `,` + mappable + `]`, "occurs twice"},
+		"bad birthdate":       {strings.Replace(mappable, "1990-01-01", "01-01-1990", 1), "birthdate"},
+		"unknown nationality": {strings.Replace(mappable, `"NL"}`, `"XX"}`, 1), "no description for nationality"},
+		"no place of birth":   {strings.Replace(mappable, `"geboorteland":"NL",`, ``, 1), "no place of birth"},
+		"alpha-3 country":     {strings.Replace(mappable, `"geboorteland":"NL"`, `"geboorteland":"NLD"`, 1), "not an alpha-2 code"},
+		"lowercase country":   {strings.Replace(mappable, `"geboorteland":"NL"`, `"geboorteland":"nL"`, 1), "not an alpha-2 code"},
+		"mixed-case country":  {strings.Replace(mappable, `"geboorteland":"NL"`, `"geboorteland":"Nl"`, 1), "not an alpha-2 code"},
+		"no nationality":      {strings.Replace(mappable, `[{"nationaliteit":"NL"}]`, `[]`, 1), "no nationality"},
 	} {
 		path := filepath.Join(t.TempDir(), "personen.json")
+		body := tc.body
+		if !strings.HasPrefix(body, "[") {
+			body = "[" + body + "]"
+		}
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadPersons(path); err == nil {
-			t.Errorf("%s: must be refused", name)
+		if _, err := loadPersons(path); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want a refusal naming %q", name, err, tc.want)
 		}
+	}
+	path := filepath.Join(t.TempDir(), "personen.json")
+	if err := os.WriteFile(path, []byte(`[`+mappable+`]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPersons(path); err != nil {
+		t.Fatalf("a mappable person: %v", err)
 	}
 }

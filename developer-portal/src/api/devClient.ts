@@ -1,6 +1,6 @@
 import { demoSessionId } from '../util/demoSession'
 import type { Scenario, HistoryRun, Citizen, Organization } from '../types'
-import { testPersonsFrom, testPidOfferFrom, type TestPersons, type TestPidOffer } from '../lib/testPid'
+import { testPersonsFrom, testPidOfferFrom, testPidOfferRequest, type TestPersons, type TestPidOffer } from '../lib/testPid'
 import {
   attestationOfferFrom, revocationOffersFrom, revokeEntryErrorFrom, revokeOutcomeFrom,
   type AttestationOffer, type RevocationOffers, type RevokeOutcome, type StatusListView,
@@ -47,12 +47,12 @@ export async function loadTestPersons(): Promise<TestPersons> {
   }
 }
 
-export async function createTestPidOffer(bsn: string): Promise<TestPidOffer> {
+export async function createTestPidOffer(bsn: string, configuration?: string): Promise<TestPidOffer> {
   try {
     const res = await fetch(`${BASE}/test-pid/offers`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bsn }),
+      body: JSON.stringify(testPidOfferRequest(bsn, configuration)),
     })
     return testPidOfferFrom(res.status, await readJson(res))
   } catch {

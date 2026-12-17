@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { personLabel, testPersonsFrom, testPidMessage, testPidOfferFrom } from '../src/lib/testPid.ts'
+import { personLabel, testPersonsFrom, testPidMessage, testPidOfferFrom, testPidOfferRequest } from '../src/lib/testPid.ts'
 
 test('F1: every reason has its own message', () => {
   const codes = [
-    'unknown_person', 'no_data', 'test_pid_not_configured', 'source_unavailable',
+    'unknown_person', 'unknown_configuration', 'no_data', 'test_pid_not_configured', 'source_unavailable',
     'bad_source_data', 'issuer_unavailable', 'issuer_error',
   ]
   const messages = codes.map(testPidMessage)
@@ -52,4 +52,9 @@ test('F4: an offer without a link is an issuer error, not an empty QR code', () 
 test('F4: a refusal shows the message of its reason', () => {
   assert.deepEqual(testPidOfferFrom(404, { error: 'no_data' }), { error: testPidMessage('no_data') })
   assert.deepEqual(testPidOfferFrom(500, 'Internal Server Error'), { error: 'Geen test-PID-offer (HTTP 500).' })
+})
+
+test('a test card asks for its own configuration; the test PID block for every format', () => {
+  assert.deepEqual(testPidOfferRequest('999991772', 'test-pid-pid-mdoc'), { bsn: '999991772', configuration: 'test-pid-pid-mdoc' })
+  assert.deepEqual(testPidOfferRequest('999991772'), { bsn: '999991772' })
 })

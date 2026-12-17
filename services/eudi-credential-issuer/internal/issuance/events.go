@@ -76,8 +76,11 @@ type Event struct {
 	// trust anchor set that accepted the wallet's attestation.
 	GrantType      string `json:"grant_type,omitempty"`
 	WalletProvider string `json:"wallet_provider,omitempty"`
-	// Configuration to KeyFingerprints: credential requests.
+	// Configuration to KeyFingerprints: credential requests; Configuration
+	// and Format also credential_revoked and wallet_status_unavailable.
+	// Format is the configuration's: dc+sd-jwt or mso_mdoc.
 	Configuration   string   `json:"configuration,omitempty"`
+	Format          string   `json:"format,omitempty"`
 	ProofType       string   `json:"proof_type,omitempty"`
 	KeysOffered     int      `json:"keys_offered,omitempty"`
 	BatchSize       int      `json:"batch_size,omitempty"`
@@ -146,6 +149,9 @@ func KeyFingerprint(k jose.JSONWebKey) string {
 }
 
 func (s *Service) record(ctx context.Context, e Event) {
+	if c, ok := s.configs[e.Configuration]; ok {
+		e.Format = c.format()
+	}
 	e.At = s.now()
 	e.ClockOffsetSeconds = int64(s.cfg.TimerClock.Offset() / time.Second)
 	s.cfg.Events.Record(ctx, e)

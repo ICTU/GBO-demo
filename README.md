@@ -249,7 +249,11 @@ outside every container mount, created once, its certificate copied to
 `.local/public-certificates/development-ca/`), which only the demo's wallet
 builds and verifier trust. It is registered like a source, with the
 `PID_Provider` entitlement and the fictional KvK number `99990100`, and fed by
-`test-pid-source` from the BRP mock persons. It is a test fixture, not a PID
+`test-pid-source` from the BRP mock persons. It also gets a Document Signer
+certificate under the same root: behind an https `ISSUER_PUBLIC_URL`, with the
+`eudi` profile mounted, the test PID is then also an ISO mdoc
+(`test-pid-pid-mdoc`, `eu.europa.ec.eudi.pid.1`) on the `eudi` profile, in the
+developer portal's offer next to the SD-JWT VC. It is a test fixture, not a PID
 Provider.
 
 `EUDI_PUBLIC_URL` must route to the issuance server and its hostname must be in

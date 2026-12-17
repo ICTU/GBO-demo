@@ -241,3 +241,15 @@ test('S3: an old session with two marks, one still in the timeline: only the oth
   assert.deepEqual(await liftEntries(issuer, orphans), { error: '', overrides: [marks[0]] })
   assert.deepEqual(sent, [{ uri: KA1.uri, idx: 9, revoked: false }], 'by entry, not by session: the WIA mark stays')
 })
+
+test('an mdoc event names its format, and a copy shortened by the Document Signer certificate says so', () => {
+  const mdoc = { configuration: 'test-pid-pid-mdoc', format: 'mso_mdoc', credentials: 1, keys_offered: 1 }
+  assert.equal(describe(ev(1, 'credential_issued', 's1', { ...mdoc, expires_capped_by: 'document_signer' })),
+    '1 exemplaar van test-pid-pid-mdoc (mdoc) · 1 sleutels aangeboden · geldigheid afgekapt vóór einde Document Signer-certificaat')
+  assert.equal(describe(ev(2, 'credential_issued', 's1', { configuration: 'test-pid-pid', format: 'dc+sd-jwt', credentials: 1, keys_offered: 1 })),
+    '1 exemplaar van test-pid-pid (SD-JWT VC) · 1 sleutels aangeboden')
+  assert.equal(describe(ev(3, 'credential_revoked', 's1', { ...mdoc, reason: 'key_storage_revoked' })),
+    '1 exemplaar van test-pid-pid-mdoc (mdoc) ingetrokken: sleutelopslag ingetrokken door de wallet provider')
+  assert.equal(describe(ev(4, 'credential_refused', 's1', { ...mdoc, error: 'invalid_proof' })),
+    'test-pid-pid-mdoc (mdoc) · invalid_proof · 1 sleutels aangeboden')
+})

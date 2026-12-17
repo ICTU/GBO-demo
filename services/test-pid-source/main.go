@@ -1,8 +1,9 @@
 // Command test-pid-source is the bronpoort of the test PID that the own
 // credential issuer gives to wallets without a real PID (the EUDI
 // reference wallet). It answers the IssuableDocument contract of the
-// issuer for {"subject": {"bsn": ...}} with a PID of type urn:eudi:pid:nl:1,
-// built from the BRP mock persons. A test fixture: it is no PID Provider
+// issuer for {"subject": {"bsn": ...}} with a PID of type urn:eudi:pid:nl:1
+// and the same PID as an ISO mdoc (eu.europa.ec.eudi.pid.1), both built from
+// the BRP mock persons. A test fixture: it is no PID Provider
 // and must only be reachable inside the demo network.
 //
 // This file is the composition root.

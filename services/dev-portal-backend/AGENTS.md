@@ -44,7 +44,11 @@ starts. The flat `package main` is not an exception to
   sets none of them.
 - Test PID (`TEST_PID_OFFERS_URL`) and revocation
   (`CREDENTIAL_ISSUER_INTERNAL_URL`) are demo shortcuts: anyone reaching the
-  backend gets a PID or revokes anything. Never on in a shared environment.
+  backend gets a PID or revokes anything. Never on in a shared environment. With
+  both, a test PID offer also takes the mdoc PID (`test-pid-pid-mdoc`) when the
+  issuer's `/demo/settings` names it; a test card names its `configuration` and
+  gets only that one. A revocation offer lists the status list of each
+  configuration it offered (`lists`).
 
 ## Pitfalls
 

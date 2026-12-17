@@ -68,12 +68,12 @@ func TestAPersonWithoutOrWithADuplicateBSNIsRefused(t *testing.T) {
 // K2: a test person gets the offer link of the test PID on the eudi profile.
 func TestATestPersonGetsTheOfferLink(t *testing.T) {
 	issuer := &fakeIssuer{links: map[string]string{"openid-credential-offer": "openid-credential-offer://?x", "haip-vci": "haip-vci://?x"}}
-	link, err := New([]Person{frouke}, issuer).Offer(context.Background(), frouke.BSN, "")
+	offered, err := New([]Person{frouke}, issuer).Offer(context.Background(), frouke.BSN, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if link != "openid-credential-offer://?x" {
-		t.Errorf("link = %q", link)
+	if want := (Offered{Link: "openid-credential-offer://?x", ConfigurationIDs: []string{"test-pid-pid"}}); !reflect.DeepEqual(offered, want) {
+		t.Errorf("offered = %+v, want %+v", offered, want)
 	}
 	want := []OfferRequest{{Profile: "eudi", ConfigurationIDs: []string{"test-pid-pid"}, BSN: frouke.BSN}}
 	if !reflect.DeepEqual(issuer.calls, want) {
@@ -84,7 +84,7 @@ func TestATestPersonGetsTheOfferLink(t *testing.T) {
 // K3: any other BSN is refused before the issuer is asked.
 func TestAnUnknownBSNIsRefusedWithoutAskingTheIssuer(t *testing.T) {
 	issuer := &fakeIssuer{links: map[string]string{"openid-credential-offer": "openid-credential-offer://?x"}}
-	_, err := New([]Person{frouke}, issuer).Offer(context.Background(), "123456782", "")
+	_, err := New([]Person{frouke}, issuer).Offer(context.Background(), "123456782", "", "")
 	if !errors.Is(err, ErrUnknownPerson) {
 		t.Errorf("err = %v, want unknown_person", err)
 	}
@@ -109,7 +109,7 @@ func TestIssuerFailuresHaveTheirReason(t *testing.T) {
 		{fmt.Errorf("dial: %w", ErrUnreachable), ErrIssuerUnavailable},
 		{errors.New("unreadable answer"), ErrIssuer},
 	} {
-		_, err := New([]Person{frouke}, &fakeIssuer{err: tc.err}).Offer(context.Background(), frouke.BSN, "")
+		_, err := New([]Person{frouke}, &fakeIssuer{err: tc.err}).Offer(context.Background(), frouke.BSN, "", "")
 		var got Error
 		if !errors.As(err, &got) || got != tc.want {
 			t.Errorf("issuer %v: err = %v, want %s", tc.err, err, tc.want)
@@ -120,7 +120,7 @@ func TestIssuerFailuresHaveTheirReason(t *testing.T) {
 // K5: an offer without the link a wallet scans is no offer.
 func TestAnOfferWithoutTheLinkIsAnIssuerError(t *testing.T) {
 	issuer := &fakeIssuer{links: map[string]string{"haip-vci": "haip-vci://?x"}}
-	_, err := New([]Person{frouke}, issuer).Offer(context.Background(), frouke.BSN, "")
+	_, err := New([]Person{frouke}, issuer).Offer(context.Background(), frouke.BSN, "", "")
 	if !errors.Is(err, ErrIssuer) {
 		t.Errorf("err = %v, want issuer_error", err)
 	}
@@ -129,10 +129,84 @@ func TestAnOfferWithoutTheLinkIsAnIssuerError(t *testing.T) {
 // B1: a reference goes to the issuer with the offer.
 func TestTheReferenceGoesWithTheOffer(t *testing.T) {
 	issuer := &fakeIssuer{links: map[string]string{"openid-credential-offer": "openid-credential-offer://?x"}}
-	if _, err := New([]Person{frouke}, issuer).Offer(context.Background(), frouke.BSN, "devportal-1"); err != nil {
+	if _, err := New([]Person{frouke}, issuer).Offer(context.Background(), frouke.BSN, "devportal-1", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(issuer.calls) != 1 || issuer.calls[0].Reference != "devportal-1" {
 		t.Errorf("issuer asked %v, want the reference devportal-1", issuer.calls)
+	}
+}
+
+type fakeConfigurations struct {
+	ids []string
+	err error
+}
+
+func (f fakeConfigurations) ConfigurationIDs(context.Context) ([]string, error) { return f.ids, f.err }
+
+// The offer takes the mdoc PID too when the issuer has it, in one offer.
+func TestTheOfferTakesTheMDocWhenTheIssuerHasIt(t *testing.T) {
+	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?x"}
+	for name, tc := range map[string]struct {
+		configured []string
+		want       []string
+	}{
+		"with the mdoc":    {[]string{"test-pid-pid", "test-pid-pid-mdoc"}, []string{"test-pid-pid", "test-pid-pid-mdoc"}},
+		"without the mdoc": {[]string{"test-pid-pid"}, []string{"test-pid-pid"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			issuer := &fakeIssuer{links: links}
+			svc := New([]Person{frouke}, issuer).WithConfigurations(fakeConfigurations{ids: tc.configured})
+			offered, err := svc.Offer(context.Background(), frouke.BSN, "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(offered.ConfigurationIDs, tc.want) ||
+				len(issuer.calls) != 1 || !reflect.DeepEqual(issuer.calls[0].ConfigurationIDs, tc.want) {
+				t.Errorf("issuer asked %v, want %v", issuer.calls, tc.want)
+			}
+		})
+	}
+	t.Run("an issuer that does not name its configurations makes no offer", func(t *testing.T) {
+		issuer := &fakeIssuer{links: links}
+		svc := New([]Person{frouke}, issuer).WithConfigurations(fakeConfigurations{err: fmt.Errorf("dial: %w", ErrUnreachable)})
+		if _, err := svc.Offer(context.Background(), frouke.BSN, "", ""); !errors.Is(err, ErrIssuerUnavailable) {
+			t.Errorf("err = %v, want issuer_unavailable", err)
+		}
+		if len(issuer.calls) != 0 {
+			t.Errorf("issuer asked %v, want no offer", issuer.calls)
+		}
+	})
+}
+
+// A test card follows one type: its offer has only that configuration,
+// without asking the issuer which it has.
+func TestACardOffersOnlyItsConfiguration(t *testing.T) {
+	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?x"}
+	for _, id := range []string{"test-pid-pid", "test-pid-pid-mdoc"} {
+		issuer := &fakeIssuer{links: links}
+		svc := New([]Person{frouke}, issuer).WithConfigurations(fakeConfigurations{err: errors.New("not asked")})
+		offered, err := svc.Offer(context.Background(), frouke.BSN, "", id)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if !reflect.DeepEqual(offered.ConfigurationIDs, []string{id}) ||
+			len(issuer.calls) != 1 || !reflect.DeepEqual(issuer.calls[0].ConfigurationIDs, []string{id}) {
+			t.Errorf("%s: offered %v, issuer asked %v", id, offered, issuer.calls)
+		}
+	}
+	issuer := &fakeIssuer{links: links}
+	if _, err := New([]Person{frouke}, issuer).Offer(context.Background(), frouke.BSN, "", "belastingdienst-income"); !errors.Is(err, ErrUnknownConfiguration) {
+		t.Errorf("another configuration: err = %v, want unknown_configuration", err)
+	}
+	if len(issuer.calls) != 0 {
+		t.Errorf("issuer asked %v, want no call", issuer.calls)
+	}
+}
+
+// Each test PID configuration has its own status list.
+func TestTheStatusListOfEachConfiguration(t *testing.T) {
+	if StatusList("test-pid-pid") != "pid" || StatusList("test-pid-pid-mdoc") != "pid-mdoc" {
+		t.Errorf("lists = %q, %q", StatusList("test-pid-pid"), StatusList("test-pid-pid-mdoc"))
 	}
 }

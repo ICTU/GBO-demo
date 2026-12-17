@@ -1,0 +1,75 @@
+{
+  "123456789": {
+    "eu.europa.ec.eudi.pid.1": {
+      "birth_date": "1989-02-11",
+      "family_name": "Bakker",
+      "given_name": "Joost Pieter",
+      "nationality": [
+        "NL"
+      ],
+      "personal_administrative_number": "123456789",
+      "place_of_birth": {
+        "country": "NL",
+        "locality": "Utrecht"
+      },
+      "resident_city": "Utrecht",
+      "resident_country": "NL",
+      "resident_postal_code": "3511NK",
+      "resident_street": "Oudegracht 233"
+    }
+  },
+  "555555555": {
+    "eu.europa.ec.eudi.pid.1": {
+      "birth_date": "1982-05-08",
+      "family_name": "Willems",
+      "given_name": "Tom",
+      "nationality": [
+        "BE"
+      ],
+      "personal_administrative_number": "555555555",
+      "place_of_birth": {
+        "country": "BE",
+        "locality": "Antwerpen"
+      }
+    }
+  },
+  "987654321": {
+    "eu.europa.ec.eudi.pid.1": {
+      "birth_date": "1994-12-30",
+      "family_name": "Meijer",
+      "given_name": "Sanne",
+      "nationality": [
+        "NL"
+      ],
+      "personal_administrative_number": "987654321",
+      "place_of_birth": {
+        "country": "NL",
+        "locality": "Groningen"
+      },
+      "resident_city": "Groningen",
+      "resident_country": "NL",
+      "resident_postal_code": "9711KS",
+      "resident_street": "Vismarkt 5"
+    }
+  },
+  "999991772": {
+    "eu.europa.ec.eudi.pid.1": {
+      "birth_date": "2000-03-24",
+      "family_name": "Jansen",
+      "given_name": "Frouke",
+      "nationality": [
+        "NL",
+        "BE"
+      ],
+      "personal_administrative_number": "999991772",
+      "place_of_birth": {
+        "country": "NL",
+        "locality": "Leeuwarden"
+      },
+      "resident_city": "Rotterdam",
+      "resident_country": "NL",
+      "resident_postal_code": "3011AD",
+      "resident_street": "Coolsingel 12B"
+    }
+  }
+}

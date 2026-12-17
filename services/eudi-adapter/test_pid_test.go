@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/x509"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,13 +123,36 @@ func TestProvisionTestPID(t *testing.T) {
 	})
 }
 
+func TestProvisionTestPIDDocumentSigner(t *testing.T) {
+	f := newTestPIDFixture(t)
+	f.provision(t)
+	root := f.root(t).chain[0]
+
+	t.Run("the Document Signer of the mdoc PID under the test PID root, with the subject of the issuer certificate", func(t *testing.T) {
+		ds := f.leaf(t, testPIDDocumentSignerRole).chain
+		if len(ds) != 1 || ds[0].CheckSignatureFrom(root) != nil {
+			t.Fatal("the Document Signer must be issued directly by the test PID root, without it in the chain")
+		}
+		if !bytes.Equal(ds[0].RawSubject, f.leaf(t, "issuer").chain[0].RawSubject) || !slices.Equal(ds[0].Subject.Country, []string{"NL"}) {
+			t.Fatalf("subject %s", ds[0].Subject)
+		}
+		if !slices.ContainsFunc(ds[0].UnknownExtKeyUsage, issuerEKUOID.Equal) || ds[0].KeyUsage != x509.KeyUsageDigitalSignature ||
+			ds[0].IsCA || len(ds[0].URIs) != 0 {
+			t.Fatalf("Document Signer EKU %v, key usage %v, CA %v, SAN %v", ds[0].UnknownExtKeyUsage, ds[0].KeyUsage, ds[0].IsCA, ds[0].URIs)
+		}
+		if f.leaf(t, testPIDDocumentSignerRole).key.Equal(f.leaf(t, "issuer").key) {
+			t.Fatal("the Document Signer needs a key of its own")
+		}
+	})
+}
+
 func TestProvisionTestPIDAgain(t *testing.T) {
 	f := newTestPIDFixture(t)
 	f.provision(t)
 	root := f.root(t).chain[0]
 
 	t.Run("P2 a second run keeps the root and every key", func(t *testing.T) {
-		issuer, wrpac := f.leaf(t, "issuer"), f.leaf(t, "wrpac")
+		issuer, wrpac, ds := f.leaf(t, "issuer"), f.leaf(t, "wrpac"), f.leaf(t, testPIDDocumentSignerRole)
 		f.provision(t)
 		if !f.root(t).chain[0].Equal(root) {
 			t.Fatal("the root must never be replaced")
@@ -137,6 +162,9 @@ func TestProvisionTestPIDAgain(t *testing.T) {
 		}
 		if again := f.leaf(t, "wrpac"); !again.key.Equal(wrpac.key) {
 			t.Fatal("the WRPAC key must be kept")
+		}
+		if again := f.leaf(t, testPIDDocumentSignerRole); !again.key.Equal(ds.key) || !again.chain[0].Equal(ds.chain[0]) {
+			t.Fatal("the Document Signer certificate must be kept")
 		}
 	})
 	t.Run("T2 another issuer URL renews the issuer certificate for the same key", func(t *testing.T) {
@@ -256,6 +284,49 @@ func checkTestPIDConfigurations(t *testing.T, configurations []issuerConfigurati
 	}
 }
 
+// testPIDOf is the test PID provider of a materialized configuration.
+func testPIDOf(t *testing.T, out issuerFile) issuerProviderFile {
+	t.Helper()
+	for _, p := range out.Providers {
+		if p.Name == testPIDID {
+			return p
+		}
+	}
+	t.Fatalf("no test PID provider in %+v", out.Providers)
+	return issuerProviderFile{}
+}
+
+// mdocConfigurationTestdata is the mdoc configuration of the test PID as
+// materialized. The credential issuer's tests issue an mdoc with it from
+// what the test-pid-source stub gives: a change here must hold there too.
+// UPDATE_TESTDATA=1 rewrites it.
+const mdocConfigurationTestdata = "testdata/test-pid-mdoc-configuration.json"
+
+func checkTestPIDMDocConfiguration(t *testing.T, c issuerConfigurationFile) {
+	t.Helper()
+	if c.ID != "test-pid-pid-mdoc" || c.Format != "mso_mdoc" || c.DocType != testPIDDocType || c.VCT != "" || c.StatusList != "pid-mdoc" ||
+		c.SourceURL != "http://test-pid-source:8080/attestations" {
+		t.Fatalf("configuration %+v", c)
+	}
+	got, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	if os.Getenv("UPDATE_TESTDATA") == "1" {
+		if err := os.WriteFile(mdocConfigurationTestdata, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(mdocConfigurationTestdata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s is not what is materialized; run UPDATE_TESTDATA=1 go test and check the credential issuer's tests\n%s", mdocConfigurationTestdata, got)
+	}
+}
+
 func TestMaterializeTestPID(t *testing.T) {
 	t.Run("M2 without test PID material, no test PID provider", func(t *testing.T) {
 		f := newCredentialIssuerFixture(t)
@@ -267,15 +338,7 @@ func TestMaterializeTestPID(t *testing.T) {
 		}
 	})
 
-	f := newCredentialIssuerFixture(t)
-	f.options.testPIDSourceURL = "http://test-pid-source:8080/attestations"
-	registration := f.registration
-	registration.kvkNumber = testPIDKvKNumber
-	registration.issuerPublicURL = testIssuerURL
-	dirs := testPIDDirs{publicDir: t.TempDir(), rootDir: t.TempDir()}
-	if err := provisionTestPID(registration, dirs); err != nil {
-		t.Fatal(err)
-	}
+	f, dirs := provisionedTestPID(t)
 
 	t.Run("M1 a test PID provider next to the sources", func(t *testing.T) {
 		out := f.materialized(t)
@@ -312,11 +375,93 @@ func TestMaterializeTestPID(t *testing.T) {
 	})
 }
 
+// The mdoc PID needs a Document Signer and an https issuer URL.
+func TestMaterializeTestPIDMDoc(t *testing.T) {
+	f, dirs := provisionedTestPID(t)
+	mountEUDIProfile(t, &f)
+	t.Run("with an https issuer URL the test PID is also an mdoc, signed by its Document Signer", func(t *testing.T) {
+		g := f
+		g.options.issuerPublicURL = testIssuerURL
+		p := testPIDOf(t, g.materialized(t))
+		if len(p.CredentialConfigurations) != 2 || p.DocumentSigner == nil {
+			t.Fatalf("configurations %+v, Document Signer %+v", p.CredentialConfigurations, p.DocumentSigner)
+		}
+		checkTestPIDConfigurations(t, p.CredentialConfigurations[:1])
+		checkTestPIDMDocConfiguration(t, p.CredentialConfigurations[1])
+		root, err := loadRole(dirs.rootDir, testPIDRootRole, "test PID root")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ds, err := readKeyAndChain(filepath.Join(g.options.outputDir, p.DocumentSigner.KeyFile), filepath.Join(g.options.outputDir, p.DocumentSigner.ChainFile))
+		if err != nil || len(ds.chain) != 1 || ds.chain[0].CheckSignatureFrom(root.chain[0]) != nil ||
+			!slices.ContainsFunc(ds.chain[0].UnknownExtKeyUsage, issuerEKUOID.Equal) || len(ds.chain[0].URIs) != 0 {
+			t.Fatalf("the Document Signer chain must be its leaf under the test PID root: %v", err)
+		}
+	})
+	t.Run("with an http issuer URL the test PID is an SD-JWT VC only", func(t *testing.T) {
+		g := f
+		g.options.issuerPublicURL = "http://localhost:9429"
+		if p := testPIDOf(t, g.materialized(t)); len(p.CredentialConfigurations) != 1 || p.DocumentSigner != nil {
+			t.Fatalf("configurations %+v, Document Signer %+v", p.CredentialConfigurations, p.DocumentSigner)
+		}
+	})
+	t.Run("without the eudi profile the test PID is an SD-JWT VC only", func(t *testing.T) {
+		g := f
+		g.options.issuerPublicURL = testIssuerURL
+		providers := filepath.Join(g.options.rootsDir, eudiWalletProvidersFile)
+		if err := os.Rename(providers, providers+".aside"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Rename(providers+".aside", providers) })
+		if p := testPIDOf(t, g.materialized(t)); len(p.CredentialConfigurations) != 1 || p.DocumentSigner != nil {
+			t.Fatalf("configurations %+v, Document Signer %+v", p.CredentialConfigurations, p.DocumentSigner)
+		}
+	})
+	t.Run("provisioned before the mdoc PID, the test PID is an SD-JWT VC only", func(t *testing.T) {
+		g := f
+		g.options.issuerPublicURL = testIssuerURL
+		dir := filepath.Join(g.registration.secretsDir, testPIDID)
+		for _, name := range []string{testPIDDocumentSignerRole + "-key.pem", testPIDDocumentSignerRole + "-chain.pem"} {
+			if err := os.Rename(filepath.Join(dir, name), filepath.Join(dir, name+".aside")); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Rename(filepath.Join(dir, name+".aside"), filepath.Join(dir, name)) })
+		}
+		if p := testPIDOf(t, g.materialized(t)); len(p.CredentialConfigurations) != 1 || p.DocumentSigner != nil {
+			t.Fatalf("configurations %+v, Document Signer %+v", p.CredentialConfigurations, p.DocumentSigner)
+		}
+	})
+}
+
+// mountEUDIProfile gives the fixture the eudi profile, the one that offers
+// an mdoc.
+func mountEUDIProfile(t *testing.T, f *credentialIssuerFixture) {
+	t.Helper()
+	copyTestFile(t, filepath.Join(f.options.secretsDir, "development-ca", "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
+	f.options.eudiKeyStorage, f.options.eudiUserAuthentication = []string{"iso_18045_high"}, []string{"iso_18045_high"}
+}
+
+// provisionedTestPID is a credential issuer fixture with the test PID
+// provisioned, and the test PID directories.
+func provisionedTestPID(t *testing.T) (credentialIssuerFixture, testPIDDirs) {
+	t.Helper()
+	f := newCredentialIssuerFixture(t)
+	f.options.testPIDSourceURL = "http://test-pid-source:8080/attestations"
+	registration := f.registration
+	registration.kvkNumber = testPIDKvKNumber
+	registration.issuerPublicURL = testIssuerURL
+	dirs := testPIDDirs{publicDir: t.TempDir(), rootDir: t.TempDir()}
+	if err := provisionTestPID(registration, dirs); err != nil {
+		t.Fatal(err)
+	}
+	return f, dirs
+}
+
 // M3: an expired test PID registration or certificate is refused, by name.
 func TestMaterializeTestPIDRefusesExpired(t *testing.T) {
 	// The test PID is provisioned eleven months before the sources, so at a
 	// moment two months later only its material has expired.
-	for name, role := range map[string]string{"WRPAC": "", "issuer leaf": "issuer", "status leaf": "status"} {
+	for name, role := range map[string]string{"WRPAC": "", "issuer leaf": "issuer", "status leaf": "status", "Document Signer leaf": testPIDDocumentSignerRole} {
 		t.Run(name, func(t *testing.T) {
 			f := newCredentialIssuerFixture(t)
 			f.options.testPIDSourceURL = "http://test-pid-source:8080/attestations"
@@ -339,6 +484,14 @@ func TestMaterializeTestPIDRefusesExpired(t *testing.T) {
 				if role == "status" {
 					// The issuer leaf is renewed too; only the status leaf stays old.
 					writeFreshTestPIDLeaf(t, f, current, "issuer")
+				}
+				if role == testPIDDocumentSignerRole {
+					// Only the Document Signer stays old, and counts behind
+					// an https issuer URL.
+					writeFreshTestPIDLeaf(t, f, current, "issuer")
+					writeFreshTestPIDLeaf(t, f, current, "status")
+					f.options.issuerPublicURL = testIssuerURL
+					mountEUDIProfile(t, &f)
 				}
 			}
 			f.options.now = func() time.Time { return now.AddDate(0, 2, 0) }
@@ -389,4 +542,20 @@ func providedVCTs(claims map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// A source whose derived configuration ID is one of the test PID's stops the
+// materializer, provisioned or not: the portal offers those IDs as the test
+// PID's.
+func TestTestPIDConfigurationIDsDoNotCollide(t *testing.T) {
+	provisioned, _ := provisionedTestPID(t)
+	unprovisioned := newCredentialIssuerFixture(t)
+	for name, options := range map[string]credentialIssuerOptions{"provisioned": provisioned.options, "unprovisioned": unprovisioned.options} {
+		for _, id := range []string{"test-pid-pid", "test-pid-pid-mdoc"} {
+			_, _, err := testPIDProvider(options, derivedNames{ids: map[string]string{id: "source test"}, vcts: map[string]string{}})
+			if err == nil || !strings.Contains(err.Error(), id+" is activated for source test") {
+				t.Errorf("%s %s: err = %v", name, id, err)
+			}
+		}
+	}
 }

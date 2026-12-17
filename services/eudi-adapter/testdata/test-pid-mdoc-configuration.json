@@ -1,0 +1,242 @@
+{
+  "id": "test-pid-pid-mdoc",
+  "format": "mso_mdoc",
+  "doctype": "eu.europa.ec.eudi.pid.1",
+  "scope": "test-pid-pid-mdoc",
+  "display": [
+    {
+      "name": "GBO test-PID (mdoc)",
+      "locale": "nl"
+    },
+    {
+      "name": "GBO test PID (mdoc)",
+      "locale": "en"
+    }
+  ],
+  "claims": [
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "family_name"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Achternaam",
+          "locale": "nl"
+        },
+        {
+          "name": "Family name",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "given_name"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Voornaam",
+          "locale": "nl"
+        },
+        {
+          "name": "Given name",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "birth_date"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Geboortedatum",
+          "locale": "nl"
+        },
+        {
+          "name": "Date of birth",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "place_of_birth"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Geboorteplaats",
+          "locale": "nl"
+        },
+        {
+          "name": "Place of birth",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "nationality"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Nationaliteiten",
+          "locale": "nl"
+        },
+        {
+          "name": "Nationalities",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "personal_administrative_number"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "BSN",
+          "locale": "nl"
+        },
+        {
+          "name": "BSN",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "resident_street"
+      ],
+      "display": [
+        {
+          "name": "Straat en huisnummer",
+          "locale": "nl"
+        },
+        {
+          "name": "Street and house number",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "resident_postal_code"
+      ],
+      "display": [
+        {
+          "name": "Postcode",
+          "locale": "nl"
+        },
+        {
+          "name": "Postal code",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "resident_city"
+      ],
+      "display": [
+        {
+          "name": "Woonplaats",
+          "locale": "nl"
+        },
+        {
+          "name": "City",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "resident_country"
+      ],
+      "display": [
+        {
+          "name": "Land",
+          "locale": "nl"
+        },
+        {
+          "name": "Country",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "issuing_authority"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Uitgevende instantie",
+          "locale": "nl"
+        },
+        {
+          "name": "Issuing authority",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "issuing_country"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Land van uitgifte",
+          "locale": "nl"
+        },
+        {
+          "name": "Issuing country",
+          "locale": "en"
+        }
+      ]
+    },
+    {
+      "path": [
+        "eu.europa.ec.eudi.pid.1",
+        "expiry_date"
+      ],
+      "mandatory": true,
+      "display": [
+        {
+          "name": "Vervaldatum",
+          "locale": "nl"
+        },
+        {
+          "name": "Expiry date",
+          "locale": "en"
+        }
+      ]
+    }
+  ],
+  "valid_days": 365,
+  "status_list": "pid-mdoc",
+  "source_url": "http://test-pid-source:8080/attestations",
+  "pid_metadata": {
+    "issuing_authority": "GBO Demo",
+    "issuing_country": "NL"
+  }
+}
