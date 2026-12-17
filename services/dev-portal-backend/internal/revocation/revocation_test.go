@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"path"
 	"reflect"
 	"strconv"
 	"testing"
@@ -85,18 +86,19 @@ func TestAnAttestationOfferHasAReference(t *testing.T) {
 		t.Errorf("link = %q", link)
 	}
 	wantOffer := Offer{Reference: "devportal-1", Kind: KindAttestation, Label: "Inkomensverklaring 2024", BSN: "999991772",
-		Provider: "belastingdienst", List: "inkomensverklaring", OfferedAt: now}
-	if offer != wantOffer || !reflect.DeepEqual(s.Offers(), []Offer{wantOffer}) {
+		Provider: "belastingdienst", Lists: []string{"inkomensverklaring"}, OfferedAt: now}
+	if !reflect.DeepEqual(offer, wantOffer) || !reflect.DeepEqual(s.Offers(), []Offer{wantOffer}) {
 		t.Errorf("offer = %v, offers = %v", offer, s.Offers())
 	}
 }
 
-// B1: a test PID offer is listed under the test PID's status list.
+// B1: a test PID offer is listed under the status lists of the
+// configurations it offered.
 func TestATestPIDOfferIsListed(t *testing.T) {
 	s := newService(&fakeIssuer{}, &fakeRevoker{}, nil)
-	s.RecordTestPID("devportal-9", "999991772")
+	s.RecordTestPID("devportal-9", "999991772", []string{"test-pid-pid", "test-pid-pid-mdoc"})
 	want := []Offer{{Reference: "devportal-9", Kind: KindTestPID, Label: "Test-PID", BSN: "999991772",
-		Provider: "test-pid", List: "pid", OfferedAt: now}}
+		Provider: "test-pid", Lists: []string{"pid", "pid-mdoc"}, OfferedAt: now}}
 	if !reflect.DeepEqual(s.Offers(), want) {
 		t.Errorf("offers = %v, want %v", s.Offers(), want)
 	}
@@ -157,7 +159,7 @@ func TestARefusedOfferIsNotListed(t *testing.T) {
 func TestRevokingAnOffer(t *testing.T) {
 	revoker := &fakeRevoker{count: 4}
 	s := newService(&fakeIssuer{}, revoker, nil)
-	s.RecordTestPID("devportal-9", "999991772")
+	s.RecordTestPID("devportal-9", "999991772", []string{"test-pid-pid"})
 	offer, err := s.RevokeOffer(context.Background(), "devportal-9")
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +217,7 @@ func TestRevokingAnEntry(t *testing.T) {
 // B8: an issuer that does not answer leaves the offer as it was.
 func TestAnUnreachableIssuerRevokesNothing(t *testing.T) {
 	s := newService(&fakeIssuer{}, &fakeRevoker{err: testpid.ErrUnreachable}, nil)
-	s.RecordTestPID("devportal-9", "999991772")
+	s.RecordTestPID("devportal-9", "999991772", []string{"test-pid-pid"})
 	if _, err := s.RevokeOffer(context.Background(), "devportal-9"); !errors.Is(err, testpid.ErrIssuerUnavailable) {
 		t.Errorf("err = %v", err)
 	}
@@ -226,7 +228,7 @@ func TestAnUnreachableIssuerRevokesNothing(t *testing.T) {
 
 // statusListToken is a Status List Token whose entries at revoked are 1,
 // unsigned: the portal does not verify.
-func statusListToken(t *testing.T, size int, revoked ...int) string {
+func statusListToken(t *testing.T, list string, size int, revoked ...int) string {
 	t.Helper()
 	bits := make([]byte, size/8)
 	for _, i := range revoked {
@@ -236,7 +238,7 @@ func statusListToken(t *testing.T, size int, revoked ...int) string {
 	w := zlib.NewWriter(&lst)
 	_, _ = w.Write(bits)
 	_ = w.Close()
-	payload, _ := json.Marshal(map[string]any{"sub": "https://issuer.example/status/test-pid/pid", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "ttl": 300,
+	payload, _ := json.Marshal(map[string]any{"sub": "https://issuer.example/status/test-pid/" + list, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "ttl": 300,
 		"status_list": map[string]any{"bits": 1, "lst": base64.RawURLEncoding.EncodeToString(lst.Bytes())}})
 	enc := base64.RawURLEncoding.EncodeToString
 	return enc([]byte(`{"typ":"statuslist+jwt"}`)) + "." + enc(payload) + ".c2ln"
@@ -252,11 +254,11 @@ func TestStatusLists(t *testing.T) {
 		if uri == "http://issuer:8080/status/belastingdienst/inkomensverklaring" {
 			return "", errors.New("the issuer answered 404")
 		}
-		return statusListToken(t, 64, 3, 17, 63), nil
+		return statusListToken(t, path.Base(uri), 64, 3, 17, 63), nil
 	}
 	s := newService(&fakeIssuer{}, &fakeRevoker{}, fetch)
-	s.RecordTestPID("devportal-8", "999991772")
-	s.RecordTestPID("devportal-9", "999991772")
+	s.RecordTestPID("devportal-8", "999991772", []string{"test-pid-pid", "test-pid-pid-mdoc"})
+	s.RecordTestPID("devportal-9", "999991772", []string{"test-pid-pid"})
 	if _, _, err := s.OfferAttestation(context.Background(), "belastingdienst", "inkomensverklaring_2024", "999991772"); err != nil {
 		t.Fatal(err)
 	}
@@ -266,11 +268,13 @@ func TestStatusLists(t *testing.T) {
 			Offers: 1, Revoked: []int{}, Error: "the issuer answered 404"},
 		{Provider: "test-pid", List: "pid", URI: "https://issuer.example/status/test-pid/pid", Offers: 2,
 			IssuedAt: &now, Expires: &exp, TTL: 300, Bits: 1, Size: 64, Revoked: []int{3, 17, 63}},
+		{Provider: "test-pid", List: "pid-mdoc", URI: "https://issuer.example/status/test-pid/pid-mdoc", Offers: 1,
+			IssuedAt: &now, Expires: &exp, TTL: 300, Bits: 1, Size: 64, Revoked: []int{3, 17, 63}},
 	}
 	if got := s.StatusLists(context.Background()); !reflect.DeepEqual(got, want) {
 		t.Errorf("lists = %+v,\nwant %+v", got, want)
 	}
-	if len(fetched) != 2 {
+	if len(fetched) != 3 {
 		t.Errorf("fetched %v, want each list once", fetched)
 	}
 }

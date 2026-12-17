@@ -495,6 +495,9 @@ credential-issuer-up:
 # root of its own that only the demo's wallet builds and verifier trust. It
 # is registered like a source (WRPAC, WRPRC with the PID_Provider
 # entitlement, fictitious KvK number 99990100) and fed by test-pid-source.
+# A Document Signer certificate under the same root signs the test PID as
+# an ISO mdoc, which the issuer has behind an https ISSUER_PUBLIC_URL
+# with the eudi profile.
 # Signs on the host; the root key stays in TEST_PID_ROOT_DIR, outside every
 # container mount. The issuer certificate names the test PID's credential
 # issuer identifiers under ISSUER_PUBLIC_URL; another URL renews it for the

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -20,9 +21,21 @@ import (
 // EUDI wallets use. The NL Wallet takes its PID from its own issuer.
 const (
 	Profile         = "eudi"
+	Provider        = "test-pid"
 	ConfigurationID = "test-pid-pid"
-	offerLinkKind   = "openid-credential-offer"
+	// MDocConfigurationID is the test PID as an ISO mdoc. The issuer has
+	// it only with a Document Signer and an https public URL; it goes in
+	// the same offer when the issuer has it.
+	MDocConfigurationID = "test-pid-pid-mdoc"
+	offerLinkKind       = "openid-credential-offer"
 )
+
+// statusLists names the status list of each test PID configuration, as the
+// issuer configuration gives it (eudi-adapter provision-test-pid).
+var statusLists = map[string]string{ConfigurationID: "pid", MDocConfigurationID: "pid-mdoc"}
+
+// StatusList is the status list of a test PID configuration.
+func StatusList(configurationID string) string { return statusLists[configurationID] }
 
 // Person is a test person a PID can be offered for.
 type Person struct {
@@ -78,6 +91,13 @@ type Issuer interface {
 	Offer(ctx context.Context, req OfferRequest) (links map[string]string, err error)
 }
 
+// Configurations lists the credential configurations of the test PID
+// provider at the issuer. It returns ErrUnreachable and *Refusal as Issuer
+// does.
+type Configurations interface {
+	ConfigurationIDs(ctx context.Context) ([]string, error)
+}
+
 // ErrUnreachable is the issuer not answering.
 var ErrUnreachable = errors.New("issuer unreachable")
 
@@ -99,13 +119,16 @@ type Error string
 func (e Error) Error() string { return string(e) }
 
 const (
-	ErrUnknownPerson     Error = "unknown_person"
-	ErrNotConfigured     Error = "test_pid_not_configured"
-	ErrNoData            Error = "no_data"
-	ErrSourceUnavailable Error = "source_unavailable"
-	ErrBadSourceData     Error = "bad_source_data"
-	ErrIssuerUnavailable Error = "issuer_unavailable"
-	ErrIssuer            Error = "issuer_error"
+	ErrUnknownPerson Error = "unknown_person"
+	// ErrUnknownConfiguration is a configuration that is not the test
+	// PID's.
+	ErrUnknownConfiguration Error = "unknown_configuration"
+	ErrNotConfigured        Error = "test_pid_not_configured"
+	ErrNoData               Error = "no_data"
+	ErrSourceUnavailable    Error = "source_unavailable"
+	ErrBadSourceData        Error = "bad_source_data"
+	ErrIssuerUnavailable    Error = "issuer_unavailable"
+	ErrIssuer               Error = "issuer_error"
 )
 
 // Service offers test PIDs for the test persons.
@@ -113,6 +136,14 @@ type Service struct {
 	persons []Person
 	known   map[string]bool
 	issuer  Issuer
+	configs Configurations
+}
+
+// WithConfigurations has the offer take the mdoc too when the issuer has
+// it. Without it an offer is the SD-JWT VC only.
+func (s *Service) WithConfigurations(c Configurations) *Service {
+	s.configs = c
+	return s
 }
 
 func New(persons []Person, issuer Issuer) *Service {
@@ -126,19 +157,54 @@ func New(persons []Person, issuer Issuer) *Service {
 // Persons are the test persons, in the order of the mock.
 func (s *Service) Persons() []Person { return s.persons }
 
-// Offer returns the link of a pre-authorized offer of the test PID for the
-// person with this BSN. Only test persons get one: any other BSN is refused
-// before the issuer is asked. A reference, when given, lets the credentials
-// of the offer be revoked.
-func (s *Service) Offer(ctx context.Context, bsn, reference string) (string, error) {
+// Offered is an offer the issuer made: the link a wallet scans and the
+// configurations it offers.
+type Offered struct {
+	Link             string
+	ConfigurationIDs []string
+}
+
+// Offer makes a pre-authorized offer of the test PID for the person with
+// this BSN. Only test persons get one: any other BSN is refused before the
+// issuer is asked. A reference, when given, lets the credentials of the
+// offer be revoked. With a configuration the offer has only that one, as a
+// test card that follows one type asks; without, it has the SD-JWT VC and,
+// when the issuer has it, the mdoc.
+func (s *Service) Offer(ctx context.Context, bsn, reference, configuration string) (Offered, error) {
 	if !s.known[bsn] {
-		return "", ErrUnknownPerson
+		return Offered{}, ErrUnknownPerson
 	}
-	links, err := s.issuer.Offer(ctx, OfferRequest{Profile: Profile, ConfigurationIDs: []string{ConfigurationID}, BSN: bsn, Reference: reference})
+	if configuration != "" {
+		if _, ok := statusLists[configuration]; !ok {
+			return Offered{}, ErrUnknownConfiguration
+		}
+		return s.offer(ctx, bsn, reference, []string{configuration})
+	}
+	ids := []string{ConfigurationID}
+	if s.configs != nil {
+		// Asked per offer: the issuer has the mdoc after a restart with
+		// another configuration, or no longer.
+		configured, err := s.configs.ConfigurationIDs(ctx)
+		if err != nil {
+			return Offered{}, Reason(err)
+		}
+		if slices.Contains(configured, MDocConfigurationID) {
+			ids = append(ids, MDocConfigurationID)
+		}
+	}
+	return s.offer(ctx, bsn, reference, ids)
+}
+
+func (s *Service) offer(ctx context.Context, bsn, reference string, ids []string) (Offered, error) {
+	links, err := s.issuer.Offer(ctx, OfferRequest{Profile: Profile, ConfigurationIDs: ids, BSN: bsn, Reference: reference})
 	if err != nil {
-		return "", Reason(err)
+		return Offered{}, Reason(err)
 	}
-	return OfferLink(links)
+	link, err := OfferLink(links)
+	if err != nil {
+		return Offered{}, err
+	}
+	return Offered{Link: link, ConfigurationIDs: ids}, nil
 }
 
 // OfferLink is the link of an offer the issuer made, by which a wallet

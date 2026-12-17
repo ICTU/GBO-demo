@@ -31,6 +31,11 @@ const (
 	wrprcPIDEntitlement = "https://uri.etsi.org/19475/Entitlement/PID_Provider"
 	// testPIDRootFile is the public test PID root next to its registration.
 	testPIDRootFile = "root-cert.pem"
+	// testPIDDocumentSignerRole names the Document Signer's key and
+	// certificate files.
+	testPIDDocumentSignerRole = "document-signer"
+	// testPIDDocType is the doctype and namespace of the mdoc PID.
+	testPIDDocType = "eu.europa.ec.eudi.pid.1"
 )
 
 var testPIDSubject = pkix.Name{CommonName: testPIDName, Organization: []string{"GBO Demo"}, Country: []string{"NL"}}
@@ -116,15 +121,23 @@ func provisionTestPID(options walletRegistrationOptions, dirs testPIDDirs) error
 	if _, err := ensureCertificate(options, dir, "status", root, testPIDLeafTemplate(statusEKUOID, now, nil)); err != nil {
 		return err
 	}
+	// The Document Signer of the mdoc PID, under the same root: the root
+	// is the IACA, and the status certificate it issued signs the CWT
+	// status list (CIR 2024/2979 Annex II as amended, EAA-6.2.10.1-06.2).
+	if _, err := ensureCertificate(options, dir, testPIDDocumentSignerRole, root, testPIDLeafTemplate(issuerEKUOID, now, nil)); err != nil {
+		return err
+	}
 	return registerWallet(options, walletRegistrationSource{
 		SourceID: testPIDID, Name: testPIDName, CertificateSet: testPIDID, VCTs: []string{testPIDType},
 	}, wrprcPIDEntitlement, false)
 }
 
-// testPIDLeafTemplate is the issuer or the status certificate; both carry
-// the same subject, as the status list signer must. The issuer certificate
-// names the credential issuer identifiers as SAN URIs: the issuer puts the
-// identifier in iss only then.
+// testPIDLeafTemplate is the issuer, the status or the Document Signer
+// certificate; all carry the same subject, as the status list signer must,
+// with countryName NL, the issuing country of the PID. The issuer
+// certificate names the credential issuer identifiers as SAN URIs: the
+// issuer puts the identifier in iss only then. issuerEKUOID is the
+// Document Signer EKU of ISO/IEC 18013-5.
 func testPIDLeafTemplate(eku asn1.ObjectIdentifier, now time.Time, uris []*url.URL) *x509.Certificate {
 	return &x509.Certificate{
 		Subject:   testPIDSubject,
@@ -172,6 +185,31 @@ var testPIDClaims = []issuerClaim{
 	testPIDClaim([]string{"date_of_expiry"}, true, "Vervaldatum", "Expiry date"),
 }
 
+// testPIDMDocClaims are the data elements of the mdoc PID as the stub
+// fills them, under the PID namespace: the five of Table 1 of the PID
+// annex and the BSN as personal_administrative_number, always there; the
+// resident elements only for a person living in the Netherlands; the PID
+// metadata, which the issuer adds.
+var testPIDMDocClaims = []issuerClaim{
+	testPIDMDocClaim("family_name", true, "Achternaam", "Family name"),
+	testPIDMDocClaim("given_name", true, "Voornaam", "Given name"),
+	testPIDMDocClaim("birth_date", true, "Geboortedatum", "Date of birth"),
+	testPIDMDocClaim("place_of_birth", true, "Geboorteplaats", "Place of birth"),
+	testPIDMDocClaim("nationality", true, "Nationaliteiten", "Nationalities"),
+	testPIDMDocClaim("personal_administrative_number", true, "BSN", "BSN"),
+	testPIDMDocClaim("resident_street", false, "Straat en huisnummer", "Street and house number"),
+	testPIDMDocClaim("resident_postal_code", false, "Postcode", "Postal code"),
+	testPIDMDocClaim("resident_city", false, "Woonplaats", "City"),
+	testPIDMDocClaim("resident_country", false, "Land", "Country"),
+	testPIDMDocClaim("issuing_authority", true, "Uitgevende instantie", "Issuing authority"),
+	testPIDMDocClaim("issuing_country", true, "Land van uitgifte", "Issuing country"),
+	testPIDMDocClaim("expiry_date", true, "Vervaldatum", "Expiry date"),
+}
+
+func testPIDMDocClaim(id string, mandatory bool, nl, en string) issuerClaim {
+	return testPIDClaim([]string{testPIDDocType, id}, mandatory, nl, en)
+}
+
 // testPIDMetadata is the PID metadata of the test PID: issued by the GBO
 // demo, in the Netherlands.
 var testPIDMetadata = issuerPIDMetadata{IssuingAuthority: "GBO Demo", IssuingCountry: "NL"}
@@ -183,9 +221,17 @@ func testPIDClaim(path []string, mandatory bool, nl, en string) issuerClaim {
 
 // testPIDProvider is the test PID provider when make provision-test-pid has
 // run: its own issuer and status certificates and its wallet registration,
-// one credential configuration fed by the test-pid-source stub. Without the
-// material there is no test PID provider.
+// a credential configuration fed by the test-pid-source stub, and, with a
+// Document Signer and an https issuer URL, the same PID as an mdoc. Without
+// the material there is no test PID provider.
 func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuerProviderFile, bool, error) {
+	// The test PID's configuration IDs are reserved, provisioned or not:
+	// the developer portal offers them as the test PID's.
+	for _, id := range []string{testPIDID + "-pid", testPIDID + "-pid-mdoc"} {
+		if earlier, ok := seen.ids[id]; ok {
+			return issuerProviderFile{}, false, fmt.Errorf("credential configuration %s is activated for %s as well as for the test PID", id, earlier)
+		}
+	}
 	dir := filepath.Join(options.secretsDir, testPIDID)
 	if !fileExists(dir) {
 		return issuerProviderFile{}, false, nil
@@ -217,6 +263,28 @@ func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuer
 		ValidDays: credentialValidDays, StatusList: "pid", SourceURL: options.testPIDSourceURL,
 		PIDMetadata: &testPIDMetadata,
 	}}
+	eudi, err := rootsMounted(filepath.Join(options.rootsDir, eudiWalletProvidersFile))
+	if err != nil {
+		return provider, false, fmt.Errorf("%s: %w", eudiWalletProvidersFile, err)
+	}
+	if !fileExists(filepath.Join(dir, testPIDDocumentSignerRole+"-chain.pem")) || !strings.HasPrefix(options.issuerPublicURL, "https://") || !eudi {
+		// Provisioned before the mdoc PID, an issuer without https, or one
+		// without the eudi profile, the only one that offers an mdoc: the
+		// test PID is an SD-JWT VC only.
+		return provider, true, nil
+	}
+	signer, err := copyTestPIDLeaf(options, dir, testPIDDocumentSignerRole)
+	if err != nil {
+		return provider, false, err
+	}
+	provider.DocumentSigner = &signer
+	provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
+		ID: testPIDID + "-pid-mdoc", Format: "mso_mdoc", DocType: testPIDDocType, Scope: testPIDID + "-pid-mdoc",
+		Display:   []issuerDisplay{{Name: "GBO test-PID (mdoc)", Locale: "nl"}, {Name: "GBO test PID (mdoc)", Locale: "en"}},
+		Claims:    testPIDMDocClaims,
+		ValidDays: credentialValidDays, StatusList: "pid-mdoc", SourceURL: options.testPIDSourceURL,
+		PIDMetadata: &testPIDMetadata,
+	})
 	return provider, true, nil
 }
 

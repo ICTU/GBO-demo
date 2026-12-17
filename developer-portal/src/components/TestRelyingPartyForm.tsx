@@ -34,7 +34,7 @@ export default function TestRelyingPartyForm({ catalog, events, configuration, p
       {provider !== null && (
         <div className="lc-self-part">
           <div className="lc-sub">Ophalen</div>
-          <OfferQr provider={provider} label={label} />
+          <OfferQr key={configuration} provider={provider} label={label} configuration={configuration} />
         </div>
       )}
       {catalog && (

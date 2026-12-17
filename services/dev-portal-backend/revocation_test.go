@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func TestATestPIDOfferIsRevocable(t *testing.T) {
 	if rec.Code != http.StatusCreated || strings.TrimSpace(rec.Body.String()) != `{"link":"openid-credential-offer://?x","reference":"devportal-1"}` {
 		t.Errorf("offer = %d %s", rec.Code, rec.Body.String())
 	}
-	if offers := svc.Offers(); len(offers) != 1 || offers[0].Kind != revocation.KindTestPID {
+	if offers := svc.Offers(); len(offers) != 1 || offers[0].Kind != revocation.KindTestPID || !reflect.DeepEqual(offers[0].Lists, []string{"pid"}) {
 		t.Errorf("offers = %v", offers)
 	}
 	list := testPIDRequest(mux, http.MethodGet, "/revocation/offers", "")
@@ -129,5 +130,17 @@ func TestRevokingAnOfferOverHTTP(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &answer)
 	if rec.Code != http.StatusOK || answer.Offer.RevokedEntries != 4 || answer.Offer.RevokedAt == nil {
 		t.Errorf("revoke = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A card's offer of the mdoc is listed under the mdoc's status list.
+func TestACardOfferIsListedUnderItsList(t *testing.T) {
+	mux, svc := revocationMux(stubIssuer{links: offerLinks}, stubRevoker{})
+	rec := testPIDRequest(mux, http.MethodPost, "/test-pid/offers", `{"bsn":"999991772","configuration":"test-pid-pid-mdoc"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("offer = %d %s", rec.Code, rec.Body.String())
+	}
+	if offers := svc.Offers(); len(offers) != 1 || !reflect.DeepEqual(offers[0].Lists, []string{"pid-mdoc"}) {
+		t.Errorf("offers = %+v", offers)
 	}
 }

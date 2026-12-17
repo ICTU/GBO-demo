@@ -10,6 +10,19 @@ and this project adheres to
 
 ### Added
 
+- **The test PID as an ISO mdoc** (#743). `make provision-test-pid` also issues
+  a Document Signer certificate under the test PID root. Behind an https
+  `ISSUER_PUBLIC_URL`, with the `eudi` profile, the materialized issuer
+  configuration then has `test-pid-pid-mdoc` (`eu.europa.ec.eudi.pid.1`, status
+  list `pid-mdoc`) on the `eudi` profile, and the developer portal's test PID
+  offer takes it next to the SD-JWT VC. `test-pid-source` answers with both
+  documents; the mdoc carries the BSN as `personal_administrative_number`, the
+  place of birth and the nationalities as country codes. The test-person login
+  stays SD-JWT VC only. A test card or the hand-test form offers only its own
+  type; the revocation block lists both status lists of an offer with both
+  formats (`lists` in place of `list`). The timeline names each event's format
+  and a copy shortened by the Document Signer certificate.
+
 - **The PID as an ISO mdoc in the own credential issuer** (#743). A credential
   configuration with `"format": "mso_mdoc"` and a `doctype` is issued as an mdoc
   on the `eudi` profile, next to the SD-JWT VC in one offer. The `nl` and
@@ -23,7 +36,7 @@ and this project adheres to
   `GET /x5u/{provider}/{configuration}` serves that certificate. A copy ends no
   later than the Document Signer certificate, and the wallet status checks of
   the PID apply to it. A source may answer with both formats; each configuration
-  takes its own. The test PID does not use it yet.
+  takes its own.
 
 - **Status List Tokens in CWT format in the kit** (#743). `statuslist.SignCWT`
   signs a list as a CWT (a tagged COSE_Sign1 with `typ`, `x5chain` in the

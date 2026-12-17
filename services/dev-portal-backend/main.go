@@ -1119,13 +1119,20 @@ func main() {
 
 // newTestPIDService is nil without TEST_PID_OFFERS_URL. With it, a persons
 // file that cannot be read stops the backend, as it stops test-pid-source.
+// Without CREDENTIAL_ISSUER_INTERNAL_URL an offer is the SD-JWT VC only.
 func newTestPIDService(cfg config) *testpid.Service {
 	if cfg.TestPIDOffersURL == "" {
 		return nil
 	}
 	persons := loadTestPersons(cfg)
 	slog.Info("test PID offers on", "issuer", cfg.TestPIDOffersURL, "persons", len(persons))
-	return testpid.New(persons, issuerhttp.New(cfg.TestPIDOffersURL, 10*time.Second))
+	svc := testpid.New(persons, issuerhttp.New(cfg.TestPIDOffersURL, 10*time.Second))
+	// The demo API names the issuer's configurations: with it the offer
+	// takes the mdoc PID too when the issuer has it.
+	if cfg.CredentialIssuerInternalURL != "" {
+		svc.WithConfigurations(issuerhttp.NewConfigurations(cfg.CredentialIssuerInternalURL+"/demo/settings", 10*time.Second))
+	}
+	return svc
 }
 
 // loadTestPersons reads the BRP mock persons of TEST_PID_PERSONS_FILE.

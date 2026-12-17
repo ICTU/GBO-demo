@@ -377,7 +377,7 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestConformanceTokenParameters"
   OID4VCI-6.1.1-01:
     status: not-applicable
-    reason: "The token endpoint does not take authorization_details (optional, section 6.1.1): a token covers every credential of its offer or authorization request, which names one credential type."
+    reason: "The token endpoint does not take authorization_details (optional, section 6.1.1): a token covers every credential of its offer or authorization request. Most offers name one credential type; the test PID offer of the developer portal names the SD-JWT VC and the mdoc, and a wallet that asks for one of them still gets a token for both."
   OID4VCI-6.2-01:
     status: passed
     tests:

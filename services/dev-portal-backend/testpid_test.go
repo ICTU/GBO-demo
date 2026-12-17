@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -20,14 +21,15 @@ func (s stubIssuer) Offer(context.Context, testpid.OfferRequest) (map[string]str
 	return s.links, s.err
 }
 
-// recordingIssuer keeps the reference of the last offer.
+// recordingIssuer keeps the reference and configurations of the last offer.
 type recordingIssuer struct {
-	links     map[string]string
-	reference string
+	links          map[string]string
+	reference      string
+	configurations []string
 }
 
 func (s *recordingIssuer) Offer(_ context.Context, req testpid.OfferRequest) (map[string]string, error) {
-	s.reference = req.Reference
+	s.reference, s.configurations = req.Reference, req.ConfigurationIDs
 	return s.links, nil
 }
 
@@ -127,5 +129,20 @@ func TestTestPIDRefusesOtherRequests(t *testing.T) {
 		if rec := testPIDRequest(mux, tc.method, tc.path, tc.body); rec.Code != tc.status {
 			t.Errorf("%s %s %q = %d, want %d", tc.method, tc.path, tc.body, rec.Code, tc.status)
 		}
+	}
+}
+
+// A test card asks for its own configuration; another than the test PID's
+// is refused.
+func TestTestPIDOfferForOneConfiguration(t *testing.T) {
+	issuer := &recordingIssuer{links: map[string]string{"openid-credential-offer": "openid-credential-offer://?x"}}
+	mux := testPIDMux(issuer)
+	rec := testPIDRequest(mux, http.MethodPost, "/test-pid/offers", `{"bsn":"999991772","configuration":"test-pid-pid-mdoc"}`)
+	if rec.Code != http.StatusCreated || !reflect.DeepEqual(issuer.configurations, []string{"test-pid-pid-mdoc"}) {
+		t.Errorf("offer = %d %s, issuer got %v", rec.Code, rec.Body.String(), issuer.configurations)
+	}
+	rec = testPIDRequest(mux, http.MethodPost, "/test-pid/offers", `{"bsn":"999991772","configuration":"belastingdienst-income"}`)
+	if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != `{"error":"unknown_configuration"}` {
+		t.Errorf("another configuration = %d %s", rec.Code, rec.Body.String())
 	}
 }

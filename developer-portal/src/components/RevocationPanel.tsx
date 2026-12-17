@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { loadRevocationOffers, loadStatusLists, revokeEntry, revokeOffer } from '../api/devClient'
 import {
-  OFFERS_CHANGED, confirmRevocation, entryFrom, revokedSummary,
-  type RevocationOffers, type StatusListView,
-} from '../lib/revocation'
+  OFFERS_CHANGED, confirmRevocation, entryFrom, offerLists, revokedSummary,
+  type RevocationOffers, type StatusListView } from '../lib/revocation'
 
 // Revocation of what the portal had the own credential issuer offer, a
 // single status list entry, and the public status lists of those offers.
@@ -87,7 +86,7 @@ export default function RevocationPanel() {
               {shown.map((o) => (
                 <tr key={o.reference}>
                   <td>{o.label}<span className="pr-sub">{time(o.offered_at, true)} · bsn {o.bsn}</span></td>
-                  <td className="mono">{o.provider}/{o.list}</td>
+                  <td className="mono">{offerLists(o)}</td>
                   <td><div className="pr-ref" title={o.reference}>{o.reference}</div></td>
                   <td>
                     {o.revoked_at ? (

@@ -113,6 +113,12 @@ if matches_any 'services/brp-graphql-server/mockdata/*'; then
   go="$(append_unique "${go}" 'test-pid-source')"
 fi
 
+# The credential issuer's tests issue the test PID as an mdoc from the
+# testdata of the stub and the adapter.
+if matches_any 'services/test-pid-source/testdata/*' 'services/eudi-adapter/testdata/*'; then
+  go="$(append_unique "${go}" 'eudi-credential-issuer')"
+fi
+
 if matches_any 'services/oid4vc-kit/*'; then
   for service in eudi-adapter eudi-credential-issuer eudi-wallet-verifier test-relying-party; do
     go="$(append_unique "${go}" "${service}")"

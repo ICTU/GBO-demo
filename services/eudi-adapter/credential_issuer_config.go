@@ -67,7 +67,11 @@ type credentialIssuerOptions struct {
 	// section 5); empty, the query names none.
 	eudiPIDTrustedAuthorities []string
 	// testPIDSourceURL is the bronpoort of the test PID (test-pid-source).
-	testPIDSourceURL   string
+	testPIDSourceURL string
+	// issuerPublicURL is the issuer's public URL: the test PID is also an
+	// mdoc only when it is https, as the issuer requires for x5u and the
+	// status list URI.
+	issuerPublicURL    string
 	testPIDPersonsFile string
 	// qtspAttestationURL is the reference QTSP's internal callback base and
 	qtspAttestationURL string
@@ -132,12 +136,14 @@ type issuerKeyFiles struct {
 }
 
 type issuerProviderFile struct {
-	Name                        string         `json:"name"`
-	TestPersonsFile             string         `json:"test_persons_file,omitempty"`
-	Access                      issuerKeyFiles `json:"access"`
-	Issuer                      issuerKeyFiles `json:"issuer"`
-	Status                      issuerKeyFiles `json:"status"`
-	RegistrationCertificateFile string         `json:"registration_certificate_file"`
+	Name            string         `json:"name"`
+	TestPersonsFile string         `json:"test_persons_file,omitempty"`
+	Access          issuerKeyFiles `json:"access"`
+	Issuer          issuerKeyFiles `json:"issuer"`
+	Status          issuerKeyFiles `json:"status"`
+	// DocumentSigner signs the provider's mdocs (the test PID).
+	DocumentSigner              *issuerKeyFiles `json:"document_signer,omitempty"`
+	RegistrationCertificateFile string          `json:"registration_certificate_file"`
 	// VerifierRegistrationCertificateFile is the WRPRC of the provider as a
 	// relying party that asks for the PID; the test PID has none.
 	VerifierRegistrationCertificateFile string                    `json:"verifier_registration_certificate_file,omitempty"`
@@ -157,8 +163,12 @@ type issuerClaim struct {
 }
 
 type issuerConfigurationFile struct {
-	ID         string          `json:"id"`
-	VCT        string          `json:"vct"`
+	ID string `json:"id"`
+	// Format is mso_mdoc for an mdoc, with a doctype; empty for an SD-JWT
+	// VC, with a vct.
+	Format     string          `json:"format,omitempty"`
+	VCT        string          `json:"vct,omitempty"`
+	DocType    string          `json:"doctype,omitempty"`
 	Scope      string          `json:"scope"`
 	Display    []issuerDisplay `json:"display"`
 	Claims     []issuerClaim   `json:"claims"`
@@ -211,6 +221,7 @@ func runCredentialIssuerConfigCommand(ctx context.Context, arguments []string, s
 	set.StringVar(&options.loteSignerRootFile, "lote-signer-root", os.Getenv("GBO_LOTE_SIGNER_ROOT_FILE"), "independently provisioned public LoTE signer root PEM")
 	set.StringVar(&options.pidTrustAnchorsFile, "pid-trust-anchors-file", getEnv("PID_TRUST_ANCHORS_FILE", "/pid-trust-anchors.txt"), "NL PID issuer CAs the issuer trusts for disclosure-based issuance, base64 DER per line")
 	set.StringVar(&options.testPIDPersonsFile, "test-pid-persons-file", getEnv("TEST_PID_PERSONS_FILE", "/test-pid-persons/personen.json"), "shared demo persons file read by the test-PID login")
+	set.StringVar(&options.issuerPublicURL, "issuer-public-url", os.Getenv("ISSUER_PUBLIC_URL"), "public URL of the issuer; the test PID is also issued as an mdoc when it is https")
 	set.StringVar(&options.testPIDSourceURL, "test-pid-source-url", getEnv("TEST_PID_SOURCE_URL", "http://test-pid-source:8080/attestations"), "bronpoort of the test PID, used when the test PID is provisioned")
 	set.StringVar(&options.universalLinkBase, "universal-link-base", getEnv("ISSUER_NL_UNIVERSAL_LINK_BASE", "walletdebuginteraction://wallet.edi.rijksoverheid.nl/"), "base of the NL Wallet universal link")
 	owner := set.String("owner", os.Getenv("ISSUER_RUNTIME_OWNER"), "uid or uid:gid that becomes the owner of the output, for an issuer running as another user")

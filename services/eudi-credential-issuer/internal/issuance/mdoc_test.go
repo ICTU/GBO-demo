@@ -1,9 +1,11 @@
 package issuance_test
 
 // The PID as an ISO mdoc next to the SD-JWT VC, #743: cases B1 to B9 and
-// B11. The timeline (B10) and the adapter (B12) are tested elsewhere.
+// B11, and the test PID as the demo runs it. The timeline (B10) and the
+// adapter (B12) are tested elsewhere.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -16,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -586,8 +589,6 @@ func TestMDocWalletStatus(t *testing.T) {
 	})
 }
 
-// An offer on a profile that does not offer one of its configurations is
-// refused before any source hears of the subject.
 // A provider without mdocs serves its CWT with its whole status chain,
 // whatever Document Signer it has.
 func TestMDocStatusWithoutMDocs(t *testing.T) {
@@ -712,6 +713,8 @@ func TestMDocConfigurationChangedSinceOffer(t *testing.T) {
 	refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
 }
 
+// An offer on a profile that does not offer one of its configurations is
+// refused before any source hears of the subject.
 func TestMDocOfferOnNL(t *testing.T) {
 	m := newMDocEnv(t, nil)
 	_, err := m.svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: "nl",
@@ -1104,4 +1107,91 @@ func cwtX5Chain(t *testing.T, tok []byte) [][]byte {
 		t.Fatal(err)
 	}
 	return many
+}
+
+// The test PID as the demo runs it: the mdoc configuration the eudi-adapter
+// materializes, filled with what the test-pid-source stub gives each mock
+// person. Both write the testdata these read.
+func TestMDocTestPID(t *testing.T) {
+	var configuration struct {
+		DocType     string                `json:"doctype"`
+		Claims      []issuance.Claim      `json:"claims"`
+		PIDMetadata *issuance.PIDMetadata `json:"pid_metadata"`
+	}
+	readTestdata(t, "../../../eudi-adapter/testdata/test-pid-mdoc-configuration.json", &configuration)
+	var persons map[string]map[string]map[string]any
+	readTestdata(t, "../../../test-pid-source/testdata/mdoc-pid.json", &persons)
+	if len(persons) == 0 || configuration.DocType != pidDocType {
+		t.Fatalf("testdata: %d persons, doctype %q", len(persons), configuration.DocType)
+	}
+	for bsn, attributes := range persons {
+		t.Run(bsn, func(t *testing.T) {
+			m := newMDocEnv(t, nil, func(cfg *issuance.Config) {
+				c := &cfg.Configurations[len(cfg.Configurations)-1]
+				c.Claims, c.PIDMetadata = configuration.Claims, configuration.PIDMetadata
+			})
+			m.source.mdoc = attributes[pidDocType]
+			got := issueBoth(t, m, "ref", nil, keys(t, 1, nil), keys(t, 1, nil))
+			if got.mdocErr != nil {
+				t.Fatal(got.mdocErr)
+			}
+			items := verifyMDoc(t, m, got.mdoc.Credentials[0].Credential).Items[pidDocType]
+			for id := range attributes[pidDocType] {
+				if _, ok := items[id]; !ok {
+					t.Errorf("the mdoc lacks %s", id)
+				}
+			}
+			for _, id := range []string{"issuing_authority", "issuing_country", "expiry_date"} {
+				if _, ok := items[id]; !ok {
+					t.Errorf("the mdoc lacks the PID metadata %s", id)
+				}
+			}
+		})
+	}
+}
+
+// The events of an mdoc name its format, so the timeline can tell the
+// copies of the two formats apart. The issuer fills it from the event's
+// configuration, for the revocations of a wallet status round as well.
+func TestMDocEventFormat(t *testing.T) {
+	m := newMDocEnv(t, nil)
+	if got := issueBoth(t, m, "ref", nil, keys(t, 1, nil), keys(t, 1, nil)); got.mdocErr != nil {
+		t.Fatal(got.mdocErr)
+	}
+	want := map[string]string{"income": "dc+sd-jwt", mdocConfig: "mso_mdoc"}
+	seen := map[string]bool{}
+	for _, ev := range m.events.ofKind(issuance.EventCredentialIssued) {
+		if ev.Format != want[ev.Configuration] {
+			t.Errorf("credential_issued of %s: format %q, want %q", ev.Configuration, ev.Format, want[ev.Configuration])
+		}
+		seen[ev.Configuration] = true
+	}
+	if !seen["income"] || !seen[mdocConfig] {
+		t.Errorf("credential_issued events %v, want both configurations", seen)
+	}
+	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := issueBoth(t, m, "other", nil, keys(t, 1, nil), attested{keys: []*ecdsa.PrivateKey{p384}}); got.mdocErr == nil {
+		t.Fatal("a P-384 holder key must be refused")
+	}
+	if ev := lastOf(t, m.events, issuance.EventCredentialRefused); ev.Configuration != mdocConfig || ev.Format != "mso_mdoc" {
+		t.Errorf("credential_refused %+v", ev)
+	}
+}
+
+// readTestdata decodes a testdata file of another service as the source
+// client decodes an answer: numbers as json.Number.
+func readTestdata(t *testing.T, path string, v any) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(v); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
 }
