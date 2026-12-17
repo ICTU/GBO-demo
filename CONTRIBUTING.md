@@ -13,7 +13,8 @@ report or feature request template. Describe:
 - Acceptance criteria that can each be checked on their own, and what is out of
   scope (for bugs: if you know them)
 - Related GBO-TO requirement IDs (REQ-, SL-, F-), if you know them
-- For bugs: how to reproduce it and your environment (OS, Docker version)
+- For bugs: how to reproduce it (`aspire run`, a specific `curl`, a UI
+  interaction) and your environment (OS, Docker version)
 
 For security issues, see [SECURITY.md](SECURITY.md) — please do **not** open a
 public issue.
@@ -33,23 +34,24 @@ Before opening a PR:
    cd services/<name> && go test ./...
 
    # Rego compile check, format diff + tests (same image as CI)
-   make policy-test
+   scripts/policy-check.sh --test
 
    # Frontend type-check
    cd <frontend> && npx tsc --noEmit
 
    # No real OINs, internal hostnames or secrets (demo OINs: 99999999...)
-   make check-safety
+   scripts/check-safety.sh
 
-   # Markdown wrapped at 80 columns, one style (make md-fmt fixes it)
-   make md-check
+   # Markdown wrapped at 80 columns, one style (scripts/md-format.sh fmt fixes it)
+   scripts/md-format.sh check
    ```
 
    Commits that only reformat are listed in `.git-blame-ignore-revs`; run
    `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame`
    skips them.
 
-2. Keep the demo runnable end-to-end (`make demo` must still work).
+2. Keep the demo runnable end-to-end (`aspire run` in `aspire/` must still
+   work).
 
 3. Match the code style of the file you're editing. New Go services get the same
    `.golangci.yml` treatment as existing ones.

@@ -45,8 +45,8 @@ or playground here; the developer portal's playground reads the introspection.
 
 `go test ./...`; after a schema change `scripts/check-schema-drift.sh`; after a
 `config/` change `go test ./...` in `../asi-mapping`, `../eudi-adapter` and
-`../asi-provider`. End to end: `make demo-eudi` issues from the onboarded
-document, `make demo-dvtp` queries through the sidecar.
+`../asi-provider`. End to end: `Gbo__Profiles=eudi aspire run` issues from the
+onboarded document, `aspire run` (in `aspire/`) queries through the sidecar.
 
 ## Decisions
 

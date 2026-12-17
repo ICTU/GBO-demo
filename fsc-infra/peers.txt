@@ -3,8 +3,8 @@
 # Read by pki/bootstrap-peer.sh, which generates the certificates from it;
 # `bootstrap-peer.sh --list` prints it for pki/regenerate-internal-certs.sh
 # and the Makefile. scripts/gen-fsc-peers.sh turns the oin column into
-# policies/gbo/fsc_peers.rego, which the policies read: run `make fsc-peers`
-# after changing it (make policy-check fails until then). Fields are
+# policies/gbo/fsc_peers.rego, which the policies read: run `scripts/gen-fsc-peers.sh`
+# after changing it (scripts/policy-check.sh fails until then). Fields are
 # separated by "|"; spaces around a field are ignored. Lines starting
 # with "#" are comments.
 #

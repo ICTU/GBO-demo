@@ -26,9 +26,9 @@ behind `lvg-sidecar`; compose profiles `dvtp` and `full`.
 ## Verify
 
 `go test ./...`; after a schema change `scripts/check-schema-drift.sh` and
-`make policy-test`. End to end: `make demo-dvtp`, then "Demo" in
-[../../docs/lvg-ir.md](../../docs/lvg-ir.md) (Dutch), which also describes the
-pilot flow; open it before changing the question or its caller.
+`scripts/policy-check.sh --test`. End to end: `aspire run` (in `aspire/`), then
+"Demo" in [../../docs/lvg-ir.md](../../docs/lvg-ir.md) (Dutch), which also
+describes the pilot flow; open it before changing the question or its caller.
 
 ## Decisions
 

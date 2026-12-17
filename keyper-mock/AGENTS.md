@@ -38,8 +38,9 @@ installer), which is not GBO's. The ownership check is the real chain, through
 
 ## Verify
 
-`npx tsc --noEmit && npm test` (what CI runs). End to end: `make demo`, start at
-`:9004` with BSN 123456789 (owner) and 987654321 (not the owner).
+`npx tsc --noEmit && npm test` (what CI runs). End to end: `aspire run` (in
+`aspire/`), start at `:9004` with BSN 123456789 (owner) and 987654321 (not the
+owner).
 
 ## Decisions
 

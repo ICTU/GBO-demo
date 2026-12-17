@@ -48,9 +48,10 @@ producer's environment.
 
 ## Verify
 
-`go test ./...` here and in `../ldv-client`; `make policy-test` when the FSC
-read changes. End to end: `make demo-dvtp`, then read the chain through the dev
-portal: `curl -s http://localhost:9407/ldv/<trace-id> | jq`.
+`go test ./...` here and in `../ldv-client`; `scripts/policy-check.sh --test`
+when the FSC read changes. End to end: `aspire run` (in `aspire/`), then read
+the chain through the dev portal:
+`curl -s http://localhost:9407/ldv/<trace-id> | jq`.
 
 ## Decisions
 

@@ -27,9 +27,9 @@ image (they build from the repository root).
 ## Verify
 
 `go test ./...` here and in every module that replaces it
-(`grep -l gbo-demo/ldv-client services/*/go.mod`). End to end: `make demo-dvtp`,
-run a DvTP query, and check that the chain still assembles across logbooks,
-against "What the flows produce" in
+(`grep -l gbo-demo/ldv-client services/*/go.mod`). End to end: `aspire run` (in
+`aspire/`), run a DvTP query, and check that the chain still assembles across
+logbooks, against "What the flows produce" in
 [../ldv-logboek/README.md](../ldv-logboek/README.md).
 
 ## Decisions

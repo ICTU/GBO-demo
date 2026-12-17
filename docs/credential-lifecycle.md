@@ -16,29 +16,34 @@ what they mean.
   reachable for the wallet over public https URLs:
 
   ```bash
-  make credential-issuer-up
-  make provision-test-relying-parties   # TEST_RP_PUBLIC_URL: the public https URL the wallet reaches
-  make test-relying-party-up
+  cd aspire && Gbo__Profiles=eudi,credential-issuer aspire run
+  # TEST_RP_PUBLIC_URL: the public https URL the wallet reaches
+  aspire/scripts/provision.sh test-relying-parties EUDI_TRUST_PUBLIC_URL=... TEST_RP_PUBLIC_URL=...
   ```
 
-  See
+  Then start the AppHost again: `test-relying-party` starts once its
+  configuration exists. See
   [the issuer's Run section](../services/eudi-credential-issuer/README.md#run)
   and [the test relying party](../services/test-relying-party/README.md#run) for
   the public URLs and the tunnel routes. Run
-  `make provision-test-relying-parties` again after adding an attestation type:
-  the two relying parties are registered for the types the issuer has at that
-  moment.
+  `aspire/scripts/provision.sh test-relying-parties` again after adding an
+  attestation type: the two relying parties are registered for the types the
+  issuer has at that moment.
 
-- **The block turned on** in `.env`, then the portal backend recreated:
+- **The block turned on** with two AppHost settings (see
+  [the AppHost settings](../aspire/README.md#settings)), here as environment
+  variables when the AppHost starts again:
 
   ```bash
-  CREDENTIAL_ISSUER_INTERNAL_URL=http://eudi-credential-issuer:8081
-  TEST_RP_INTERNAL_URL=http://test-relying-party:8081
+  cd aspire && Gbo__Profiles=eudi,credential-issuer \
+    Gbo__CredentialIssuerInternalUrl=http://eudi-credential-issuer:8081 \
+    Gbo__TestRpInternalUrl=http://test-relying-party:8081 \
+    aspire run
   ```
 
   Only on your own machine, and not on a network others share: anyone who
   reaches the portal backend can then change the issuer's settings and revoke
-  any of its credentials. With only `TEST_RP_INTERNAL_URL` the block shows the
+  any of its credentials. With only `Gbo:TestRpInternalUrl` the block shows the
   presentation form and its list, without settings, timeline or test cards.
 
 - **A wallet** that trusts the issuer and the relying parties (see
