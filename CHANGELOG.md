@@ -10,6 +10,17 @@ and this project adheres to
 
 ### Added
 
+- **mdoc presentations in `oid4vc-kit`** (#743). `oid4vp.Verifier` verifies a
+  presentation of an ISO mdoc (`mso_mdoc`, OpenID4VP 1.0 appendix B.2): the
+  DeviceResponse with one document of the requested doctype, its device
+  signature (ES256 or ESP256; a device MAC is refused) over the session
+  transcript with the OpenID4VP handover, every requested data element and no
+  other, and the copy's status list in CWT form, signed under the document
+  signer's issuer. A revoked or expired copy is reported with `ReportStatus`; a
+  copy whose only status is an identifier list is refused. The request object
+  asks for `doctype_value` and namespaced elements. `testwallet` presents an
+  mdoc.
+
 - **The test PID as an ISO mdoc** (#743). `make provision-test-pid` also issues
   a Document Signer certificate under the test PID root. Behind an https
   `ISSUER_PUBLIC_URL`, with the `eudi` profile, the materialized issuer

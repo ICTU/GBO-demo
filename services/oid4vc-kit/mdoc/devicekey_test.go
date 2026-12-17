@@ -24,6 +24,7 @@ func TestVerifyDeviceKey(t *testing.T) {
 			typed: coseKey(t, func(k map[any]any) {
 				k[uint64(coseKeyOps)], k[uint64(coseKeyAlg)] = []any{uint64(coseKeyOpVerify)}, int64(-7)
 			})},
+		{name: "ESP256, the fully specified ES256", typed: set(uint64(coseKeyAlg), int64(-9))},
 		{name: "key_ops with a value that is not an operation", typed: set(int64(coseKeyOps), []any{true, uint64(coseKeyOpVerify)}), want: "key_ops holds a value"},
 		{name: "a label that is not an integer or text string", want: "not an integer or text string",
 			typed: coseKey(t, func(k map[any]any) {
