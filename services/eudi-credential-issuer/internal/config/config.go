@@ -76,15 +76,22 @@ type ProviderFile struct {
 	VerifierRegistrationCertificateFile string `json:"verifier_registration_certificate_file"`
 	// RequestEncryptionKeyFile holds the PEM P-256 key wallets encrypt
 	// their credential requests to; required for an eudi profile.
-	RequestEncryptionKeyFile string                        `json:"request_encryption_key_file"`
+	RequestEncryptionKeyFile string `json:"request_encryption_key_file"`
+	// DocumentSigner signs the provider's mdocs; required when it has an
+	// mso_mdoc configuration.
+	DocumentSigner           *KeyFiles                     `json:"document_signer,omitempty"`
 	CredentialConfigurations []CredentialConfigurationFile `json:"credential_configurations"`
 }
 
 // CredentialConfigurationFile is issuance.CredentialConfiguration with JSON
 // names, plus the bronpoort URL that belongs to the source adapter.
 type CredentialConfigurationFile struct {
-	ID         string             `json:"id"`
-	VCT        string             `json:"vct"`
+	ID string `json:"id"`
+	// Format is "mso_mdoc" for an mdoc, with a doctype; empty or
+	// "dc+sd-jwt" for an SD-JWT VC, with a vct.
+	Format     string             `json:"format,omitempty"`
+	VCT        string             `json:"vct,omitempty"`
+	DocType    string             `json:"doctype,omitempty"`
 	Scope      string             `json:"scope"`
 	Display    []issuance.Display `json:"display"`
 	Claims     []issuance.Claim   `json:"claims"`
@@ -187,7 +194,7 @@ func Load(path, publicURL string) (Loaded, error) {
 				return Loaded{}, fmt.Errorf("credential configuration %q: source_url is required", c.ID)
 			}
 			out.Issuer.Configurations = append(out.Issuer.Configurations, issuance.CredentialConfiguration{
-				ID: c.ID, Provider: pf.Name, VCT: c.VCT, Scope: c.Scope, Display: c.Display, Claims: c.Claims,
+				ID: c.ID, Provider: pf.Name, Format: c.Format, VCT: c.VCT, DocType: c.DocType, Scope: c.Scope, Display: c.Display, Claims: c.Claims,
 				ValidDays: c.ValidDays, StatusList: c.StatusList, PIDMetadata: c.PIDMetadata,
 			})
 			out.SourceEndpoints[c.ID] = c.SourceURL
@@ -276,6 +283,17 @@ func loadProvider(dir string, pf ProviderFile) (issuance.Provider, error) {
 			return p, errors.New("request encryption key: not an EC key")
 		}
 		p.RequestEncryptionKey = ec
+	}
+	if pf.DocumentSigner != nil {
+		key, chain, err := loadKeyFiles(dir, *pf.DocumentSigner)
+		if err != nil {
+			return p, fmt.Errorf("document signer certificate: %w", err)
+		}
+		ec, ok := key.(*ecdsa.PrivateKey)
+		if !ok {
+			return p, errors.New("document signer key: not an EC key")
+		}
+		p.DocumentSignerKey, p.DocumentSignerChain = ec, chain
 	}
 	return p, nil
 }

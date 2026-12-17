@@ -274,6 +274,11 @@ type Document struct {
 	// WithoutStatus: the credentials carry no status reference, as they are
 	// valid for 24 hours or less (ValidityShort, ValidityMinutes).
 	WithoutStatus bool `json:",omitempty"`
+	// Format and AttestationType are those Claims were checked against
+	// when the source answered; empty in sessions from before they were
+	// kept, whose Claims were checked as an SD-JWT VC.
+	Format          string `json:",omitempty"`
+	AttestationType string `json:",omitempty"`
 }
 
 // AccessToken binds a token to a session, a DPoP key and a client.

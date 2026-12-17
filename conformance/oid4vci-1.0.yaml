@@ -553,8 +553,16 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
   OID4VCI-8.3-07:
-    status: not-applicable
-    reason: "An SD-JWT VC is a string, not binary data; the issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocIssuance"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "An SD-JWT VC is a string, not binary data; the nl profile neither publishes nor offers an mso_mdoc configuration."
+      wallet:
+        status: not-applicable
+        reason: "An SD-JWT VC is a string, not binary data; the combined profile neither publishes nor offers an mso_mdoc configuration."
   OID4VCI-8.3-08:
     status: passed
     tests:
@@ -1435,14 +1443,39 @@ requirements:
     status: not-applicable
     reason: "The issuer issues SD-JWT VC only; W3C VCDM formats are not issued."
   OID4VCI-A.2.2-01:
-    status: not-applicable
-    reason: "The issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocMetadata"
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocIssuance"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "The nl profile neither publishes nor offers an mso_mdoc configuration."
+      wallet:
+        status: not-applicable
+        reason: "The combined profile neither publishes nor offers an mso_mdoc configuration: the NL Wallet wants a preview of every credential it is granted."
   OID4VCI-A.2.2-02:
-    status: not-applicable
-    reason: "The issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocMetadata"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "The nl profile neither publishes nor offers an mso_mdoc configuration."
+      wallet:
+        status: not-applicable
+        reason: "The combined profile neither publishes nor offers an mso_mdoc configuration: the NL Wallet wants a preview of every credential it is granted."
   OID4VCI-A.2.4-01:
-    status: not-applicable
-    reason: "The issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocIssuance"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "The nl profile neither publishes nor offers an mso_mdoc configuration."
+      wallet:
+        status: not-applicable
+        reason: "The combined profile neither publishes nor offers an mso_mdoc configuration: the NL Wallet wants a preview of every credential it is granted."
   OID4VCI-A.3.2-01:
     status: passed
     tests:

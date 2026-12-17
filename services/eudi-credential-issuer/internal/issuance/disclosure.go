@@ -60,7 +60,7 @@ func (s *Service) DisclosureRequest(ctx context.Context, t Target, offerKey stri
 	o, ok := s.disclosureOffers[t.Provider+"/"+offerKey]
 	// Disclosure-based issuance runs on the nl and eudi profiles only: the
 	// wallets read the registration certificate in verifier_info differently.
-	if !ok || prov.requestSigner == nil || p.Kind == KindCombined {
+	if !ok || prov.requestSigner == nil || p.Kind == KindCombined || !s.offeredOn(o, p) {
 		return "", ErrUnknownOffer
 	}
 	if _, err := s.pidVerifier(ctx); err != nil {
@@ -288,9 +288,21 @@ type DisclosureOfferLinks struct {
 	Profiles map[string]DisclosureLink `json:"profiles"`
 }
 
+// offeredOn reports whether profile p offers every configuration of o: a
+// wallet is not asked to disclose its PID for an offer it cannot redeem.
+func (s *Service) offeredOn(o DisclosureOffer, p Profile) bool {
+	for _, id := range o.ConfigurationIDs {
+		if !s.configs[id].offeredOn(p) {
+			return false
+		}
+	}
+	return true
+}
+
 // DisclosureOfferLinks lists every disclosure offer with its fixed link per
 // profile, sorted by provider and key: openid4vp:// for KindEUDI, the
-// wallet's universal link for KindNL when its base is configured. The
+// wallet's universal link for KindNL when its base is configured, for the profiles that offer
+// all its configurations. The
 // links are public; a frontend shows them as QR codes.
 func (s *Service) DisclosureOfferLinks() []DisclosureOfferLinks {
 	out := make([]DisclosureOfferLinks, 0, len(s.disclosureOffers))
@@ -302,6 +314,8 @@ func (s *Service) DisclosureOfferLinks() []DisclosureOfferLinks {
 			query := url.Values{"client_id": {prov.requestSigner.ClientID()}, "request_uri": {requestURI}}.Encode()
 			var link string
 			switch {
+			case !s.offeredOn(o, p):
+				continue
 			case p.Kind == KindEUDI:
 				link = "openid4vp://?" + query
 			case p.Kind == KindNL && p.UniversalLinkBase != "":

@@ -17,6 +17,7 @@ import (
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 	"gbo-demo/oid4vc-kit/clientattest"
 	"gbo-demo/oid4vc-kit/oid4vci"
+	"gbo-demo/oid4vc-kit/statuslist"
 )
 
 // maxBody limits request bodies.
@@ -40,6 +41,7 @@ func Public(svc *issuance.Service, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /{provider}/{profile}/notification", h.notification)
 	mux.HandleFunc("POST /{provider}/{profile}/deferred_credential", h.deferredCredential)
 	mux.HandleFunc("GET /status/{provider}/{list}", h.statusList)
+	mux.HandleFunc("GET /x5u/{provider}/{configuration}", h.documentSigner)
 	// Disclosure-based issuance: the wallet fetches the OpenID4VP request
 	// of an offer by reference and posts its response (direct_post.jwt).
 	mux.HandleFunc("GET /{provider}/{profile}/vp/{offer}/request", h.disclosureRequest)
@@ -259,7 +261,21 @@ func (h *handler) preview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// statusList serves a status list as a JWT, or as a CWT to a client that
+// accepts application/statuslist+cwt (the mdocs' format): one URI for
+// both, chosen by the Accept header (Token Status List section 8.1).
 func (h *handler) statusList(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Accept")
+	if accepts(r, statuslist.CWTMediaType) {
+		tok, err := h.svc.StatusListCWT(r.Context(), r.PathValue("provider"), r.PathValue("list"))
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", statuslist.CWTMediaType)
+		_, _ = w.Write(tok)
+		return
+	}
 	tok, err := h.svc.StatusList(r.Context(), r.PathValue("provider"), r.PathValue("list"))
 	if err != nil {
 		h.fail(w, err)
@@ -267,6 +283,18 @@ func (h *handler) statusList(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/statuslist+jwt")
 	_, _ = io.WriteString(w, tok)
+}
+
+// documentSigner serves the Document Signer certificate of an mdoc
+// configuration: the x5u of its mdocs (RFC 9360 section 2).
+func (h *handler) documentSigner(w http.ResponseWriter, r *http.Request) {
+	der, err := h.svc.DocumentSignerCertificate(r.PathValue("provider"), r.PathValue("configuration"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pkix-cert")
+	_, _ = w.Write(der)
 }
 
 type offerRequest struct {
@@ -549,7 +577,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // accepts reports whether the Accept header lists media type t.
 func accepts(r *http.Request, t string) bool {
-	for _, part := range strings.Split(r.Header.Get("Accept"), ",") {
+	for _, part := range strings.Split(strings.Join(r.Header.Values("Accept"), ","), ",") {
 		mt, params, err := mime.ParseMediaType(strings.TrimSpace(part))
 		if err != nil || mt != t {
 			continue

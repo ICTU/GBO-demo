@@ -460,8 +460,19 @@ requirements:
     status: not-applicable
     reason: "The Verifier asks for SD-JWT VC only; the issuer issues SD-JWT VC only."
   HAIP-5.3.1-03:
-    status: not-applicable
-    reason: "The issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocStatus"
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocValidity"
+      - "services/oid4vc-kit/statuslist:TestSignCWT"
+    reason: "The status_list mechanism of ISO/IEC 18013-5 second edition clause 12.3.6: a status_list in the MSO without a certificate, and a Status List Token in CWT format with exp, ES256, an x5chain whose top certificate is signed by the CA of the Document Signer, and bits set to 1. Checked against the public working draft (CD ballot resolution v4, 2025-09-14) of ISO/IEC JTC 1/SC 17/WG 10, not against the published edition."
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "The nl profile neither publishes nor offers an mso_mdoc configuration."
+      wallet:
+        status: not-applicable
+        reason: "The combined profile neither publishes nor offers an mso_mdoc configuration: the NL Wallet wants a preview of every credential it is granted."
   HAIP-5.3.2-01:
     status: passed
     tests:

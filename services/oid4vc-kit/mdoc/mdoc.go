@@ -290,7 +290,7 @@ func Issue(d Document, key *ecdsa.PrivateKey, chain []*x509.Certificate) ([]byte
 		}
 		disclosed[it.NameSpace][it.ID] = it.Value
 	}
-	if err := issuedBySigner(disclosed, chain[0]); err != nil {
+	if err := CheckIssuingAuthority(disclosed, chain[0]); err != nil {
 		return nil, err
 	}
 	nameSpaces, digests, err := encodeItems(d.Items)

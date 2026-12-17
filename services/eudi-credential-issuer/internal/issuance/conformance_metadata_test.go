@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -106,6 +107,13 @@ func (s *recordingStore) everWritten(secret string) bool {
 }
 
 // stillHeld reports whether a pending authorization the store still holds
+// recorded reports whether a written record matches.
+func (s *recordingStore) recorded(match func(string) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.written, match)
+}
+
 // contains secret.
 func (s *recordingStore) stillHeld(secret string) bool {
 	s.mu.Lock()

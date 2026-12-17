@@ -101,7 +101,7 @@ func (s *Service) issuerMetadata(t Target, prov *provider, p Profile) map[string
 	}
 	configs := map[string]any{}
 	for _, c := range s.cfg.Configurations {
-		if c.Provider == prov.Name {
+		if c.Provider == prov.Name && c.offeredOn(p) {
 			configs[c.ID] = s.configurationMetadata(p, c)
 		}
 	}
@@ -129,6 +129,19 @@ func (s *Service) configurationMetadata(p Profile, c CredentialConfiguration) ma
 	// is held to the provider's batch size.
 	if policy, ok := s.reusePolicy(p, c, false); ok {
 		credentialMetadata["credential_reuse_policy"] = policy.metadata()
+	}
+	if c.isMDoc() {
+		// Appendix A.2.2: the holder key is a COSE_Key, the signing
+		// algorithms are COSE algorithm identifiers.
+		return map[string]any{
+			"format":  FormatMDoc,
+			"doctype": c.DocType,
+			"cryptographic_binding_methods_supported": []string{"cose_key"},
+			"credential_signing_alg_values_supported": mdocSigningAlgorithms,
+			"proof_types_supported":                   proofs,
+			"credential_metadata":                     credentialMetadata,
+			"scope":                                   c.Scope,
+		}
 	}
 	md := map[string]any{
 		"format": sdjwtvc.Type,
