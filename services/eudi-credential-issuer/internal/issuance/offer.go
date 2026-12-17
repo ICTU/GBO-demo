@@ -160,6 +160,12 @@ type sessionOptions struct {
 func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []string, reference string, ttl time.Duration,
 	opts sessionOptions, fetch func(configurationID string) ([]SourceDocument, error)) (string, error) {
 	now := s.now()
+	// Every configuration is checked before any source hears of the subject.
+	for _, id := range ids {
+		if !s.configs[id].offeredOn(p) {
+			return "", fmt.Errorf("%w: %q is not offered on profile %s", ErrUnknownConfiguration, id, p.Name)
+		}
+	}
 	var docs []Document
 	for _, id := range ids {
 		c := s.configs[id]
@@ -170,10 +176,11 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 		if len(fetched) == 0 {
 			return "", ErrNoData
 		}
+		fetched, err = s.sourceDocuments(p, c, fetched)
+		if err != nil {
+			return "", err
+		}
 		for _, f := range fetched {
-			if err := checkSourceDocument(p, c, f); err != nil {
-				return "", err
-			}
 			credentialID, err := randomToken()
 			if err != nil {
 				return "", err
@@ -186,6 +193,8 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 				NotBefore:       notBefore,
 				Expires:         expires,
 				WithoutStatus:   withoutStatus,
+				Format:          c.format(),
+				AttestationType: c.attestationType(),
 			})
 		}
 	}
@@ -213,21 +222,66 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 	return code, nil
 }
 
+// sourceDocuments keeps the documents of c's type and format, each
+// checked against c: a source may answer with the same data in more than
+// one format (the test PID). An answer without such a document is refused
+// with the reason its first document does not fit.
+func (s *Service) sourceDocuments(p Profile, c CredentialConfiguration, fetched []SourceDocument) ([]SourceDocument, error) {
+	out, err := s.matchingDocuments(p, c, fetched)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range out {
+		if err := s.checkSourceDocument(p, c, f); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// matchingDocuments are the documents of c's type and format, unchecked;
+// none is refused as sourceDocuments refuses it.
+func (s *Service) matchingDocuments(p Profile, c CredentialConfiguration, fetched []SourceDocument) ([]SourceDocument, error) {
+	var out []SourceDocument
+	for _, f := range fetched {
+		if f.AttestationType == c.attestationType() && documentFormat(f) == c.format() {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 && len(fetched) > 0 {
+		return nil, s.checkSourceDocument(p, c, fetched[0])
+	}
+	return out, nil
+}
+
+// documentFormat is the format of a source document: SD-JWT VC when it
+// names none.
+func documentFormat(d SourceDocument) string {
+	if d.Format == "" {
+		return sdjwtvc.Type
+	}
+	return d.Format
+}
+
 // checkSourceDocument holds a document against its configuration, so that
 // what can be offered can also be issued: the type and format must match,
 // no attribute may use a name SD-JWT VC reserves, every attribute must be
 // described by a claim (the NL Wallet refuses undescribed attributes) and
 // every mandatory claim must be present. For KindNL every number must be a
-// whole number: the NL Wallet knows no others.
-func checkSourceDocument(p Profile, c CredentialConfiguration, d SourceDocument) error {
-	if d.AttestationType != c.VCT {
-		return fmt.Errorf("%w: type %q, want %q", ErrBadSourceData, d.AttestationType, c.VCT)
+// whole number: the NL Wallet knows no others. An mdoc document is held
+// to checkMDocDocument instead, against its provider's Document Signer.
+func (s *Service) checkSourceDocument(p Profile, c CredentialConfiguration, d SourceDocument) error {
+	if d.AttestationType != c.attestationType() {
+		return fmt.Errorf("%w: type %q, want %q", ErrBadSourceData, d.AttestationType, c.attestationType())
 	}
-	if d.Format != "" && d.Format != sdjwtvc.Type {
+	if documentFormat(d) != c.format() {
 		return fmt.Errorf("%w: format %q", ErrBadSourceData, d.Format)
 	}
 	if len(d.Attributes) == 0 {
 		return fmt.Errorf("%w: no attributes", ErrBadSourceData)
+	}
+	if c.isMDoc() {
+		return checkMDocDocument(c, d.Attributes, s.providers[c.Provider].DocumentSignerChain[0])
 	}
 	for name := range d.Attributes {
 		if sdjwtvc.Reserved(name) {

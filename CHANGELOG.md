@@ -10,6 +10,21 @@ and this project adheres to
 
 ### Added
 
+- **The PID as an ISO mdoc in the own credential issuer** (#743). A credential
+  configuration with `"format": "mso_mdoc"` and a `doctype` is issued as an mdoc
+  on the `eudi` profile, next to the SD-JWT VC in one offer. The `nl` and
+  `combined` profiles neither publish nor offer it: the NL Wallet takes an mdoc,
+  but wants a preview of every credential it is granted, which the issuer does
+  not give for an mdoc. Each copy is bound to its own P-256 holder key, has its
+  own entry in the configuration's status list, which the issuer now also serves
+  as a CWT at the same URI (`Accept: application/statuslist+cwt`), and is signed
+  by the provider's Document Signer with `x5u` and `x5t` in the protected header
+  (CIR 2024/2977 PID annex as amended by CIR 2026/1731);
+  `GET /x5u/{provider}/{configuration}` serves that certificate. A copy ends no
+  later than the Document Signer certificate, and the wallet status checks of
+  the PID apply to it. A source may answer with both formats; each configuration
+  takes its own. The test PID does not use it yet.
+
 - **Status List Tokens in CWT format in the kit** (#743). `statuslist.SignCWT`
   signs a list as a CWT (a tagged COSE_Sign1 with `typ`, `x5chain` in the
   protected header and a required `exp`), `VerifyCWT` checks one, and `FetchCWT`

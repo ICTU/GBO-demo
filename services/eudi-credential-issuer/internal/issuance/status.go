@@ -34,19 +34,47 @@ func statusKey(provider, list string) string {
 // StatusList returns the current Status List Token of a provider's list,
 // signed with the provider's status certificate.
 func (s *Service) StatusList(ctx context.Context, provider, list string) (string, error) {
-	prov, ok := s.providers[provider]
-	if !ok || !s.knownList(provider, list) {
-		return "", ErrUnknownStatusList
-	}
-	revoked, err := s.status.Revoked(ctx, statusKey(provider, list))
+	tok, prov, err := s.statusToken(ctx, provider, list)
 	if err != nil {
 		return "", err
 	}
+	return statuslist.Sign(tok, prov.StatusKey, x5c.Header(prov.StatusChain))
+}
+
+// StatusListCWT returns the same list in CWT format (CIR 2024/2979 Annex
+// II as amended, for the mdocs), served at the same URI.
+func (s *Service) StatusListCWT(ctx context.Context, provider, list string) ([]byte, error) {
+	tok, prov, err := s.statusToken(ctx, provider, list)
+	if err != nil {
+		return nil, err
+	}
+	chain := prov.StatusChain
+	// For a provider with mdocs the chain holds a certificate issued by the
+	// Document Signer's CA (validated at startup); the CWT ends there.
+	if s.hasMDoc(prov.Name) {
+		if mdocChain, ok := cwtStatusChain(prov.StatusChain, prov.DocumentSignerChain[0]); ok {
+			chain = mdocChain
+		}
+	}
+	return statuslist.SignCWT(tok, prov.StatusKey, chain)
+}
+
+// statusToken is the current content of a provider's list, and the
+// provider that signs it.
+func (s *Service) statusToken(ctx context.Context, provider, list string) (statuslist.Token, *provider, error) {
+	prov, ok := s.providers[provider]
+	if !ok || !s.knownList(provider, list) {
+		return statuslist.Token{}, nil, ErrUnknownStatusList
+	}
+	revoked, err := s.status.Revoked(ctx, statusKey(provider, list))
+	if err != nil {
+		return statuslist.Token{}, nil, err
+	}
 	now := s.now()
-	return statuslist.Sign(statuslist.Token{
+	return statuslist.Token{
 		URI: s.StatusListURI(provider, list), IssuedAt: now, Expires: now.Add(statusLifetime),
 		TTL: statusTTL, Size: s.cfg.StatusListSize, Revoked: revoked,
-	}, prov.StatusKey, x5c.Header(prov.StatusChain))
+	}, prov, nil
 }
 
 // Revoke revokes an entry of a provider's status list. A revocation is not
@@ -73,6 +101,16 @@ func (s *Service) RevokeReference(ctx context.Context, reference string) (int, e
 func (s *Service) knownList(provider, list string) bool {
 	for _, c := range s.cfg.Configurations {
 		if c.Provider == provider && c.StatusList == list {
+			return true
+		}
+	}
+	return false
+}
+
+// hasMDoc reports whether the provider has an mdoc configuration.
+func (s *Service) hasMDoc(provider string) bool {
+	for _, c := range s.configs {
+		if c.Provider == provider && c.isMDoc() {
 			return true
 		}
 	}

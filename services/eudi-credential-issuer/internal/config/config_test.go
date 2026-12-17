@@ -233,3 +233,34 @@ func TestLoadCombinedProfile(t *testing.T) {
 		t.Fatalf("a root in both files: %v", err)
 	}
 }
+
+// An mso_mdoc configuration is loaded with its format and doctype, and
+// the provider with its Document Signer.
+func TestLoadMDoc(t *testing.T) {
+	path, file := writeLoadFixture(t)
+	with := strings.Replace(file, `"request_encryption_key_file": "key.pem",`,
+		`"request_encryption_key_file": "key.pem", "document_signer": {"key_file": "key.pem", "chain_file": "chain.pem"},`, 1)
+	with = strings.Replace(with, `"credential_configurations": [`,
+		`"credential_configurations": [{"id": "pid-mdoc", "format": "mso_mdoc", "doctype": "eu.europa.ec.eudi.pid.1", "scope": "pid-mdoc",
+	      "valid_days": 365, "source_url": "https://src.test/a", "status_list": "pid-mdoc",
+	      "claims": [{"path": ["eu.europa.ec.eudi.pid.1", "family_name"], "mandatory": true}], "display": [{"name": "PID", "locale": "en"}]},`, 1)
+	mdocPath := filepath.Join(filepath.Dir(path), "mdoc.json")
+	if err := os.WriteFile(mdocPath, []byte(with), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.Load(mdocPath, "https://issuer.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := loaded.Issuer.Providers[0]
+	if p.DocumentSignerKey == nil || len(p.DocumentSignerChain) != 1 {
+		t.Errorf("document signer %v, %d certificates", p.DocumentSignerKey, len(p.DocumentSignerChain))
+	}
+	c := loaded.Issuer.Configurations[0]
+	if c.ID != "pid-mdoc" || c.Format != issuance.FormatMDoc || c.DocType != "eu.europa.ec.eudi.pid.1" || c.VCT != "" {
+		t.Errorf("configuration %+v", c)
+	}
+	if loaded.Issuer.Configurations[1].Format != "" {
+		t.Errorf("the SD-JWT configuration has format %q", loaded.Issuer.Configurations[1].Format)
+	}
+}

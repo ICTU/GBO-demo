@@ -1,10 +1,12 @@
 package issuance
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -14,6 +16,9 @@ import (
 	"slices"
 	"strings"
 
+	"gbo-demo/oid4vc-kit/mdoc"
+	"gbo-demo/oid4vc-kit/sdjwtvc"
+	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -37,21 +42,33 @@ func validate(cfg Config) error {
 		}
 	}
 	vcts := map[string][]string{}
+	counts := map[string]int{}
+	mdocs := map[string]bool{}
 	for _, c := range cfg.Configurations {
-		vcts[c.Provider] = append(vcts[c.Provider], c.VCT)
+		counts[c.Provider]++
+		// The registration certificate is checked for the vcts only.
+		if c.isMDoc() {
+			mdocs[c.Provider] = true
+		} else {
+			vcts[c.Provider] = append(vcts[c.Provider], c.VCT)
+		}
 	}
 	providers := map[string]bool{}
 	for _, p := range cfg.Providers {
-		if !validName(p.Name) || providers[p.Name] {
-			return fmt.Errorf("provider name %q must be unique and only lower-case letters, digits and hyphens", p.Name)
+		// x5u is the path of the Document Signer certificates.
+		if !validName(p.Name) || p.Name == "x5u" || providers[p.Name] {
+			return fmt.Errorf("provider name %q must be unique, not x5u, and only lower-case letters, digits and hyphens", p.Name)
 		}
 		providers[p.Name] = true
-		if len(vcts[p.Name]) == 0 {
+		if counts[p.Name] == 0 {
 			return fmt.Errorf("provider %q has no credential configurations", p.Name)
 		}
-		if err := validateProvider(p, kinds, vcts[p.Name]); err != nil {
+		if err := validateProvider(p, kinds, vcts[p.Name], mdocs[p.Name]); err != nil {
 			return fmt.Errorf("provider %q: %w", p.Name, err)
 		}
+	}
+	if err := validateMDocs(cfg); err != nil {
+		return err
 	}
 	ids := map[string]bool{}
 	scopes := map[string]bool{}
@@ -118,8 +135,14 @@ func validateProcess(cfg Config) error {
 
 // validateProvider checks a provider's signing material, its request
 // encryption key, which a KindEUDI profile requires, and its registration
-// certificate, which a KindNL profile requires.
-func validateProvider(p Provider, kinds map[Kind]bool, vcts []string) error {
+// certificate, which a KindNL profile requires. A provider of mdocs needs
+// a Document Signer.
+func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool) error {
+	if mdocs {
+		if err := validateDocumentSigner(p); err != nil {
+			return err
+		}
+	}
 	for name, key := range map[string]crypto.Signer{"access": p.AccessKey, "issuer": p.IssuerKey, "status": p.StatusKey} {
 		if err := checkKey(name, key); err != nil {
 			return err
@@ -253,9 +276,151 @@ func validateProfile(p Profile) error {
 	return nil
 }
 
+// validateDocumentSigner requires a P-256 key and an end-entity Document
+// Signer certificate of that key, without its root.
+func validateDocumentSigner(p Provider) error {
+	if p.DocumentSignerKey == nil {
+		return errors.New("a document signer key is required for an mso_mdoc configuration")
+	}
+	if err := checkKey("document signer", p.DocumentSignerKey); err != nil {
+		return err
+	}
+	if err := checkChain("document signer", p.DocumentSignerChain); err != nil {
+		return err
+	}
+	// The chain must be one the signer can sign with: each certificate
+	// issued by the next, which is a CA.
+	for i := 0; i+1 < len(p.DocumentSignerChain); i++ {
+		next := p.DocumentSignerChain[i+1]
+		if !next.IsCA || p.DocumentSignerChain[i].CheckSignatureFrom(next) != nil || !x5c.AllowsEKU(next, mdoc.DocumentSignerEKU) {
+			return fmt.Errorf("document signer certificate %d is not issued by the next certificate of the chain, a CA that allows document signing", i)
+		}
+	}
+	leaf := p.DocumentSignerChain[0]
+	if len(leaf.Subject.Country) == 0 {
+		return errors.New("the document signer certificate must name a countryName")
+	}
+	if pub, ok := leaf.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&p.DocumentSignerKey.PublicKey) {
+		return errors.New("the document signer key is not the key of its certificate")
+	}
+	if leaf.IsCA || leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 || !hasEKU(leaf, mdoc.DocumentSignerEKU) {
+		return errors.New("the document signer certificate must be an end entity with digitalSignature and the mdoc document signer extended key usage")
+	}
+	return nil
+}
+
+// validateMDocs holds the mdoc configurations to what their copies need to
+// be issued and checked: an https public URL, as the status list URI and
+// x5u must be https; for a PID, a Document Signer whose countryName is the
+// issuing_country; and a status certificate chain with a certificate
+// issued by the CA that issued the Document Signer certificate: the MSO
+// names no certificate for the status list, so a relying party uses that
+// CA as its trust anchor (ETSI TS 119 472-1 EAA-6.2.10.1-06.2, as CIR
+// 2026/1731 applies it).
+func validateMDocs(cfg Config) error {
+	providers := map[string]Provider{}
+	for _, p := range cfg.Providers {
+		providers[p.Name] = p
+	}
+	for _, c := range cfg.Configurations {
+		p, ok := providers[c.Provider]
+		if !c.isMDoc() || !ok || len(p.DocumentSignerChain) == 0 || len(p.StatusChain) == 0 {
+			continue
+		}
+		if u, err := url.Parse(cfg.PublicURL); err != nil || u.Scheme != "https" {
+			return fmt.Errorf("credential configuration %q: an mso_mdoc needs an https public URL", c.ID)
+		}
+		ds := p.DocumentSignerChain[0]
+		if c.PIDMetadata != nil && !slices.Contains(ds.Subject.Country, c.PIDMetadata.IssuingCountry) {
+			return fmt.Errorf("credential configuration %q: the document signer's countryName %v is not the issuing country %s", c.ID, ds.Subject.Country, c.PIDMetadata.IssuingCountry)
+		}
+		if err := checkStatusChain(p.StatusChain); err != nil {
+			return fmt.Errorf("provider %q: %w", c.Provider, err)
+		}
+		if _, ok := cwtStatusChain(p.StatusChain, ds); !ok {
+			return fmt.Errorf("provider %q: the status certificate chain must hold a certificate issued by the CA that issued the document signer certificate, which relying parties trust for the mdocs' status list", c.Provider)
+		}
+		// That CA is the anchor of the status list, so it must allow its
+		// signing; an IACA without an EKU extension does.
+		if len(p.DocumentSignerChain) > 1 && !x5c.AllowsEKU(p.DocumentSignerChain[1], statuslist.SignerEKU) {
+			return fmt.Errorf("provider %q: the CA that issued the document signer certificate restricts its extended key usage, without status list signing", c.Provider)
+		}
+		if c.PIDMetadata != nil && !pidTextValue(c.PIDMetadata.IssuingAuthority) {
+			return fmt.Errorf("credential configuration %q: the issuing authority must be text of at most 150 characters", c.ID)
+		}
+	}
+	return nil
+}
+
+// checkStatusChain holds the status certificate chain to what a relying
+// party verifies of the mdocs' status list: an end-entity leaf with
+// digitalSignature and the status list signer extended key usage, each
+// certificate issued by the next, a CA that allows it.
+func checkStatusChain(chain []*x509.Certificate) error {
+	if leaf := chain[0]; leaf.IsCA || leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 || !hasEKU(leaf, statuslist.SignerEKU) {
+		return errors.New("the status certificate must be an end entity with digitalSignature and the status list signer extended key usage")
+	}
+	for i := 0; i+1 < len(chain); i++ {
+		next := chain[i+1]
+		if !next.IsCA || chain[i].CheckSignatureFrom(next) != nil || !x5c.AllowsEKU(next, statuslist.SignerEKU) {
+			return fmt.Errorf("status certificate %d is not issued by the next certificate of the chain, a CA that allows status list signing", i)
+		}
+	}
+	return nil
+}
+
+// cwtStatusChain is the status certificate chain of the mdocs' status
+// list: chain up to the certificate issued by the CA that issued the
+// Document Signer certificate ds, which a relying party uses as the
+// anchor (EAA-6.2.10.1-06.2). The JWT keeps the whole chain. It reports
+// false when no certificate of chain is issued by that CA.
+func cwtStatusChain(chain []*x509.Certificate, ds *x509.Certificate) ([]*x509.Certificate, bool) {
+	for i, cert := range chain {
+		if sameIssuer(cert, ds) {
+			return chain[:i+1], true
+		}
+	}
+	return nil, false
+}
+
+// sameIssuer reports whether a and b are issued by the same CA: the same
+// name and the same authority key identifier, which both must name, so
+// that two CAs of one name, as after a key rollover, are told apart.
+func sameIssuer(a, b *x509.Certificate) bool {
+	return bytes.Equal(a.RawIssuer, b.RawIssuer) && len(a.AuthorityKeyId) > 0 && bytes.Equal(a.AuthorityKeyId, b.AuthorityKeyId)
+}
+
+// hasEKU reports whether c names eku as an extended key usage.
+func hasEKU(c *x509.Certificate, eku asn1.ObjectIdentifier) bool {
+	return slices.ContainsFunc(c.UnknownExtKeyUsage, eku.Equal)
+}
+
+// validateFormat checks the format of c and what names its type: a
+// doctype for an mso_mdoc, with pid_metadata for the PID's, a vct for an
+// SD-JWT VC.
+func validateFormat(c CredentialConfiguration) error {
+	switch {
+	case c.isMDoc() && (c.DocType == "" || c.VCT != ""):
+		return errors.New("an mso_mdoc configuration has a doctype and no vct")
+	case c.isMDoc() && (c.ID == "." || c.ID == ".."):
+		// The x5u path segment would be a dot segment.
+		return errors.New("an mso_mdoc configuration cannot be named with a dot segment")
+	case c.isMDoc() && (c.DocType == PIDDocType) != (c.PIDMetadata != nil):
+		return errors.New("an mso_mdoc configuration has pid_metadata exactly when its doctype is the PID's")
+	case !c.isMDoc() && c.Format != "" && c.Format != sdjwtvc.Type:
+		return fmt.Errorf("format %q is not supported", c.Format)
+	case !c.isMDoc() && (c.VCT == "" || c.DocType != ""):
+		return errors.New("an SD-JWT VC configuration has a vct and no doctype")
+	}
+	return nil
+}
+
 func validateConfiguration(c CredentialConfiguration) error {
-	if c.VCT == "" || c.ValidDays <= 0 {
-		return errors.New("vct and valid days are required")
+	if err := validateFormat(c); err != nil {
+		return err
+	}
+	if c.ValidDays <= 0 {
+		return errors.New("valid days are required")
 	}
 	if !validName(c.StatusList) {
 		return fmt.Errorf("status list name %q is empty or not lower-case letters, digits and hyphens", c.StatusList)
@@ -289,6 +454,10 @@ func validateConfiguration(c CredentialConfiguration) error {
 				return errors.New("a claim path must not have empty segments")
 			}
 		}
+		// Appendix A.2.2: a namespace and a data element identifier.
+		if c.isMDoc() && len(cl.Path) != 2 {
+			return fmt.Errorf("claim %v of an mso_mdoc must be a namespace and a data element", cl.Path)
+		}
 		// A wallet checks mandatory claims against leaf attributes (the NL
 		// Wallet does), so a mandatory claim must not be an object that
 		// other claims describe the inside of.
@@ -298,6 +467,11 @@ func validateConfiguration(c CredentialConfiguration) error {
 					return fmt.Errorf("mandatory claim %v is an object; make its leaves mandatory instead", cl.Path)
 				}
 			}
+		}
+	}
+	if c.isMDoc() && c.DocType == PIDDocType {
+		if err := validatePIDClaims(c); err != nil {
+			return err
 		}
 	}
 	return validatePIDMetadata(c, paths)
@@ -316,9 +490,9 @@ func validatePIDMetadata(c CredentialConfiguration, paths map[string]bool) error
 	if m.IssuingAuthority == "" || !alpha2.MatchString(m.IssuingCountry) {
 		return errors.New("PID metadata needs an issuing authority and an ISO 3166-1 alpha-2 issuing country")
 	}
-	for _, name := range pidMetadataClaims {
-		if !paths[name] {
-			return fmt.Errorf("PID metadata needs a claim for %s", name)
+	for _, path := range c.pidMetadataPaths() {
+		if !paths[strings.Join(path, "\x00")] {
+			return fmt.Errorf("PID metadata needs a claim for %v", path)
 		}
 	}
 	return nil

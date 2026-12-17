@@ -73,6 +73,12 @@ type Provider struct {
 	// requests to (OpenID4VCI 1.0 section 10); required when a KindEUDI
 	// profile exists, and published only there.
 	RequestEncryptionKey *ecdsa.PrivateKey
+	// DocumentSignerKey and DocumentSignerChain sign the provider's mdoc
+	// credentials: a P-256 key and a Document Signer certificate (ISO/IEC
+	// 18013-5 extended key usage) without its root. Required when the
+	// provider has an mso_mdoc configuration.
+	DocumentSignerKey   *ecdsa.PrivateKey
+	DocumentSignerChain []*x509.Certificate
 }
 
 // Profile is a set of wallet rules; every provider is published once per
@@ -121,10 +127,15 @@ type CredentialConfiguration struct {
 	ID string
 	// Provider is the name of the provider that issues it.
 	Provider string
-	VCT      string
-	Scope    string
+	// Format is FormatMDoc for an ISO mdoc; empty for an SD-JWT VC.
+	Format string
+	// VCT is the type of an SD-JWT VC; DocType the doctype of an mdoc.
+	VCT     string
+	DocType string
+	Scope   string
 	// Display and Claims become credential_metadata. Every attribute a
-	// source returns must have a claim here.
+	// source returns must have a claim here. The path of an mdoc claim is
+	// its namespace and data element identifier.
 	Display []Display
 	Claims  []Claim
 	// ValidDays is the validity of an issued credential.
@@ -132,9 +143,10 @@ type CredentialConfiguration struct {
 	// StatusList names the status list its credentials are listed in.
 	StatusList string
 	// PIDMetadata, when set, makes the issuer add PID metadata to every
-	// credential (CIR 2024/2977 annex as amended, SD-JWT VC encoding): the
-	// mandatory issuing_authority and issuing_country, and the optional
-	// date_of_expiry. The source does not return it.
+	// credential (CIR 2024/2977 annex as amended): the mandatory
+	// issuing_authority and issuing_country, and the expiry date, as
+	// date_of_expiry in an SD-JWT VC and as expiry_date in the doctype's
+	// namespace of an mdoc. The source does not return it.
 	PIDMetadata *PIDMetadata
 }
 

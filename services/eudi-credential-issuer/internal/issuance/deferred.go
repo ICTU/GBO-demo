@@ -72,7 +72,9 @@ func (s *Service) createPendingSession(ctx context.Context, t Target, p Profile,
 		if err != nil {
 			return "", err
 		}
-		sess.Documents = append(sess.Documents, Document{CredentialID: credentialID, ConfigurationID: id})
+		c := s.configs[id]
+		sess.Documents = append(sess.Documents, Document{CredentialID: credentialID, ConfigurationID: id,
+			Format: c.format(), AttestationType: c.attestationType()})
 	}
 	code, err := randomToken()
 	if err != nil {
@@ -272,8 +274,12 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 		return CredentialResult{}, err
 	}
 	o, ok := s.loginOffers[call.Target.Provider+"/"+d.Offer]
-	c, okc := s.configs[d.ConfigurationID]
-	if !ok || !okc || c.Provider != prov.Name {
+	pending, okd := findDocument(session, d.CredentialID)
+	if !ok || !okd {
+		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the offer is no longer configured")
+	}
+	c, err := s.documentConfiguration(prov, p, pending)
+	if err != nil {
 		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the offer is no longer configured")
 	}
 	fetched, err := s.source.FetchLogin(ctx, d.ConfigurationID, bsn, o.Parameters)
@@ -287,13 +293,9 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the source has no data for this person")
 	case err != nil:
 		return CredentialResult{}, errors.Join(err, keep())
-	case len(fetched) > 1:
-		// A deferred credential is one document: its credential identifier
-		// was handed out before the source answered, so further documents
-		// have no identifier the wallet knows. Refused, not cut short.
-		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the source answered with more than one document; a deferred credential is one document")
 	}
-	if err := checkSourceDocument(p, c, fetched[0]); err != nil {
+	source, err := s.deferredDocument(p, c, fetched)
+	if err != nil {
 		return CredentialResult{}, err
 	}
 	notBefore, expires, withoutStatus := validity(now, s.validityOf(c), session.Reference)
@@ -301,12 +303,13 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	// before the wallet provider stops keeping them (LC_GEN-3), and is
 	// checked again like any other.
 	var by string
-	if expires, by, err = s.pidExpiry(c, notBefore, expires, d.WIA, earliest(d.KAs), now); err != nil {
+	if notBefore, expires, by, err = s.copyValidity(prov, c, notBefore, expires, d.WIA, earliest(d.KAs), now); err != nil {
 		return CredentialResult{}, err
 	}
 	ev.ExpiresCappedBy = by
-	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: fetched[0].Attributes,
-		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus}
+	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: source.Attributes,
+		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus,
+		Format: c.format(), AttestationType: c.attestationType()}
 	ev.NotBefore, ev.ExpiresAt = &notBefore, &expires
 	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now, d.WIA, d.KAs)
 	var refusal *Error
@@ -478,4 +481,28 @@ func (s *Service) recheckWallet(ctx context.Context, p Profile, d deferral, ev *
 		return refuse(oid4vci.ErrCredentialRequestDenied, "the key storage of the key attestation has been revoked while the issuance waited")
 	}
 	return err
+}
+
+// deferredDocument is the one document of c's type and format in what the
+// source answered, checked against c. A deferred credential is one
+// document: its credential identifier was handed out before the source
+// answered, so further documents have no identifier the wallet knows.
+// More than one is refused, not cut short, before any is checked. As the
+// transaction is used up, data that cannot be issued is a refusal too, not
+// a server error.
+func (s *Service) deferredDocument(p Profile, c CredentialConfiguration, fetched []SourceDocument) (SourceDocument, error) {
+	matching, err := s.matchingDocuments(p, c, fetched)
+	if err == nil && len(matching) > 1 {
+		return SourceDocument{}, refuse(oid4vci.ErrCredentialRequestDenied, "the source answered with more than one document; a deferred credential is one document")
+	}
+	if err == nil {
+		err = s.checkSourceDocument(p, c, matching[0])
+	}
+	if errors.Is(err, ErrBadSourceData) {
+		return SourceDocument{}, refuse(oid4vci.ErrCredentialRequestDenied, "the source answered with data that cannot be issued")
+	}
+	if err != nil {
+		return SourceDocument{}, err
+	}
+	return matching[0], nil
 }
