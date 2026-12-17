@@ -25,6 +25,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 	"gbo-demo/oid4vc-kit/statuslist"
@@ -35,8 +36,10 @@ import (
 )
 
 const (
-	vct       = "https://source.test/types/income"
-	statusURI = "https://issuer.test/status/tax/income"
+	vct           = "https://source.test/types/income"
+	statusURI     = "https://issuer.test/status/tax/income"
+	pidDocType    = "eu.europa.ec.eudi.pid.1"
+	mdocStatusURI = "https://issuer.test/status/test-pid/pid-mdoc"
 )
 
 type clock struct {
@@ -48,13 +51,15 @@ func (c *clock) Now() time.Time      { c.mu.Lock(); defer c.mu.Unlock(); return 
 func (c *clock) add(d time.Duration) { c.mu.Lock(); defer c.mu.Unlock(); c.now = c.now.Add(d) }
 
 type fixture struct {
-	clock   *clock
-	issuer  testpki.Cert
-	status  testpki.Cert
-	svc     *rp.Service
-	public  *httptest.Server
-	revoked []int
-	parties map[string]testpki.Cert
+	clock  *clock
+	issuer testpki.Cert
+	status testpki.Cert
+	// ds and mdocStatus sign mdocs and their status list, under an IACA.
+	ds, mdocStatus testpki.Cert
+	svc            *rp.Service
+	public         *httptest.Server
+	revoked        []int
+	parties        map[string]testpki.Cert
 }
 
 var signerName = pkix.Name{CommonName: "Tax", Organization: []string{"Tax"}}
@@ -65,12 +70,17 @@ func newFixture(t *testing.T) *fixture {
 	root := testpki.NewRoot(t, "issuer root")
 	f.issuer = root.Issue(t, testpki.Options{Subject: signerName, EKU: []asn1.ObjectIdentifier{oid4vp.CredentialSignerEKU}})
 	f.status = root.Issue(t, testpki.Options{Subject: signerName, EKU: []asn1.ObjectIdentifier{statuslist.SignerEKU}})
+	iaca := testpki.NewRootSubject(t, pkix.Name{CommonName: "PID IACA", Country: []string{"NL"}})
+	f.ds = iaca.Issue(t, testpki.Options{Subject: pkix.Name{CommonName: "PID DS", Country: []string{"NL"}}, EKU: []asn1.ObjectIdentifier{mdoc.DocumentSignerEKU}})
+	f.mdocStatus = iaca.Issue(t, testpki.Options{Subject: pkix.Name{CommonName: "PID status", Country: []string{"NL"}}, EKU: []asn1.ObjectIdentifier{statuslist.SignerEKU}})
 	readerRoot := testpki.NewRoot(t, "reader root")
 	registrar := testpki.NewRoot(t, "registrar root").Issue(t, testpki.Options{Subject: pkix.Name{CommonName: "registrar"}})
 	cfg := rp.Config{
 		Credentials: []rp.Credential{{ID: "income", Name: "Income", VCT: vct,
-			Claims: [][]string{{"year"}, {"income"}, {"address", "city"}}}},
-		Anchors: []x5c.Anchors{x5c.NewAnchors("issuers", root.Cert)},
+			Claims: [][]string{{"year"}, {"income"}, {"address", "city"}}},
+			{ID: "pid-mdoc", Name: "PID (mdoc)", Format: mdoc.Format, DocType: pidDocType,
+				Claims: [][]string{{pidDocType, "family_name"}, {pidDocType, "given_name"}}}},
+		Anchors: []x5c.Anchors{x5c.NewAnchors("issuers", root.Cert), x5c.NewAnchors("test-pid", iaca.Cert)},
 	}
 	for _, id := range []string{"a", "b"} {
 		wrpac := readerRoot.Issue(t, testpki.Options{Subject: testpki.OrganizationSubject("rp-"+id, "Test party "+id, "NTRNL-9999150"+id)})
@@ -91,6 +101,12 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return statuslist.Sign(statuslist.Token{URI: statusURI, IssuedAt: f.clock.Now(), Expires: f.clock.Now().Add(time.Hour),
 			Size: 64, Revoked: f.revoked}, f.status.Key, x5c.Header(f.status.Chain))
+	}, func(_ context.Context, uri string) ([]byte, error) {
+		if uri != mdocStatusURI {
+			return nil, errors.New("unreachable")
+		}
+		return statuslist.SignCWT(statuslist.Token{URI: mdocStatusURI, IssuedAt: f.clock.Now(), Expires: f.clock.Now().Add(time.Hour),
+			Size: 64, Revoked: f.revoked}, f.mdocStatus.Key, f.mdocStatus.Chain)
 	}, f.clock.Now)
 	f.public.Config.Handler = rp.Public(f.svc, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return f
@@ -130,9 +146,11 @@ type request struct {
 	ResponseURI string `json:"response_uri"`
 	DCQL        struct {
 		Credentials []struct {
-			ID   string `json:"id"`
-			Meta struct {
-				VCTValues []string `json:"vct_values"`
+			ID     string `json:"id"`
+			Format string `json:"format"`
+			Meta   struct {
+				VCTValues    []string `json:"vct_values"`
+				DocTypeValue string   `json:"doctype_value"`
 			} `json:"meta"`
 			Claims []struct {
 				Path []string `json:"path"`
@@ -223,7 +241,7 @@ func last(t *testing.T, f *fixture) rp.Event {
 func TestCatalogAndRequest(t *testing.T) {
 	f := newFixture(t)
 	cat := f.svc.Catalog()
-	if len(cat.RelyingParties) != 2 || len(cat.Credentials) != 1 || len(cat.Credentials[0].Claims) != 3 {
+	if len(cat.RelyingParties) != 2 || len(cat.Credentials) != 2 || len(cat.Credentials[0].Claims) != 3 {
 		t.Fatalf("catalog = %+v", cat)
 	}
 	c := f.create(t, "b", []string{"year"}, []string{"address", "city"})

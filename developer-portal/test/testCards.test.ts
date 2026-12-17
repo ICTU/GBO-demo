@@ -142,6 +142,17 @@ test('S9 only events after the start, of the run\'s type, count', () => {
   assert.equal(r.checks[1].note, '0 van 3 presentaties')
 })
 
+test('S9 an mdoc presentation counts for the run of its type, by doctype', () => {
+  const mdoc = { configuration: 'test-pid-pid-mdoc' }
+  const presented = (minute: number, fp: string, extra: Partial<RPEvent> = {}) =>
+    shown(minute, 'a', fp, { ...mdoc, format: 'mso_mdoc', vct: undefined, doctype: 'eu.europa.ec.eudi.pid.1', ...extra })
+  const r = evaluateCard({ run: { card: 'A', configuration: mdoc.configuration, start: START },
+    issuer: [started(1, 's1'), issued(2, 's1', ['k1', 'k2', 'k3'], mdoc)],
+    presentations: [presented(3, 'k1'), presented(4, 'k2', { doctype: 'org.iso.18013.5.1.mDL' })],
+    vct: 'mso_mdoc:eu.europa.ec.eudi.pid.1', now: new Date(at(60)), timeline: true })
+  assert.equal(r.checks[1].note, '1 van 3 presentaties')
+})
+
 test('S10 a card first clears the policy, then sets validity, refresh and policy; herstel resets all three', () => {
   assert.deepEqual(cardSteps(card('B')).map((s) => s.setting), ['policy', 'validity', 'refresh', 'policy'])
   assert.equal(cardSteps(card('B'))[0].value, null)

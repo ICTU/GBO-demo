@@ -79,12 +79,31 @@ func parseTestRPOptions(command string, arguments []string, stderr io.Writer) (t
 }
 
 // testRPCredential is an attestation type as the test relying party's
-// configuration holds it.
+// configuration holds it: an SD-JWT VC named by its vct, or an mdoc named
+// by its doctype, with [namespace, element] claim paths.
 type testRPCredential struct {
-	ID     string     `json:"id"`
-	Name   string     `json:"name"`
-	VCT    string     `json:"vct"`
-	Claims [][]string `json:"claims"`
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Format  string     `json:"format,omitempty"`
+	VCT     string     `json:"vct,omitempty"`
+	DocType string     `json:"doctype,omitempty"`
+	Claims  [][]string `json:"claims"`
+}
+
+// testRPFormatMDoc is the format of an ISO mdoc.
+const testRPFormatMDoc = "mso_mdoc"
+
+// usable reports whether the test relying party can ask for c: an SD-JWT
+// VC with a vct, or an mdoc with a doctype whose claims are all
+// [namespace, element]; either with claims.
+func (c testRPCredential) usable() bool {
+	if len(c.Claims) == 0 {
+		return false
+	}
+	if c.Format == testRPFormatMDoc {
+		return c.DocType != "" && !slices.ContainsFunc(c.Claims, func(p []string) bool { return len(p) != 2 })
+	}
+	return c.Format == "dc+sd-jwt" && c.VCT != ""
 }
 
 // provisionTestRelyingParties registers the test relying parties and
@@ -174,27 +193,37 @@ func testRPRegistrationPayload(source walletRegistrationSource, orgID, trustBase
 	payload["id"] = "gbo-" + source.SourceID + "-verifier"
 	payload["public_body"] = false
 	payload["srv_description"] = []any{testRPPurpose}
-	// One entry per vct: two configurations of one type share their claims.
-	byVCT := map[string][][]string{}
-	var order []string
+	// One entry per type, a vct or a doctype: two configurations of one
+	// type share their claims.
+	type kind struct{ format, value string }
+	byType := map[kind][][]string{}
+	var order []kind
 	for _, c := range creds {
-		if _, ok := byVCT[c.VCT]; !ok {
-			order = append(order, c.VCT)
+		k := kind{"dc+sd-jwt", c.VCT}
+		if c.Format == testRPFormatMDoc {
+			k = kind{testRPFormatMDoc, c.DocType}
+		}
+		if _, ok := byType[k]; !ok {
+			order = append(order, k)
 		}
 		for _, p := range c.Claims {
-			if !slices.ContainsFunc(byVCT[c.VCT], func(q []string) bool { return slices.Equal(p, q) }) {
-				byVCT[c.VCT] = append(byVCT[c.VCT], p)
+			if !slices.ContainsFunc(byType[k], func(q []string) bool { return slices.Equal(p, q) }) {
+				byType[k] = append(byType[k], p)
 			}
 		}
 	}
 	var credentials []map[string]any
-	for _, vct := range order {
-		paths := make([]map[string]any, len(byVCT[vct]))
-		for i, p := range byVCT[vct] {
+	for _, k := range order {
+		paths := make([]map[string]any, len(byType[k]))
+		for i, p := range byType[k] {
 			paths[i] = map[string]any{"path": p}
 		}
+		meta := map[string]any{"vct_values": []string{k.value}}
+		if k.format == testRPFormatMDoc {
+			meta = map[string]any{"doctype_value": k.value}
+		}
 		// NL Wallet v0.6 names the claims of a credential "claim".
-		credentials = append(credentials, map[string]any{"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{vct}}, "claim": paths})
+		credentials = append(credentials, map[string]any{"format": k.format, "meta": meta, "claim": paths})
 	}
 	payload["credentials"] = credentials
 	payload["purpose"] = testRPPurpose
@@ -226,7 +255,9 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 		}
 		var md struct {
 			Configurations map[string]struct {
+				Format   string `json:"format"`
 				VCT      string `json:"vct"`
+				DocType  string `json:"doctype"`
 				Metadata struct {
 					Display []struct {
 						Name string `json:"name"`
@@ -249,7 +280,7 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 		sort.Strings(ids)
 		for _, id := range ids {
 			c := md.Configurations[id]
-			cred := testRPCredential{ID: id, Name: id, VCT: c.VCT}
+			cred := testRPCredential{ID: id, Name: id, Format: c.Format, VCT: c.VCT, DocType: c.DocType}
 			if len(c.Metadata.Display) > 0 && c.Metadata.Display[0].Name != "" {
 				cred.Name = c.Metadata.Display[0].Name
 			}
@@ -258,7 +289,7 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 					cred.Claims = append(cred.Claims, cl.Path)
 				}
 			}
-			if c.VCT != "" && len(cred.Claims) > 0 {
+			if cred.usable() {
 				out = append(out, cred)
 			}
 		}

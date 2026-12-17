@@ -492,7 +492,10 @@ export function describe(e: LifecycleEvent): string {
 
 export type RPParty = { id: string; name: string; client_id: string }
 
-export type RPCredential = { id: string; name: string; vct: string; claims: string[][] }
+/** An attestation type of the test relying parties: an SD-JWT VC named by
+    its vct, or an mdoc (format mso_mdoc) by its doctype, whose claims are
+    [namespace, element] paths. */
+export type RPCredential = { id: string; name: string; format?: string; vct?: string; doctype?: string; claims: string[][] }
 
 export type RPCatalog =
   | { enabled: false }
@@ -505,7 +508,9 @@ export type RPEvent = {
   relying_party: string
   relying_party_name: string
   configuration: string
-  vct: string
+  format?: string
+  vct?: string
+  doctype?: string
   claims: string[]
   key_fingerprint?: string
   status?: string
@@ -526,6 +531,16 @@ const RP_MESSAGES: Record<string, string> = {
   unknown_relying_party: 'De testpartij bestaat niet (meer).',
   unknown_credential: 'De testpartij is niet geregistreerd voor dit attestatietype. Draai make provision-test-relying-parties opnieuw.',
   invalid_claims: 'Kies een of meer claims, elk één keer.',
+}
+
+const MDOC = 'mso_mdoc'
+
+/** The attestation type a relying party verifies, of a credential in its
+    catalog or of a presentation: the VCT of an SD-JWT VC, the doctype of an
+    mdoc, marked as one so the two never meet. Undefined when not named. */
+export function credentialType(c: Pick<RPCredential, 'format' | 'vct' | 'doctype'>): string | undefined {
+  if (c.format === MDOC) return c.doctype ? `${MDOC}:${c.doctype}` : undefined
+  return c.vct || undefined
 }
 
 export function rpCatalogFrom(status: number | null, body: unknown): RPCatalog {
@@ -554,22 +569,23 @@ export function rpEventsFrom(status: number | null, body: unknown): RPEvent[] | 
 }
 
 /** The issuance a presented copy came from: one of the same attestation
-    type (VCT), issued before the presentation, with the copy's key
-    fingerprint. The relying party verifies the VCT, not the configuration:
-    two configurations of one type (two tax years) both answer a request
-    for either. vctOf gives the VCT of an issuer configuration; without
-    one, the configurations must be equal. A wallet may use a key again in a
+    type (credentialType: the VCT, or an mdoc's doctype), issued before the
+    presentation, with the copy's key fingerprint. The relying party
+    verifies the type, not the configuration: two configurations of one
+    type (two tax years) both answer a request for either. vctOf gives the
+    type of an issuer configuration; without one, the configurations must
+    be equal. A wallet may use a key again in a
     later issuance, so more than one candidate is ambiguous, not a guess. */
 export function copyOrigin(
   chains: SessionChain[],
-  presented: Pick<RPEvent, 'key_fingerprint' | 'configuration' | 'vct' | 'at'>,
+  presented: Pick<RPEvent, 'key_fingerprint' | 'configuration' | 'format' | 'vct' | 'doctype' | 'at'>,
   vctOf: (configuration: string) => string | undefined = () => undefined,
 ): CopyOrigin | null {
   const fp = presented.key_fingerprint
   if (!fp) return null
   const sameType = (configuration: string | undefined) => {
-    const vct = configuration ? vctOf(configuration) : undefined
-    return vct !== undefined ? vct === presented.vct : configuration === presented.configuration
+    const type = configuration ? vctOf(configuration) : undefined
+    return type !== undefined ? type === credentialType(presented) : configuration === presented.configuration
   }
   const found: { chain: SessionChain; copy: number; of: number }[] = []
   for (const chain of chains) {
@@ -608,7 +624,8 @@ export function answerText(e: RPEvent): string {
 
 /** What a presentation event says, in one line. */
 export function describeRP(e: RPEvent, origin: CopyOrigin | null): string {
-  const what = `${e.configuration} (${e.claims.join(', ')})`
+  const format = e.format ? FORMATS[e.format] ?? e.format : ''
+  const what = `${e.configuration} (${format ? `${format}: ` : ''}${e.claims.join(', ')})`
   switch (e.kind) {
     case 'presented':
       return [`getoond aan ${e.relying_party_name}: ${what}`,
@@ -659,9 +676,15 @@ export function pollOrder(): { start: () => number; apply: (poll: number) => boo
   }
 }
 
-/** The claim paths as the form shows them. */
+/** A claim path as a key in the form. */
 export function claimLabel(path: string[]): string {
   return path.join('.')
+}
+
+/** A claim path as the form shows it: of an mdoc the element identifier,
+    without its namespace. */
+export function claimText(path: string[], format?: string): string {
+  return format === MDOC ? path[path.length - 1] : path.join('.')
 }
 
 /** How far a server's clock is ahead of the local one, from its Date header

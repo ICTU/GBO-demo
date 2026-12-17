@@ -3,9 +3,10 @@
 A demo tool (#737): two fictional relying parties ask a wallet for an
 attestation of the own credential issuer over OpenID4VP 1.0 (HAIP 1.0), on the
 attestation type and claims chosen in the developer portal. For every answer it
-records which copy was presented to whom: the fingerprint of the holder key in
-`cnf`, the same fingerprint the issuer's timeline shows per issued copy. The
-portal puts a presented copy next to the issuance it came from.
+records which copy was presented to whom: the fingerprint of the holder key
+(`cnf` of an SD-JWT VC, the `deviceKey` of an ISO mdoc), the same fingerprint
+the issuer's timeline shows per issued copy. The portal puts a presented copy
+next to the issuance it came from.
 
 It is not a relying party of the GBO chain and not part of the issuer.
 
@@ -13,7 +14,7 @@ It is not a relying party of the GBO chain and not part of the issuer.
 
 | Event       | When                                                                                     | Holds                                                                                                                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `presented` | the presentation verified                                                                | relying party, attestation type, the claim names asked, key fingerprint, status (`valid`, `revoked`, `expired`, `short_lived`)                                                                                         |
+| `presented` | the presentation verified                                                                | relying party, attestation type and format, the claim names asked (of an mdoc the element identifiers), key fingerprint, status (`valid`, `revoked`, `expired`, `short_lived`)                                         |
 | `declined`  | the wallet answered with an error, for example `access_denied`                           | relying party, attestation type, claim names, the error code (one of OpenID4VP 1.0 section 8.5 or RFC 6749, otherwise `other`) with a description of the service's own; the wallet's free-text description is not kept |
 | `rejected`  | the presentation did not verify (signature, key binding, nonce, claims other than asked) | relying party, attestation type, claim names, the reason                                                                                                                                                               |
 
@@ -26,15 +27,21 @@ The issuer's PID check keeps both off. No event holds an attribute value, a
 token, a nonce or a full key: the disclosed values are dropped after
 verification. Events are kept in memory for 50 minutes.
 
+An mdoc (OpenID4VP 1.0 appendix B.2) must be signed by its device key over the
+session transcript of the request, and its status list is read in CWT form
+(`Accept: application/statuslist+cwt`), anchored at the certificate the MSO
+names for it or else at the CA that issued the Document Signer certificate. A
+device MAC, and a copy whose only status is an identifier list, are rejected.
+
 ## Endpoints
 
 Public port (`RP_LISTEN_ADDR`, default `:8080`), reached by the wallet:
 
-| Endpoint              |                                                                                                                                                                                                                                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /request/{id}`   | the signed request object (`application/oauth-authz-req+jwt`): `client_id` `x509_hash:` of the relying party's WRPAC, its WRPRC in `verifier_info`, a DCQL query for one SD-JWT VC of the type with the chosen claims, `direct_post.jwt` with an ephemeral P-256 key. `404` for an unknown or expired request |
-| `POST /response/{id}` | the wallet's answer (`response`, or `error`): `200 {}`, or `400 invalid_request` for a rejected presentation or an unknown, answered or expired request                                                                                                                                                       |
-| `GET /healthz`        | health                                                                                                                                                                                                                                                                                                        |
+| Endpoint              |                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /request/{id}`   | the signed request object (`application/oauth-authz-req+jwt`): `client_id` `x509_hash:` of the relying party's WRPAC, its WRPRC in `verifier_info`, a DCQL query for one credential of the type with the chosen claims (an SD-JWT VC by `vct_values`, an mdoc by `doctype_value` with `[namespace, element]` paths), `direct_post.jwt` with an ephemeral P-256 key. `404` for an unknown or expired request |
+| `POST /response/{id}` | the wallet's answer (`response`, or `error`): `200 {}`, or `400 invalid_request` for a rejected presentation or an unknown, answered or expired request                                                                                                                                                                                                                                                     |
+| `GET /healthz`        | health                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Internal port (`RP_INTERNAL_ADDR`, default `:8081`), for the portal backend
 only, without authentication:
@@ -51,18 +58,19 @@ only, without authentication:
 `make provision-test-relying-parties` writes. That command registers the two
 parties (WRPAC under the development reader CA, WRPRC with entitlement
 Service_Provider) for every attestation type of the issuer's `eudi` profile with
-all its claims, read from the running issuer's metadata, and copies the issuer
-CAs the service trusts. The wallet trusts the parties through the CA anchors on
-the WRPAC and WRPRC trust lists; no wallet build is needed. Run it again after a
-new attestation type. Without `--providers` it skips a provider the issuer does
-not have, such as the test PID when it is not provisioned; a list given with
-`--providers` must be complete.
+all its claims, read from the running issuer's metadata: an SD-JWT VC by its
+`vct`, an mdoc by its `doctype`, and copies the issuer CAs the service trusts.
+The wallet trusts the parties through the CA anchors on the WRPAC and WRPRC
+trust lists; no wallet build is needed. Run it again after a new attestation
+type. Without `--providers` it skips a provider the issuer does not have, such
+as the test PID when it is not provisioned; a list given with `--providers` must
+be complete.
 
-| Variable                             |                                                                                                     |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `RP_CONFIG_FILE`                     | the configuration                                                                                   |
-| `RP_LISTEN_ADDR`, `RP_INTERNAL_ADDR` | ports                                                                                               |
-| `RP_STATUS_URL_MAP`                  | `public=internal` pairs: status lists under the issuer's public URL are read from the issuer itself |
+| Variable                             |                                                                                                                        |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `RP_CONFIG_FILE`                     | the configuration                                                                                                      |
+| `RP_LISTEN_ADDR`, `RP_INTERNAL_ADDR` | ports                                                                                                                  |
+| `RP_STATUS_URL_MAP`                  | `public=internal` pairs: status lists under the issuer's public URL are read from the issuer itself, as JWT and as CWT |
 
 ## Run
 
