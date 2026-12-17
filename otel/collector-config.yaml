@@ -24,11 +24,16 @@ exporters:
       insecure: true
   # Second pipeline target: dev-portal-backend has an OTLP-JSON receiver at
   # /v1/traces that fans spans out to SSE-subscribed UIs. Powers the chain
-  # coloring without Jaeger polling.
+  # coloring without Jaeger polling, and turns spans that carry gbo.run.*
+  # into the portal's run records.
   #
-  # Retry + queue disabled: this is demo-tooling, not audit-grade. Late
-  # spans batched behind exponential backoff would arrive seconds after the
-  # request and break the live colouring story. Drop on the floor instead.
+  # Retry and queue are on, so a run still reaches the portal when
+  # dev-portal-backend restarts or is briefly down: its outcome exists only
+  # in that span. The first retry comes after 200 ms, so live colouring
+  # barely waits; dev-portal-backend drops a retried span it already has.
+  # Demo shortcut: the queue lives in memory and a collector restart loses
+  # it; the logbooks, the decision log and the FSC transaction logs keep the
+  # authoritative record either way.
   otlphttp/devportal:
     endpoint: http://dev-portal-backend:4007
     traces_endpoint: http://dev-portal-backend:4007/v1/traces
@@ -36,9 +41,13 @@ exporters:
     tls:
       insecure: true
     retry_on_failure:
-      enabled: false
+      enabled: true
+      initial_interval: 200ms
+      max_interval: 2s
+      max_elapsed_time: 60s
     sending_queue:
-      enabled: false
+      enabled: true
+      queue_size: 1000
     timeout: 2s
 
 service:

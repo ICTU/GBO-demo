@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gbo-demo/dev-portal-backend/internal/runs"
 )
 
 // TraceHub stores spans per trace_id in-memory and pushes new ones to
@@ -36,6 +38,7 @@ type traceSpan struct {
 
 type traceEntry struct {
 	spans       []traceSpan
+	seen        map[string]bool // span ids in spans
 	subscribers []chan traceSpan
 	lastSeen    time.Time
 	notified    bool // watch-next has fired for this trace_id
@@ -189,6 +192,16 @@ func (h *traceHub) ingest(s traceSpan) {
 		e = &traceEntry{}
 		h.traces[s.TraceID] = e
 	}
+	// The collector retries an export it got no answer to, so a span can
+	// arrive twice; the live strip gets it once.
+	if s.SpanID != "" && e.seen[s.SpanID] {
+		h.mu.Unlock()
+		return
+	}
+	if e.seen == nil {
+		e.seen = make(map[string]bool)
+	}
+	e.seen[s.SpanID] = true
 	e.spans = append(e.spans, s)
 	e.lastSeen = time.Now()
 	subs := append([]chan traceSpan(nil), e.subscribers...)
@@ -326,7 +339,9 @@ type otlpSpan struct {
 	} `json:"status"`
 }
 
-func handleOTLPTraces(hub *traceHub) http.HandlerFunc {
+// handleOTLPTraces feeds every span to the hub, and every span that closes a
+// run (gbo.run.outcome set) to the run store; runStore may be nil.
+func handleOTLPTraces(hub *traceHub, runStore *runs.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -362,9 +377,10 @@ func handleOTLPTraces(hub *traceHub) http.HandlerFunc {
 					if traceID == "" {
 						continue
 					}
+					spanID := normaliseHex(sp.SpanID)
 					hub.ingest(traceSpan{
 						TraceID:    traceID,
-						SpanID:     normaliseHex(sp.SpanID),
+						SpanID:     spanID,
 						ParentID:   normaliseHex(sp.ParentSpanID),
 						Service:    svc,
 						Name:       sp.Name,
@@ -373,6 +389,7 @@ func handleOTLPTraces(hub *traceHub) http.HandlerFunc {
 						StatusCode: sp.Status.Code,
 						Attributes: spanAttrs(sp.Attributes),
 					})
+					recordRun(r.Context(), runStore, svc, traceID, spanID, sp)
 					count++
 				}
 			}
@@ -438,7 +455,10 @@ func normaliseHex(s string) string {
 
 // ── SSE subscriber ──────────────────────────────────────────────────────
 
-func handleChainEvents(hub *traceHub) http.HandlerFunc {
+// handleChainEvents streams the spans of one trace (event "span"), and the
+// run records of that trace (event "run") as soon as the store has them,
+// also when they were there before the stream opened. rs may be nil.
+func handleChainEvents(hub *traceHub, rs *runs.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		traceID := r.URL.Query().Get("trace_id")
 		if traceID == "" {
@@ -462,6 +482,15 @@ func handleChainEvents(hub *traceHub) http.HandlerFunc {
 		for _, s := range snapshot {
 			writeSSE(w, "span", s)
 		}
+		var runC <-chan runs.Record
+		if rs != nil {
+			sub, cancelRuns := rs.Subscribe(runs.Filter{TraceID: traceID}, runs.NoCursor)
+			defer cancelRuns()
+			for _, rec := range sub.Backlog {
+				writeSSE(w, "run", rec)
+			}
+			runC = sub.C
+		}
 		flush()
 
 		ctx := r.Context()
@@ -475,22 +504,36 @@ func handleChainEvents(hub *traceHub) http.HandlerFunc {
 				writeSSE(w, "close", map[string]string{"reason": "idle"})
 				flush()
 				return
+			case rec, ok := <-runC:
+				if !ok {
+					// Fell behind on runs; the spans go on.
+					runC = nil
+					continue
+				}
+				writeSSE(w, "run", rec)
+				flush()
+				resetTimer(idle, 15*time.Second)
 			case s, ok := <-ch:
 				if !ok {
 					return
 				}
 				writeSSE(w, "span", s)
 				flush()
-				if !idle.Stop() {
-					select {
-					case <-idle.C:
-					default:
-					}
-				}
-				idle.Reset(15 * time.Second)
+				resetTimer(idle, 15*time.Second)
 			}
 		}
 	}
+}
+
+// resetTimer restarts t, draining a fire that was not received.
+func resetTimer(t *time.Timer, d time.Duration) {
+	if !t.Stop() {
+		select {
+		case <-t.C:
+		default:
+		}
+	}
+	t.Reset(d)
 }
 
 func writeSSE(w io.Writer, event string, payload any) {

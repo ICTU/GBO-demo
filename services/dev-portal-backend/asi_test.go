@@ -20,7 +20,7 @@ func TestAsiRelaysToTheQTSP(t *testing.T) {
 		_, _ = io.WriteString(w, `{"detail":"no data service"}`)
 	}))
 	defer qtsp.Close()
-	mux := newMux(config{QtspURL: qtsp.URL}, newTraceHub(0), nil)
+	mux := newMux(config{QtspURL: qtsp.URL}, newTraceHub(0), nil, nil)
 
 	for _, tc := range []struct{ method, path, body, want string }{
 		{http.MethodGet, "/asi/attributes", "", "GET /api/attributes "},
@@ -44,7 +44,7 @@ func TestAsiPassesOnlyTheRequestAPI(t *testing.T) {
 	reached := false
 	qtsp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
 	defer qtsp.Close()
-	mux := newMux(config{QtspURL: qtsp.URL}, newTraceHub(0), nil)
+	mux := newMux(config{QtspURL: qtsp.URL}, newTraceHub(0), nil, nil)
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/asi/attributes"},
 		{http.MethodDelete, "/asi/requests/abc"},
@@ -65,12 +65,12 @@ func TestAsiPassesOnlyTheRequestAPI(t *testing.T) {
 // Without a QTSP the tab says so; with an unreachable one, 502.
 func TestAsiWithoutAQTSP(t *testing.T) {
 	rec := httptest.NewRecorder()
-	newMux(config{}, newTraceHub(0), nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/asi/attributes", nil))
+	newMux(config{}, newTraceHub(0), nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/asi/attributes", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("no QTSP configured = %d, want 503", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	newMux(config{QtspURL: "http://127.0.0.1:1"}, newTraceHub(0), nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/asi/attributes", nil))
+	newMux(config{QtspURL: "http://127.0.0.1:1"}, newTraceHub(0), nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/asi/attributes", nil))
 	if rec.Code != http.StatusBadGateway {
 		t.Errorf("QTSP unreachable = %d, want 502", rec.Code)
 	}

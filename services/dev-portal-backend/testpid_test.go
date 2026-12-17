@@ -34,7 +34,7 @@ func (s *recordingIssuer) Offer(_ context.Context, req testpid.OfferRequest) (ma
 var testPersons = []testpid.Person{{BSN: "999991772", Name: "Frouke Jansen"}}
 
 func testPIDMux(issuer testpid.Issuer) *http.ServeMux {
-	mux := newMux(config{}, newTraceHub(0), nil)
+	mux := newMux(config{}, newTraceHub(0), nil, nil)
 	if issuer != nil {
 		registerTestPID(mux, testpid.New(testPersons, issuer), nil)
 	}
