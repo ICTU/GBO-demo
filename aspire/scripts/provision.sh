@@ -13,7 +13,7 @@
 #   wallet-registration                WRPAC + WRPRC of one source               (SOURCE_ID, KVK_NUMBER the first time)
 #   test-pid                           test PID provider of the own issuer        (ISSUER_PUBLIC_URL)
 #   qtsp-wallet-registration           the reference QTSP as provider of the own issuer
-#   test-relying-parties               the two parties of the test relying party  (EUDI_TRUST_PUBLIC_URL, TEST_RP_PUBLIC_URL)
+#   test-relying-parties               the two parties of the test relying party  (EUDI_TRUST_PUBLIC_URL)
 #   asi-wallet-verifier                NL Wallet verifier configuration for the ASI route
 #   asi-eudi-wallet-verifier           EUDI wallet verifier configuration         (EUDI_TRUST_PUBLIC_URL)
 #
@@ -129,11 +129,11 @@ case "$step" in
     # credential-issuer profile up, then start the AppHost again:
     # test-relying-party starts once its configuration exists.
     require_development_cas
-    require EUDI_TRUST_PUBLIC_URL TEST_RP_PUBLIC_URL
+    require EUDI_TRUST_PUBLIC_URL
     mkdir -p "$TRUST_PUBLISH_DIR"
     eudi_adapter provision-test-relying-parties \
       --secrets-dir "$SECRETS_DIR" --publish-dir "$TRUST_PUBLISH_DIR" \
-      --trust-public-url "$EUDI_TRUST_PUBLIC_URL" --public-url "$TEST_RP_PUBLIC_URL" \
+      --trust-public-url "$EUDI_TRUST_PUBLIC_URL" --public-url "${TEST_RP_PUBLIC_URL:-http://localhost:9433}" \
       --issuer-ca "$PUBLIC_CERTIFICATES_DIR/development-ca/issuer-ca-cert.pem" \
       --test-pid-ca "$PUBLIC_CERTIFICATES_DIR/development-ca/test-pid-ca-cert.pem"
     ;;

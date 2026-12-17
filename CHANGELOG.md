@@ -208,6 +208,10 @@ and this project adheres to
   exists** (#602). `DELETE /portal/consents/{id}` returns the same
   `404 CONSENT_NOT_FOUND` for another citizen's consent and an unknown ID. Both
   leave the register unchanged.
+- **`make provision-test-relying-parties` and `make test-relying-party-up` work
+  again** (#737). Both targets were declared but no longer defined, so make only
+  said "Nothing to be done" and provisioned or started nothing; the steps in the
+  test relying party's README now run as written.
 
 ## [0.11.9] - 2026-12-14
 
