@@ -153,12 +153,12 @@ func CheckIssuingAuthority(items map[string]map[string]any, signer *x509.Certifi
 	for _, ns := range issuingAuthorityNameSpaces {
 		if c, ok := items[ns]["issuing_country"]; ok {
 			if s, isText := c.(string); !isText || !slices.Contains(signer.Subject.Country, s) {
-				return fmt.Errorf("mdoc: %s issuing_country %v is not the document signer's countryName %v", ns, c, signer.Subject.Country)
+				return fmt.Errorf("mdoc: %s issuing_country is not the document signer's countryName", ns)
 			}
 		}
 		if j, ok := items[ns]["issuing_jurisdiction"]; ok && len(signer.Subject.Province) > 0 {
 			if s, isText := j.(string); !isText || !slices.Contains(signer.Subject.Province, s) {
-				return fmt.Errorf("mdoc: %s issuing_jurisdiction %v is not the document signer's stateOrProvinceName %v", ns, j, signer.Subject.Province)
+				return fmt.Errorf("mdoc: %s issuing_jurisdiction is not the document signer's stateOrProvinceName", ns)
 			}
 		}
 	}
@@ -842,11 +842,12 @@ func decodeValue(v any) (any, error) {
 		}
 		t, err := time.Parse(time.DateOnly, s)
 		if err != nil {
-			return nil, fmt.Errorf("%q is not a full-date", s)
+			// No value in an error: a verifier may record it.
+			return nil, errors.New("the value is not a full-date (YYYY-MM-DD)")
 		}
 		d := FullDate{Year: t.Year(), Month: t.Month(), Day: t.Day()}
 		if !d.valid() {
-			return nil, fmt.Errorf("%q is outside the years 1 to 9999", s)
+			return nil, errors.New("a full-date is outside the years 1 to 9999")
 		}
 		return d, nil
 	case []any:

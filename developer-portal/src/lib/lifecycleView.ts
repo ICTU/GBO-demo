@@ -4,7 +4,7 @@
    which one save sends the settings of a type to the issuer. */
 
 import {
-  byTime, copyOrigin, durationText, originChain, policyBody, refreshBody, refreshText, validityBody, validityText, wholeNumber,
+  byTime, copyOrigin, credentialType, durationText, originChain, policyBody, refreshBody, refreshText, validityBody, validityText, wholeNumber,
   type ConfigurationSettings, type LifetimeDraft, type PolicyDraft, type ProviderSettings, type Refresh, type ReusePolicy,
   type RPEvent, type SessionChain, type Validity,
 } from './lifecycle.ts'
@@ -37,8 +37,8 @@ export function chainPresentations(chain: SessionChain, chains: SessionChain[], 
     not (or not unambiguously) in the timeline. Latest first. */
 export function unplacedPresentations(chains: SessionChain[], presentations: RPEvent[],
   vctOf: (configuration: string) => string | undefined, configuration: string | null): RPEvent[] {
-  const vct = configuration ? vctOf(configuration) : undefined
-  const ofType = (e: RPEvent) => !configuration || (vct !== undefined ? e.vct === vct : e.configuration === configuration)
+  const type = configuration ? vctOf(configuration) : undefined
+  const ofType = (e: RPEvent) => !configuration || (type !== undefined ? credentialType(e) === type : e.configuration === configuration)
   return presentations
     .filter((e) => ofType(e) && (e.kind !== 'presented' || !originChain(copyOrigin(chains, e, vctOf))))
     .sort((a, b) => byTime(b.at, a.at))

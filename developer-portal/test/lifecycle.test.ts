@@ -271,3 +271,49 @@ test('#740: the answer to a request names the status the test relying party read
   assert.equal(answerText({ ...base, kind: 'declined', error: 'access_denied' }), 'de wallet weigerde')
   assert.equal(answerText({ ...base, kind: 'rejected', error: 'invalid_presentation' }), 'de testpartij wees de presentatie af')
 })
+
+test('#743: an mdoc presentation is matched to the mdoc issuance by its doctype, and says it is an mdoc', async () => {
+  const { copyOrigin, credentialType, describeRP, sessionChains } = await import('../src/lib/lifecycle.ts')
+  const catalog = [
+    { id: 'test-pid-pid', name: 'PID', format: 'dc+sd-jwt', vct: 'urn:eudi:pid:nl:1', claims: [['birthdate']] },
+    { id: 'test-pid-pid-mdoc', name: 'PID (mdoc)', format: 'mso_mdoc', doctype: 'eu.europa.ec.eudi.pid.1', claims: [['eu.europa.ec.eudi.pid.1', 'family_name']] },
+  ]
+  const typeOf = (id: string) => {
+    const c = catalog.find((c) => c.id === id)
+    return c ? credentialType(c) : undefined
+  }
+  // One issuance of both formats; the same key fingerprint in both, so only
+  // the type tells them apart.
+  const chains = sessionChains([
+    event(0, 'session_started', 'a'),
+    event(1, 'credential_issued', 'a', { configuration: 'test-pid-pid', format: 'dc+sd-jwt', key_fingerprints: ['fp1'] }),
+    event(1, 'credential_issued', 'a', { configuration: 'test-pid-pid-mdoc', format: 'mso_mdoc', key_fingerprints: ['fp9', 'fp1'] }),
+  ])
+  const presented = {
+    at: at(5), kind: 'presented', session: 'r1', relying_party: 'a', relying_party_name: 'GBO testpartij A',
+    configuration: 'test-pid-pid-mdoc', format: 'mso_mdoc', doctype: 'eu.europa.ec.eudi.pid.1', claims: ['family_name'], key_fingerprint: 'fp1', status: 'valid',
+  }
+  const origin = copyOrigin(chains, presented, typeOf)
+  assert.ok(origin && 'chain' in origin)
+  assert.equal(origin.copy, 2)
+  assert.equal(origin.of, 2)
+  assert.equal(describeRP(presented, origin), 'getoond aan GBO testpartij A: test-pid-pid-mdoc (mdoc: family_name) · exemplaar 2 van 2 · geldig')
+  const sdjwt = { ...presented, configuration: 'test-pid-pid', format: 'dc+sd-jwt', doctype: undefined, vct: 'urn:eudi:pid:nl:1', claims: ['birthdate'] }
+  const fromSDJWT = copyOrigin(chains, sdjwt, typeOf)
+  assert.ok(fromSDJWT && 'chain' in fromSDJWT)
+  assert.equal(fromSDJWT.of, 1)
+  assert.equal(describeRP(sdjwt, fromSDJWT), 'getoond aan GBO testpartij A: test-pid-pid (SD-JWT VC: birthdate) · exemplaar 1 van 1 · geldig')
+})
+
+test('#743: the type of a credential is its vct, or its doctype marked as an mdoc', async () => {
+  const { claimText, credentialType } = await import('../src/lib/lifecycle.ts')
+  assert.equal(credentialType({ vct: 'urn:x' }), 'urn:x')
+  assert.equal(credentialType({ format: 'dc+sd-jwt', vct: 'urn:x' }), 'urn:x')
+  assert.equal(credentialType({ format: 'mso_mdoc', doctype: 'eu.europa.ec.eudi.pid.1' }), 'mso_mdoc:eu.europa.ec.eudi.pid.1')
+  assert.equal(credentialType({ format: 'mso_mdoc', vct: 'urn:x' }), undefined)
+  assert.equal(credentialType({ vct: '' }), undefined)
+  // The form shows an mdoc element without its namespace.
+  assert.equal(claimText(['eu.europa.ec.eudi.pid.1', 'family_name'], 'mso_mdoc'), 'family_name')
+  assert.equal(claimText(['address', 'city'], 'dc+sd-jwt'), 'address.city')
+  assert.equal(claimText(['address', 'city']), 'address.city')
+})

@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"strings"
 	"testing"
 	"time"
 
@@ -244,5 +245,8 @@ func TestSignerNamesItsIssuingAuthority(t *testing.T) {
 		be := other.Issue(t, testpki.Options{Subject: pkix.Name{CommonName: "be signer", Country: []string{"BE"}}})
 		_, err := f.verify(f.resign(t, issueBy(t, d, be), nil))
 		refused(t, err, "issuing_country")
+		if strings.Contains(err.Error(), "BE") {
+			t.Errorf("the refusal quotes the value: %v", err)
+		}
 	})
 }

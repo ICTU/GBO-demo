@@ -1,6 +1,7 @@
 package mdoc
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/fxamacker/cbor/v2"
@@ -105,6 +106,12 @@ func TestVerifyItems(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := f.verify(c.build(t))
 			check(t, err, c.want)
+			// A verifier may record the error: it names no value.
+			for _, v := range []string{"1990-02-30", "0000-01-01"} {
+				if err != nil && strings.Contains(err.Error(), v) {
+					t.Errorf("the refusal quotes the value %s: %v", v, err)
+				}
+			}
 		})
 	}
 	t.Run("an item left out still verifies", func(t *testing.T) {

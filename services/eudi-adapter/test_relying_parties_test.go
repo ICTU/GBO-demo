@@ -11,15 +11,21 @@ import (
 
 // The test relying parties: two Service_Providers under the reader
 // CA, each registered for every attestation type of the issuer with all
-// its claims (one entry per vct), and a configuration for the service.
+// its claims (one entry per vct or doctype), and a configuration for the
+// service. R1: the mdoc of the test PID is in both, by its doctype with
+// [namespace, element] paths; a configuration of another format, or an
+// mdoc claim that is not such a path, is left out.
 func TestProvisionTestRelyingParties(t *testing.T) {
 	f := newCredentialIssuerFixture(t)
 	metadata := map[string]string{
 		"/.well-known/openid-credential-issuer/belastingdienst/eudi": `{"credential_configurations_supported":{
-			"belastingdienst-inkomensverklaring_2024":{"vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2024"}],"claims":[{"path":["jaar"]},{"path":["adres","woonplaats"]}]}},
-			"belastingdienst-inkomensverklaring_2025":{"vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2025"}],"claims":[{"path":["jaar"]},{"path":["inkomen"]}]}}}}`,
+			"belastingdienst-inkomensverklaring_2024":{"format":"dc+sd-jwt","vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2024"}],"claims":[{"path":["jaar"]},{"path":["adres","woonplaats"]}]}},
+			"belastingdienst-inkomensverklaring_2025":{"format":"dc+sd-jwt","vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2025"}],"claims":[{"path":["jaar"]},{"path":["inkomen"]}]}}}}`,
 		"/.well-known/openid-credential-issuer/test-pid/eudi": `{"credential_configurations_supported":{
-			"test-pid-pid":{"vct":"urn:eudi:pid:nl:1","credential_metadata":{"display":[{"name":"PID"}],"claims":[{"path":["birthdate"]}]}}}}`,
+			"test-pid-pid":{"format":"dc+sd-jwt","vct":"urn:eudi:pid:nl:1","credential_metadata":{"display":[{"name":"PID"}],"claims":[{"path":["birthdate"]}]}},
+			"test-pid-pid-mdoc":{"format":"mso_mdoc","doctype":"eu.europa.ec.eudi.pid.1","credential_metadata":{"display":[{"name":"PID (mdoc)"}],"claims":[{"path":["eu.europa.ec.eudi.pid.1","family_name"]},{"path":["eu.europa.ec.eudi.pid.1","birth_date"]}]}},
+			"test-pid-pid-mdoc-flat":{"format":"mso_mdoc","doctype":"eu.europa.ec.eudi.pid.1","credential_metadata":{"claims":[{"path":["family_name"]}]}},
+			"test-pid-pid-jwt":{"format":"jwt_vc_json","vct":"urn:other","credential_metadata":{"claims":[{"path":["a"]}]}}}}`,
 	}
 	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := metadata[r.URL.Path]
@@ -47,13 +53,14 @@ func TestProvisionTestRelyingParties(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(base, "config.json"))), &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.PublicURL != "https://rp.example" || len(config.RelyingParties) != 2 || len(config.Credentials) != 3 ||
+	if config.PublicURL != "https://rp.example" || len(config.RelyingParties) != 2 || len(config.Credentials) != 4 ||
 		len(config.IssuerAnchors) != 1 || config.IssuerAnchors[0]["name"] != "gbo-sources" {
 		t.Fatalf("config %+v", config)
 	}
 	if c := config.Credentials[0]; c.ID != "belastingdienst-inkomensverklaring_2024" || c.Name != "Inkomensverklaring 2024" || len(c.Claims) != 2 || c.Claims[1][1] != "woonplaats" {
 		t.Errorf("credential %+v", c)
 	}
+	checkMDocCredential(t, config.Credentials[3])
 	reader, err := loadRole(filepath.Join(f.registration.secretsDir, "development-ca"), "reader", "reader")
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +77,8 @@ func TestProvisionTestRelyingParties(t *testing.T) {
 		rc := jwtPayload(t, readFile(t, filepath.Join(base, party["registration_certificate_file"])))
 		creds, _ := json.Marshal(rc["credentials"])
 		want := `[{"claim":[{"path":["jaar"]},{"path":["adres","woonplaats"]},{"path":["inkomen"]}],"format":"dc+sd-jwt","meta":{"vct_values":["urn:income"]}},` +
-			`{"claim":[{"path":["birthdate"]}],"format":"dc+sd-jwt","meta":{"vct_values":["urn:eudi:pid:nl:1"]}}]`
+			`{"claim":[{"path":["birthdate"]}],"format":"dc+sd-jwt","meta":{"vct_values":["urn:eudi:pid:nl:1"]}},` +
+			`{"claim":[{"path":["eu.europa.ec.eudi.pid.1","family_name"]},{"path":["eu.europa.ec.eudi.pid.1","birth_date"]}],"format":"mso_mdoc","meta":{"doctype_value":"eu.europa.ec.eudi.pid.1"}}]`
 		if rc["sub"] != "NTRNL-"+p.kvk || rc["entitlements"].([]any)[0] != wrprcServiceProviderEntitlement || rc["provides_attestations"] != nil || string(creds) != want {
 			t.Errorf("%s: WRPRC sub %v, credentials %s", p.id, rc["sub"], creds)
 		}
@@ -86,6 +94,14 @@ func TestProvisionTestRelyingParties(t *testing.T) {
 	}
 	if string(readFile(t, filepath.Join(base, "a", "wrpac-chain.pem"))) != string(before) {
 		t.Error("a second run issued a new WRPAC")
+	}
+}
+
+// checkMDocCredential checks the test PID's mdoc in the configuration.
+func checkMDocCredential(t *testing.T, c testRPCredential) {
+	t.Helper()
+	if c.ID != "test-pid-pid-mdoc" || c.Format != "mso_mdoc" || c.DocType != "eu.europa.ec.eudi.pid.1" || c.VCT != "" || len(c.Claims) != 2 {
+		t.Errorf("mdoc credential %+v", c)
 	}
 }
 
@@ -108,7 +124,7 @@ func TestProvisionTestRelyingPartiesSkipsAbsentProviders(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = w.Write([]byte(`{"credential_configurations_supported":{"income":{"vct":"urn:income","credential_metadata":{"claims":[{"path":["jaar"]}]}}}}`))
+		_, _ = w.Write([]byte(`{"credential_configurations_supported":{"income":{"format":"dc+sd-jwt","vct":"urn:income","credential_metadata":{"claims":[{"path":["jaar"]}]}}}}`))
 	}))
 	defer issuer.Close()
 	caDir := filepath.Join(f.registration.secretsDir, "development-ca")
