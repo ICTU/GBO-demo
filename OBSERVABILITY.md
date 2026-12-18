@@ -39,6 +39,86 @@ adapter catalog. The bron services themselves are recognised by their
 `OTEL_SERVICE_NAME` (`bron-sidecar`/`graphql-server` versus
 `brp-sidecar`/`brp-graphql-server`).
 
+## Run attributes
+
+A reference component marks a request that is a run with attributes on its HTTP
+server span, the span `otelhttp` starts for the request. The developer portal
+turns a span with `gbo.run.flow` into one entry of its run overview; the
+components themselves have no link to the portal. Without an exporter the
+attributes are a no-op, so a party that takes a component over gets plain
+OpenTelemetry and has nothing to switch off.
+
+| Attribute                   | Who sets it                                                                                                     | Meaning                                                    |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `gbo.run.flow`              | the route of a run, when the request comes in                                                                   | the request is a run of this flow, e.g. `eudi.issuance`    |
+| `gbo.run.reason_code`       | the writer of the error response                                                                                | why the run did not succeed; a fixed, low-cardinality code |
+| `gbo.run.outcome`           | only where the HTTP status does not tell the outcome (the PAR decision answers 200 for grant, deny and failure) | `deny` or `error`                                          |
+| `http.response.status_code` | `otelhttp` (standard)                                                                                           | the outcome otherwise                                      |
+
+The developer portal reads the outcome of a run without `gbo.run.outcome` from
+its HTTP status: below 400 is `allow`, 4xx is `deny` (refused, or no data) and
+5xx is `error`. That is the line OpenTelemetry itself draws for a server span,
+whose status becomes `Error` on a 5xx only. A malformed request (400) therefore
+counts as `deny`; its reason code still says what went wrong. Because every
+response has a status, a run always has an outcome, even from an exit that names
+no reason.
+
+The attributes carry no personal data: no BSN, no claim value, no request or
+response body, no token, code or consent id.
+
+### consent-portal-backend
+
+Deciding on a request, issuing a consent and revoking one are runs, with
+`gbo.run.flow` = `dvtp.consent_decision`, `dvtp.consent_issuance` or
+`dvtp.consent_revocation`. The flow is set once the portal token is valid, so a
+request without one is no run. The error path of every portal endpoint sets
+`gbo.run.reason_code`
+([`services/consent-portal-backend/portalhttp/runs.go`](services/consent-portal-backend/portalhttp/runs.go)).
+The decision answers 200 whatever the citizen chose, because the outcome goes to
+the provider in `redirect_to`. So a denied or failed decision also sets
+`gbo.run.outcome`, with the OAuth error of `redirect_to` as its reason code.
+Three more attributes tell runs apart:
+
+| Attribute                  | Value                                                                   |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `gbo.consent.scopes`       | data sets: given on a grant or issuance, requested on a denied decision |
+| `gbo.consent.client_name`  | the provider's registered name (decision)                               |
+| `gbo.consent.consumer_oin` | the provider's OIN (issuance)                                           |
+
+| Exit                                                                        | Status                           | Reason code                                      |
+| --------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------ |
+| Consent granted, issued or revoked                                          | 200                              | —                                                |
+| The citizen denies the request                                              | 200, `gbo.run.outcome` = `deny`  | `access_denied`                                  |
+| The consent could not be given after a grant                                | 200, `gbo.run.outcome` = `error` | `server_error`                                   |
+| A refused reference or consent (unknown, expired, spent, unconfirmed, ...)  | 400, 403, 404 or 410             | the refusal's reason, e.g. `REQUEST_URI_EXPIRED` |
+| Revoking a consent the citizen does not have                                | 404                              | `CONSENT_NOT_FOUND`                              |
+| Revoking a consent that is no longer active                                 | 409                              | `CONSENT_NOT_REVOCABLE`                          |
+| A decision that cannot be carried out, such as data sets beyond the request | 400                              | `invalid_decision`                               |
+| A body that cannot be read                                                  | 400                              | `invalid_request`                                |
+| Any other failure                                                           | 502                              | `server_error`                                   |
+
+Only deciding, issuing and revoking are runs. Resolving a request, listing
+consents and reading their uses carry no `gbo.run.flow`; a failure there still
+names its reason code on the span, which helps in a trace viewer. No attribute
+holds a BSN, a consent id, a request URI, a token or an authorization code. The
+consent id does reach the span in `url.path` when a consent is revoked
+(`DELETE /portal/consents/<id>`): that is otelhttp's own attribute, not a run
+attribute.
+
+**Demo shortcut: `gbo.demo.session`.** `WithDemoSession` in
+[`services/consent-portal-backend/portalhttp/portalhttp.go`](services/consent-portal-backend/portalhttp/portalhttp.go)
+copies the `X-Demo-Session` header onto the server span, so the developer portal
+can tell one developer's run from another's. The browser sets the header, so
+anyone can forge it; nothing grants access on it and no consent rule reads it. A
+real deployment of the consent portal leaves `WithDemoSession` out of its
+handler chain, and `X-Demo-Session` out of its CORS headers.
+
+### asi-provider
+
+`asi-provider` documents its flows, exits and reason codes with the rest of its
+tracing, in
+[`services/asi-provider/README.md`](services/asi-provider/README.md#run-attributes-on-the-server-span).
+
 ## Runtime configuration
 
 The production developer-portal image accepts these runtime variables:
