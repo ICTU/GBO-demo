@@ -220,10 +220,11 @@ requests with loose or mixed attributes still show the result, but do not offer
 a wallet statement.
 
 On upgrade from the generic type, rerun
-`make provision-qtsp-wallet-registration` to register the new VCTs. Remove
-`QTSP_ISSUER_CONFIGURATION` from deployment settings and use the adapter's
-`--qtsp-type-metadata-dir` option instead of the old single-file option if set.
-The own credential issuer continues publishing the shared QTSP status list.
+`aspire/scripts/provision.sh qtsp-wallet-registration` to register the new VCTs.
+Remove `QTSP_ISSUER_CONFIGURATION` from deployment settings and use the
+adapter's `--qtsp-type-metadata-dir` option instead of the old single-file
+option if set. The own credential issuer continues publishing the shared QTSP
+status list.
 
 The existing central `eudi-issuance-server` remains unmodified. Its generated
 configuration adds a separate usecase and QTSP reader, issuer and status-list

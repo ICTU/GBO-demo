@@ -86,10 +86,9 @@ def local_realm() -> str:
     Keycloak issues every token under its fixed frontend URL, the issuer
     the Manager accepts, whichever URL a client uses; so the seed asks it
     on localhost, which this machine always reaches, even when the demo is
-    served on a public host. An empty port counts as unset, as in Compose.
+    served on a public host. The AppHost fixes that port (9284).
     """
-    port = os.environ.get("GBO_PORT_KEYCLOAK") or "9284"
-    return f"http://localhost:{port}/realms/gbo"
+    return "http://localhost:9284/realms/gbo"
 
 
 def deployment_token(

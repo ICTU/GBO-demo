@@ -52,8 +52,8 @@ context, so off localhost serve the demo over https with
 README).
 
 Keycloak runs with a fixed frontend URL: that browser-facing authority
-(`GBO_FTV_OIDC_AUTHORITY`, or derived from `GBO_PUBLIC_SCHEME`,
-`GBO_PUBLIC_HOST` and `GBO_PORT_KEYCLOAK`). Every token it issues carries that
-issuer, whichever URL a client used, and the Manager accepts only that issuer.
-So the seed script fetches its token from the local Keycloak on its published
-port, and the Docker host never needs to reach its own public URL.
+(`Gbo:FtvOidcAuthority`, or derived from `Gbo:PublicScheme` and
+`Gbo:PublicHost`). Every token it issues carries that issuer, whichever URL a
+client used, and the Manager accepts only that issuer. So the seed script
+fetches its token from the local Keycloak on its published port, and the Docker
+host never needs to reach its own public URL.

@@ -20,7 +20,7 @@ const MESSAGES: Record<string, string> = {
     'De credential issuer biedt geen test-PID aan: de provider test-pid ontbreekt op het eudi-profiel (aspire/scripts/provision.sh test-pid).',
   source_unavailable: 'test-pid-source is niet bereikbaar voor de credential issuer.',
   bad_source_data: 'test-pid-source gaf gegevens die de credential issuer niet kon gebruiken.',
-  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?',
+  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het profiel credential-issuer?',
   issuer_error: 'De credential issuer gaf een onverwacht antwoord.',
 }
 

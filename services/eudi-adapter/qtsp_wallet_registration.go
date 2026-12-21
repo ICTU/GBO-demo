@@ -57,7 +57,7 @@ func provisionQTSPWalletRegistration(options walletRegistrationOptions) error {
 		return err
 	}
 	if !available {
-		return errors.New("the reference QTSP has no certificates; run make provision-qtsp-issuance-certificates first")
+		return errors.New("the reference QTSP has no certificates; run the AppHost's provision-qtsp-issuance-certificates step first")
 	}
 	types, err := options.qtspMetadata.load()
 	if err != nil {
@@ -92,10 +92,10 @@ func qtspProvider(options credentialIssuerOptions, seen derivedNames) (issuerPro
 	if available, err := qtspMaterialAvailable(options.secretsDir); err != nil {
 		return issuerProviderFile{}, false, fmt.Errorf("the reference QTSP is registered, but %w", err)
 	} else if !available {
-		return issuerProviderFile{}, false, errors.New("the reference QTSP is registered, but its certificate set is missing; run make provision-qtsp-issuance-certificates")
+		return issuerProviderFile{}, false, errors.New("the reference QTSP is registered, but its certificate set is missing; run the AppHost's provision-qtsp-issuance-certificates step")
 	}
 	provider := issuerProviderFile{Name: qtspCertificateSetID}
-	const provision = "make provision-qtsp-wallet-registration"
+	const provision = "aspire/scripts/provision.sh qtsp-wallet-registration"
 	if err := copyWalletRegistration(options, qtspCertificateSetID, qtspCertificateSetID, qtspVCTs(types), &provider, provision); err != nil {
 		return provider, false, err
 	}

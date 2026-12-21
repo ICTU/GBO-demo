@@ -434,7 +434,7 @@ or a GBO interpretation.
 `S01` is the architecture role identifier used in the demo diagrams for the
 consent-register; it is not a separate service. The demo consent token is a
 bearer JWT. The consent-register keeps consents in memory with
-`CONSENT_STORE=memory` (the compose demo) and in PostgreSQL with
+`CONSENT_STORE=memory` (the AppHost) and in PostgreSQL with
 `CONSENT_STORE=postgres` and `DATABASE_URL`; without `CONSENT_STORE` it uses
 PostgreSQL when `DATABASE_URL` is set. It generates an ephemeral P-256 key when
 `CONSENT_SIGNING_KEY_PATH` is empty, which only the in-memory store allows. A

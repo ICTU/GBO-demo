@@ -3,9 +3,10 @@
 ## Purpose
 
 The LDV (Logboek Dataverwerkingen) of one Verantwoordelijke. One image, many
-compose instances, told apart by `REGISTER_PATH` (which Verantwoordelijke's
-register) and `LDV_LOGBOOK_ID`. It stores and serves records; producers decide
-what to log, through [`../ldv-client`](../ldv-client/AGENTS.md).
+instances (`logboek-*` in `aspire/apphost.go`), told apart by `REGISTER_PATH`
+(which Verantwoordelijke's register) and `LDV_LOGBOOK_ID`. It stores and serves
+records; producers decide what to log, through
+[`../ldv-client`](../ldv-client/AGENTS.md).
 
 ## Contracts
 
@@ -30,11 +31,11 @@ what to log, through [`../ldv-client`](../ldv-client/AGENTS.md).
 
 ## Patterns
 
-New instance: the organisation's activities in the register, compose service
-with `REGISTER_PATH`, `REGISTER_VERANTWOORDELIJKE`, the read-only `registers/`
-mount, its own volume and `LDV_LOGBOOK_ID` (required), an `LDV_LOGBOOKS` entry.
-New activity: register entry with its `verantwoordelijke`, then its URI in the
-producer's environment.
+New instance: the organisation's activities in the register, a resource in
+`aspire/apphost.go` with `REGISTER_PATH`, `REGISTER_VERANTWOORDELIJKE`, the
+read-only `registers/` mount, its own volume and `LDV_LOGBOOK_ID` (required), an
+`LDV_LOGBOOKS` entry. New activity: register entry with its `verantwoordelijke`,
+then its URI in the producer's environment.
 
 ## Pitfalls
 

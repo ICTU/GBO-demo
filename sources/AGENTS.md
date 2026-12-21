@@ -21,7 +21,7 @@ from FSC contracts, content from the document. This node also covers
   Promotion takes the usable sources: a stale source goes in on its previous
   version within grace, a blocked one stays out, and the run still fails.
 - `configured/` is what every deployment mounts; `local-demo/` (the unsecured
-  demo source) is mounted only by local compose.
+  demo source) is mounted only by the AppHost.
 - `provider_peer_id` goes on the leg that speaks FSC and on one leg only.
   Allowed legs, metadata then data: `fsc`+`fsc` (two different services),
   `unsecured`+`fsc`, `unsecured`+`unsecured`, `file`+`fsc`, `file`+`unsecured`.
@@ -33,9 +33,10 @@ from FSC contracts, content from the document. This node also covers
 
 ## Verify
 
-the AppHost's source onboarding runs one reconciliation with auto-promote, then
-`docker compose --profile onboarding run --rm source-reconciler ./eudi-adapter inspect-source-registry`
-shows the active release: its sources, versions and freshness.
+The AppHost's `source-reconciler` step (profiles `eudi` and `onboarding`) runs
+one reconciliation with auto-promote and logs the outcome. The active release,
+its sources, versions and freshness: `./eudi-adapter inspect-source-registry`
+with the reconciler's image and environment.
 
 ## Decisions
 

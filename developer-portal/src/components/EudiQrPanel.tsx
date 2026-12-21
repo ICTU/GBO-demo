@@ -152,7 +152,7 @@ export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlayground
         {missingConfig ? (
           <div className="empty" style={{ padding: 20, textAlign: 'center' }}>
             <b>VITE_EUDI_PUBLIC_URL</b> is niet gezet — kan QR niet samenstellen.
-            Zet 'm in <code className="mono">05-demo/.env</code> en herstart de compose.
+            Zet de parameter <code className="mono">eudi-public-url</code> en herstart de AppHost.
           </div>
         ) : (
           <>

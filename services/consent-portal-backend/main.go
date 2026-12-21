@@ -100,7 +100,7 @@ type config struct {
 	// FSCPort is the listener for the endpoints providers reach over FSC.
 	FSCPort string
 	// FSCListenHost is the host the FSC listener binds to. Empty: every
-	// interface. In compose it names this container on the network it shares
+	// interface. The AppHost names this container on the network it shares
 	// only with cr-inway, so nothing but the Inway reaches the listener
 	// (docs/fsc-service-isolation.md).
 	FSCListenHost    string

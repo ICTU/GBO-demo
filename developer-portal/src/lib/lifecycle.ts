@@ -109,7 +109,7 @@ const MESSAGES: Record<string, string> = {
   invalid_request: 'Het verzoek is onvolledig.',
   unknown_provider: 'De issuer kent deze bron niet.',
   unknown_configuration: 'De issuer kent dit attestatietype niet.',
-  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?',
+  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het profiel credential-issuer?',
   events_unavailable: 'De issuer kon de tijdlijn niet lezen.',
   no_status_reference: 'De tijdlijn toont voor deze sessie geen statusvermelding van de wallet provider.',
   check_failed: 'De controle bij de wallet provider mislukte.',

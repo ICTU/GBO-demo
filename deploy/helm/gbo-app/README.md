@@ -79,10 +79,10 @@ keeping.
 
 ## Where each one-shot EUDI workload lives
 
-`docker-compose.yml` has four workloads that run once and exit. Each has a place
-here:
+The AppHost (`aspire/apphost.go`) has four EUDI workloads that run once and
+exit. Each has a place here:
 
-| Compose service              | Chart shape    | Example values                                                                              |
+| AppHost resource             | Chart shape    | Example values                                                                              |
 | ---------------------------- | -------------- | ------------------------------------------------------------------------------------------- |
 | `source-registry-bootstrap`  | Job            | [`source-registry-bootstrap-values.yaml`](examples/source-registry-bootstrap-values.yaml)   |
 | `source-registry-migrations` | Job            | [`source-registry-migrations-values.yaml`](examples/source-registry-migrations-values.yaml) |
@@ -98,10 +98,9 @@ The three database tasks are the opposite: they change state that outlives any
 pod, they must not run twice at once, and their ordering is across releases
 rather than within a pod.
 
-Compose's `depends_on: service_completed_successfully` has no Kubernetes
-equivalent in this chart. Order the releases instead — bootstrap, then
-migrations, then the workloads — with Flux `dependsOn` or by applying them in
-sequence.
+The AppHost's `WaitForCompletion` has no Kubernetes equivalent in this chart.
+Order the releases instead — bootstrap, then migrations, then the workloads —
+with Flux `dependsOn` or by applying them in sequence.
 
 ## Workload kinds, and why there is no StatefulSet
 

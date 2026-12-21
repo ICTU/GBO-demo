@@ -82,7 +82,7 @@ const ldvDeliveryInterval = 2 * time.Second
 type config struct {
 	Port string
 	// ListenHosts are the hosts the listener binds to, comma-separated.
-	// Empty: every interface. In compose each names this container on the
+	// Empty: every interface. On the AppHost each names this container on the
 	// network it shares only with an Inway that publishes it, so nothing but
 	// those Inways reaches the sidecar: not the source services, not the
 	// Outway (docs/fsc-service-isolation.md). More than one when more

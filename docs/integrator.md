@@ -168,9 +168,9 @@ De demo gebruikt standaard de directe route: Hypotheek-BV verbindt zelf. De
 integrator is opt-in. Start eerst `aspire run` of
 `Gbo__Profiles=full aspire run` en daarna
 `Gbo__Profiles=dvtp,integrator aspire run`. Dat maakt de integrator-peer aan
-(compose-profiel `integrator`), seedt het gedelegeerde contract (the
-`fsc-seed-int` step) en start `integrator-backend`. Het toelatingsregister kent
-de integrator al; zonder peer en contract doet die registratie niets.
+(profiel `integrator`), seedt het gedelegeerde contract (the `fsc-seed-int`
+step) en start `integrator-backend`. Het toelatingsregister kent de integrator
+al; zonder peer en contract doet die registratie niets.
 
 Geef daarna consent aan Hypotheek-BV (`…0300`) en stuur de query naar
 `integrator-backend`:

@@ -110,13 +110,14 @@ source:
 
 The URL defaults to `EUDI_TRUST_PUBLIC_URL` plus `/lote/PIDProviders.jwt`;
 `GBO_PID_TRUST_LIST_URL` can override it. The public signing root comes from
-`GBO_LOTE_SIGNER_ROOT_FILE` on the provisioning host (Make defaults to the
-public certificate projection's `development-ca/lote-ca-cert.pem`). Compose
-mounts the public projection read-only into the materializer; provisioning
-copies that pin into each consumer's runtime configuration. The scheme's private
-keys never enter these containers. External consumers must likewise obtain and
-trust this public signing root through an independent channel. Fetching a list
-or its embedded `x5c` certificate does not establish trust.
+`GBO_LOTE_SIGNER_ROOT_FILE` on the provisioning host
+(`aspire/scripts/provision.sh` defaults to the public certificate projection's
+`development-ca/lote-ca-cert.pem`). The AppHost mounts the public projection
+read-only into the materializer; provisioning copies that pin into each
+consumer's runtime configuration. The scheme's private keys never enter these
+containers. External consumers must likewise obtain and trust this public
+signing root through an independent channel. Fetching a list or its embedded
+`x5c` certificate does not establish trust.
 
 `oid4vc-kit/lote` verifies ES256, the signer chain to that pin, current list
 validity, the PID list role, and the PID issuance service before accepting CA

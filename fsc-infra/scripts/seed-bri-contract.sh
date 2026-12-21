@@ -12,7 +12,7 @@
 #
 # Background:
 #   The flow was originally set up manually via the Controller UIs.
-#   Contract state survives container restarts but not `make fsc-clean`.
+#   Contract state survives container restarts but not `aspire/scripts/fsc-clean.sh`.
 #   This script restores it.
 #
 # Requires the counterparties to accept the contracts. The directory-peer
@@ -253,7 +253,7 @@ existing_conn=$(mtls_curl "$CONSUMER_CERT" "$CONSUMER_KEY" "$CONSUMER_CA" \
 # itself when the desired properties changed — as they did when
 # subject_id_type was dropped from the grant. The superseded contract stays
 # Valid but unused: step 4 repoints the grant-link at the new grant hash.
-# `make fsc-clean` removes the old one.
+# `aspire/scripts/fsc-clean.sh` removes the old one.
 if echo "$existing_conn" | jq -e --arg svc "$SERVICE_NAME" --arg provider "$PROVIDER_PEER_ID" --argjson properties "$GRANT_PROPERTIES" \
    '.contracts[]? | select(.state == "CONTRACT_STATE_VALID") | select(.content.grants[0].service.name == $svc and .content.grants[0].service.peer_id == $provider) | select((.content.grants[0].properties // {}) == $properties)' >/dev/null 2>&1; then
   echo "  → connection contract already Valid, skipping"

@@ -95,7 +95,7 @@ type config struct {
 	// only the status lookup (status.go).
 	StatusPort string
 	// FSCListenHost is the host the status listener binds to. Empty: every
-	// interface. In compose it names this container on the network it shares
+	// interface. The AppHost names this container on the network it shares
 	// only with cr-inway, so nothing but the Inway reaches the listener
 	// (docs/fsc-service-isolation.md).
 	FSCListenHost string

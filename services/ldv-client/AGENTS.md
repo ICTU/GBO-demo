@@ -20,7 +20,7 @@ image (they build from the repository root).
   volume that survives a restart), `LDV_WRITE_TOKEN` (the logbook's) and
   `LDV_SUBJECT_PSEUDONYM_KEY` (one per Verantwoordelijke; a shared key links one
   citizen across logbooks). Each producer's `main.go` reads them and
-  `docker-compose.yml` sets them; nothing checks these.
+  `aspire/apphost.go` sets them; nothing checks these.
 - `consent-portal-backend` uses this module too, through its `ldv/` adapter,
   without a pseudonym key.
 

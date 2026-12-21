@@ -457,17 +457,16 @@ has expired or no longer names every activated type, and replaces its output
 directory (default `/runtime-issuer`) only when the new configuration is
 complete.
 
-In Docker Compose the issuer runs with
-`--profile eudi --profile credential-issuer`, beside `eudi-issuance-server`: a
-bootstrap job creates its database in `postgres-eudi`,
-`credential-issuer-migrations` its tables, `credential-issuer-materialize` its
-configuration (handed to the issuer's user 1000), and `trust-host` serves the
-reader-root CRL, the WRPRC status list and the pages a registration certificate
-names. The public port is 9429; the internal API is published on
-`127.0.0.1:9431` only, and is reachable without authentication from every
-container in the `eudi` network. `dev-portal-backend` joins that network to make
-test PID offers for the developer portal (`TEST_PID_OFFERS_URL`, empty to turn
-it off), and to revoke the credentials of the portal's offers and to change the
+On the AppHost the issuer runs with the profiles `eudi` and `credential-issuer`,
+beside `eudi-issuance-server`: a bootstrap job creates its database in
+`postgres-eudi`, `credential-issuer-migrations` its tables,
+`credential-issuer-materialize` its configuration (handed to the issuer's user
+1000), and `trust-host` serves the reader-root CRL, the WRPRC status list and
+the pages a registration certificate names. The public port is 9429; the
+internal API is published on `127.0.0.1:9431` only, and is reachable without
+authentication from every container. `dev-portal-backend` uses it to make test
+PID offers for the developer portal (`TEST_PID_OFFERS_URL`, empty to turn it
+off), and to revoke the credentials of the portal's offers and to change the
 batch settings and show the timeline (`CREDENTIAL_ISSUER_INTERNAL_URL`, empty to
 turn it off). The tunnel routes are those of the `eudi-tunnel` resource in
 `aspire/apphost.go`. Start it with the `credential-issuer` profile

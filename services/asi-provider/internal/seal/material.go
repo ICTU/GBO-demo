@@ -13,7 +13,7 @@ import (
 // from PEM files.
 func LoadMaterial(keyPath, certPath string) (crypto.Signer, []*x509.Certificate, error) {
 	if keyPath == "" || certPath == "" {
-		return nil, nil, errors.New("ASIP_SEAL_KEY_FILE and ASIP_SEAL_CERT_FILE are required; run `make provision-asip-seal-certificate`")
+		return nil, nil, errors.New("ASIP_SEAL_KEY_FILE and ASIP_SEAL_CERT_FILE are required; the AppHost's provision-asip-seal-certificate step creates them")
 	}
 	keyPEM, err := os.ReadFile(keyPath)
 	if err != nil {

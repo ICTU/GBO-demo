@@ -399,7 +399,7 @@ func newClient() (*qtsp.Client, *http.Client, error) {
 
 func loadKeyAndChain(keyFile, certFile string) (*ecdsa.PrivateKey, []*x509.Certificate, error) {
 	if keyFile == "" || certFile == "" {
-		return nil, nil, errors.New("QTSP_KEY_FILE and QTSP_CERT_FILE are required: the QTSP certificate key and chain (make provision-asip-qtsp-certificate)")
+		return nil, nil, errors.New("QTSP_KEY_FILE and QTSP_CERT_FILE are required: the QTSP certificate key and chain (the AppHost's provision-asip-qtsp-certificate step creates them)")
 	}
 	raw, err := os.ReadFile(keyFile)
 	if err != nil {

@@ -140,7 +140,7 @@ lokale Belastingdienst- en RvIG-bronnen gebruiken dit model.
 ### Unsecured
 
 De meegeleverde unsecured voorbeeldbron staat bewust in `sources/local-demo/`.
-Alleen de lokale Docker Compose-configuratie monteert dit bestand. Simulatie- en
+Alleen de AppHost (lokaal) monteert dit bestand. Simulatie- en
 productieconfiguraties gebruiken uitsluitend `sources/configured/` en bieden
 deze bron dus niet aan.
 
@@ -173,8 +173,8 @@ data_access:
 ```
 
 `file` leest het brondocument uit de door de beheerder beheerde
-metadatadirectory (`--metadata-dir`, in Compose `source-metadata/`). Het pad is
-relatief aan die directory en mag er niet uit ontsnappen; symlinks worden na
+metadatadirectory (`--metadata-dir`, in de AppHost `source-metadata/`). Het pad
+is relatief aan die directory en mag er niet uit ontsnappen; symlinks worden na
 resolutie opnieuw gecontroleerd. Het profiel bestaat voor bronnen die zelf geen
 `/.well-known/gbo` publiceren.
 

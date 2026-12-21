@@ -143,10 +143,10 @@ func pidTrustAnchors(options credentialIssuerOptions) ([]issuerAnchors, error) {
 	}
 	root, err := readCertificateFile(filepath.Join(dir, testPIDRootFile))
 	if err != nil {
-		return nil, fmt.Errorf("test PID root: %w; run make provision-test-pid", err)
+		return nil, fmt.Errorf("test PID root: %w; run aspire/scripts/provision.sh test-pid", err)
 	}
 	if !options.now().Before(root.NotAfter) {
-		return nil, errors.New("the test PID root has expired; run make provision-test-pid again")
+		return nil, errors.New("the test PID root has expired; run aspire/scripts/provision.sh test-pid again")
 	}
 	if err := writePIDRoots(options, testPIDID, []*x509.Certificate{root}); err != nil {
 		return nil, err
