@@ -308,6 +308,14 @@ if [[ "${ci_changed}" == true ]] || matches_any \
   scripts=true
 fi
 
+apphost=false
+if [[ "${ci_changed}" == true ]] || matches_any \
+  'aspire/*.go' \
+  'aspire/go.mod' \
+  'aspire/aspire.config.json'; then
+  apphost=true
+fi
+
 result="$({
   printf 'go=%s\n' "${go}"
   printf 'frontend=%s\n' "${frontend}"
@@ -321,6 +329,7 @@ result="$({
   printf 'image_manifest=%s\n' "${image_manifest}"
   printf 'chart=%s\n' "${chart}"
   printf 'scripts=%s\n' "${scripts}"
+  printf 'apphost=%s\n' "${apphost}"
 })"
 
 if [[ -n "${output_file}" ]]; then

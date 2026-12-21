@@ -30,6 +30,7 @@ jobs:
       image_manifest: ${{ steps.plan.outputs.image_manifest }}
       chart: ${{ steps.plan.outputs.chart }}
       scripts: ${{ steps.plan.outputs.scripts }}
+      apphost: ${{ steps.plan.outputs.apphost }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +71,43 @@ jobs:
       - name: go test
         working-directory: services/${{ matrix.service }}
         run: go test -timeout 60s ./...
+
+  # The SDK the AppHost compiles against is generated, not in git, so the
+  # build needs the Aspire CLI. This job builds the AppHost; it does not run
+  # the demo.
+  apphost:
+    name: Aspire AppHost — restore + build
+    needs: changes
+    if: needs.changes.outputs.apphost == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # The version in aspire/aspire.config.json; update the checksum with it.
+      ASPIRE_CLI_SHA256: 74a6d6418fcddb117770ccd235e2de4a96a02e36ebcfd0b0e2a0e69d6e85fc18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: install the Aspire CLI
+        run: |
+          version="$(jq -er .sdk.version aspire/aspire.config.json)"
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/aspire-cli.tar.gz" \
+            "https://github.com/microsoft/aspire/releases/download/v${version}/aspire-cli-linux-x64-${version}.tar.gz"
+          echo "${ASPIRE_CLI_SHA256}  ${RUNNER_TEMP}/aspire-cli.tar.gz" | sha256sum -c -
+          mkdir "${RUNNER_TEMP}/aspire-cli"
+          tar -xzf "${RUNNER_TEMP}/aspire-cli.tar.gz" -C "${RUNNER_TEMP}/aspire-cli"
+          echo "${RUNNER_TEMP}/aspire-cli" >>"${GITHUB_PATH}"
+      - name: generate the Go SDK
+        working-directory: aspire
+        run: aspire restore --non-interactive --nologo
+      - name: gofmt, vet and build
+        working-directory: aspire
+        run: |
+          unformatted="$(gofmt -l ./*.go)"
+          [[ -z "${unformatted}" ]] || { echo "not gofmt'd: ${unformatted}"; exit 1; }
+          go vet .
+          go build -o /dev/null .
 
   conformance:
     name: ETSI TS 119 478 — conformance matrix
