@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
-# Proves on a running stack that every FSC listener answers only on the
+# Proves on a running AppHost that every FSC listener answers only on the
 # network of the Inway that publishes it, and that the source APIs and the
 # delivery logbooks' write APIs answer only on their own organisation's source
-# network: not on backend where the service providers are, and not on a
+# network: not on Aspire's network, which every container is on, and not on a
 # network another organisation is on (REQ-81,
 # docs/fsc-service-isolation.md).
 #
 # For each listener below it connects to the container's address on every
 # network the container is on, from a throwaway container on that network.
 # The port must be open on the listed networks and closed on all the others.
-# Then it checks that no source API publishes a port on the Docker host, and
-# from every network of the service provider backends it tries each source API
-# and FSC listener by name: none may answer. Last, from every
-# network of each source organisation's containers, it tries the source APIs
-# and delivery logbooks of the other organisations: none may answer. A
-# service that is not running (another profile) is skipped.
+# Then it checks that the source APIs publish their port on the host's
+# loopback address only. From every network of the service provider backends
+# it tries each source API and FSC listener by name: none may answer. Last,
+# from every network of each source organisation's containers, it tries the
+# source APIs and delivery logbooks of the other organisations: none may
+# answer. A service that is not running (another profile) is skipped.
 #
-# A Docker or Compose error, or a probe container that does not run, fails the
+# A Docker error, or a probe container that does not run, fails the
 # check; so does a run in which no probe ran. Exit status: 0 isolated, 1 a
 # listener is reachable where it must not be, 2 the check could not run.
 #
-# Needs a running stack, docker and the gbo-demo/pki-tools:local image that
-# the fsc seed targets build. Run from anywhere: make check-fsc-isolation.
+# Needs a running AppHost (aspire run, in aspire/), docker and the
+# gbo-demo/pki-tools:local image that the AppHost builds. Run from anywhere.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 
 PROBE_IMAGE="${PROBE_IMAGE:-gbo-demo/pki-tools:local}"
 
@@ -57,8 +56,10 @@ data-usage-index:4019 data-usage-index:4020
 logboek-levering-bd:4018 logboek-levering-brp:4018 logboek-levering-lvg:4018
 logboek-levering-bd:4016 logboek-levering-brp:4016 logboek-levering-lvg:4016
 graphql-server.bd-inway:4100 consent-register.cr-inway:4012"
-# Source APIs, which may publish no port on the Docker host: a published port
-# reaches the container from every network through the host.
+# Source APIs, which may publish their port on the host's loopback address
+# only: on any other address it reaches the container from every network
+# through the host. Aspire publishes them for its health checks and for the
+# developer portal, which runs on the host.
 SOURCE_APIS="graphql-server brp-graphql-server lvg-graphql-server"
 
 die() {
@@ -67,9 +68,11 @@ die() {
 }
 
 # container_of SERVICE: the container id, or nothing when it is not running.
-# A Compose error stops the check rather than reading as "not running".
+# The AppHost puts these labels on every container. A Docker error stops the
+# check rather than reading as "not running".
 container_of() {
-  docker compose ps -q "$1" || die "docker compose ps $1 failed"
+  docker ps -q --filter label=com.docker.compose.project=gbo-demo-aspire \
+    --filter "label=com.docker.compose.service=$1" || die "docker ps for $1 failed"
 }
 
 # probe NETWORK HOST:PORT...: from a throwaway container on NETWORK, prints
@@ -92,7 +95,7 @@ probe() {
 
 docker info >/dev/null 2>&1 || die "cannot reach the Docker daemon"
 docker image inspect "$PROBE_IMAGE" >/dev/null 2>&1 ||
-  die "probe image $PROBE_IMAGE is missing; run make fsc-up or set PROBE_IMAGE"
+  die "probe image $PROBE_IMAGE is missing; start the AppHost or set PROBE_IMAGE"
 
 failures=0
 checked=0
@@ -129,9 +132,9 @@ done <<<"$LISTENERS"
 # their sidecars and delivery logbooks share bd-inway-services: only the FSC
 # listeners there may answer, and those only the Inway uses.
 ORGANISATIONS="
-bd|graphql-server bron-sidecar logboek-levering-bd|graphql-server:4000 graphql-server.bd-source:4000 logboek-levering-bd:4016 logboek-levering-bd.bd-source:4016
-brp|brp-graphql-server brp-sidecar logboek-levering-brp|brp-graphql-server:4001 brp-graphql-server.brp-source:4001 logboek-levering-brp:4016 logboek-levering-brp.brp-source:4016
-lvg|lvg-graphql-server lvg-sidecar logboek-levering-lvg|lvg-graphql-server:4008 logboek-levering-lvg:4016 logboek-levering-lvg.lvg-source:4016
+bd|graphql-server bron-sidecar logboek-levering-bd|graphql-server:4000 graphql-server.bd-source:4000 graphql-server.bd-inway:4000 logboek-levering-bd:4016 logboek-levering-bd.bd-source:4016 logboek-levering-bd.bd-inway:4016
+brp|brp-graphql-server brp-sidecar logboek-levering-brp|brp-graphql-server:4001 brp-graphql-server.brp-source:4001 brp-graphql-server.bd-inway:4001 logboek-levering-brp:4016 logboek-levering-brp.brp-source:4016 logboek-levering-brp.brp-inway:4016
+lvg|lvg-graphql-server lvg-sidecar logboek-levering-lvg|lvg-graphql-server:4008 lvg-graphql-server.lvg-source:4008 logboek-levering-lvg:4016 logboek-levering-lvg.lvg-source:4016 logboek-levering-lvg.bd-inway:4016
 "
 
 for service in $SOURCE_APIS; do
@@ -140,11 +143,15 @@ for service in $SOURCE_APIS; do
   published=$(docker inspect "$container" \
     --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}') ||
     die "docker inspect $service failed"
+  reachable=""
+  for address in $published; do
+    case "$address" in 127.0.0.1:* | ::1:*) ;; *) reachable="$reachable $address" ;; esac
+  done
   checked=$((checked + 1))
-  if [ -z "$published" ]; then
-    printf 'ok    %-24s publishes no host port\n' "$service"
+  if [ -z "$reachable" ]; then
+    printf 'ok    %-24s publishes no port beyond loopback\n' "$service"
   else
-    printf 'FAIL  %-24s publishes %s on the host\n' "$service" "$published"
+    printf 'FAIL  %-24s publishes%s on the host\n' "$service" "$reachable"
     failures=$((failures + 1))
   fi
 done

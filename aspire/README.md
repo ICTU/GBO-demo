@@ -11,7 +11,9 @@ AppHost preview can and cannot do yet.
 
 - Aspire CLI 17 (`brew install --cask aspire`, or the install script from
   aspire.dev)
-- Docker (Docker Desktop, OrbStack or Docker Engine)
+- Docker (Docker Desktop, OrbStack or Docker Engine) with Docker Engine 28 or
+  newer: the networks that isolate the FSC listeners need it (`gw-priority`).
+  The `docker-networks` step stops with a message on an older one
 - Node.js 24 or newer with npm 11, for the Vite frontends (`npm ci`), as the
   first `node` on PATH: Aspire's installers run the first `npm` they find. The
   AppHost checks this and stops with a hint when it is older
@@ -38,6 +40,13 @@ Gbo__Profiles=full aspire run      # DvTP and EUDI (was: make demo-full)
 
 The dashboard opens at <http://localhost:15126>. Stop with Ctrl+C.
 `aspire start` runs the same in the background, and `aspire stop` stops it.
+
+`aspire stop` returns a few seconds before the containers are gone. Wait until
+`docker ps -q --filter label=com.docker.compose.project=gbo-demo-aspire` prints
+nothing before you start again. Otherwise the old and the new PostgreSQL server
+have the same volume open for a moment; the new one then shuts itself down a
+minute later, and what depends on it fails (seen with `postgres-ftv`: the PDP
+stopped with `no such host`).
 
 ### Profiles
 
@@ -180,14 +189,30 @@ http://localhost:15126/resources?resource=openftv-pdp&resource=bron-sidecar&reso
   contracts, the policies and the collector address them by name.
 - **Frontends:** Vite dev servers on the host (`AddViteApp`), installed with
   `npm ci`.
-- **Host steps** (`AddExecutable`): the pki-tools image build, the policy check
-  (`scripts/policy-check.sh`, before the PDP starts), the FSC certificates
-  (`scripts/fsc-pki.sh`), the development certificates of the demo sources and
-  the ASI and QTSP certificates (`go run` in the services, so the CA keys never
-  enter a container), the nl-wallet image builds (`scripts/nlwallet-image.sh`)
-  and the Manager seed.
+- **Host steps** (`AddExecutable`): the Docker networks, the pki-tools image
+  build, the policy check (`scripts/policy-check.sh`, before the PDP starts),
+  the FSC certificates (`scripts/fsc-pki.sh`), the development certificates of
+  the demo sources and the ASI and QTSP certificates (`go run` in the services,
+  so the CA keys never enter a container), the nl-wallet image builds
+  (`scripts/nlwallet-image.sh`) and the Manager seed.
 - **Run-once containers:** migrations, database bootstraps, materialisation and
   the FSC contract seeds. Restart one from the dashboard to rerun it.
+
+### Networks
+
+Aspire puts every container on one network of its own. The FSC listeners, the
+source APIs and the delivery logbooks' write APIs do not answer there: each
+binds to a second network, `gbo-demo-aspire_<name>`, shared only with the Inway
+that publishes it or with its own organisation's containers.
+[docs/fsc-service-isolation.md](../docs/fsc-service-isolation.md) says which,
+and what is still open. `../scripts/check-fsc-isolation.sh` proves it on a
+running demo.
+
+The networks stay when the AppHost stops. Remove them, with the AppHost stopped,
+with `docker network rm $(docker network ls -q --filter name=gbo-demo-aspire_)`;
+the next run creates them again.
+
+### Containers
 
 Every container carries `com.docker.compose.project=gbo-demo-aspire` and
 `com.docker.compose.service=<resource>`, so Docker Desktop and OrbStack group
@@ -198,7 +223,7 @@ Sizes measured on macOS (arm64):
 | Run                              | Containers (long-running / run-once) | Host processes | Healthy after                                                      |
 | -------------------------------- | ------------------------------------ | -------------- | ------------------------------------------------------------------ |
 | core                             | 23 (21 / 2)                          | 7              | 35 s warm (measured before 2026-11-23; two fewer containers since) |
-| `dvtp`                           | 75 (51 / 24)                         | 21             | about 45 s warm (2026-11-23, without the EDI issuer's peer)        |
+| `dvtp`                           | 75 (51 / 24)                         | 22             | about 45 s warm (2026-11-23, without the EDI issuer's peer)        |
 | every profile (`aspire publish`) | about 139                            |                | not run                                                            |
 
 ## Scripts
@@ -209,6 +234,8 @@ Sizes measured on macOS (arm64):
 | `scripts/provision.sh <step>`                     | One-off host provisioning: trust lists, registrar root, wallet registration, test PID, QTSP registration, test relying parties, ASI wallet verifiers | the `provision-*`, `publish-trust-lists` and `create-development-registrar-root` targets |
 | `scripts/fsc-clean.sh`                            | Wipes the FSC certificates and contracts                                                                                                             | `make fsc-clean`                                                                         |
 | `scripts/fsc-pki.sh`, `scripts/nlwallet-image.sh` | Used by the AppHost                                                                                                                                  | `make fsc-certs`, `make eudi-images`                                                     |
+| `scripts/networks.sh`                             | Used by the AppHost: creates the Docker networks (see Networks)                                                                                      | `make fsc-networks`                                                                      |
+| `../scripts/check-fsc-isolation.sh`               | Checks on a running demo that every FSC listener and source API answers only on its own network                                                      | `make check-fsc-isolation`                                                               |
 
 ## Telemetry
 
@@ -254,8 +281,9 @@ is opt-in only.
 `aspire publish` writes `aspire-output/docker-compose.yaml` for running the
 model without Aspire. It refers to the images through variables and leaves out
 the host steps, so it is a starting point rather than a replacement yet
-(PLAN.md, follow-ups). The Helm chart in `deploy/helm/gbo-app` is unchanged and
-stays what the simulation deployment uses.
+(PLAN.md, follow-ups). It has one network, so the isolation under Networks does
+not hold there. The Helm chart in `deploy/helm/gbo-app` is unchanged and stays
+what the simulation deployment uses.
 
 ## Phase 0 spike results (2026-11-18)
 

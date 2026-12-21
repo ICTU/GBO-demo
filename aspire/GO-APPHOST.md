@@ -22,7 +22,10 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
   resources left in the list). The DvTP flow works end to end in the browser:
   consumer mock, DigiD mock login, consent in MijnOverheid, back to the consumer
   with both income years fetched over FSC through the PDP. A restart on the same
-  volumes comes up the same way.
+  volumes comes up the same way. Repeated on 2026-12-21 with the isolated
+  networks below (152 resources): consent, income data, the use shown in
+  MijnOverheid, revocation and the refusal after it, and the LVG ownership check
+  of the Installatie Register.
 - **Telemetry.** The collector forwards with the OTLP key the AppHost writes
   into the configuration; the dashboard telemetry API returns traces and the
   PDP's decision log (what the developer portal reads), for the current run (Run
@@ -39,7 +42,9 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
 - **Configuration** (`Gbo:*` settings, `Gbo__Profiles`, user secrets,
   `aspire secret set`) reads through `GetConfiguration()`, and the AppHost can
   write the dashboard keys into it, as C# did.
-- **CI**: the OpenFTV version check and the CI planner read `apphost.go`.
+- **CI** restores the SDK with the pinned CLI and builds the AppHost (job
+  `apphost`); it does not run it. The OpenFTV version check and the CI planner
+  read `apphost.go`.
 
 ## Aspire features used beyond the C# AppHost (2026-11-23)
 
@@ -100,12 +105,13 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
 
 ## Gaps in the preview, with a workaround
 
-| Gap (`TODO` tag) | What happens                                                                                                                                                                                                                                                                                                                                       | Workaround                                                                                                                                                                                        | Upstream                                                                   |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `nil-args`       | `AddExecutable(name, cmd, dir, nil)` leaves `args` out of the request; the server rejects it with "Missing required argument 'args'".                                                                                                                                                                                                              | Pass an empty slice (`model.executable`).                                                                                                                                                         | [microsoft/aspire#22569](https://github.com/microsoft/aspire/issues/22569) |
-| `parameter-arg`  | A `ParameterResource` handle added through `WithArgsCallback` runs, but breaks `aspire publish` with "Command line args must be strings". C# passes `parameter.Resource`, which the Go SDK has no counterpart for.                                                                                                                                 | Wrap it: `RefExpr("%v", p)` publishes as `${NAME}` (`model.argValue`).                                                                                                                            | [microsoft/aspire#22570](https://github.com/microsoft/aspire/issues/22570) |
-| `typed-model`    | No typed `builder.Resources`; `DistributedApplicationModel` returns untyped handles, so the AppHost cannot find a resource by name and call `WithParentRelationship`, `WithContainerRuntimeArgs` or `WithTags` on it. Resources an integration creates, such as the `<frontend>-installer` steps, cannot be reached at all, so they stay untagged. | `model.go` keeps its own index of the resources it adds (dashboard nesting, compose labels, the tunnel's waits).                                                                                  | [microsoft/aspire#22572](https://github.com/microsoft/aspire/issues/22572) |
-| `launch-profile` | `aspire run --launch-profile` is refused for Go AppHosts ("not supported for Go AppHosts"), and with an `https` profile present the CLI picks it over the first one.                                                                                                                                                                               | One `http` profile only; the demo profile comes from `Gbo__Profiles` instead of the `core`/`dvtp`/`full` launch profiles. Docs changed from `--launch-profile X` to `Gbo__Profiles=X aspire run`. | [microsoft/aspire#22571](https://github.com/microsoft/aspire/issues/22571) |
+| Gap (`TODO` tag) | What happens                                                                                                                                                                                                                                                                                                                                       | Workaround                                                                                                                                                                                                                                    | Upstream                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `nil-args`       | `AddExecutable(name, cmd, dir, nil)` leaves `args` out of the request; the server rejects it with "Missing required argument 'args'".                                                                                                                                                                                                              | Pass an empty slice (`model.executable`).                                                                                                                                                                                                     | [microsoft/aspire#22569](https://github.com/microsoft/aspire/issues/22569) |
+| `parameter-arg`  | A `ParameterResource` handle added through `WithArgsCallback` runs, but breaks `aspire publish` with "Command line args must be strings". C# passes `parameter.Resource`, which the Go SDK has no counterpart for.                                                                                                                                 | Wrap it: `RefExpr("%v", p)` publishes as `${NAME}` (`model.argValue`).                                                                                                                                                                        | [microsoft/aspire#22570](https://github.com/microsoft/aspire/issues/22570) |
+| `typed-model`    | No typed `builder.Resources`; `DistributedApplicationModel` returns untyped handles, so the AppHost cannot find a resource by name and call `WithParentRelationship`, `WithContainerRuntimeArgs` or `WithTags` on it. Resources an integration creates, such as the `<frontend>-installer` steps, cannot be reached at all, so they stay untagged. | `model.go` keeps its own index of the resources it adds (dashboard nesting, compose labels, the tunnel's waits).                                                                                                                              | [microsoft/aspire#22572](https://github.com/microsoft/aspire/issues/22572) |
+| `run-networks`   | Under `aspire run` every container is on one network; there are no networks per resource. Not specific to Go: C# has none either.                                                                                                                                                                                                                  | `model.isolate` and `model.join` add Docker networks with container runtime arguments (`--network name=…,alias=…,gw-priority=1`) and bind the listeners to their alias there. Needs Docker Engine 28 and does nothing under `aspire publish`. | [microsoft/aspire#850](https://github.com/microsoft/aspire/issues/850)     |
+| `launch-profile` | `aspire run --launch-profile` is refused for Go AppHosts ("not supported for Go AppHosts"), and with an `https` profile present the CLI picks it over the first one.                                                                                                                                                                               | One `http` profile only; the demo profile comes from `Gbo__Profiles` instead of the `core`/`dvtp`/`full` launch profiles. Docs changed from `--launch-profile X` to `Gbo__Profiles=X aspire run`.                                             | [microsoft/aspire#22571](https://github.com/microsoft/aspire/issues/22571) |
 
 ## Workarounds removed
 
@@ -159,9 +165,9 @@ were checked through `aspire publish` only (identical compose output), not with
 ## Upstream issues
 
 Checked against microsoft/aspire `main` (commit `f9da20e`, 2026-11-23): all four
-workaround gaps are still there, and no issue or pull request covers them. Filed
-on 2026-11-23 as the issues linked in the workaround table, with fixes proposed
-for the two bugs:
+workaround gaps are still there, and no issue or pull request covers them
+(`run-networks` came later). Filed on 2026-11-23 as the issues linked in the
+workaround table, with fixes proposed for the two bugs:
 [microsoft/aspire#22573](https://github.com/microsoft/aspire/pull/22573) for
 `nil-args` and
 [microsoft/aspire#22574](https://github.com/microsoft/aspire/pull/22574) for

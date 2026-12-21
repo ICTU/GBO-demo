@@ -78,14 +78,14 @@ type config struct {
 	// MetadataPort, when set, serves only the source-metadata document, on
 	// a listener of its own: the endpoint of the FSC metadata service behind
 	// the Inway. FSCListenHost is the host it binds to; empty is every
-	// interface. In compose it names this container on the network it
+	// interface. The AppHost names this container on the network it
 	// shares only with that Inway, so the source's own API (Port) is not an
 	// FSC endpoint and the metadata listener is reachable only through the
 	// Inway (docs/fsc-service-isolation.md).
 	MetadataPort  string
 	FSCListenHost string
 	// APIListenHost is the host the source's own API (Port) binds to; empty
-	// is every interface. In compose it names this container on its
+	// is every interface. The AppHost names this container on its
 	// organisation's source network, so the Inway network it shares for the
 	// metadata listener does not reach the API.
 	APIListenHost string

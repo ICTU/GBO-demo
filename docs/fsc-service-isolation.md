@@ -6,8 +6,8 @@ the validated access token in `Fsc-Authorization`. A service behind it does not
 verify that token again. It trusts what the Inway did. That is sound only if
 nothing but the Inway can reach the service (#700).
 
-Read this before you publish a new FSC service, move a service to another
-compose network, or change the `networks` of an Inway or Outway.
+Read this before you publish a new FSC service or change the networks a service
+or an Inway joins.
 
 ## The rule
 
@@ -17,34 +17,45 @@ Each listener that is an FSC service endpoint:
    which the Inway shares with nothing of another party, and
 2. binds to its own address on that network and nowhere else.
 
-Rule 2 is needed because the same container is usually on other networks too,
-such as `backend`, its organisation's source network or `fsc-infra`. A listener
-on every interface would be reachable there, and a separate network would not
-help.
+Rule 2 is needed because the same container is on other networks too: Aspire
+puts every container on one network of its own, and a source is also on its
+organisation's source network. A listener on every interface would be reachable
+there, and a separate network would not help.
 
-The compose files do this as follows:
+Aspire has no networks per resource when it runs the demo
+([microsoft/aspire#850](https://github.com/microsoft/aspire/issues/850)). The
+AppHost therefore creates Docker networks itself (`docker-networks`,
+`aspire/scripts/networks.sh`) and joins containers to them with container
+runtime arguments. `m.isolate` (`aspire/model.go`) does the first two steps for
+a service:
 
 - The service joins `<org>-inway-services` with the alias
   `<service>.<org>-inway`, for example `consent-register.cr-inway`.
 - `FSC_LISTEN_HOST` names that alias. The service binds the FSC listener to the
   address the alias resolves to inside the container. If it is empty, the
-  listener binds to every interface. Tests and the Go AppHost use that.
-- The service endpoint URL in the seed scripts and the `Makefile` uses the same
-  alias, so the Inway connects to that address.
-- A health check on an FSC listener uses the alias too, because `localhost` is
-  not bound.
+  listener binds to every interface. Tests use that, and so does the compose
+  file `aspire publish` writes, which has one network.
+- The service endpoint URL in the contract seeds uses the same alias
+  (`m.aliasOn`), so the Inway connects to that address. Keep the two together: a
+  seed that names an alias no container has leaves every resource healthy, and
+  only the request through the Inway fails.
+- Docker forwards a published port to one of the container's networks, the one
+  with the highest `gw-priority` (Docker Engine 28 or newer). That has to be the
+  network the published listener binds to, because Aspire's health checks come
+  in there. `m.join` gives it to the first network.
 
 When a name does not resolve, the service does not start. It does not fall back
 to every interface.
 
 ```mermaid
 flowchart LR
-  subgraph fsc-infra_default
+  subgraph aspire["Aspire's network, every container"]
     outway[Outway of a consumer]
+    backend[service provider backends]
   end
   outway -->|mTLS| inway[cr-inway]
   inway -->|cr-inway-services| fsc[":4012 status listener<br/>bound to consent-register.cr-inway"]
-  backend[service providers on backend] -. "refused: nothing listens there" .-> fsc
+  backend -. "refused: nothing listens there" .-> fsc
   subgraph consent-register
     fsc
     own[":4002 own API, every interface"]
@@ -54,20 +65,15 @@ flowchart LR
 
 ## Networks
 
-The fsc-infra project owns these networks, named `<FSC_PROJECT_NAME>_<key>`. The
-main stack joins them as external networks. `make fsc-networks` creates them
-when the main stack starts without fsc-infra.
+Their Docker names are `gbo-demo-aspire_<name>`. They stay when the AppHost
+stops and are reused by the next run. Every container below is on Aspire's
+network as well.
 
-| Network              | Who is on it                                                                                        |
-| -------------------- | --------------------------------------------------------------------------------------------------- |
-| `bd-inway-services`  | `bd-inway`, the three sidecars, `logboek-levering-bd`, `logboek-levering-lvg`, both graphql-servers |
-| `brp-inway-services` | `brp-inway`, `brp-sidecar`, `logboek-levering-brp`                                                  |
-| `cr-inway-services`  | `cr-inway`, `consent-register`, `consent-portal-backend`, `data-usage-index`                        |
-| `bd-outway-clients`  | `bd-outway`, `bron-sidecar`, `lvg-sidecar`                                                          |
-| `brp-outway-clients` | `brp-outway`, `brp-sidecar`                                                                         |
-
-The Outway networks keep the sidecars' outgoing calls apart from the Inway
-network. The Outway therefore cannot reach the sidecar's listener.
+| Network              | Who is on it                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `bd-inway-services`  | `bd-inway`, the three sidecars, `logboek-levering-bd`, `logboek-levering-lvg`, `graphql-server`, `brp-graphql-server` |
+| `brp-inway-services` | `brp-inway`, `brp-sidecar`, `logboek-levering-brp`                                                                    |
+| `cr-inway-services`  | `cr-inway`, `consent-register`, `consent-portal-backend`, `data-usage-index`                                          |
 
 `bd-inway` also publishes the RvIG source (`brp`, `gbo-metadata-rvig`) on the
 Belastingdienst's peer. That is the onboarding proof's choice
@@ -76,22 +82,22 @@ source Inway networks, with one listener for each.
 
 ### Source networks: one per organisation
 
-The main stack has one network per source organisation, between its sidecar, its
-source API and the logbooks they write to. No service provider is on them, and
-no organisation is on another's.
+There is one network per source organisation, between its sidecar, its source
+API and its delivery logbook. No service provider is on them, and no
+organisation is on another's.
 
-| Network      | The organisation's own containers                                          |
-| ------------ | -------------------------------------------------------------------------- |
-| `bd-source`  | `bron-sidecar`, `graphql-server`, `logboek-bd`, `logboek-levering-bd`      |
-| `brp-source` | `brp-sidecar`, `brp-graphql-server`, `logboek-brp`, `logboek-levering-brp` |
-| `lvg-source` | `lvg-sidecar`, `lvg-graphql-server`, `logboek-lvg`, `logboek-levering-lvg` |
+| Network      | The organisation's own containers                           |
+| ------------ | ----------------------------------------------------------- |
+| `bd-source`  | `bron-sidecar`, `graphql-server`, `logboek-levering-bd`     |
+| `brp-source` | `brp-sidecar`, `brp-graphql-server`, `logboek-levering-brp` |
+| `lvg-source` | `lvg-sidecar`, `lvg-graphql-server`, `logboek-levering-lvg` |
 
 Because `bd-inway` publishes services of all three organisations,
 `bd-inway-services` holds containers of each. Their listeners other than the FSC
-endpoint must therefore not answer there either. The graphql-servers' API and
-the delivery logbooks' write API bind to the container's alias on its own source
-network, `<service>.<org>-source` (`API_LISTEN_HOST`), and callers use that
-alias. `lvg-graphql-server` is on `lvg-source` only and needs no bind host.
+endpoint must therefore not answer there either, nor on Aspire's network. The
+graphql-servers' API and the delivery logbooks' write API bind to the
+container's alias on its own source network, `<service>.<org>-source`
+(`API_LISTEN_HOST`), and callers use that alias.
 
 ## Which listener trusts what
 
@@ -114,21 +120,30 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
 ## Demo shortcuts
 
 - The graphql-servers' own API (:4000, :4001, :4008) is not an FSC endpoint and
-  answers only on its organisation's source network, not on `backend` where the
-  service providers are (REQ-81, GBO-TO R25), and publishes no host port. A
-  published port would reach the container from every network through the Docker
-  host. The developer portal's playground and `dev-portal-backend` join all
-  three source networks to reach the APIs and the logbooks. Those direct routes
-  skip the PDP: a GBO debugging tool that is not deployed. A real source does
-  not expose its API to a GBO tool.
-- The decryption component and the OTel collector are shared and on all three
-  source networks. Every source would run its own decryption component.
+  answers only on its organisation's source network, not on Aspire's network
+  where the service providers are (REQ-81, GBO-TO R25). The developer portal's
+  playground reaches it through the port Aspire publishes on the Docker host's
+  loopback address, and `dev-portal-backend` joins all three source networks to
+  read the delivery logbooks. Those direct routes skip the PDP: a GBO debugging
+  tool that is not deployed. A real source does not expose its API to a GBO
+  tool.
+- **The Docker host is a way around the isolation on Docker Desktop and
+  OrbStack.** Aspire publishes every endpoint on `127.0.0.1`, and there a
+  container reaches the host's loopback address as `host.docker.internal`, so it
+  can reach an isolated listener through its published port (tested on
+  OrbStack). Docker Engine on Linux should not give containers that route (not
+  tested). The ports are random per run. A real deployment publishes no port of
+  these listeners.
+- Everything else is on Aspire's one network: the Outways, the Managers and
+  Controllers, the source logbooks (`logboek-*`, behind their tokens), the
+  decryption component and the service providers. A container there can call any
+  organisation's Outway, and so make requests as that organisation. A real
+  deployment gives each organisation a network of its own, and every source its
+  own decryption component.
 - `bd-inway` publishes services of three organisations, so their FSC listeners
   (the sidecars, the delivery logbooks' read API, the metadata listeners) share
   `bd-inway-services` and reach each other there. An Inway per organisation
   removes that: RvIG has `brp-inway` already, LVG has none.
-- `backend` is still one network for all service providers and GBO's own
-  services. A network per organisation is a follow-up.
 - The other listeners of a service, such as the register's :4002, still bind to
   every interface. The Inway can therefore reach them on its network. An Inway
   forwards only to the endpoint of a service its own Controller registered, so
@@ -136,23 +151,19 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
 - Isolation is by network and bind address, which is option (a) of #700. A real
   deployment can add mTLS between the Inway and the service (c), or have the
   service verify the token's signature (b).
-- The Go AppHost runs every resource on one container network. There
-  `FSC_LISTEN_HOST` is unset, so the listeners bind to every interface and the
-  isolation does not hold.
 
 ## Verify
 
-```bash
-# From a service provider backend: the register's FSC listener is not there.
-docker compose exec dienstverlener-backend wget -qO- -T 3 http://consent-register:4012/health   # fails
-# Through the Inway network it is.
-docker compose exec consent-register wget -qO- http://consent-register.cr-inway:4012/health
-```
-
-`scripts/check-fsc-isolation.sh` (`make check-fsc-isolation`) probes every
+With the AppHost running and every resource healthy, run
+`scripts/check-fsc-isolation.sh`. It takes about half a minute. It probes every
 listener in the table, and the source APIs, from each network its container is
 on. Then it checks from every network of the service provider backends that none
-of them answers, that no source API publishes a host port, and that no source
-organisation reaches another's API or delivery logbook from any network its
-containers are on. A Docker error, a probe container that does not run, or a run
-without any probe fails the check with exit status 2.
+of them answers, that the source APIs publish their port on loopback only, and
+that no source organisation reaches another's API or delivery logbook from any
+network its containers are on. It skips a service that does not run and names
+it. A Docker error, a probe container that does not run, or a run without any
+probe fails the check with exit status 2.
+
+CI does not run it, since it needs the whole demo. The check says nothing about
+whether the Inway still reaches each service: for that, go through the consent
+flow once (Hypotheek-BV on port 9001, up to the income data).

@@ -340,7 +340,7 @@ portal vult een verlopen token niet meer in, maar toont "Bewijs verlopen: geef
 opnieuw toestemming".
 
 Demo shortcut: een toestemming via de directe developer-API (het developer
-portal, `make demo-integrator`) is daardoor maar één looptijd van het token
+portal, het profiel `integrator`) is daardoor maar één looptijd van het token
 bruikbaar, omdat die API geen refresh token geeft.
 [REQ-19](https://ictu.github.io/GBO-TO/main/requirements/consent/#req-19) vraagt
 dat een toestemming binnen haar geldigheid steeds bruikbaar is. De integrator
@@ -591,9 +591,9 @@ zonder consent-token (de EUDI-route) gaat ongewijzigd door.
 Dat de vervanging pas na de beslissing komt, hangt eraan dat alleen de Inway de
 sidecar kan bereiken. In de demo luistert de sidecar daarom alleen op zijn adres
 in het netwerk dat hij deelt met de Inway die hem publiceert
-(`bd-inway-services`), en publiceert hij geen poort. Een afnemer die de sidecar
-rechtstreeks zou bereiken, sloeg de PDP over. Zie
-[`fsc-service-isolation.md`](fsc-service-isolation.md).
+(`bd-inway-services`), en publiceert hij zijn poort alleen op loopback van de
+Docker-host. Een afnemer die de sidecar rechtstreeks zou bereiken, sloeg de PDP
+over. Zie [`fsc-service-isolation.md`](fsc-service-isolation.md).
 
 Ontbrekende, ongeldige of niet-beschikbare context faalt gesloten met een
 gerichte reden, zoals `CONSENT_SIGNATURE_INVALID`, `CONSENT_TOKEN_EXPIRED`,

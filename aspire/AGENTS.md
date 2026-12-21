@@ -19,8 +19,13 @@ the simulation deployment has its own charts in `deploy/`.
   put a fixed secret value in `apphost.go`. Former `.env` settings are `Gbo:*`
   settings, read once at start.
 - Every resource has one dashboard group tag (`m.classify`) and at most one
-  network (`setNetworks`); the AppHost stops when a resource lands in two
-  networks.
+  organisation (`setNetworks`, the `network` trait: a label only); the AppHost
+  stops when a resource lands in two.
+- A listener behind an Inway, a source API and a delivery logbook's write API
+  answer only on their own Docker network: `m.isolate`, and `m.aliasOn` for
+  every URL that points at them, contract seeds included. Without `isolate` a
+  new one answers every container
+  ([../docs/fsc-service-isolation.md](../docs/fsc-service-isolation.md)).
 - A step that needs files a person provisions first (CAs, wallet registrations,
   `aspire/scripts/provision.sh`) is added only when those files exist, with a
   notice otherwise, so a fresh checkout still starts.
@@ -36,6 +41,14 @@ the simulation deployment has its own charts in `deploy/`.
 
 ## Pitfalls
 
+- A seed or URL that names an alias no container has leaves every resource
+  healthy; only the request through the Inway fails. After changing one, go
+  through the consent flow.
+- `aspire stop` returns before the containers are gone; starting again at once
+  opens a PostgreSQL volume twice (README.md, Run).
+- An error inside a callback (`WithArgsCallback`) has to panic: the SDK reports
+  that to Aspire, which then does not start the resource. A logged error starts
+  it with the argument missing.
 - Bind-mounted certificates and rendered configuration change under a running
   resource without it noticing: restart the materialize step and then the
   resource from the dashboard. Parameters and settings need the AppHost
@@ -48,7 +61,9 @@ the simulation deployment has its own charts in `deploy/`.
 
 `go build ./... && go vet .` here, then `aspire run` (or `aspire start`) and
 check that every resource is healthy or exited 0:
-`aspire describe --format json`.
+`aspire describe --format json`. After changing a listener, a network or a seed:
+`scripts/check-fsc-isolation.sh` and the consent flow from port 9001. CI builds
+the AppHost and does not run it.
 
 ## Links
 

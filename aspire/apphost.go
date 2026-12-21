@@ -54,7 +54,7 @@ func (m *model) build() {
 	// ── Profiles ─────────────────────────────────────────────────────────
 	// Which parts of the demo run, as the compose profiles did. Set them with
 	// Gbo__Profiles, comma separated (Gbo__Profiles=full aspire run). Without
-	// any, the dvtp demo runs, as `make demo` did; `core` runs the core only.
+	// any, the dvtp demo runs; `core` runs the core only.
 	//
 	// TODO(go-apphost/launch-profile, microsoft/aspire#22571): the C# AppHost offered these as launch
 	// profiles (aspire run --launch-profile full). The CLI refuses
@@ -267,6 +267,8 @@ func (m *model) build() {
 			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")))
 	}
 
+	m.createDockerNetworks()
+
 	// ── PKI tooling ──────────────────────────────────────────────────────
 	// The pki-tools image (cfssl, openssl, curl, jq, psql) signs the FSC
 	// certificates and runs the seeds. Built once, cached by Docker.
@@ -336,12 +338,12 @@ func (m *model) build() {
 	// read API (4018) is the FSC service ldv-lezen-* behind the source's
 	// Inway: no token, one traceId, a reduced answer. The consent
 	// register reads each use back there.
-	for _, l := range [][3]string{
-		{"logboek-levering-bd", "Belastingdienst", "https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations"},
-		{"logboek-levering-brp", "RvIG", "https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations"},
-		{"logboek-levering-lvg", "Landelijke Voorziening Gebouwen (LVG)", "https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations"},
+	for _, l := range [][5]string{
+		{"logboek-levering-bd", "Belastingdienst", "https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations", bdSource, bdInway},
+		{"logboek-levering-brp", "RvIG", "https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations", brpSource, brpInway},
+		{"logboek-levering-lvg", "Landelijke Voorziening Gebouwen (LVG)", "https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations", lvgSource, bdInway},
 	} {
-		name, verantwoordelijke, logbookID := l[0], l[1], l[2]
+		name, verantwoordelijke, logbookID, source, inway := l[0], l[1], l[2], l[3], l[4]
 		if name == "logboek-levering-lvg" && !on("dvtp") {
 			continue
 		}
@@ -355,6 +357,7 @@ func (m *model) build() {
 			WithEnvironment("LDV_READ_TOKEN", ldvReadToken).
 			WithEnvironment("LDV_FSC_READ_PORT", "4018").
 			WithVolume("/data", aspire.VolumeName("gbo-"+name+"-data"))
+		m.isolate(name, logboeken[name], isolation{api: source, fsc: []string{inway}})
 	}
 
 	// ── OpenFTV: decision log database and PDP ───────────────────────────
@@ -416,6 +419,7 @@ func (m *model) build() {
 		WithEnvironment("CONSENT_ACTIVITY_REGISTER_PATH", "/registers/verwerkingsactiviteiten.json").
 		WithBindMount(m.repo("registers"), "/registers", aspire.BindMountIsReadOnly(true)).
 		WaitFor(logboeken["logboek-toestemming"])
+	m.isolate("consent-register", consentRegister, isolation{fsc: []string{crInway}})
 
 	// The data usage index: under a legal basis (today a consent), a
 	// source delivered data under a trace, at a time. Pointers only. It runs
@@ -424,13 +428,14 @@ func (m *model) build() {
 	// data-usage-lookup (4020), for the register only. Every delivery under a
 	// consent waits for it: the sidecar withholds the data when the
 	// registration fails.
-	otlpViaCollector(m.dockerfile("data-usage-index", "../services/data-usage-index", "").
+	dataUsageIndex := otlpViaCollector(m.dockerfile("data-usage-index", "../services/data-usage-index", "").
 		WithHttpEndpoint(aspire.HttpEndpointTargetPort(4019), aspire.HttpEndpointName("http")).
 		WithHttpEndpoint(aspire.HttpEndpointTargetPort(4020), aspire.HttpEndpointName("lookup")).
 		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health"), aspire.HttpHealthCheckEndpointName("lookup")).
 		// Next to the FSC contract: only the register's peer may look up.
 		WithEnvironment("LOOKUP_PEERS", "99999999900000000700").
 		WithVolume("/data", aspire.VolumeName("gbo-data-usage-index-data")))
+	m.isolate("data-usage-index", dataUsageIndex, isolation{fsc: []string{crInway}})
 
 	pdpBundleManager := ""
 	if on("manager") {
@@ -470,14 +475,10 @@ func (m *model) build() {
 	otlpViaCollector(openftvPdp)
 
 	// ── Sources: Belastingdienst, RvIG, LVG and an unsecured demo source ─
-	// Every container here is on the AppHost's one container network, so the
-	// FSC listeners and the source APIs listen on every interface: main's
-	// FSC_LISTEN_HOST and API_LISTEN_HOST (docs/fsc-service-isolation.md)
-	// bind a listener to the container's alias on one of several networks,
-	// which on a single network would shut nobody out. Demo shortcut: any
-	// container can reach a sidecar, an FSC listener or a source API without
-	// the Inway and the PDP. The "network" trait of each resource says where
-	// it would run once the organisations have networks of their own.
+	// A source's API answers only on its organisation's network, its FSC
+	// listeners only on the network of the Inway that publishes them
+	// (docs/fsc-service-isolation.md). The unsecured demo source is on
+	// neither.
 	bsnkMock := goService("bsnk-mock", "Dockerfile", 4003, "../services/bsnk-mock", 0).
 		WithEnvironment("BSN_AUTHORISED_OINS", bsnAuthorisedOins)
 
@@ -497,6 +498,7 @@ func (m *model) build() {
 		WithBindMount(m.repo("services/graphql-server/config"), "/config", aspire.BindMountIsReadOnly(true)).
 		WithVolume("/data", aspire.VolumeName("gbo-ldv-outbox-graphql-server")).
 		WaitFor(logboeken["logboek-bd"])
+	m.isolate("graphql-server", graphqlServer, isolation{api: bdSource, fsc: []string{bdInway}})
 
 	brpGraphqlServer := goService("brp-graphql-server", "services/brp-graphql-server/Dockerfile", 4001, "", 0).
 		WithEnvironment("GBO_SOURCE_METADATA_PATH", "/config/gbo-source-metadata.json").
@@ -508,6 +510,9 @@ func (m *model) build() {
 		WithBindMount(m.repo("services/brp-graphql-server/config"), "/config", aspire.BindMountIsReadOnly(true)).
 		WithVolume("/data", aspire.VolumeName("gbo-ldv-outbox-brp-graphql-server")).
 		WaitFor(logboeken["logboek-brp"])
+	// RvIG's metadata, like its source, is published by the Belastingdienst's
+	// Inway (the onboarding proof).
+	m.isolate("brp-graphql-server", brpGraphqlServer, isolation{api: brpSource, fsc: []string{bdInway}})
 
 	if on("onboarding") {
 		// The unsecured demo source; only source onboarding reads it
@@ -525,14 +530,14 @@ func (m *model) build() {
 	// its peer's Outway, then writes a delivery record in its delivery
 	// logbook. If either fails the data is withheld. The logbook ID is the
 	// peer ID plus the name of that logbook's read service.
-	sidecar := func(name, upstream, logbook string, pseudonymKey aspire.ParameterResource, activityPrefix string, source aspire.ContainerResource, outway, peerID string) aspire.ContainerResource {
-		return goService(name, "services/bron-sidecar/Dockerfile", 4011, "", 0).
+	sidecar := func(name, upstream, logbook string, pseudonymKey aspire.ParameterResource, activityPrefix string, source aspire.ContainerResource, outway, peerID, network string, inways ...string) {
+		m.isolate(name, goService(name, "services/bron-sidecar/Dockerfile", 4011, "", 0).
 			WithEnvironment("DATA_USAGE_INDEX_URL", fmt.Sprintf("http://%s:8080/data-usage-index", outway)).
 			WithEnvironment("DATA_USAGE_LOGBOOK_ID", fmt.Sprintf("%s/ldv-lezen-%s", peerID, activityPrefix)).
-			WithEnvironment("DELIVERY_LOGBOOK_URL", fmt.Sprintf("http://logboek-levering-%s:4016", activityPrefix)).
+			WithEnvironment("DELIVERY_LOGBOOK_URL", fmt.Sprintf("http://%s:4016", m.aliasOn(network, "logboek-levering-"+activityPrefix))).
 			WithEnvironment("DELIVERY_ACTIVITY", fmt.Sprintf("%s/%s-levering-onder-toestemming/v1", activityBase, activityPrefix)).
 			WaitFor(logboeken["logboek-levering-"+activityPrefix]).
-			WithEnvironment("UPSTREAM_URL", upstream).
+			WithEnvironment("UPSTREAM_URL", "http://"+upstream).
 			WithEnvironment("DECRYPTION_URL", "http://decryption-component:4003").
 			WithEnvironment("SUBJECT_KEYS_DIR", "/app/config/demo-keys").
 			WithEnvironment("OWN_PEER_OIN", "99999999900000000200").
@@ -545,13 +550,16 @@ func (m *model) build() {
 			WithVolume("/data", aspire.VolumeName("gbo-ldv-outbox-"+name)).
 			WaitFor(source).
 			WaitFor(decryptionComponent).
-			WaitFor(logboeken[logbook])
+			WaitFor(logboeken[logbook]),
+			isolation{fsc: inways, calls: []string{network}})
 	}
 
-	sidecar("bron-sidecar", "http://graphql-server:4000", "logboek-bd", pseudonymKeyBd,
-		"bd", graphqlServer, "bd-outway", "99999999900000000200")
-	sidecar("brp-sidecar", "http://brp-graphql-server:4001", "logboek-brp", pseudonymKeyBrp,
-		"brp", brpGraphqlServer, "brp-outway", "99999999900000000400")
+	sidecar("bron-sidecar", m.aliasOn(bdSource, "graphql-server")+":4000", "logboek-bd", pseudonymKeyBd,
+		"bd", graphqlServer, "bd-outway", "99999999900000000200", bdSource, bdInway)
+	// Published twice: by the Belastingdienst's Inway for the demo flows and
+	// by RvIG's own.
+	sidecar("brp-sidecar", m.aliasOn(brpSource, "brp-graphql-server")+":4001", "logboek-brp", pseudonymKeyBrp,
+		"brp", brpGraphqlServer, "brp-outway", "99999999900000000400", brpSource, bdInway, brpInway)
 
 	var lvgGraphqlServer aspire.ContainerResource
 	if on("dvtp") {
@@ -563,8 +571,9 @@ func (m *model) build() {
 			WithEnvironment("LDV_ACTIVITY_BASE", activityBase).
 			WithVolume("/data", aspire.VolumeName("gbo-ldv-outbox-lvg-graphql-server")).
 			WaitFor(logboeken["logboek-lvg"])
-		sidecar("lvg-sidecar", "http://lvg-graphql-server:4008", "logboek-lvg", pseudonymKeyLvg,
-			"lvg", lvgGraphqlServer, "bd-outway", "99999999900000000200")
+		m.isolate("lvg-graphql-server", lvgGraphqlServer, isolation{api: lvgSource})
+		sidecar("lvg-sidecar", m.aliasOn(lvgSource, "lvg-graphql-server")+":4008", "logboek-lvg", pseudonymKeyLvg,
+			"lvg", lvgGraphqlServer, "bd-outway", "99999999900000000200", lvgSource, bdInway)
 	}
 
 	// ── FSC network (OpenFSC v2.4.0) ─────────────────────────────────────
@@ -723,6 +732,11 @@ func (m *model) build() {
 						WithEnvironment("AUTHZEN_ROOT_CA", "/authzen-ca/pdp-service.pem").
 						WithEnvironment("AUTHZEN_WITH_BODY", "true")
 				}
+				// The network it shares with the services it publishes. The
+				// directory's Inway publishes none.
+				if n := p.prefix + "-inway-services"; n == bdInway || n == brpInway || n == crInway {
+					m.join(p.prefix+"-inway", gw, n)
+				}
 			}
 			if p.outway != "" {
 				gw := fsc(p.prefix+"-outway", "outway").
@@ -817,18 +831,18 @@ func (m *model) build() {
 		// BD publishes bri (BD source); the EDI issuer connects to it.
 		// Without the EDI peer the seed registers and publishes bri only;
 		// the other consumers' seeds need that.
-		if ediOn {
-			seed("fsc-seed-bri", "scripts/seed-bri-contract.sh")
-		} else {
-			seed("fsc-seed-bri", "scripts/seed-bri-contract.sh", [2]string{"CREATE_CONNECTION", "false"})
+		bri := [][2]string{{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "bron-sidecar") + ":4011"}}
+		if !ediOn {
+			bri = append(bri, [2]string{"CREATE_CONNECTION", "false"})
 		}
+		seed("fsc-seed-bri", "scripts/seed-bri-contract.sh", bri...)
 		if on("dvtp") {
 			// Hypotheek-BV (the DvTP consumer) connects to bri.
 			seed("fsc-seed-bri-hv", "scripts/seed-bri-connection-hv.sh")
 			// The PDP asks the consent register for a consent's status over FSC.
 			seed("fsc-seed-consent-status", "scripts/seed-bri-contract.sh",
 				[2]string{"SERVICE_NAME", "consent-status"},
-				[2]string{"SERVICE_ENDPOINT_URL", "http://consent-register:4012"},
+				[2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(crInway, "consent-register") + ":4012"},
 				[2]string{"SERVICE_INWAY_ADDRESS", "https://cr-inway:443"},
 				[2]string{"PROVIDER_PEER_ID", "99999999900000000700"},
 				[2]string{"PROVIDER_CONTROLLER_URL", "https://cr-controller:9444"},
@@ -843,7 +857,9 @@ func (m *model) build() {
 				[2]string{"OUTWAY_NAME", "PdpOutway-01"})
 			// The register's peer publishes the data usage index; the source
 			// peers connect to it, and the register itself to its lookup.
-			seed("fsc-seed-data-usage-index", "scripts/seed-data-usage-index.sh")
+			seed("fsc-seed-data-usage-index", "scripts/seed-data-usage-index.sh",
+				[2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(crInway, "data-usage-index") + ":4019"},
+				[2]string{"LOOKUP_ENDPOINT_URL", "http://" + m.aliasOn(crInway, "data-usage-index") + ":4020"})
 			// Providers push their request to start a consent flow to the
 			// consent portal over FSC: the register's peer publishes
 			// consent-authorization (the portal backend's FSC listener), and
@@ -861,7 +877,7 @@ func (m *model) build() {
 			consentAuthorization := func(name, peer, org, pkiOrg, cert, db, outway string) {
 				seed(name, "scripts/seed-bri-contract.sh",
 					[2]string{"SERVICE_NAME", "consent-authorization"},
-					[2]string{"SERVICE_ENDPOINT_URL", "http://consent-portal-backend:4013"},
+					[2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(crInway, "consent-portal-backend") + ":4013"},
 					[2]string{"SERVICE_INWAY_ADDRESS", "https://cr-inway:443"},
 					[2]string{"PROVIDER_PEER_ID", "99999999900000000700"},
 					[2]string{"PROVIDER_CONTROLLER_URL", "https://cr-controller:9444"},
@@ -880,7 +896,7 @@ func (m *model) build() {
 			// LVG on the shared provider peer; the Installatie Register consumes it.
 			seed("fsc-seed-lvg", "scripts/seed-bri-contract.sh",
 				[2]string{"SERVICE_NAME", "lvg"},
-				[2]string{"SERVICE_ENDPOINT_URL", "http://lvg-sidecar:4011"},
+				[2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "lvg-sidecar") + ":4011"},
 				[2]string{"CONSUMER_PEER_ID", "99999999900000001000"},
 				[2]string{"CONSUMER_MANAGER_URL", "https://ir-manager:9443"},
 				[2]string{"CONSUMER_INTERNAL_DIR", "/work/orgs/installatieregister/pki/internal"},
@@ -890,17 +906,20 @@ func (m *model) build() {
 				[2]string{"OUTWAY_NAME", "IrOutway-01"})
 			// The read API of each source's delivery logbook; the register's
 			// peer connects to it through cr-outway.
-			seed("fsc-seed-ldv-lezen", "scripts/seed-ldv-lezen.sh")
+			seed("fsc-seed-ldv-lezen", "scripts/seed-ldv-lezen.sh",
+				[2]string{"LDV_LEZEN_BD_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "logboek-levering-bd") + ":4018"},
+				[2]string{"LDV_LEZEN_LVG_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "logboek-levering-lvg") + ":4018"},
+				[2]string{"LDV_LEZEN_BRP_ENDPOINT_URL", "http://" + m.aliasOn(brpInway, "logboek-levering-brp") + ":4018"})
 		}
 		if on("onboarding") {
 			// The logical RvIG source and the two metadata services on the BD
 			// peer, each on its graphql-server's metadata-only listener.
 			seed("fsc-seed-rvig-source", "scripts/seed-bri-contract.sh",
-				[2]string{"SERVICE_NAME", "brp"}, [2]string{"SERVICE_ENDPOINT_URL", "http://brp-sidecar:4011"}, [2]string{"CREATE_GRANT_LINK", "false"})
+				[2]string{"SERVICE_NAME", "brp"}, [2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "brp-sidecar") + ":4011"}, [2]string{"CREATE_GRANT_LINK", "false"})
 			seed("fsc-seed-metadata-bd", "scripts/seed-bri-contract.sh",
-				[2]string{"SERVICE_NAME", "gbo-metadata-bd"}, [2]string{"SERVICE_ENDPOINT_URL", "http://graphql-server:4100"}, [2]string{"CREATE_GRANT_LINK", "false"})
+				[2]string{"SERVICE_NAME", "gbo-metadata-bd"}, [2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "graphql-server") + ":4100"}, [2]string{"CREATE_GRANT_LINK", "false"})
 			seed("fsc-seed-metadata-rvig", "scripts/seed-bri-contract.sh",
-				[2]string{"SERVICE_NAME", "gbo-metadata-rvig"}, [2]string{"SERVICE_ENDPOINT_URL", "http://brp-graphql-server:4101"}, [2]string{"CREATE_GRANT_LINK", "false"})
+				[2]string{"SERVICE_NAME", "gbo-metadata-rvig"}, [2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "brp-graphql-server") + ":4101"}, [2]string{"CREATE_GRANT_LINK", "false"})
 		}
 		if on("integrator") {
 			// The integrator acts for Hypotheek-BV over a delegated connection.
@@ -910,7 +929,7 @@ func (m *model) build() {
 			// The ASIP connects to the BRP source through a grant link at /brp.
 			seed("fsc-seed-asip", "scripts/seed-bri-contract.sh",
 				[2]string{"SERVICE_NAME", "brp"},
-				[2]string{"SERVICE_ENDPOINT_URL", "http://brp-sidecar:4011"},
+				[2]string{"SERVICE_ENDPOINT_URL", "http://" + m.aliasOn(bdInway, "brp-sidecar") + ":4011"},
 				[2]string{"CONSUMER_PEER_ID", "99999999900000001200"},
 				[2]string{"CONSUMER_MANAGER_URL", "https://asip-manager:9443"},
 				[2]string{"CONSUMER_INTERNAL_DIR", "/work/orgs/asip/pki/internal"},
@@ -938,12 +957,12 @@ func (m *model) build() {
 		"https://logboek.gbo.overheid.nl/toestemming/data-processing-operations=GBO toestemming=http://logboek-toestemming:4016",
 		"https://logboek.installatieregister.test/data-processing-operations=Installatie Register=http://logboek-ir:4016=start",
 		"https://logboek.lvg.test/data-processing-operations=LVG=http://logboek-lvg:4016",
-		"https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations=BD leveringen=http://logboek-levering-bd:4016=start",
-		"https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations=BRP leveringen=http://logboek-levering-brp:4016=start",
+		"https://logboek.belastingdienst.nl/ldv-lezen-bd/data-processing-operations=BD leveringen=http://" + m.aliasOn(bdSource, "logboek-levering-bd") + ":4016=start",
+		"https://logboek.rvig.nl/ldv-lezen-brp/data-processing-operations=BRP leveringen=http://" + m.aliasOn(brpSource, "logboek-levering-brp") + ":4016=start",
 	}
 	if on("dvtp") {
 		ldvLogbookList = append(ldvLogbookList,
-			"https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations=LVG leveringen=http://logboek-levering-lvg:4016=start")
+			"https://logboek.lvg.test/ldv-lezen-lvg/data-processing-operations=LVG leveringen=http://"+m.aliasOn(lvgSource, "logboek-levering-lvg")+":4016=start")
 	}
 	if on("eudi") {
 		ldvLogbookList = append(ldvLogbookList[:1], append([]string{
@@ -991,6 +1010,9 @@ func (m *model) build() {
 		WithBindMount(m.repo("services/dev-portal-backend/rules.json"), "/rules.json", aspire.BindMountIsReadOnly(true)).
 		WaitFor(openftvPdp).
 		WaitForCompletion(postgresFtvInit)
+	// Demo shortcut: it reads the delivery logbooks of all three sources, a
+	// debugging tool that is not deployed.
+	m.join("dev-portal-backend", devPortalBackend, bdSource, brpSource, lvgSource)
 
 	// The FSC transaction logs it reads, per peer that runs, with that
 	// peer's internal certificates. The directories exist once the peer's
@@ -1039,6 +1061,7 @@ func (m *model) build() {
 			WaitFor(bsnkMock).
 			WaitFor(consentRegister).
 			WaitFor(logboeken["logboek-toestemming"])
+		m.isolate("consent-portal-backend", consentPortalBackend, isolation{fsc: []string{crInway}})
 		// The data sets the portal can describe to a citizen; a request for
 		// any other is refused. Unset, the service uses its built-in default.
 		if scopes := m.config("Gbo:ConsentKnownScopes"); scopes != "" {
@@ -1157,7 +1180,7 @@ func (m *model) build() {
 			WaitForCompletion(sourceRegistryBootstrap)
 
 		// Development leaves for the three demo sources, issued on the host by
-		// the pre-provisioned development CAs (make onboard-demo-sources).
+		// the pre-provisioned development CAs.
 		var provisionSteps []aspire.ExecutableResource
 		for _, s := range [][4]string{
 			{"belastingdienst", "99999999900000000200", "Belastingdienst", "assets/issuer-logos/belastingdienst.svg"},
@@ -1174,7 +1197,7 @@ func (m *model) build() {
 		}
 
 		// Publishes, transports through FSC, verifies and activates the source
-		// metadata (make reconcile-sources).
+		// metadata.
 		sourceReconciler := eudiAdapterCli("source-reconciler",
 			"./eudi-adapter", "reconcile-sources", "--once",
 			"--manager-url=https://edi-manager:9443",
@@ -1282,7 +1305,7 @@ func (m *model) build() {
 		}
 
 		if on("credential-issuer") {
-			// Own credential issuer beside the issuance server (make credential-issuer-up).
+			// Own credential issuer beside the issuance server.
 			issuerPublicURL := b.AddParameter("issuer-public-url").
 				WithDescription("Public URL of the own credential issuer, e.g. https://eudi-issuer.example.org")
 			trustPublicURL := b.AddParameter("eudi-trust-public-url").
@@ -1390,7 +1413,7 @@ func (m *model) build() {
 		issuerURL := m.configOr("Gbo:IssuerPublicUrl", "http://localhost:9429")
 
 		// The development seal certificate of the ASIP mock and the test QTSP
-		// certificate, issued on the host when missing (make demo-asi).
+		// certificate, issued on the host when missing.
 		sealCertificate := hostGoStep("provision-asip-seal-certificate", "asi-provider",
 			filepath.Join(secretsDir, "asi-provider/seal-cert.pem"),
 			"provision-seal-certificate",
@@ -1571,8 +1594,8 @@ func (m *model) build() {
 			WaitFor(openftvManager)
 
 		// Pushes policies/ into the Manager; the PDP then starts and pulls
-		// the bundle (make demo-manager / manager-seed). Rerun from the
-		// dashboard after editing policies, then restart openftv-pdp.
+		// the bundle. Rerun from the dashboard after editing policies, then
+		// restart openftv-pdp.
 		managerSeed := m.executable("manager-seed", "python3", m.repoRoot,
 			"scripts/seed-openftv-manager.py", "--url", "http://localhost:9280").
 			WithEnvironment("FTV_MANAGER_DEPLOY_PASSWORD", deployPassword).
@@ -1784,10 +1807,11 @@ func (m *model) build() {
 
 	// ── Networks: which organisation each resource belongs to ────────────
 	// A "network" trait per resource (dashboard: the resource's Properties),
-	// so it is clear what would run on whose network when the organisations
-	// are split into networks of their own. Grounded in the GBO Globaal
-	// Ontwerp, section 5 (every source holder runs its own access layer,
-	// policy checks and FSC Inway) and this repository's docs. Demo
+	// so it is clear what would run on whose network in reality. A label
+	// only: the Docker networks that keep the FSC listeners and the source
+	// APIs apart are those of isolate and join (model.go). Grounded in the
+	// GBO Globaal Ontwerp, section 5 (every source holder runs its own access
+	// layer, policy checks and FSC Inway) and this repository's docs. Demo
 	// shortcuts, where one resource serves several organisations, get no
 	// network: fsc-postgres (all FSC peers, as on main), decryption-component
 	// (each source runs its own in reality: docs/consent-flow.md), the

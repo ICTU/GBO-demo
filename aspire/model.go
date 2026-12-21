@@ -60,6 +60,9 @@ type model struct {
 	seeds       []string
 
 	directoryManager aspire.ContainerResource
+	// dockerNetworks creates the networks of isolate and join; nil when
+	// publishing.
+	dockerNetworks aspire.ExecutableResource
 }
 
 func newModel(b aspire.DistributedApplicationBuilder) *model {
@@ -147,6 +150,97 @@ func (m *model) setTrait(name string, trait func(name, value string)) {
 	t := m.resources[name]
 	t.trait = trait
 	m.resources[name] = t
+}
+
+// The Docker networks next to Aspire's own (docs/fsc-service-isolation.md):
+// one per Inway between it and the services it publishes, one per source
+// organisation between its sidecar, its source API and its delivery logbook.
+//
+// TODO(go-apphost/run-networks, microsoft/aspire#850): Aspire puts every
+// container on one network of its own and has no networks per resource under
+// `aspire run`, so a container joins these through container runtime
+// arguments. What keeps the others out is the bind address: a listener that must be isolated binds to the container's
+// alias on one of these networks, so on Aspire's network nothing answers.
+const (
+	bdInway   = "bd-inway-services"
+	brpInway  = "brp-inway-services"
+	crInway   = "cr-inway-services"
+	bdSource  = "bd-source"
+	brpSource = "brp-source"
+	lvgSource = "lvg-source"
+
+	dockerNetworkPrefix = "gbo-demo-aspire_"
+)
+
+// createDockerNetworks adds the run-once step that creates them.
+func (m *model) createDockerNetworks() {
+	if !m.runMode {
+		return
+	}
+	args := []string{"aspire/scripts/networks.sh"}
+	for _, n := range []string{bdInway, brpInway, crInway, bdSource, brpSource, lvgSource} {
+		args = append(args, dockerNetworkPrefix+n)
+	}
+	m.dockerNetworks = m.executable("docker-networks", "bash", m.repoRoot, args...)
+}
+
+// aliasOn is a container's name on one of these networks, such as
+// graphql-server.bd-source. A published compose file has one network, where a
+// container only has its own name.
+func (m *model) aliasOn(network, name string) string {
+	if !m.runMode {
+		return name
+	}
+	return name + "." + strings.TrimSuffix(network, "-services")
+}
+
+// join puts a container on these networks. Docker forwards a published port to
+// the container's address on a single network, so the first one has to be the
+// network the published listener binds to: Aspire's health checks and the
+// frontends on the host come in there.
+func (m *model) join(name string, c aspire.ContainerResource, networks ...string) aspire.ContainerResource {
+	if !m.runMode {
+		return c
+	}
+	var args []string
+	for i, n := range networks {
+		spec := fmt.Sprintf("name=%s%s,alias=%s", dockerNetworkPrefix, n, m.aliasOn(n, name))
+		if i == 0 {
+			spec += ",gw-priority=1"
+		}
+		args = append(args, "--network", spec)
+	}
+	return c.WithContainerRuntimeArgs(args).WaitForCompletion(m.dockerNetworks)
+}
+
+// isolation says which networks a service's listeners bind to, and which it
+// joins only to call others.
+type isolation struct {
+	api   string   // its own API (API_LISTEN_HOST); "" is every interface
+	fsc   []string // the listener behind an Inway (FSC_LISTEN_HOST), one per Inway
+	calls []string
+}
+
+// isolate joins a service to its networks and binds its listeners there. When
+// publishing it does nothing: the listeners then bind to every interface.
+func (m *model) isolate(name string, c aspire.ContainerResource, i isolation) aspire.ContainerResource {
+	if !m.runMode {
+		return c
+	}
+	var networks []string
+	if i.api != "" {
+		networks = append(networks, i.api)
+		c.WithEnvironment("API_LISTEN_HOST", m.aliasOn(i.api, name))
+	}
+	if len(i.fsc) > 0 {
+		var hosts []string
+		for _, n := range i.fsc {
+			networks = append(networks, n)
+			hosts = append(hosts, m.aliasOn(n, name))
+		}
+		c.WithEnvironment("FSC_LISTEN_HOST", strings.Join(hosts, ","))
+	}
+	return m.join(name, c, append(networks, i.calls...)...)
 }
 
 // network is one organisation and the resources that run on its network.
@@ -249,12 +343,19 @@ func (m *model) containerArgs(c aspire.ContainerResource, args ...any) aspire.Co
 		return c.WithArgs(plain)
 	}
 	return c.WithArgsCallback(func(ctx aspire.CommandLineArgsCallbackContext) {
-		for _, a := range args {
-			if err := ctx.Args().Add(argValue(a)); err != nil {
-				log.Printf("%v", aspire.FormatError(err))
-			}
-		}
+		addArgs(ctx, args)
 	})
+}
+
+// addArgs adds the arguments one by one. An error panics: the SDK turns that
+// into a failed callback, so Aspire does not start the resource. Logging it
+// would start the resource with an argument missing.
+func addArgs(ctx aspire.CommandLineArgsCallbackContext, args []any) {
+	for _, a := range args {
+		if err := ctx.Args().Add(argValue(a)); err != nil {
+			panic(aspire.FormatError(err))
+		}
+	}
 }
 
 // executable adds a host process with plain string arguments.
@@ -282,11 +383,7 @@ func (m *model) executableArgs(name, command, workingDirectory string, args ...a
 	}
 	e := m.executable(name, command, workingDirectory)
 	return e.WithArgsCallback(func(ctx aspire.CommandLineArgsCallbackContext) {
-		for _, a := range args {
-			if err := ctx.Args().Add(argValue(a)); err != nil {
-				log.Printf("%v", aspire.FormatError(err))
-			}
-		}
+		addArgs(ctx, args)
 	})
 }
 

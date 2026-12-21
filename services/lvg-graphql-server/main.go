@@ -16,6 +16,7 @@ import (
 	"fmt"
 	ldv "gbo-demo/ldv-client"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -50,15 +51,21 @@ const shutdownTimeout = 15 * time.Second
 const ldvDeliveryInterval = 2 * time.Second
 
 type config struct {
-	Port         string
-	MockDataPath string
-	LDVQuery     ldvQueryConfig
+	Port string
+	// APIListenHost is the host the API (Port) binds to; empty is every
+	// interface. The AppHost names this container on lvg-source, so nothing
+	// outside the LVG's own network reaches the API
+	// (docs/fsc-service-isolation.md).
+	APIListenHost string
+	MockDataPath  string
+	LDVQuery      ldvQueryConfig
 }
 
 func loadConfig() config {
 	return config{
-		Port:         getEnv("PORT", "4008"),
-		MockDataPath: getEnv("MOCKDATA_PATH", "mockdata/owners.json"),
+		Port:          getEnv("PORT", "4008"),
+		APIListenHost: os.Getenv("API_LISTEN_HOST"),
+		MockDataPath:  getEnv("MOCKDATA_PATH", "mockdata/owners.json"),
 		LDVQuery: ldvQueryConfig{
 			// Existing deployments may still set the previous name.
 			ActivityBase: getEnv("LDV_ACTIVITY_BASE", os.Getenv("LDV_SCOPE_ACTIVITY_BASE")),
@@ -286,7 +293,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.APIListenHost, cfg.Port),
 		Handler:           otelhttp.NewHandler(withAccessLog(newMux(&schema, tracer, newSourceLogbook(client, cfg.LDVQuery))), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}

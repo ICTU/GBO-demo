@@ -115,10 +115,13 @@ and this project adheres to
     `scripts/check-fsc-isolation.sh` and `aspire/scripts/provision.sh`.
   - **Consent proof lifetime:** `CONSENT_PROOF_LIFETIME` is the AppHost setting
     `Gbo:ConsentProofLifetime`; the QTSP card's URL is `Gbo:QtspPublicUrl`.
-  - **FSC isolation:** the AppHost runs one container network. It publishes the
-    metadata listeners and the seed URLs, but leaves `FSC_LISTEN_HOST` and
-    `API_LISTEN_HOST` unset, so there the listeners stay reachable from every
-    container (demo shortcut).
+  - **FSC isolation:** the FSC listeners, the source APIs and the delivery
+    logbooks' write APIs answer only on Docker networks of their own
+    (`gbo-demo-aspire_*`), as they did under compose (#700, #792). This needs
+    Docker Engine 28 or newer; an older one stops the start at
+    `docker-networks`. The Outways have no network of their own any more, and on
+    Docker Desktop and OrbStack a container can still reach an isolated listener
+    through the Docker host (demo shortcuts, `docs/fsc-service-isolation.md`).
 - **Local observability is the Aspire dashboard**:
   - The developer portal reads traces (`/api/dev/traces/{id}`) and the PDP's
     console decision log from the dashboard's telemetry API.
