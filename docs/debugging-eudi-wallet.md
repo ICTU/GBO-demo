@@ -116,13 +116,13 @@ only if the certificate parsed and verified.
 It is public. No key needed — the JWT payload is plain base64:
 
 ```bash
-curl -sS --max-time 15 https://static.preproductie.wallet.edi.bzk.nl/config/v1/wallet-config | python3 -c "
+curl -sS --max-time 15 https://static.preproductie.wallet.edi.bzk.nl/config/v1/0 | python3 -c "
 import base64, json, sys
 from cryptography import x509
 p = sys.stdin.read().strip().split('.')[1]
 d = json.loads(base64.urlsafe_b64decode(p + '='*(-len(p)%4)))
 print(f\"wallet config v{d['version']} ({d['environment']})\")
-for label, anchors in (('READER / RP (may request)', d['disclosure']['rp_trust_anchors']),
+for label, anchors in (('READER / RP (may request)', d['wrpac_trust_anchors']),
                        ('ISSUER (may issue)',        d['issuer_trust_anchors'])):
     print(f'\n{label}:')
     for b in anchors:
@@ -131,15 +131,17 @@ for label, anchors in (('READER / RP (may request)', d['disclosure']['rp_trust_a
 "
 ```
 
-URL pattern:
-`https://static.<environment>.wallet.edi.bzk.nl/config/v1/wallet-config` (from
-`scripts/generate-wallet-config.sh` in the nl-wallet sources).
+URL pattern: `https://static.<environment>.wallet.edi.bzk.nl/config/v1/<key id>`
+from NL Wallet v0.7, where the key id names the key that signs the configuration
+(from `scripts/generate-wallet-config.sh` in the nl-wallet sources). Earlier
+wallets read `…/config/v1/wallet-config`, with the readers in
+`disclosure.rp_trust_anchors`.
 
-Our CA must appear in **`disclosure.rp_trust_anchors`**. If it does not, no
-local change can fix it — BZK's operations team maintains that list. Their own
-documentation (`community/create-a-ca.html`) says: _"You can e-mail the public
-key to the e-mail address of the operations team. They will configure this key
-in the issuer and reader trust anchors of the NL Wallet."_
+Our CA must appear in **`wrpac_trust_anchors`**. If it does not, no local change
+can fix it — BZK's operations team maintains that list. Their own documentation
+(`community/create-a-ca.html`) says: _"You can e-mail the public key to the
+e-mail address of the operations team. They will configure this key in the
+issuer and reader trust anchors of the NL Wallet."_
 
 Two things to state when asking:
 
@@ -270,7 +272,7 @@ also the easiest way to revert.
 
 |                     |                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------- |
-| trust list          | `https://static.preproductie.wallet.edi.bzk.nl/config/v1/wallet-config`         |
+| trust list          | `https://static.preproductie.wallet.edi.bzk.nl/config/v1/0`                     |
 | universal link base | `https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance` |
 | PID vct             | `urn:eudi:pid:nl:1`, format `dc+sd-jwt`                                         |
 | our CAs             | `ca.gbo-reader` (readers), `ca.gbo-issuer` (issuers + status list)              |

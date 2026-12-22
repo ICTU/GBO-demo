@@ -71,6 +71,14 @@ and this project adheres to
 
 ### Changed
 
+- **The trust lists read the configuration of NL Wallet v0.7.2** (#576). The PID
+  list carries that wallet's new PID CA, and no longer the one of earlier
+  versions: a PID from an NL Wallet before v0.7 is refused by the services that
+  use the list. A configuration past its expiry date is refused too. Run
+  `make publish-trust-lists` to publish the new lists. When `.env` sets
+  `GBO_LOTE_NL_CONFIG_URL` or `GBO_LOTE_NL_PID_CA_SHA256`, remove them or take
+  over the new values from `.env.example`. The NL Wallet configuration of
+  `eudi-issuance-server` and the ASI wallet verifier is unchanged.
 - **The own credential issuer's `nl` profile follows the `eudi` profile**
   (#576), for NL Wallet v0.7.2. The wallet must attest its keys, at the same
   levels as on `eudi` and by the NL Wallet's own provider, and the metadata

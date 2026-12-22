@@ -50,8 +50,8 @@ public projections must exist in
 Publication reads these certificates, not their keys.
 
 The agreed temporary **demo shortcut** trusts the fixed official endpoint
-`https://static.preproductie.wallet.edi.bzk.nl/config/v1/wallet-config` over
-HTTPS without verifying its JWT signature. Make enables this with
+`https://static.preproductie.wallet.edi.bzk.nl/config/v1/0` over HTTPS without
+verifying its JWT signature. Make enables this with
 `GBO_LOTE_TRUST_NL_HTTPS=true`; the direct CLI requires `--trust-nl-https` or
 that environment setting. Normal TLS certificate validation is mandatory, and
 this mode rejects redirects and alternate URLs. It trusts content served by that

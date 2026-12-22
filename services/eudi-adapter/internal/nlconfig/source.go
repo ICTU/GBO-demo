@@ -23,11 +23,18 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-const DefaultURL = "https://static.preproductie.wallet.edi.bzk.nl/config/v1/wallet-config"
+// DefaultURL is the official pre-production configuration of NL Wallet v0.7.2.
+// The last part is the id of the key that signs it, so it changes with that key.
+const DefaultURL = "https://static.preproductie.wallet.edi.bzk.nl/config/v1/0"
 
-// DefaultPIDFingerprint identifies the NL non-production PID CA in config v49.
+// DefaultPIDFingerprint identifies the PID CA (pidCASubject) of the NL
+// pre-production configuration for NL Wallet v0.7.2, valid from 21 December 2026.
 // A replacement requires an intentional operator configuration change.
-const DefaultPIDFingerprint = "6dace11d226dbedec67eb1792d56f722d93ed0ce9501004aa3fa22d9f38c5b38"
+const DefaultPIDFingerprint = "e3da41f8c083c5f56ab6bfff9fffe8ac088c94371203b771bb75f0097940a3d2"
+
+// pidCASubject is the common name of the NL PID CA: a certificate under it
+// that is not pinned is a replacement to review, not another attestation CA.
+const pidCASubject = "ca.issuance"
 
 type Source struct {
 	URL                string
@@ -109,6 +116,7 @@ func (s Source) decode(body []byte, authentication trustlists.NLAuthentication) 
 	var snapshot trustlists.Snapshot
 	var config struct {
 		Version     uint64   `json:"version"`
+		Expires     int64    `json:"exp"`
 		Environment string   `json:"environment"`
 		Issuers     []string `json:"issuer_trust_anchors"`
 		WRPAC       []string `json:"wrpac_trust_anchors"`
@@ -124,6 +132,9 @@ func (s Source) decode(body []byte, authentication trustlists.NLAuthentication) 
 	}
 	if config.Environment != "preproductie" || config.Version == 0 || len(config.Issuers) == 0 {
 		return snapshot, errors.New("NL configuration must identify preproductie, a positive version and issuer anchors")
+	}
+	if config.Expires != 0 && !time.Now().Before(time.Unix(config.Expires, 0)) {
+		return snapshot, errors.New("NL configuration has expired")
 	}
 	snapshot = trustlists.Snapshot{NL: map[trustlists.Role][]trustlists.Anchor{}, NLVersion: config.Version, NLSource: s.URL, NLAuthentication: authentication}
 	origin := fmt.Sprintf("%s#version=%d&authentication=%s", s.URL, config.Version, authentication)
@@ -163,7 +174,7 @@ func (s Source) decode(body []byte, authentication trustlists.NLAuthentication) 
 		role := trustlists.PubEAA
 		if pins[trustlists.Fingerprint(der)] {
 			role = trustlists.PID
-		} else if cert.Subject.CommonName == "issuance-ca.nonprod.wallet.edi.bzk.nl" {
+		} else if cert.Subject.CommonName == pidCASubject {
 			return snapshot, errors.New("NL PID CA changed: review its fingerprint before publication")
 		}
 		if err := add(encoded, role); err != nil {

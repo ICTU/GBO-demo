@@ -20,12 +20,16 @@ and lists issuance and revocation verification services. The PID, issuer, reader
 and registrar roles must remain distinct.
 
 The reviewed NL PID CA fingerprint is
-`6dace11d226dbedec67eb1792d56f722d93ed0ce9501004aa3fa22d9f38c5b38`, subject
-`CN=issuance-ca.nonprod.wallet.edi.bzk.nl`. It was observed in pre-production
-configuration version 49. This observation alone does not authenticate that
-configuration. The agreed temporary demo mode trusts the fixed official HTTPS
-endpoint; with an independently obtained configuration signing key configured,
-JWT verification becomes mandatory. `GBO_LOTE_NL_PID_CA_SHA256` accepts a
+`e3da41f8c083c5f56ab6bfff9fffe8ac088c94371203b771bb75f0097940a3d2`, subject
+`CN=ca.issuance,C=NL`, observed on 22 December 2026 in the pre-production
+configuration for NL Wallet v0.7.2. This observation alone does not authenticate
+that configuration. That configuration has its own address (`…/config/v1/0`,
+where `0` is the id of its signing key) and an expiry date, after which
+publication is refused. The PID CA of earlier NL Wallets is not in it, so
+relying parties that use our PID list refuse a PID from an NL Wallet before
+v0.7. The agreed temporary demo mode trusts the fixed official HTTPS endpoint;
+with an independently obtained configuration signing key configured, JWT
+verification becomes mandatory. `GBO_LOTE_NL_PID_CA_SHA256` accepts a
 comma-separated, explicitly reviewed replacement or overlap set. A missing pin
 or a changed certificate under the known PID subject refuses publication. The
 remaining NL issuer anchors are classified as PubEAA by the agreed **demo
