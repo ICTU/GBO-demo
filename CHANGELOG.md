@@ -71,6 +71,16 @@ and this project adheres to
 
 ### Changed
 
+- **The own credential issuer's `nl` profile follows the `eudi` profile**
+  (#576), for NL Wallet v0.7.2. The wallet must attest its keys, at the same
+  levels as on `eudi` and by the NL Wallet's own provider, and the metadata
+  offers encrypted requests and responses. NL Wallets before v0.7 cannot attest
+  keys and get no card on this profile any more. The profile keeps what the NL
+  Wallet needs besides: the credential preview, its own link for sharing the BSN
+  first, and its answer when the source has no data. To run it, set
+  `ISSUER_EUDI_KEY_STORAGE` and `ISSUER_EUDI_USER_AUTHENTICATION` also when only
+  `nl-wallet-providers.pem` is mounted; without them the configuration is
+  refused. The profile for both wallets on one identifier is unchanged.
 - **The test PID and revocation blocks of the developer portal take less room**.
   They sit side by side above the credential lifecycle block. The test PID block
   puts the test person and "Maak QR" on one line, with a smaller QR and, as the

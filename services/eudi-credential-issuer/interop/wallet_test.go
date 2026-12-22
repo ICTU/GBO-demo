@@ -255,12 +255,20 @@ func TestWalletEUDI(t *testing.T) {
 	})
 }
 
-// The nl profile: plain jwt proofs, one per key.
+// The nl profile takes the same proofs as eudi: here the attestation proof
+// type, which the NL Wallet sends.
 func TestWalletNL(t *testing.T) {
 	is := newIssuer(t)
 	w := newCoreWallet(t, is)
 	s := redeem(t, is, w, "nl", "openid-credential-offer")
 	holders := newKeys(t, 2)
-	signers := []crypto.Signer{holders[0], holders[1]}
-	s.request(t, is, wallet.CredentialRequest{Keys: signers, CredentialIssuer: s.issuerID, Nonce: s.nonce(t)}, holders)
+	claims, err := is.provider.keyAttestationClaims(publicKeys(holders))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ka, err := w.GenerateAttestationProof(is.provider.signer.Key, oid4vci.ES256, is.provider.header(), claims, s.nonce(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.request(t, is, wallet.CredentialRequest{Attestation: ka}, holders)
 }

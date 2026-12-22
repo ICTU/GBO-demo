@@ -56,8 +56,10 @@ func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization
 	for _, d := range session.Documents {
 		c := s.configs[d.ConfigurationID]
 		// The PID's expiry as the credential request will set it: the NL
-		// Wallet refuses a credential that differs from its preview. It
-		// sends no key attestation, so only the WIA can shorten it.
+		// Wallet refuses a credential that differs from its preview. Only
+		// the WIA can shorten it here: the key attestation comes with the
+		// credential request. A PID (the test PID) that a key attestation
+		// shortens further is refused by the wallet.
 		if d.Expires, _, err = s.pidExpiry(c, d.NotBefore, d.Expires, token.WIAStatus, nil, s.now()); err != nil {
 			return Preview{}, err
 		}

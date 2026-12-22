@@ -219,13 +219,12 @@ func TestDisclosureIssuance(t *testing.T) {
 			// endpoints.
 			w := f.wallet(profile)
 			tok := w.token(grant["pre-authorized_code"].(string))
-			proofs := &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), f.id("nl"), w.nonce(), "")}}
-			if profile == "eudi" {
-				ka := f.eudiWallet.KeyAttestation(t, []*ecdsa.PrivateKey{testpki.NewKey(t)}, w.nonce(), time.Now().Add(time.Hour))
-				proofs = &oid4vci.Proofs{Attestation: []string{ka}}
+			credID := tok.AuthorizationDetails[0].CredentialIdentifiers[0]
+			if profile == "nl" {
+				checkPreview(t, w, tok.AccessToken, credID)
 			}
 			if status, body := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{
-				CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0], Proofs: proofs,
+				CredentialIdentifier: credID, Proofs: w.attestation(testpki.NewKey(t)),
 			}); status != http.StatusOK {
 				t.Fatalf("D10: %d %v", status, body)
 			}
@@ -365,22 +364,24 @@ func TestDisclosureRefusals(t *testing.T) {
 		status, body = f.respond(t, r, form)
 		expect(t, "expired", status, body, http.StatusBadRequest, "invalid_request")
 	})
-	t.Run("D9 the wallet posts an error", func(t *testing.T) {
-		f := newFixture(t)
-		_, r := f.fetchRequest(t, "tax", "eudi", incomeOffer)
-		status, body := f.respond(t, r, url.Values{"error": {"access_denied"}, "state": {"other"}})
-		expect(t, "an error with another state", status, body, http.StatusBadRequest, "invalid_request")
-		_, r = f.fetchRequest(t, "tax", "eudi", incomeOffer)
-		status, body = f.respond(t, r, url.Values{"error": {"access_denied"}, "state": {r.str("state")}})
-		if status != http.StatusOK || len(body) != 0 {
-			t.Fatalf("%d %v", status, body)
-		}
-		status, body = f.respond(t, r, f.presentation(t, r, f.pidIssuer, "bsn"))
-		expect(t, "after the error", status, body, http.StatusBadRequest, "invalid_request")
-		if n := f.sourceCallCount(); n != 0 {
-			t.Errorf("the source was called %d times", n)
-		}
-	})
+	for _, profile := range []string{"nl", "eudi"} {
+		t.Run("D9 the wallet posts an error on "+profile, func(t *testing.T) {
+			f := newFixture(t)
+			_, r := f.fetchRequest(t, "tax", profile, incomeOffer)
+			status, body := f.respond(t, r, url.Values{"error": {"access_denied"}, "state": {"other"}})
+			expect(t, "an error with another state", status, body, http.StatusBadRequest, "invalid_request")
+			_, r = f.fetchRequest(t, "tax", profile, incomeOffer)
+			status, body = f.respond(t, r, url.Values{"error": {"access_denied"}, "state": {r.str("state")}})
+			if status != http.StatusOK || len(body) != 0 {
+				t.Fatalf("%d %v", status, body)
+			}
+			status, body = f.respond(t, r, f.presentation(t, r, f.pidIssuer, "bsn"))
+			expect(t, "after the error", status, body, http.StatusBadRequest, "invalid_request")
+			if n := f.sourceCallCount(); n != 0 {
+				t.Errorf("the source was called %d times", n)
+			}
+		})
+	}
 }
 
 // F1: the fixed links of the disclosure offers, public and per profile.

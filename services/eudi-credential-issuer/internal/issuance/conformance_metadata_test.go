@@ -236,11 +236,8 @@ func TestConformanceIssuedCredentialsAreNotStored(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			proofs := &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, holder, svc.Identifier(tax(profile)), nonce, "")}}
-			if profile == "eudi" {
-				ka := provider.KeyAttestation(t, []*ecdsa.PrivateKey{holder}, nonce, time.Now().Add(time.Hour))
-				proofs = &oid4vci.Proofs{Attestation: []string{ka}}
-			}
+			ka := provider.KeyAttestation(t, []*ecdsa.PrivateKey{holder}, nonce, time.Now().Add(time.Hour))
+			proofs := &oid4vci.Proofs{Attestation: []string{ka}}
 			resp, err := credentialAt(t, e, tax(profile), tok, dpopKey, proofs)
 			if err != nil || len(resp.Credentials) != 1 {
 				t.Fatalf("credential = %+v, %v", resp, err)

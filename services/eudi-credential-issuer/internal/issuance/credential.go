@@ -62,7 +62,7 @@ type CredentialResult struct {
 
 // Credential issues the credentials of one credential identifier, one per
 // holder key, in the order of the keys (section 8). The keys come from the
-// proofs; for KindEUDI from the key attestation they carry, as HAIP and ARF
+// proofs, from the key attestation they carry, as HAIP and ARF
 // ISSU_30 require.
 func (s *Service) Credential(ctx context.Context, call CredentialCall) (CredentialResult, error) {
 	var ev Event
@@ -106,7 +106,7 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidDPoPProof, "the DPoP proof has been used before")
 	}
 
-	req, encrypter, err := s.openRequest(prov, p, call)
+	req, encrypter, err := s.openRequest(prov, call)
 	if err != nil {
 		return CredentialResult{}, err
 	}
@@ -283,14 +283,10 @@ func (s *Service) keepWalletChecks(ctx context.Context, prov *provider, p Profil
 
 // openRequest returns the credential request of a call, decrypted when the
 // wallet encrypted it, and the encrypter for the response when the wallet
-// asked for an encrypted one. Only KindEUDI and KindCombined publish
-// encryption.
-func (s *Service) openRequest(prov *provider, p Profile, call CredentialCall) (oid4vci.CredentialRequest, jose.Encrypter, error) {
+// asked for an encrypted one.
+func (s *Service) openRequest(prov *provider, call CredentialCall) (oid4vci.CredentialRequest, jose.Encrypter, error) {
 	req := call.Request
 	encrypted := call.Encrypted
-	if !p.servesEUDI() && (encrypted || req.ResponseEncryption != nil) {
-		return req, nil, refuse(oid4vci.ErrInvalidCredentialRequest, "encryption is not supported for this profile")
-	}
 	if encrypted {
 		body, err := oid4vci.DecryptRequest(call.EncryptedRequest, []oid4vci.RequestKey{prov.requestKey})
 		if err != nil {
@@ -484,9 +480,6 @@ func (s *Service) holderKeys(ctx context.Context, p Profile, mustAttest bool, id
 // attestationProofKeys verifies one attestation proof (a key attestation)
 // and returns its keys and nonce.
 func attestationProofKeys(p Profile, proofs []string, now time.Time, storages *keyStorages) ([]jose.JSONWebKey, []string, error) {
-	if !p.servesEUDI() {
-		return nil, nil, refuse(oid4vci.ErrInvalidProof, "the attestation proof type is not supported for this profile")
-	}
 	if len(proofs) != 1 {
 		return nil, nil, refuse(oid4vci.ErrInvalidProof, "exactly one attestation proof is expected")
 	}
@@ -513,9 +506,8 @@ func jwtProofKeys(p Profile, mustAttest bool, id string, proofs []string, now ti
 			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
 		}
 		nonces = append(nonces, jp.Nonce)
-		// A wallet that need not attest its keys may still do so where
-		// the profile knows key attestation.
-		if !mustAttest && (jp.KeyAttestation == "" || !p.servesEUDI()) {
+		// A wallet that need not attest its keys may still do so.
+		if !mustAttest && jp.KeyAttestation == "" {
 			// One credential per proof: two proofs with one key would
 			// silently yield fewer credentials than proofs.
 			if containsKey(keys, jp.Key) {

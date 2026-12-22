@@ -92,7 +92,8 @@ func validConfig(t *testing.T) (issuance.Config, testwallet.Provider) {
 		PublicURL: publicURL,
 		Providers: []issuance.Provider{testProvider(t, "tax", vct), testProvider(t, "civil", vct+"/death")},
 		Profiles: []issuance.Profile{
-			{Name: "nl", Kind: issuance.KindNL, WalletProviders: anchors},
+			{Name: "nl", Kind: issuance.KindNL, WalletProviders: anchors, KeyAttestationProviders: anchors,
+				KeyStorage: []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"}},
 			{Name: "eudi", Kind: issuance.KindEUDI, WalletProviders: anchors, KeyAttestationProviders: anchors,
 				KeyStorage: []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"}},
 		},
@@ -202,16 +203,17 @@ func credentialAt(t *testing.T, e env, target issuance.Target, tok oid4vci.Token
 	return res.Response, err
 }
 
-func jwtProof(t *testing.T, e env) *oid4vci.Proofs {
+// attestedKey is an attestation proof of one new key for the nl profile.
+func attestedKey(t *testing.T, e env) *oid4vci.Proofs {
 	t.Helper()
-	return jwtProofAt(t, e, tax("nl"), tax("nl"))
+	return attestedKeys(t, e, tax("nl"), 1)
 }
 
-// jwtProofAt returns a proof for target that carries a c_nonce from
-// nonceFrom.
-func jwtProofAt(t *testing.T, e env, target, nonceFrom issuance.Target) *oid4vci.Proofs {
+// plainJWTProof is a jwt proof for target without key attestation, as the
+// combined profile takes from the NL Wallet.
+func plainJWTProof(t *testing.T, e env, target issuance.Target) *oid4vci.Proofs {
 	t.Helper()
-	nonce, err := e.svc.Nonce(context.Background(), nonceFrom)
+	nonce, err := e.svc.Nonce(context.Background(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,20 +296,22 @@ func TestNewRefusesConfigurations(t *testing.T) {
 		"P-5 provider without configurations": func(c *issuance.Config) {
 			c.Providers = append(c.Providers, testProvider(t, "idle"))
 		},
-		"provider name with upper case":       func(c *issuance.Config) { c.Providers[1].Name = "Civil" },
-		"status list name with a slash":       func(c *issuance.Config) { c.Configurations[0].StatusList = "a/b" },
-		"eudi without key levels":             func(c *issuance.Config) { c.Profiles[1].KeyStorage = nil },
-		"P-5 provider without issuer key":     func(c *issuance.Config) { c.Providers[0].IssuerKey = nil },
-		"P-5 provider without access chain":   func(c *issuance.Config) { c.Providers[1].AccessChain = nil },
-		"P-5 configuration of no provider":    func(c *issuance.Config) { c.Configurations[1].Provider = "nobody" },
-		"P-5 duplicate provider names":        func(c *issuance.Config) { c.Providers[1].Name = "tax" },
-		"P-5 provider named status":           func(c *issuance.Config) { c.Providers[1].Name = "status" },
-		"duplicate profile names":             func(c *issuance.Config) { c.Profiles[1].Name = "nl" },
-		"negative batch size":                 func(c *issuance.Config) { c.BatchSize = -1 },
-		"negative status list size":           func(c *issuance.Config) { c.StatusListSize = -1 },
-		"P-384 issuer key":                    func(c *issuance.Config) { c.Providers[0].IssuerKey = p384 },
-		"eudi without request encryption key": func(c *issuance.Config) { c.Providers[1].RequestEncryptionKey = nil },
-		"P-384 request encryption key":        func(c *issuance.Config) { c.Providers[0].RequestEncryptionKey = p384 },
+		"provider name with upper case":           func(c *issuance.Config) { c.Providers[1].Name = "Civil" },
+		"status list name with a slash":           func(c *issuance.Config) { c.Configurations[0].StatusList = "a/b" },
+		"eudi without key levels":                 func(c *issuance.Config) { c.Profiles[1].KeyStorage = nil },
+		"nl without key levels":                   func(c *issuance.Config) { c.Profiles[0].KeyStorage = nil },
+		"nl without key attestation roots":        func(c *issuance.Config) { c.Profiles[0].KeyAttestationProviders = nil },
+		"P-5 provider without issuer key":         func(c *issuance.Config) { c.Providers[0].IssuerKey = nil },
+		"P-5 provider without access chain":       func(c *issuance.Config) { c.Providers[1].AccessChain = nil },
+		"P-5 configuration of no provider":        func(c *issuance.Config) { c.Configurations[1].Provider = "nobody" },
+		"P-5 duplicate provider names":            func(c *issuance.Config) { c.Providers[1].Name = "tax" },
+		"P-5 provider named status":               func(c *issuance.Config) { c.Providers[1].Name = "status" },
+		"duplicate profile names":                 func(c *issuance.Config) { c.Profiles[1].Name = "nl" },
+		"negative batch size":                     func(c *issuance.Config) { c.BatchSize = -1 },
+		"negative status list size":               func(c *issuance.Config) { c.StatusListSize = -1 },
+		"P-384 issuer key":                        func(c *issuance.Config) { c.Providers[0].IssuerKey = p384 },
+		"provider without request encryption key": func(c *issuance.Config) { c.Providers[1].RequestEncryptionKey = nil },
+		"P-384 request encryption key":            func(c *issuance.Config) { c.Providers[0].RequestEncryptionKey = p384 },
 		"self-signed non-CA access cert": func(c *issuance.Config) {
 			c.Providers[0].AccessKey, c.Providers[0].AccessChain = selfSigned.Key, selfSigned.Chain
 		},
@@ -351,12 +355,12 @@ func TestRepeatedRequestAllocatesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := credential(t, e, tok, dpopKey, jwtProof(t, e)); err != nil {
+	if _, err := credential(t, e, tok, dpopKey, attestedKey(t, e)); err != nil {
 		t.Fatal(err)
 	}
 	before := e.store.count()
 	for range 3 {
-		_, err := credential(t, e, tok, dpopKey, jwtProof(t, e))
+		_, err := credential(t, e, tok, dpopKey, attestedKey(t, e))
 		refusedWith(t, err, oid4vci.ErrInvalidCredentialRequest)
 	}
 	if e.store.count() != before {
@@ -373,7 +377,7 @@ func TestConcurrentRequestsAllocateOnce(t *testing.T) {
 	}
 	proofs := make([]*oid4vci.Proofs, 8)
 	for i := range proofs {
-		proofs[i] = jwtProof(t, e)
+		proofs[i] = attestedKey(t, e)
 	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -416,7 +420,7 @@ func TestRevokedReferenceIssuesNothing(t *testing.T) {
 		if _, err := e.svc.RevokeReference(ctx, "case-2"); err != nil {
 			t.Fatal(err)
 		}
-		_, err = credential(t, e, tok, dpopKey, jwtProof(t, e))
+		_, err = credential(t, e, tok, dpopKey, attestedKey(t, e))
 		refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
 	})
 }
@@ -428,9 +432,14 @@ func TestProofWithoutNonceIsInvalidProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofs := &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), publicURL+"/tax/nl", "", "")}}
+	key := testpki.NewKey(t)
+	ka := e.provider.KeyAttestation(t, []*ecdsa.PrivateKey{key}, "", time.Now().Add(time.Hour))
+	proofs := &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, key, publicURL+"/tax/nl", "", ka)}}
 	_, err = credential(t, e, tok, dpopKey, proofs)
 	refusedWith(t, err, oid4vci.ErrInvalidProof)
+	if !strings.Contains(err.Error(), "c_nonce") {
+		t.Fatalf("refused for another reason: %v", err)
+	}
 }
 
 func TestChallengeRefusalCarriesFreshChallenge(t *testing.T) {
@@ -470,7 +479,7 @@ func TestARequestThatLostItsReservationReturnsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := credential(t, e, tok, dpopKey, jwtProof(t, e))
+	resp, err := credential(t, e, tok, dpopKey, attestedKey(t, e))
 	refusedWith(t, err, oid4vci.ErrInvalidCredentialRequest)
 	if len(resp.Credentials) != 0 {
 		t.Fatal("a request that lost its reservation must not return credentials")
@@ -510,7 +519,7 @@ func TestProvidersAreIsolated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = credentialAt(t, e, tax("nl"), tok, dpopKey, jwtProofAt(t, e, tax("nl"), tax("nl")))
+		_, err = credentialAt(t, e, tax("nl"), tok, dpopKey, attestedKey(t, e))
 		refusedWith(t, err, oid4vci.ErrInvalidToken)
 	})
 	t.Run("a c_nonce of one provider is unknown at another", func(t *testing.T) {
@@ -520,7 +529,7 @@ func TestProvidersAreIsolated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = credential(t, e, tok, dpopKey, jwtProofAt(t, e, tax("nl"), civil))
+		_, err = credential(t, e, tok, dpopKey, attestedKeys(t, e, civil, 1))
 		refusedWith(t, err, oid4vci.ErrInvalidNonce)
 	})
 	t.Run("a c_nonce of one profile is unknown at another", func(t *testing.T) {
@@ -530,7 +539,7 @@ func TestProvidersAreIsolated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = credential(t, e, tok, dpopKey, jwtProofAt(t, e, tax("nl"), tax("eudi")))
+		_, err = credential(t, e, tok, dpopKey, attestedKeys(t, e, tax("eudi"), 1))
 		refusedWith(t, err, oid4vci.ErrInvalidNonce)
 	})
 	t.Run("an attestation challenge of one provider is unknown at another", func(t *testing.T) {
@@ -553,7 +562,7 @@ func TestProvidersAreIsolated(t *testing.T) {
 		if e.svc, err = issuance.New(cfg, e.source, e.store, e.store, e.store, time.Now); err != nil {
 			t.Fatal(err)
 		}
-		_, err = credential(t, e, tok, dpopKey, jwtProof(t, e))
+		_, err = credential(t, e, tok, dpopKey, attestedKey(t, e))
 		refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
 	})
 }
@@ -569,7 +578,7 @@ func TestRevocationByReferenceSpansProviders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := credentialAt(t, e, target, tok, dpopKey, jwtProofAt(t, e, target, target)); err != nil {
+		if _, err := credentialAt(t, e, target, tok, dpopKey, attestedKeys(t, e, target, 1)); err != nil {
 			t.Fatal(err)
 		}
 	}

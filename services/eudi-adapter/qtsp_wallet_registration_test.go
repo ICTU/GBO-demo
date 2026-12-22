@@ -130,7 +130,6 @@ func TestMaterializeQTSP(t *testing.T) {
 func TestMaterializeCombinedProfile(t *testing.T) {
 	f := newCredentialIssuerFixture(t)
 	copyTestFile(t, filepath.Join(f.options.secretsDir, "development-ca", "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
-	f.options.eudiKeyStorage, f.options.eudiUserAuthentication = []string{"iso_18045_high"}, []string{"iso_18045_high"}
 	profiles := map[string]issuerProfileFile{}
 	for _, p := range f.materialized(t).Profiles {
 		profiles[p.Name] = p

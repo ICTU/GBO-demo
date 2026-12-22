@@ -208,25 +208,23 @@ func TestWalletflowEUDIDefaultProfile(t *testing.T) {
 	checkUnlinkable(t, res.Credentials[0])
 }
 
-// The nl profile: no key attestation required, so walletflow sends plain
-// jwt proofs, one per copy. Client authentication is still a Wallet
-// Attestation, since the nl profile does not allow anonymous access.
+// The nl profile with walletflow's default profile: its metadata requires
+// key attestation, as that of eudi does.
 func TestWalletflowNL(t *testing.T) {
 	is := newIssuer(t)
 	w := newWalletflow(t, is, walletflow.ProfileOpenID4VCI)
 	res := receive(t, w, is.offer("nl")["openid-credential-offer"])
 	checkReceived(t, is, "nl", res.Credentials[0], 4)
-	checkSent(t, is, []string{"jwt"}, 4, false)
+	checkSent(t, is, []string{"jwt"}, 1, true)
 	checkUnlinkable(t, res.Credentials[0])
 }
 
-// The nl profile under ProfileHAIP: walletflow would send a key
-// attestation wherever the issuer takes one; the nl profile takes none.
+// The nl profile with walletflow held to HAIP 1.0.
 func TestWalletflowNLUnderHAIP(t *testing.T) {
 	is := newIssuer(t)
 	w := newWalletflow(t, is, walletflow.ProfileHAIP)
 	res := receive(t, w, is.offer("nl")["openid-credential-offer"])
 	checkReceived(t, is, "nl", res.Credentials[0], 4)
-	checkSent(t, is, []string{"jwt"}, 4, false)
+	checkSent(t, is, []string{"jwt"}, 1, true)
 	checkUnlinkable(t, res.Credentials[0])
 }

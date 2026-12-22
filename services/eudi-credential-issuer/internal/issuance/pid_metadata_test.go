@@ -2,7 +2,6 @@ package issuance_test
 
 import (
 	"context"
-	"crypto/ecdsa"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/json"
@@ -13,7 +12,6 @@ import (
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 	"gbo-demo/eudi-credential-issuer/internal/memstore"
-	"gbo-demo/oid4vc-kit/oid4vci"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 	"gbo-demo/oid4vc-kit/testpki"
 	"gbo-demo/oid4vc-kit/testwallet"
@@ -72,12 +70,12 @@ func issuerEnv(t *testing.T, uris []string, configure func(*issuance.CredentialC
 // the parsed credential.
 func issued(t *testing.T, e env, root testpki.Cert) sdjwtvc.Parsed {
 	t.Helper()
-	return issuedAt(t, e, root, tax("nl"), false)
+	return issuedAt(t, e, root, tax("nl"), true)
 }
 
 // issuedAt runs the pre-authorized code flow at target and returns the
-// parsed credential. With attest the proof is a key attestation, as an
-// EUDI wallet sends; otherwise a jwt proof, as the NL Wallet sends.
+// parsed credential. With attest the proof is a key attestation; otherwise
+// a plain jwt proof, as the NL Wallet may send on the combined profile.
 func issuedAt(t *testing.T, e env, root testpki.Cert, target issuance.Target, attest bool) sdjwtvc.Parsed {
 	t.Helper()
 	_, c := code(t, e, target.Profile, "ref")
@@ -85,13 +83,9 @@ func issuedAt(t *testing.T, e env, root testpki.Cert, target issuance.Target, at
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofs := jwtProofAt(t, e, target, target)
-	if attest {
-		nonce, err := e.svc.Nonce(context.Background(), target)
-		if err != nil {
-			t.Fatal(err)
-		}
-		proofs = &oid4vci.Proofs{Attestation: []string{e.provider.KeyAttestation(t, []*ecdsa.PrivateKey{testpki.NewKey(t)}, nonce, time.Now().Add(time.Hour))}}
+	proofs := attestedKeys(t, e, target, 1)
+	if !attest {
+		proofs = plainJWTProof(t, e, target)
 	}
 	resp, err := credentialAt(t, e, target, tok, dpopKey, proofs)
 	if err != nil {
@@ -220,7 +214,7 @@ func TestPreviewMatchesCredential(t *testing.T) {
 	if err != nil || len(preview.CredentialPreviews) != 1 {
 		t.Fatalf("preview %+v, %v", preview, err)
 	}
-	resp, err := credential(t, e, tok, dpopKey, jwtProof(t, e))
+	resp, err := credential(t, e, tok, dpopKey, attestedKey(t, e))
 	if err != nil {
 		t.Fatal(err)
 	}

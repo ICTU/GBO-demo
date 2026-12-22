@@ -92,7 +92,15 @@ func TestCombinedNLPlainJWT(t *testing.T) {
 	f := newFixture(t)
 	w, at, credID := combinedToken(t, f, "nl")
 	checkPreview(t, w, at, credID)
-	nonce := w.nonce()
+	// Two proofs with one key are refused: one credential per proof.
+	dup, nonce := testpki.NewKey(t), w.nonce()
+	if status, body := w.credentialRequest(at, w.dpopKey, oid4vci.CredentialRequest{CredentialIdentifier: credID, Proofs: &oid4vci.Proofs{JWT: []string{
+		testwallet.JWTProof(t, dup, f.id("wallet"), nonce, ""),
+		testwallet.JWTProof(t, dup, f.id("wallet"), nonce, ""),
+	}}}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidProof {
+		t.Fatalf("duplicate proof keys: %d %v", status, body)
+	}
+	nonce = w.nonce()
 	status, body := w.credentialRequest(at, w.dpopKey, oid4vci.CredentialRequest{CredentialIdentifier: credID, Proofs: &oid4vci.Proofs{JWT: []string{
 		testwallet.JWTProof(t, testpki.NewKey(t), f.id("wallet"), nonce, ""),
 		testwallet.JWTProof(t, testpki.NewKey(t), f.id("wallet"), nonce, ""),

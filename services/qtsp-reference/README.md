@@ -190,15 +190,15 @@ reference (`{"qtsp_request": "<ref>"}`); the page carries the reference in a
 hidden field. The issuer posts that subject to the callback while making the
 offer, which takes the result: once the QR code is shown the static link no
 longer issues it. The page shows the `openid-credential-offer://` link as a QR
-code; it works now with the GBO test build of the EUDI reference wallet and with
-the NL Wallet once it reads the combined profile (after v0.6.0). If the result
-is unknown, used or expired, the page says to request the check again. If the
-issuer cannot be reached, or is unable to reach the callback
-(`source_unavailable`): the result stays and the page offers to try again. The
-issuer refusing the request (400: unknown profile or configuration): the page
-says the link with the issuer is not set up, without a retry. Any other failure
-comes after the issuer took the result, so the result is gone: the page says to
-request the check again.
+code; it works with the GBO test build of the EUDI reference wallet, not with NL
+Wallet v0.7.2: that attests its keys, and the combined profile checks key
+attestations against the EUDI wallet providers only. If the result is unknown,
+used or expired, the page says to request the check again. If the issuer cannot
+be reached, or is unable to reach the callback (`source_unavailable`): the
+result stays and the page offers to try again. The issuer refusing the request
+(400: unknown profile or configuration): the page says the link with the issuer
+is not set up, without a retry. Any other failure comes after the issuer took
+the result, so the result is gone: the page says to request the check again.
 
 Each verification product issues its own SD-JWT VC, valid for 30 days. Both
 address products share the address type. The issued values are those submitted

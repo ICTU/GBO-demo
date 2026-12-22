@@ -294,8 +294,8 @@ func issueFor(t *testing.T, w *wallet, tok oid4vci.TokenResponse) (string, *ecds
 	holder := testpki.NewKey(t)
 	nonce := w.nonce()
 	proofs := &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, holder, w.f.idOf(w.issuer, w.profile), nonce, "")}}
-	if w.profile == "eudi" {
-		proofs = &oid4vci.Proofs{Attestation: []string{w.f.eudiWallet.KeyAttestation(t, []*ecdsa.PrivateKey{holder}, nonce, time.Now().Add(time.Hour))}}
+	if w.attests() {
+		proofs = &oid4vci.Proofs{Attestation: []string{w.provider.KeyAttestation(t, []*ecdsa.PrivateKey{holder}, nonce, time.Now().Add(time.Hour))}}
 	}
 	status, body := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{
 		CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0], Proofs: proofs,

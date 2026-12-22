@@ -48,6 +48,7 @@ func newCredentialIssuerFixture(t *testing.T) credentialIssuerFixture {
 	copyTestFile(t, filepath.Join(caDir, "issuer-ca-cert.pem"), filepath.Join(roots, nlWalletProvidersFile))
 	return credentialIssuerFixture{
 		options: credentialIssuerOptions{secretsDir: secrets, outputDir: t.TempDir(), adapterBaseURL: "https://adapter.example",
+			keyStorage: []string{"iso_18045_high"}, userAuthentication: []string{"iso_18045_high"},
 			rootsDir: roots, universalLinkBase: "walletdebuginteraction://wallet.edi.rijksoverheid.nl/",
 			pidTrustAnchorsFile: writePIDAnchorsFile(t, filepath.Join(caDir, "issuer-ca-cert.pem"))},
 		release:      release,
@@ -126,6 +127,10 @@ func TestMaterializeCredentialIssuer(t *testing.T) {
 		if len(out.Profiles) != 1 || out.Profiles[0].Name != "nl" || out.Profiles[0].UniversalLinkBase == "" {
 			t.Fatalf("profiles %+v", out.Profiles)
 		}
+		if nl := out.Profiles[0]; nl.KeyAttestationRootsFile != nl.WalletProviderRootsFile ||
+			!slices.Equal(nl.KeyStorage, []string{"iso_18045_high"}) || !slices.Equal(nl.UserAuthentication, []string{"iso_18045_high"}) {
+			t.Fatalf("nl must require key attestations of its wallet provider: %+v", nl)
+		}
 		if !fileExists(filepath.Join(f.options.outputDir, out.Profiles[0].WalletProviderRootsFile)) {
 			t.Fatal("the wallet provider roots must be next to the configuration")
 		}
@@ -137,13 +142,7 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 	caDir := filepath.Join(f.options.secretsDir, "development-ca")
 	copyTestFile(t, filepath.Join(caDir, "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
 
-	t.Run("refused without key attestation levels", func(t *testing.T) {
-		if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "ISSU_27d") {
-			t.Fatalf("got %v", err)
-		}
-	})
 	t.Run("with levels, key attestations from the wallet provider", func(t *testing.T) {
-		f.options.eudiKeyStorage, f.options.eudiUserAuthentication = []string{"iso_18045_high"}, []string{"iso_18045_high"}
 		out := f.materialized(t)
 		eudi := out.Profiles[1]
 		if eudi.Name != "eudi" || eudi.KeyAttestationRootsFile != eudi.WalletProviderRootsFile || !slices.Equal(eudi.KeyStorage, []string{"iso_18045_high"}) {
@@ -190,6 +189,9 @@ func TestMaterializeCredentialIssuerRefuses(t *testing.T) {
 		"no wallet providers mounted": {func(t *testing.T, f *credentialIssuerFixture) {
 			f.options.rootsDir = t.TempDir()
 		}, "no wallet profile"},
+		"no key attestation levels, with only the nl profile": {func(_ *testing.T, f *credentialIssuerFixture) {
+			f.options.userAuthentication = nil
+		}, "ISSU_27d"},
 		"no adapter URL": {func(_ *testing.T, f *credentialIssuerFixture) { f.options.adapterBaseURL = "" }, "adapter base URL"},
 		"a source without wallet registration": {func(t *testing.T, f *credentialIssuerFixture) {
 			if err := os.Remove(filepath.Join(f.options.secretsDir, "belastingdienst", "wrprc.jwt")); err != nil {
