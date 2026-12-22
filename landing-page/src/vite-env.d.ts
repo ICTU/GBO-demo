@@ -9,6 +9,7 @@ interface Window {
     qtspUrl?: string
     eudiPublicUrl?: string
     eudiUlBase?: string
+    ownIssuerPublicUrl?: string
     jaegerUrl?: string
     grafanaUrl?: string
     fscControllerBronUrl?: string

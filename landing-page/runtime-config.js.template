@@ -6,6 +6,7 @@ window.__GBO_RUNTIME_CONFIG__ = {
   qtspUrl: "${QTSP_URL}",
   eudiPublicUrl: "${EUDI_PUBLIC_URL}",
   eudiUlBase: "${EUDI_UL_BASE}",
+  ownIssuerPublicUrl: "${OWN_ISSUER_PUBLIC_URL}",
   jaegerUrl: "${JAEGER_PUBLIC_URL}",
   grafanaUrl: "${GRAFANA_PUBLIC_URL}",
   fscControllerBronUrl: "${FSC_CONTROLLER_BRON_URL}",

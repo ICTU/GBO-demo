@@ -1,4 +1,4 @@
-import { euWalletLinksFrom, type EuWalletLinks } from './lib/euWalletLinks'
+import { issuerLinksFrom, type IssuerLinks } from './lib/issuerLinks'
 
 export type IssuanceOffer = {
   key: string
@@ -41,7 +41,7 @@ export async function loadIssuanceOffers(): Promise<IssuanceOffer[]> {
   return offers
 }
 
-export function walletUniversalLinkFor(offer: IssuanceOffer, sessionType: 'same_device' | 'cross_device'): string {
+function walletUniversalLinkFor(offer: IssuanceOffer, sessionType: 'same_device' | 'cross_device'): string {
   if (!ISSUANCE_SERVER_PUBLIC_URL) return ''
   const requestUri = `${ISSUANCE_SERVER_PUBLIC_URL}/disclosure/${offer.key}/request_uri?session_type=${sessionType}`
   const params = new URLSearchParams({
@@ -60,37 +60,44 @@ export function adapterPathFor(offer: IssuanceOffer): string {
 }
 
 /* The own credential issuer lists the fixed links of its disclosure
-   offers; this portal shows its EU-wallet link next to the NL Wallet link.
-   Without the URL, or when the issuer does not answer, there is no
-   EU-wallet link and the panel shows the NL Wallet only. */
+   offers. With its URL set this portal shows those links only: the older
+   issuance server above is for a demo without the own issuer, and does not
+   replace it when it is down or does not serve a wallet. */
 const OWN_ISSUER_PUBLIC_URL = (
   window.__GBO_RUNTIME_CONFIG__?.ownIssuerPublicUrl ||
   import.meta.env.VITE_OWN_ISSUER_PUBLIC_URL ||
   ''
 ).replace(/\/$/, '')
 
-export type { EuWalletLinks }
+export const ownIssuerConfigured = OWN_ISSUER_PUBLIC_URL !== ''
 
-export async function loadEuWalletLinks(): Promise<EuWalletLinks> {
-  if (!OWN_ISSUER_PUBLIC_URL) return new Map()
+export type { IssuerLinks }
+
+export async function loadIssuerLinks(): Promise<IssuerLinks> {
+  if (!ownIssuerConfigured) return new Map()
   try {
     const response = await fetch(`${OWN_ISSUER_PUBLIC_URL}/disclosure-offers`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
     })
     if (!response.ok) return new Map()
-    return euWalletLinksFrom(await response.json())
+    return issuerLinksFrom(await response.json())
   } catch {
-    // The issuer is optional; without it the panel offers the NL Wallet only.
+    // The panel says that there is no link.
     return new Map()
   }
 }
 
-export function euWalletLinkFor(offer: IssuanceOffer, links: EuWalletLinks): string {
-  return links.get(`${offer.source_id}/${offer.key}`)?.link ?? ''
-}
-
-/** The login link of an offer: the citizen logs in instead of sharing the PID. */
-export function euLoginLinkFor(offer: IssuanceOffer, links: EuWalletLinks): string {
-  return links.get(`${offer.source_id}/${offer.key}`)?.loginLink ?? ''
+/** The links of an offer per wallet and device; empty when there is none. */
+export function walletLinksFor(offer: IssuanceOffer, links: IssuerLinks) {
+  const own = links.get(`${offer.source_id}/${offer.key}`)
+  if (ownIssuerConfigured) {
+    return { nl: own?.nl ?? '', nlSameDevice: own?.nl ?? '', eu: own?.eu ?? '', euLogin: own?.euLogin ?? '' }
+  }
+  return {
+    nl: walletUniversalLinkFor(offer, 'cross_device'),
+    nlSameDevice: walletUniversalLinkFor(offer, 'same_device'),
+    eu: '',
+    euLogin: '',
+  }
 }

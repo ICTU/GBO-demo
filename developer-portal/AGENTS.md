@@ -17,6 +17,10 @@ live span stream and the history sit in
   published image; see [../docs/frontends.md](../docs/frontends.md)). A new
   route goes in both, unbuffered, because `/api/dev/events` and
   `/api/dev/watch-next` are SSE.
+- Wallet links: with the own credential issuer's public URL set, the QR panel
+  shows only the links that issuer lists at `/disclosure-offers`, for the NL
+  Wallet and the EU-wallet; it does not fall back to the issuance server
+  (`walletLinksFor` in `src/eudi.ts`, duplicated in the landing page).
 - `/bron-api/<source>/` paths equal `graphqlPath` in `src/data/bronnen.ts`. Its
   `gatewaySvc` and `bronSvc`, and the services in `src/data/chains.ts` and
   `src/util/consumer.ts`, must match the `OTEL_SERVICE_NAME`s and services in

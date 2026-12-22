@@ -71,6 +71,14 @@ and this project adheres to
 
 ### Changed
 
+- **The landing page and the developer portal show the NL Wallet links of the
+  own credential issuer** (#576), once `ISSUER_PUBLIC_URL` is set. They then no
+  longer show the QR codes of `eudi-issuance-server`, also not when the issuer
+  is down: the page says that there is no link. Without `ISSUER_PUBLIC_URL`
+  nothing changes. The issuer's links now open the NL Wallet pre-production app;
+  `ISSUER_NL_UNIVERSAL_LINK_BASE` sets another one. After updating, run
+  `make credential-issuer-up` and
+  `docker compose up -d landing-page developer-portal`.
 - **The trust lists read the configuration of NL Wallet v0.7.2** (#576). The PID
   list carries that wallet's new PID CA, and no longer the one of earlier
   versions: a PID from an NL Wallet before v0.7 is refused by the services that

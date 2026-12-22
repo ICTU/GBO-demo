@@ -87,11 +87,15 @@ function clientIdFrom(publicUrl: string): string {
 /* De QR wordt hier zelf samengesteld (zie src/eudi.ts). Daarvoor moet de
    wallet op de telefoon de issuance-server publiek kunnen bereiken —
    zonder publicUrl valt de QR weg en toont de pagina waarom. */
+const ownIssuerPublicUrl = resolve(rc?.ownIssuerPublicUrl, import.meta.env.VITE_OWN_ISSUER_PUBLIC_URL, '')
 const eudiPublicUrl = resolve(rc?.eudiPublicUrl, import.meta.env.VITE_EUDI_PUBLIC_URL, '')
 
 export const eudi = {
   publicUrl: eudiPublicUrl,
   clientId: clientIdFrom(eudiPublicUrl),
+  /* De eigen uitgever (eudi-credential-issuer). Ingesteld: dan komen de
+     wallet-links daarvandaan en niet uit de samenstelling hierboven. */
+  ownIssuerUrl: ownIssuerPublicUrl.replace(/\/+$/, ''),
   ulBase: resolve(
     rc?.eudiUlBase,
     import.meta.env.VITE_EUDI_UL_BASE,
