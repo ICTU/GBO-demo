@@ -8,8 +8,7 @@
 #
 # --list prints every row of the table as eight tab-separated fields, in
 # table order, and fails on a row that does not have eight fields. It is the
-# one reader of peers.txt: regenerate-internal-certs.sh and the Makefile use
-# it too.
+# one reader of peers.txt: regenerate-internal-certs.sh uses it too.
 #
 # Per party, under fsc-infra/<dir>/pki/:
 #   org/<name>.pem, org/<name>-key.pem, org/root.pem
@@ -26,9 +25,9 @@
 # Key files get mode 600 and everything is owned by uid/gid 1001: the OpenFSC
 # containers run as appuser and must be able to read the key material.
 #
-# Without --internal-only it needs the root-CA (make fsc-ca) and a running
-# certportal (make fsc-up), and skips a party whose certificates exist; remove
-# them to regenerate. --internal-only replaces the internal certificates and
+# Without --internal-only it needs the root-CA (generate-root-ca.sh) and a
+# running certportal, and skips a party whose certificates exist; remove them
+# to regenerate. The AppHost runs all three. --internal-only replaces the internal certificates and
 # leaves the group certificates alone, so group-cert thumbprints and the
 # contracts signed with them stay valid (see regenerate-internal-certs.sh).
 

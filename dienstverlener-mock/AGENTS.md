@@ -6,7 +6,7 @@ Hypotheek-BV's citizen frontend (port 9001) in the DvTP consent flow: the start
 page asks consent, `/return` completes it and shows the income data. It holds no
 consent logic and no token: everything goes through
 [`dienstverlener-backend`](../services/dienstverlener-backend/README.md) at
-`/api`, the Vite proxy (`DV_API_TARGET`) in Compose and `nginx.conf` in the
+`/api`, the Vite proxy (`DV_API_TARGET`) on the AppHost and `nginx.conf` in the
 published image. No runtime configuration: the backend builds the portal
 address.
 
@@ -57,8 +57,8 @@ address.
 
 ## Verify
 
-`npx tsc --noEmit && npm test` (what CI runs). End to end: `make demo`, start at
-`:9001`, grant, then refuse in the portal.
+`npx tsc --noEmit && npm test` (what CI runs). End to end: `aspire run` (in
+`aspire/`), start at `:9001`, grant, then refuse in the portal.
 
 ## Decisions
 

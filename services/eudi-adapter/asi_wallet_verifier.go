@@ -210,7 +210,7 @@ func writeASIVerifierPIDTrust(options asiVerifierOptions, dir string) ([]map[str
 	if fileExists(testPIDDir) {
 		root, err := readCertificateFile(filepath.Join(testPIDDir, testPIDRootFile))
 		if err != nil {
-			return nil, nil, fmt.Errorf("test PID root: %w; run make provision-test-pid", err)
+			return nil, nil, fmt.Errorf("test PID root: %w; run aspire/scripts/provision.sh test-pid", err)
 		}
 		sets = append(sets, struct {
 			name  string

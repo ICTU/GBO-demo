@@ -30,6 +30,7 @@ jobs:
       image_manifest: ${{ steps.plan.outputs.image_manifest }}
       chart: ${{ steps.plan.outputs.chart }}
       scripts: ${{ steps.plan.outputs.scripts }}
+      apphost: ${{ steps.plan.outputs.apphost }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,11 +66,48 @@ jobs:
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.12.2
-          args: --config ../../.golangci.yml --timeout 3m
+          args: --config ${{ github.workspace }}/.golangci.yml --timeout 3m
           working-directory: services/${{ matrix.service }}
       - name: go test
         working-directory: services/${{ matrix.service }}
         run: go test -timeout 60s ./...
+
+  # The SDK the AppHost compiles against is generated, not in git, so the
+  # build needs the Aspire CLI. This job builds the AppHost; it does not run
+  # the demo.
+  apphost:
+    name: Aspire AppHost — restore + build
+    needs: changes
+    if: needs.changes.outputs.apphost == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # The version in aspire/aspire.config.json; update the checksum with it.
+      ASPIRE_CLI_SHA256: 74a6d6418fcddb117770ccd235e2de4a96a02e36ebcfd0b0e2a0e69d6e85fc18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: install the Aspire CLI
+        run: |
+          version="$(jq -er .sdk.version aspire/aspire.config.json)"
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/aspire-cli.tar.gz" \
+            "https://github.com/microsoft/aspire/releases/download/v${version}/aspire-cli-linux-x64-${version}.tar.gz"
+          echo "${ASPIRE_CLI_SHA256}  ${RUNNER_TEMP}/aspire-cli.tar.gz" | sha256sum -c -
+          mkdir "${RUNNER_TEMP}/aspire-cli"
+          tar -xzf "${RUNNER_TEMP}/aspire-cli.tar.gz" -C "${RUNNER_TEMP}/aspire-cli"
+          echo "${RUNNER_TEMP}/aspire-cli" >>"${GITHUB_PATH}"
+      - name: generate the Go SDK
+        working-directory: aspire
+        run: aspire restore --non-interactive --nologo
+      - name: gofmt, vet and build
+        working-directory: aspire
+        run: |
+          unformatted="$(gofmt -l ./*.go)"
+          [[ -z "${unformatted}" ]] || { echo "not gofmt'd: ${unformatted}"; exit 1; }
+          go vet .
+          go build -o /dev/null .
 
   conformance:
     name: ETSI TS 119 478 — conformance matrix
@@ -86,7 +124,7 @@ jobs:
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.12.2
-          args: --config ../../.golangci.yml --timeout 3m
+          args: --config ${{ github.workspace }}/.golangci.yml --timeout 3m
           working-directory: conformance/check
       - name: go test
         working-directory: conformance/check
@@ -408,8 +446,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: make md-check
-        run: make md-check
+      - name: scripts/md-format.sh check
+        run: ./scripts/md-format.sh check
 
   docker:
     name: Docker — build (${{ matrix.service }})
@@ -446,8 +484,8 @@ jobs:
         if: matrix.service == 'openftv-pdp'
         run: |
           pdp="$(grep -oP '^ARG OPENFTV_REF=\K\S+' services/openftv-pdp/Dockerfile)"
-          mgr="$(grep -oP 'open-ftv/manager:\K\S+' docker-compose.yml)"
-          ui="$(grep -oP 'open-ftv/management-interface:\K\S+' docker-compose.yml)"
+          mgr="$(grep -oP 'open-ftv/manager", "\K[^"]+' aspire/apphost.go)"
+          ui="$(grep -oP 'open-ftv/management-interface", "\K[^"]+' aspire/apphost.go)"
           for v in "$pdp" "$mgr" "$ui"; do
             test -n "$v" || { echo "OpenFTV version not found in all three places" >&2; exit 1; }
           done

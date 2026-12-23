@@ -154,7 +154,7 @@ func TestMaterializeDisclosure(t *testing.T) {
 		if err := os.Remove(filepath.Join(g.options.secretsDir, testPIDID, testPIDRootFile)); err != nil {
 			t.Fatal(err)
 		}
-		if err := materializeCredentialIssuer(g.options, g.release); err == nil || !strings.Contains(err.Error(), "make provision-test-pid") {
+		if err := materializeCredentialIssuer(g.options, g.release); err == nil || !strings.Contains(err.Error(), "aspire/scripts/provision.sh test-pid") {
 			t.Fatalf("a test PID without its root: %v", err)
 		}
 	})
@@ -213,7 +213,7 @@ func TestMaterializeRefusesVerifierRegistration(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := materializeCredentialIssuer(f.options, f.release)
-		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "make provision-wallet-registration SOURCE_ID=belastingdienst") {
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "aspire/scripts/provision.sh wallet-registration SOURCE_ID=belastingdienst") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

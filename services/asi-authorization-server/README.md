@@ -47,15 +47,15 @@ ASIP only knows the issuer and fetches the signing keys through the metadata.
 ## Run
 
 ```bash
-make provision-asip-qtsp-certificate
+# runs as the AppHost's provision-asip-qtsp-certificate step; by hand: see apphost.go
 cd services/asi-authorization-server
 AZSP_TRUST_ANCHORS_FILE=../../.local/secrets/development-ca/reader-ca-cert.pem go run .
 ```
 
-`make provision-asip-qtsp-certificate` issues a test QTSP certificate from the
-development reader CA, with the `organizationIdentifier` of the test QTSP in
-`testdata/register.json` (`NTRNL-90000001`). A test QTSP signs its software
-statement and its client assertions with its key.
+the AppHost's `provision-asip-qtsp-certificate` step issues a test QTSP
+certificate from the development reader CA, with the `organizationIdentifier` of
+the test QTSP in `testdata/register.json` (`NTRNL-90000001`). A test QTSP signs
+its software statement and its client assertions with its key.
 
 Configuration: `AZSP_ADDR` (default `:4021`), `AZSP_ISSUER` (the public base
 URL, default `http://localhost:4021`), `AZSP_RESOURCES` (per data service of the
@@ -277,10 +277,11 @@ Configuration: `AZSP_WALLET_VERIFIER_URL` (internal API),
 `AZSP_WALLET_VERIFIER_STATUS_URL` (wallet API, for the session status) and
 `AZSP_WALLET_VERIFIER_API_KEY_FILE`, read at startup; without the key file the
 wallet is not offered. Compose mounts only the directory with the key, not the
-verifier's configuration. `make demo-asi` reprovisions when the return mode
-required by `ASI_AUTHORIZATION_SERVER_PUBLIC_URL` differs from the current
-configuration. Run `make provision-asi-wallet-verifier` again after changing
-that URL's host: the reader certificate also binds the origin.
+verifier's configuration. `Gbo__Profiles=full,asi aspire run` reprovisions when
+the return mode required by `ASI_AUTHORIZATION_SERVER_PUBLIC_URL` differs from
+the current configuration. Run `aspire/scripts/provision.sh asi-wallet-verifier`
+again after changing that URL's host: the reader certificate also binds the
+origin.
 
 ## The EUDI wallets
 

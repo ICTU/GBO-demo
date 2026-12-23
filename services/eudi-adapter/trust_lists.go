@@ -162,7 +162,7 @@ func readTrustListSigner(options trustListOptions, now, until time.Time) (lotesi
 	var signer lotesigning.Signer
 	leaf, err := readKeyAndChain(filepath.Join(options.rootDir, "signer-key.pem"), filepath.Join(options.rootDir, "signer-chain.pem"))
 	if err != nil {
-		return signer, fmt.Errorf("LoTE signer: %w; run make provision-trust-list-signer", err)
+		return signer, fmt.Errorf("LoTE signer: %w; run aspire/scripts/provision.sh trust-list-signer", err)
 	}
 	_, rootPath := caFiles(options.rootDir, "lote")
 	der, err := lotefiles.ReadCertificate(rootPath)

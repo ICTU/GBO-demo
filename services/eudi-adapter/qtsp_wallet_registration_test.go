@@ -9,7 +9,7 @@ import (
 )
 
 // provisionQTSPMaterial makes the reference QTSP's certificate set and
-// callback path, as make provision-qtsp-issuance-certificates does.
+// callback path, as the AppHost's provision-qtsp-issuance-certificates step does.
 func provisionQTSPMaterial(t *testing.T, f credentialIssuerFixture) {
 	t.Helper()
 	provider := newDevelopmentCAProvider(f.options.secretsDir, "https://issuer.example")

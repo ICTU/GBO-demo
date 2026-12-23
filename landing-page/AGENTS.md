@@ -6,7 +6,7 @@ The demo's public front door (port 9000): what GBO is, the streams, and "Zelf
 uitproberen", which starts the live flows (the DvTP scenarios Hypotheek-BV and
 Installatie Register, the EUDI wallet QR) and points to the developer portal and
 the infrastructure. Static, no backend of its own; its one proxied path is
-`/eudi-offers.json`, to `eudi-adapter`. Compose starts it without a profile.
+`/eudi-offers.json`, to `eudi-adapter`. The AppHost starts it in every profile.
 
 ## Contracts
 
@@ -14,7 +14,7 @@ the infrastructure. Static, no backend of its own; its one proxied path is
   `window.__GBO_RUNTIME_CONFIG__` (envsubst of `runtime-config.js.template` at
   container start), then `VITE_*`, then a localhost default; a value still
   `${VAR}` counts as unset. These are browser-side URLs: published host ports
-  and `GBO_PUBLIC_HOST`, never Compose service names.
+  and `GBO_PUBLIC_HOST`, never container names.
 - The wallet link is built client-side (`walletUniversalLink` in `src/eudi.ts`),
   deliberately duplicated in the developer portal's `src/eudi.ts`
   (`walletUniversalLinkFor`); change both. Its `client_id` is derived from
@@ -36,7 +36,7 @@ the infrastructure. Static, no backend of its own; its one proxied path is
 ## Patterns
 
 A new outgoing link: a field in `runtime-config.js.template`, the same variable
-declared empty in the `Dockerfile`, a `VITE_*` variable in `docker-compose.yml`
+declared empty in the `Dockerfile`, a `VITE_*` variable in `aspire/apphost.go`
 and an entry with its default in `links`.
 
 ## Pitfalls
@@ -44,8 +44,8 @@ and an entry with its default in `links`.
 - envsubst leaves an unset `${VAR}` literally, which became a broken href; hence
   the empty declarations and the check in `clean`
   ([#126](https://github.com/ICTU/GBO-demo/pull/126)).
-- The FSC controller links pointed at the directory peer and ignored the
-  `FSC_PORT_*` overrides; they follow `fsc-infra/docker-compose.yml`'s ports
+- The FSC controller links pointed at the directory peer; they follow the fixed
+  Controller ports in `aspire/apphost.go`
   ([#461](https://github.com/ICTU/GBO-demo/pull/461)).
 
 ## Verify

@@ -118,7 +118,7 @@ De scope bepaalt de afnemer: `lvg:*` gaat naar het Installatie Register (peer
 ## Demo
 
 ```bash
-make demo-dvtp
+aspire run   # in aspire/
 ```
 
 Open het Installatie Register op <http://localhost:9004> en log in het portaal

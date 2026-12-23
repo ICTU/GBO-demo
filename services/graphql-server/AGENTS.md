@@ -27,10 +27,11 @@ or playground here; the developer portal's playground reads the introspection.
   (`FSC_METADATA_PORT`, `newMetadataMux`) that serves only the document, bound
   to `FSC_LISTEN_HOST` on `bd-inway-services`. The API port is not an FSC
   endpoint: it binds to `API_LISTEN_HOST`, the server's alias on `bd-source`, so
-  the other organisations on `bd-inway-services` do not reach it. It is never on
-  `backend` with the service providers and publishes no host port (REQ-81;
-  `docs/fsc-service-isolation.md`). The same holds for `brp-graphql-server` on
-  `brp-source`; `lvg-graphql-server` is on `lvg-source` only.
+  the other organisations on `bd-inway-services` do not reach it, nor does any
+  container on Aspire's own network, such as the service providers. Its host
+  port is on loopback only (REQ-81; `docs/fsc-service-isolation.md`). The same
+  holds for `brp-graphql-server` on `brp-source` and `lvg-graphql-server` on
+  `lvg-source`.
 - `LDV_LOGBOOK_URL` set: the answer is held until its records are spooled, and
   withheld (500) when spooling fails. Unset: no records, and `sourceLogbook` is
   nil, so its methods stay nil-safe. One record per requested year (no filter:
@@ -45,8 +46,8 @@ or playground here; the developer portal's playground reads the introspection.
 
 `go test ./...`; after a schema change `scripts/check-schema-drift.sh`; after a
 `config/` change `go test ./...` in `../asi-mapping`, `../eudi-adapter` and
-`../asi-provider`. End to end: `make demo-eudi` issues from the onboarded
-document, `make demo-dvtp` queries through the sidecar.
+`../asi-provider`. End to end: `Gbo__Profiles=eudi aspire run` issues from the
+onboarded document, `aspire run` (in `aspire/`) queries through the sidecar.
 
 ## Decisions
 

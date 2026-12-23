@@ -30,7 +30,7 @@ type Props = {
 // would render, but without a tab-switch.
 //
 // There is deliberately no link to the demo-issuer's own QR page: that
-// service is not in docker-compose, and its usecase keys never gained the
+// service is not in the AppHost, and its usecase keys never gained the
 // year suffix (let alone akte_van_overlijden), so the link 404'd.
 export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlaygroundToggle }: Props) {
   const offer = offers.find((candidate) => candidate.key === usecaseKey)
@@ -152,7 +152,7 @@ export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlayground
         {missingConfig ? (
           <div className="empty" style={{ padding: 20, textAlign: 'center' }}>
             <b>VITE_EUDI_PUBLIC_URL</b> is niet gezet — kan QR niet samenstellen.
-            Zet 'm in <code className="mono">05-demo/.env</code> en herstart de compose.
+            Zet de parameter <code className="mono">eudi-public-url</code> en herstart de AppHost.
           </div>
         ) : (
           <>

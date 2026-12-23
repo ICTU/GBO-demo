@@ -7,7 +7,7 @@
 // The provider is the peer in the Fsc-Authorization token the Inway
 // forwards, never a field of the request. This listener trusts that header
 // without verifying the token, so it must be reachable only through the
-// Inway: in compose it binds to FSC_LISTEN_HOST, this container's address on
+// Inway: on the AppHost it binds to FSC_LISTEN_HOST, this container's address on
 // the network it shares only with cr-inway, and the service provider
 // backends on backend cannot call it directly and claim another peer
 // (docs/fsc-service-isolation.md).

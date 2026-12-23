@@ -59,7 +59,7 @@ func parseTestRPOptions(command string, arguments []string, stderr io.Writer) (t
 	set.StringVar(&options.publishDir, "publish-dir", getEnv("EUDI_TRUST_PUBLISH_DIR", ".local/public-trust"), "directory the trust host serves")
 	set.StringVar(&options.trustPublicURL, "trust-public-url", os.Getenv("EUDI_TRUST_PUBLIC_URL"), "public root URL of the trust host")
 	set.StringVar(&options.publicURL, "public-url", os.Getenv("TEST_RP_PUBLIC_URL"), "public URL of the test relying party")
-	set.StringVar(&options.issuerURL, "issuer-url", "http://localhost:"+getEnv("GBO_PORT_CREDENTIAL_ISSUER", "9429"), "URL where this command reads the issuer metadata")
+	set.StringVar(&options.issuerURL, "issuer-url", "http://localhost:9429", "URL where this command reads the issuer metadata")
 	set.StringVar(&providers, "providers", "test-pid,belastingdienst,rvig,demo-unsecured", "providers of the own credential issuer, comma-separated; without it, those of these that the issuer has")
 	set.StringVar(&options.issuerCAFile, "issuer-ca", filepath.Join(publicCerts, "development-ca", "issuer-ca-cert.pem"), "issuer CA of the sources")
 	set.StringVar(&options.testPIDCAFile, "test-pid-ca", filepath.Join(publicCerts, "development-ca", "test-pid-ca-cert.pem"), "root of the test PID")

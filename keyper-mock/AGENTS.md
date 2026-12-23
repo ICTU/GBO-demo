@@ -38,15 +38,17 @@ installer), which is not GBO's. The ownership check is the real chain, through
 - Runtime configuration is only `CONSENT_PORTAL_URL`, for the "Mijn
   toestemmingen" link (`portalBase`); a value still `${VAR}` counts as unset,
   and the Dockerfile declares every template variable empty
-  (`tests/runtimeConfig.test.mjs`). Compose passes `VITE_CONSENT_PORTAL_URL`.
+  (`tests/runtimeConfig.test.mjs`). The AppHost passes
+  `VITE_CONSENT_PORTAL_URL`.
 - `nginx.conf` proxies `/api/` to the fixed `ir-backend:4010`; the simulation
   deployment runs IR's backend under that name and probes this image on `/`
   (`healthPath: /`; no `/healthz` here).
 
 ## Verify
 
-`npx tsc --noEmit && npm test` (what CI runs). End to end: `make demo`, start at
-`:9004` with BSN 123456789 (owner) and 987654321 (not the owner).
+`npx tsc --noEmit && npm test` (what CI runs). End to end: `aspire run` (in
+`aspire/`), start at `:9004` with BSN 123456789 (owner) and 987654321 (not the
+owner).
 
 ## Decisions
 

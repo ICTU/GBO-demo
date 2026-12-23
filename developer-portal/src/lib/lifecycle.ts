@@ -109,7 +109,7 @@ const MESSAGES: Record<string, string> = {
   invalid_request: 'Het verzoek is onvolledig.',
   unknown_provider: 'De issuer kent deze bron niet.',
   unknown_configuration: 'De issuer kent dit attestatietype niet.',
-  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?',
+  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het profiel credential-issuer?',
   events_unavailable: 'De issuer kon de tijdlijn niet lezen.',
   no_status_reference: 'De tijdlijn toont voor deze sessie geen statusvermelding van de wallet provider.',
   check_failed: 'De controle bij de wallet provider mislukte.',
@@ -511,7 +511,7 @@ export type CopyOrigin = { chain: SessionChain; copy: number; of: number } | { a
 
 const RP_MESSAGES: Record<string, string> = {
   unknown_relying_party: 'De testpartij bestaat niet (meer).',
-  unknown_credential: 'De testpartij is niet geregistreerd voor dit attestatietype. Draai make provision-test-relying-parties opnieuw.',
+  unknown_credential: 'De testpartij is niet geregistreerd voor dit attestatietype. Draai aspire/scripts/provision.sh test-relying-parties opnieuw.',
   invalid_claims: 'Kies een of meer claims, elk één keer.',
 }
 

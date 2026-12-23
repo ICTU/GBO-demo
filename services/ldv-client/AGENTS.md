@@ -20,16 +20,16 @@ image (they build from the repository root).
   volume that survives a restart), `LDV_WRITE_TOKEN` (the logbook's) and
   `LDV_SUBJECT_PSEUDONYM_KEY` (one per Verantwoordelijke; a shared key links one
   citizen across logbooks). Each producer's `main.go` reads them and
-  `docker-compose.yml` sets them; nothing checks these.
+  `aspire/apphost.go` sets them; nothing checks these.
 - `consent-portal-backend` uses this module too, through its `ldv/` adapter,
   without a pseudonym key.
 
 ## Verify
 
 `go test ./...` here and in every module that replaces it
-(`grep -l gbo-demo/ldv-client services/*/go.mod`). End to end: `make demo-dvtp`,
-run a DvTP query, and check that the chain still assembles across logbooks,
-against "What the flows produce" in
+(`grep -l gbo-demo/ldv-client services/*/go.mod`). End to end: `aspire run` (in
+`aspire/`), run a DvTP query, and check that the chain still assembles across
+logbooks, against "What the flows produce" in
 [../ldv-logboek/README.md](../ldv-logboek/README.md).
 
 ## Decisions

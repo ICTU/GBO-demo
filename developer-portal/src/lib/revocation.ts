@@ -50,7 +50,7 @@ const MESSAGES: Record<string, string> = {
   no_data: 'De bron kent dit BSN niet; de issuer maakte geen offer.',
   source_unavailable: 'De bron is niet bereikbaar voor de credential issuer.',
   bad_source_data: 'De bron gaf gegevens die de credential issuer niet kon gebruiken.',
-  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?',
+  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het profiel credential-issuer?',
   issuer_error: 'De credential issuer gaf een onverwacht antwoord.',
 }
 

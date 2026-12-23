@@ -13,18 +13,19 @@ live span stream and the history sit in
 
 ## Contracts
 
-- Proxy routes live in both `vite.config.ts` (Compose) and `nginx.conf` (the
+- Proxy routes live in both `vite.config.ts` (the AppHost) and `nginx.conf` (the
   published image; see [../docs/frontends.md](../docs/frontends.md)). A new
   route goes in both, unbuffered, because `/api/dev/events` and
   `/api/dev/watch-next` are SSE.
 - `/bron-api/<source>/` paths equal `graphqlPath` in `src/data/bronnen.ts`. Its
   `gatewaySvc` and `bronSvc`, and the services in `src/data/chains.ts` and
   `src/util/consumer.ts`, must match the `OTEL_SERVICE_NAME`s and services in
-  `docker-compose.yml`; spans are mapped to nodes by name.
+  `aspire/apphost.go`; spans are mapped to nodes by name.
 - Public URLs: the image writes `window.__GBO_RUNTIME_CONFIG__` at start
   (`docker-entrypoint.d/40-runtime-config.sh`); code reads it first, then
   `import.meta.env.VITE_*`. A new URL goes in the script, `src/vite-env.d.ts`,
-  its reader and Compose. Everything here ends up in the browser: no secrets.
+  its reader and `aspire/apphost.go`. Everything here ends up in the browser: no
+  secrets.
 - Demo shortcut: no authentication, and `/bron-api/` and `/jaeger-api/` reach
   the source GraphQL servers and Jaeger directly, past FSC and the PDP, so
   whoever reaches the portal can query every source. A real deployment does not
@@ -50,10 +51,8 @@ live span stream and the history sit in
 
 ## Verify
 
-`npx tsc --noEmit && npm test` (CI runs both). In the stack, after a branch
-switch: `docker compose up -d --force-recreate developer-portal`, else the bind
-mounts can be stale. Empty DvTP tabs are expected with `make demo-minimal` and
-`make demo-eudi`.
+`npx tsc --noEmit && npm test` (CI runs both). Empty DvTP tabs are expected with
+`Gbo__Profiles=core aspire run` and `Gbo__Profiles=eudi aspire run`.
 
 ## Decisions
 

@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
+  take the caller's `traceparent` over.
+- **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
+  former Makefile targets: trust-list signer, trust lists, registrar root,
+  wallet registration, test PID, QTSP wallet registration and the ASI wallet
+  verifiers.
+- **`aspire/scripts/fsc-clean.sh`**: replaces `make fsc-clean`.
 - **Wallet provider status in the own credential issuer** (#740). A key
   attestation with `key_storage_status` is checked at every credential request,
   and refused with `invalid_proof` when the wallet provider revoked the key
@@ -71,6 +78,62 @@ and this project adheres to
 
 ### Changed
 
+- **No secret values in the AppHost**: the logbook tokens, the subject pseudonym
+  keys and the subject reference key are generated on the first run and kept in
+  the AppHost user secrets, like the database passwords. They had fixed
+  `local-demo-...` values. Logbook records written under the old pseudonym keys
+  no longer match a lookup by citizen.
+- **The default (dvtp) demo no longer starts what only the EUDI flows use**: the
+  EDI issuer's FSC peer, the unsecured demo source and the EUDI adapter's
+  logbook start with the EUDI profiles only. `fsc-seed-bri` then registers and
+  publishes `bri` without the EDI connection (`CREATE_CONNECTION=false` in
+  `seed-bri-contract.sh`), the developer portal reads the transaction logs of
+  the peers that run, and the landing page leaves the EUDI consumer's Controller
+  link out (`EUDI_FSC_AVAILABLE`).
+- **The demo runs on Aspire** (`aspire/apphost.go`, Aspire 17): one Go AppHost
+  replaces `docker-compose.yml`, `fsc-infra/docker-compose.yml`,
+  `docker-compose.cloudflare-tunnel.yml` and the Makefile. `aspire run` replaces
+  `make demo`, and `Gbo__Profiles=full aspire run` replaces `make demo-full`.
+  The other compose profiles are AppHost profiles (`Gbo__Profiles`); see
+  `aspire/README.md`.
+  - **Bootstrap:** the AppHost orders the FSC PKI, migrations, contract seeds,
+    source onboarding and the host-side certificate steps itself, as run-once
+    resources. The OpenFSC peers come from one `AddFscPeer` helper, and only the
+    peers a profile needs start.
+  - **Settings and secrets:** passwords are generated on the first run and kept
+    in the AppHost user secrets. The public URLs are parameters. The other
+    former `.env` settings are `Gbo:*` settings.
+  - **Gate:** `scripts/policy-check.sh` runs before the PDP starts, so a broken
+    Rego module stops the start.
+  - **Frontends:** they run as Vite dev servers on the host (Node.js 24 or
+    newer).
+  - **Grouping:** containers carry the compose labels of their own project,
+    `gbo-demo-aspire`, so Docker Desktop and OrbStack group them.
+  - **Make targets:** the CI and the docs call the scripts directly:
+    `scripts/check-safety.sh`, `scripts/policy-check.sh` (with
+    `scripts/check-fsc-peers.sh`), `scripts/gen-fsc-peers.sh`,
+    `scripts/check-fsc-isolation.sh` and `aspire/scripts/provision.sh`.
+  - **Consent proof lifetime:** `CONSENT_PROOF_LIFETIME` is the AppHost setting
+    `Gbo:ConsentProofLifetime`; the QTSP card's URL is `Gbo:QtspPublicUrl`.
+  - **FSC isolation:** the FSC listeners, the source APIs and the delivery
+    logbooks' write APIs answer only on Docker networks of their own
+    (`gbo-demo-aspire_*`), as they did under compose (#700, #792). This needs
+    Docker Engine 28 or newer; an older one stops the start at
+    `docker-networks`. The Outways have no network of their own any more, and on
+    Docker Desktop and OrbStack a container can still reach an isolated listener
+    through the Docker host (demo shortcuts, `docs/fsc-service-isolation.md`).
+- **Local observability is the Aspire dashboard**:
+  - The developer portal reads traces (`/api/dev/traces/{id}`) and the PDP's
+    console decision log from the dashboard's telemetry API.
+  - The PDP image runs the PDP under `logtee`, which exports its console as OTLP
+    log records.
+  - Without `TELEMETRY_API_URL`, dev-portal-backend reads Jaeger
+    (`JAEGER_QUERY_URL`) and Loki as before, so the simulation deployment is
+    unchanged.
+- **OTLP endpoint URLs**: the Go services hand an `OTEL_EXPORTER_OTLP_ENDPOINT`
+  with a scheme (`http://otel-collector:4317`, as Aspire sets it) to the OTel
+  SDK, which also reads the headers and TLS settings from the environment. A
+  bare `host:port` keeps the old plaintext connection.
 - **The test PID and revocation blocks of the developer portal take less room**.
   They sit side by side above the credential lifecycle block. The test PID block
   puts the test person and "Maak QR" on one line, with a smaller QR and, as the
@@ -161,6 +224,18 @@ and this project adheres to
   browser's developer tools. A real provider chooses its own message for the
   citizen and keeps the reason in its own log. The backends are unchanged: they
   already passed these fields on.
+
+### Removed
+
+- The compose files and the Makefile.
+- `.env.example`, `fsc-infra/.env.example` and the `GBO_PORT_*`/`FSC_PORT_*`
+  port overrides. Ports are fixed in the AppHost where a URL or certificate
+  needs them, and assigned per run otherwise.
+- `scripts/update-env.py`.
+- `scripts/wait-openftv-admission.sh`, now the AppHost's `pdp-admission` step.
+- The local Jaeger, Loki, Grafana and Promtail containers and `observability/`.
+  `otel/collector-config.yaml` stays for the simulation deployment.
+- The developer portal's `/jaeger-api` proxy (Vite and nginx).
 
 ### Fixed
 

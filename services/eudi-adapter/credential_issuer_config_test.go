@@ -195,7 +195,7 @@ func TestMaterializeCredentialIssuerRefuses(t *testing.T) {
 			if err := os.Remove(filepath.Join(f.options.secretsDir, "belastingdienst", "wrprc.jwt")); err != nil {
 				t.Fatal(err)
 			}
-		}, "make provision-wallet-registration SOURCE_ID=belastingdienst"},
+		}, "aspire/scripts/provision.sh wallet-registration SOURCE_ID=belastingdienst"},
 		"a registration from before request encryption": {func(t *testing.T, f *credentialIssuerFixture) {
 			if err := os.Remove(filepath.Join(f.options.secretsDir, "belastingdienst", requestEncryptionKeyFile)); err != nil {
 				t.Fatal(err)

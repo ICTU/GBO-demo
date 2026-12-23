@@ -27,9 +27,10 @@ copies on purpose. Detail per endpoint and event in [README.md](README.md).
 
 ## Dependencies
 
-- `make provision-test-relying-parties` (`provision-test-relying-parties` in
-  `services/eudi-adapter`) writes `RP_CONFIG_FILE` from the running issuer's
-  metadata; a new attestation type or claim needs it run again.
+- `aspire/scripts/provision.sh test-relying-parties`
+  (`provision-test-relying-parties` in `services/eudi-adapter`) writes
+  `RP_CONFIG_FILE` from the running issuer's metadata; a new attestation type or
+  claim needs it run again.
 - `dev-portal-backend` passes `/test-rp/*` on to the internal port
   (`TEST_RP_INTERNAL_URL`); the portal's credential lifecycle block shows the
   form and the events.
@@ -38,9 +39,9 @@ copies on purpose. Detail per endpoint and event in [README.md](README.md).
 
 - `go test ./...` here runs the cases of
   [#737](https://github.com/ICTU/GBO-demo/issues/737) against a test wallet.
-- With a wallet: `make credential-issuer-up`,
-  `make provision-test-relying-parties`, `make test-relying-party-up`, then the
-  form in the developer portal.
+- With a wallet: the AppHost with `Gbo__Profiles=eudi,credential-issuer`,
+  `aspire/scripts/provision.sh test-relying-parties`, the AppHost again with
+  `Gbo:TestRpInternalUrl` set, then the form in the developer portal.
 
 ## Decisions
 

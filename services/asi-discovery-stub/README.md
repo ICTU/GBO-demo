@@ -36,8 +36,8 @@ it references are served next to it (`openapi/`, BSD-3, see
 
 ## Run
 
-`make demo-asi` starts it on `GBO_PORT_ASI_DISCOVERY` (default 9426), with the
-ASIP's `brp` data service as its source.
+`Gbo__Profiles=full,asi aspire run` starts it on port 9426, with the ASIP's
+`brp` data service as its source.
 
 On its own:
 
