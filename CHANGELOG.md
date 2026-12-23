@@ -121,6 +121,47 @@ and this project adheres to
   exchange (`invalid_grant`) is `400` instead of `502`. The demo frontends only
   show that the flow failed, so nothing changes on screen.
 
+- **The admission register records the data sets per service** (#701). Each
+  entry of `service_providers[].services[]` in the DvTP onboarding register now
+  has `scopes`: the data sets that service of the provider may ask consent for.
+  Startup fails on a service without data sets, with an empty one or with the
+  same one twice. `GET /internal/consent-portal/participants/{peer_id}` returns
+  the data sets with each service. The consent portal refuses a pushed request
+  for a data set that is known but not registered for the requested service of
+  the provider with `SCOPE_NOT_REGISTERED` (`400 invalid_scope`), after
+  `UNKNOWN_SCOPE` and before `RETURN_URL_NOT_REGISTERED`. A data set registered
+  for another service of the same provider, or for another provider, does not
+  count, and the request is refused as a whole, not narrowed. The provider
+  backends pass the refusal on as `400`. The demo configuration registers
+  `bd:ib:2025` and `bd:ib:2024` for `aangiftegegevens` of the mortgage provider
+  and `lvg:vbo:eigendom` for `installatieregister`. Demo shortcuts: the data
+  sets are listed per year, and the register does not check that a registered
+  data set exists (the consent portal knows them, `CONSENT_KNOWN_SCOPES`); the
+  service catalogue (#382) takes both over. The data sets are checked when the
+  request is pushed, not again when the citizen decides, and not by the direct
+  developer API. A deployment with its own register configuration has to add
+  `scopes` to every service: without them the register does not start.
+
+- **Integrator mandates no longer list policy rules** (#701). Remove `rules`
+  from every entry in `integrations[]` or the DvTP onboarding register will fail
+  to start. The OpenFTV feed now lists each provider in `acts_for` as
+  `{"peer_id": "…"}`. As a demo shortcut, the mandate covers all of the
+  provider's services until #702 adds a list of covered services and a validity
+  period. The request policy still returns `INTEGRATOR_NOT_REGISTERED` for an
+  inactive integrator or one without a mandate for the represented provider,
+  whichever rule applies. Contract autosign already used only the provider ID.
+
+- **The demo providers show why a start was refused** (#701). When the consent
+  portal refuses a consent request, the dienstverlener-mock and the keyper-mock
+  no longer say "Probeer het later opnieuw": the same request is refused again.
+  That sentence stays for a failure without a reason and for a `503`. Demo
+  shortcut: under the message, a closed block marked "Alleen voor de demo" shows
+  the HTTP status, `error`, `reason` and `error_description` as the provider's
+  backend passed them on, untranslated, so the cause is visible without the
+  browser's developer tools. A real provider chooses its own message for the
+  citizen and keeps the reason in its own log. The backends are unchanged: they
+  already passed these fields on.
+
 ### Fixed
 
 - **A credential request with an expired access token is in the timeline**
