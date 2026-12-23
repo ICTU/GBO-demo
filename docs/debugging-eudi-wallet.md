@@ -270,17 +270,17 @@ also the easiest way to revert.
 
 ## 9. Known-good reference values
 
-|                     |                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------- |
-| trust list          | `https://static.preproductie.wallet.edi.bzk.nl/config/v1/0`                     |
-| universal link base | `https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance` |
-| PID vct             | `urn:eudi:pid:nl:1`, format `dc+sd-jwt`                                         |
-| our CAs             | `ca.gbo-reader` (readers), `ca.gbo-issuer` (issuers + status list)              |
-| reader EKU          | `1.0.18013.5.1.6`                                                               |
-| issuer EKU          | `1.0.18013.5.1.2`                                                               |
-| status-list EKU     | `1.3.6.1.5.5.7.3.127`                                                           |
+|                     |                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| trust list          | `https://static.preproductie.wallet.edi.bzk.nl/config/v1/0`                                |
+| universal link base | `https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance`            |
+| PID vct             | `urn:eudi:pid:nl:1`, format `dc+sd-jwt`                                                    |
+| our CAs             | `ca.gbo-wrpac` (readers), `ca.gbo-eaa` (issuers + status list), `ca.gbo-wrprc` (registrar) |
+| reader EKU          | `1.0.18013.5.1.6`                                                                          |
+| issuer EKU          | `1.0.18013.5.1.2`                                                                          |
+| status-list EKU     | `1.3.6.1.5.5.7.3.127`                                                                      |
 
-Neither CA carries a name-constraints extension, so leaf hostnames are free —
-only the CA has to stay fixed, because that is what the wallet trusts. **Never
-mint a new CA to solve a hostname problem**: a leaf under an unknown root is
-rejected by every wallet and cannot be recovered locally.
+None of these CAs carries a name-constraints extension, so leaf hostnames are
+free — only the CA has to stay fixed, because that is what the wallet trusts.
+**Never mint a new CA to solve a hostname problem**: a leaf under an unknown
+root is rejected by every wallet and cannot be recovered locally.

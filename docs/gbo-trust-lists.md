@@ -5,12 +5,17 @@ They combine the NL Wallet **pre-production** configuration with the GBO roots.
 They are simulation fixtures, not EU-notified lists. See
 [the trust-host runbook](../trust-host/README.md) for commands and URLs.
 
-| List            | GBO anchor                     | NL anchors                                                                    |
-| --------------- | ------------------------------ | ----------------------------------------------------------------------------- |
-| PIDProviders    | GBO test-PID root              | Explicitly fingerprinted NL PID issuer CA                                     |
-| PubEAAProviders | ca.gbo-issuer                  | Remaining `issuer_trust_anchors`                                              |
-| WRPACProviders  | ca.gbo-reader                  | Legacy `disclosure.rp_trust_anchors`, plus `wrpac_trust_anchors` when present |
-| WRPRCProviders  | GBO development registrar root | `wrprc_trust_anchors` when present                                            |
+| List            | GBO anchor        | NL anchors                                                                    |
+| --------------- | ----------------- | ----------------------------------------------------------------------------- |
+| PIDProviders    | GBO test-PID root | Explicitly fingerprinted NL PID issuer CA                                     |
+| PubEAAProviders | ca.gbo-eaa        | Remaining `issuer_trust_anchors`                                              |
+| WRPACProviders  | ca.gbo-wrpac      | Legacy `disclosure.rp_trust_anchors`, plus `wrpac_trust_anchors` when present |
+| WRPRCProviders  | ca.gbo-wrprc      | `wrprc_trust_anchors` when present                                            |
+
+NL Wallet v0.7.2 trusts `ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`. A
+deployment that has not replaced its CAs yet can still publish with the earlier
+ones: `ca.gbo-issuer`, `ca.gbo-reader` and `GBO development registrar root`. A
+CA with another name, or in the role of another one, is refused.
 
 Both top-level and disclosure-scoped WRPAC/WRPRC fields are accepted for the
 v0.6 fixtures. The generator does not synthesize missing NL registrar anchors.

@@ -167,9 +167,9 @@ export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlayground
             <QRCodeSVG value={crossDeviceUl} size={220} bgColor="#ffffff" fgColor="#000000" includeMargin />
             <div style={{ fontSize: 12, color: 'var(--mute)', textAlign: 'center' }} aria-live="polite">
               {wallet === 'eu'
-                ? 'Scan met de GBO-testbuild van de EUDI-referentiewallet van de Europese Commissie; alleen die build vertrouwt de GBO-ontwikkelcertificaten. Deel de BSN uit je test-PID; kent de bron die niet, dan opent de wallet een pagina "Geen gegevens gevonden".'
+                ? 'Scan met de GBO-testbuild van de EUDI-referentiewallet van de Europese Commissie; alleen die build vertrouwt de GBO-ontwikkelcertificaten. Deel de BSN uit je test-PID; kent de bron die niet, dan krijg je geen kaart.'
                 : ownIssuerConfigured
-                  ? 'Scan met de NL Wallet. Deel de BSN uit je PID; kent de bron die niet, dan meldt de wallet dat er niets toe te voegen is.'
+                  ? 'Scan met de NL Wallet. Deel de BSN uit je PID; kent de bron die niet, dan krijg je geen kaart.'
                   : 'Scan met TestFlight-wallet (cross-device). PID-disclosure met een BSN die de bron kent — anders 404 aan het eind.'}
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
