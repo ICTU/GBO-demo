@@ -23,7 +23,6 @@ args:
   - --database-reader-role=source_registry_reader
   - --migrate
   - --secrets-dir=/public-certificates
-  - --reader-public-url=https://issuer.example
   - --auto-promote
 
 env:
@@ -83,13 +82,9 @@ volumes:
           path: development-ca/reader-ca-cert.pem
         - key: belastingdienst-issuer-cert.der.b64
           path: belastingdienst/issuer-cert.der.b64
-        - key: belastingdienst-reader-cert.der.b64
-          path: belastingdienst/reader-cert.der.b64
         - key: belastingdienst-status-cert.der.b64
           path: belastingdienst/status-cert.der.b64
         - key: rvig-issuer-cert.der.b64
           path: rvig/issuer-cert.der.b64
-        - key: rvig-reader-cert.der.b64
-          path: rvig/reader-cert.der.b64
         - key: rvig-status-cert.der.b64
           path: rvig/status-cert.der.b64

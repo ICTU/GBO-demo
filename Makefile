@@ -7,10 +7,6 @@
 -include .env
 -include fsc-infra/.env
 export
-# A .env from before the credential issuer may still hold this. The adapter
-# reads it as the host of the unused reader certificate; the reconciler in
-# Compose does not get it, and the two must agree.
-unexport EUDI_PUBLIC_URL
 
 # How often a healthy container is probed. Override in .env.
 HEALTHCHECK_INTERVAL ?= 30s

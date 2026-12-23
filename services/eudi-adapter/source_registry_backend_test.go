@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func TestActivateEnforcesTheMetadataVersionRule(t *testing.T) {
 	}
 	secrets := t.TempDir()
 	writeTestDevelopmentCAs(t, secrets, now)
-	provider := newDevelopmentCAProvider(secrets, "https://issuer.example")
+	provider := newDevelopmentCAProvider(secrets)
 	provider.now = func() time.Time { return now }
 	certificates, err := provider.Provision(registration)
 	if err != nil {
@@ -146,5 +147,39 @@ func TestActivateEnforcesTheMetadataVersionRule(t *testing.T) {
 				t.Fatalf("rejected metadata replaced the stored candidate: version %q, want %q", stored.MetadataVersion, last.MetadataVersion)
 			}
 		})
+	}
+}
+
+// A source stored by an earlier version, with a reader certificate, is
+// refreshed without it, although its metadata did not change.
+func TestRefreshLeavesOutTheReaderCertificate(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	secrets := t.TempDir()
+	stored := testReleaseWithTypes(t, secrets, now, []string{testIncome}).Sources[0]
+	reader := stored.CertificateSet.Certificates[0]
+	reader.Role = "reader"
+	earlier := onboarding.SourceCandidate{
+		SourceID: stored.SourceID, MetadataVersion: stored.MetadataVersion, MetadataPayloadDigest: stored.MetadataPayloadDigest,
+		DeploymentDigest: stored.DeploymentDigest, CheckedAt: stored.CheckedAt, ExpiresAt: stored.ExpiresAt,
+		FreshUntil: stored.FreshUntil, StaleUntil: stored.StaleUntil, Snapshot: stored.Snapshot, Offers: json.RawMessage(`[]`),
+		CertificateSet: onboarding.PublicCertificateSet{ID: stored.CertificateSet.ID, Certificates: append([]onboarding.PublicCertificate{reader}, stored.CertificateSet.Certificates...)},
+		TypeMetadata:   stored.TypeMetadata,
+	}
+	registry := &candidateRegistry{candidates: map[string]onboarding.SourceCandidate{earlier.SourceID: earlier}}
+	activation, err := activationFromRegistryCandidate(earlier)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := newRegistryActivationBackend(context.Background(), registry).RefreshCandidate(earlier.SourceID, activation.Source, activation.MetadataURL,
+		certificateArtifactsForMountedSecret(secrets, earlier.CertificateSet.ID), transportAuthentication{}, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var roles []string
+	for _, certificate := range registry.candidates[earlier.SourceID].CertificateSet.Certificates {
+		roles = append(roles, certificate.Role)
+	}
+	if want := []string{"issuer", "status", "issuer_ca", "reader_ca"}; !slices.Equal(roles, want) {
+		t.Fatalf("certificate roles = %v, want %v", roles, want)
 	}
 }

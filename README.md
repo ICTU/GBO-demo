@@ -175,8 +175,8 @@ path of that secrets root; both the provisioning command and Compose use it.
 Setup fails before onboarding when any required CA file is absent.
 
 Those CA private keys are provisioning input, not application runtime input.
-After the issuer, reader and status leaf certificates have been provisioned, the
-source reconciler receives only their public certificates and the two public CA
+After the issuer and status leaf certificates have been provisioned, the source
+reconciler receives only their public certificates and the two public CA
 certificates. Leaf private keys are mounted exclusively into the step that
 writes the issuer's configuration. A Kubernetes runtime Secret must not contain
 `issuer-ca-key.pem` or `reader-ca-key.pem`.

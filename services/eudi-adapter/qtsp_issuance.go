@@ -18,14 +18,9 @@ const (
 )
 
 func qtspRegistration(oin, name string) sourceRegistration {
-	paths := make([][]string, 0, 8)
-	for _, claim := range []string{"family_name", "given_name", "birthdate", "nationalities"} {
-		paths = append(paths, []string{"urn:eudi:pid:nl:1", claim}, []string{claim})
-	}
 	return sourceRegistration{
 		SourceID: qtspCertificateSetID, SourceOIN: oin, Name: name,
-		Description:      "Reference QTSP in the GBO test environment; not a qualified trust service",
-		ReaderAttributes: map[string][][]string{"urn:eudi:pid:nl:1": paths},
+		Description: "Reference QTSP in the GBO test environment; not a qualified trust service",
 	}
 }
 
@@ -52,7 +47,7 @@ func runQTSPIssuanceProvisionCommand(arguments []string, stdout, stderr io.Write
 		return true, fmt.Errorf("--qtsp-name is required")
 	}
 	registration := qtspRegistration(*oin, *name)
-	provider := newDevelopmentCAProvider(*secretsDir, "")
+	provider := newDevelopmentCAProvider(*secretsDir)
 	if _, err := provider.Provision(registration); err != nil {
 		return true, fmt.Errorf("provision QTSP issuance certificates: %w", err)
 	}
@@ -100,7 +95,7 @@ func parseQTSPCallbackToken(raw string) (string, error) {
 func qtspMaterialAvailable(secretsDir string) (bool, error) {
 	directory := filepath.Join(secretsDir, qtspCertificateSetID)
 	required := []string{
-		"issuer-key.der.b64", "issuer-cert.der.b64", "reader-key.der.b64", "reader-cert.der.b64",
+		"issuer-key.der.b64", "issuer-cert.der.b64",
 		"status-key.der.b64", "status-cert.der.b64", "tls-key.der.b64", "tls-cert.der.b64", qtspCallbackPathFile,
 	}
 	present := 0

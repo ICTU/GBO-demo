@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -13,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +20,7 @@ import (
 
 func TestDevelopmentCAProviderRequiresPreProvisionedCAs(t *testing.T) {
 	root := t.TempDir()
-	provider := newDevelopmentCAProvider(root, "https://issuance.example")
+	provider := newDevelopmentCAProvider(root)
 	_, err := provider.Provision(sourceRegistration{
 		SourceID:  "belastingdienst",
 		SourceOIN: "99999999900000000200",
@@ -34,7 +34,7 @@ func TestDevelopmentCAProviderRequiresPreProvisionedCAs(t *testing.T) {
 	}
 }
 
-func TestDevelopmentCAProviderBindsReaderCertificateToCurrentConfiguration(t *testing.T) {
+func TestDevelopmentCAProviderProvisionsIssuerAndStatusCertificates(t *testing.T) {
 	registration := sourceRegistration{
 		SourceID:  "belastingdienst",
 		SourceOIN: "99999999900000000200",
@@ -44,7 +44,7 @@ func TestDevelopmentCAProviderBindsReaderCertificateToCurrentConfiguration(t *te
 	fixedNow := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
 	root := t.TempDir()
 	writeTestDevelopmentCAs(t, root, fixedNow)
-	provider := newDevelopmentCAProvider(root, "https://issuance.example")
+	provider := newDevelopmentCAProvider(root)
 	provider.now = func() time.Time { return fixedNow }
 
 	first, err := provider.Provision(registration)
@@ -54,16 +54,17 @@ func TestDevelopmentCAProviderBindsReaderCertificateToCurrentConfiguration(t *te
 	if got := filepath.Base(filepath.Dir(first.IssuerKeyReference)); got != registration.SourceID {
 		t.Fatalf("certificate directory = %q, want source_id %q", got, registration.SourceID)
 	}
-	firstReader := loadCertificateArtifact(t, first.ReaderKeyReference, first.ReaderCertReference)
-	assertCriticalEKU(t, firstReader, readerEKUOID)
-	if len(firstReader.DNSNames) != 1 || firstReader.DNSNames[0] != "issuance.example" {
-		t.Fatalf("reader DNS SANs = %v, want [issuance.example]", firstReader.DNSNames)
+	entries, err := os.ReadDir(filepath.Dir(first.IssuerKeyReference))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := readerRequestOrigin(t, firstReader); got != "https://issuance.example/" {
-		t.Fatalf("reader request origin = %q", got)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
 	}
-	assertReaderAuthorizationPolicies(t, firstReader)
-	assertOrganizationLogo(t, firstReader, readerAuthExtensionOID, registration.Logo)
+	if want := []string{"issuer-cert.der.b64", "issuer-key.der.b64", "status-cert.der.b64", "status-key.der.b64"}; !slices.Equal(names, want) {
+		t.Fatalf("provisioned files = %v, want %v", names, want)
+	}
 	firstIssuer := loadCertificateArtifact(t, first.IssuerKeyReference, first.IssuerCertReference)
 	assertOrganizationLogo(t, firstIssuer, issuerAuthExtensionOID, registration.Logo)
 	registrationWithoutProvisioningInput := registration
@@ -71,57 +72,67 @@ func TestDevelopmentCAProviderBindsReaderCertificateToCurrentConfiguration(t *te
 	if _, err := provider.Load(registrationWithoutProvisioningInput); err != nil {
 		t.Fatalf("load certificates while keeping their certificate-owned logo: %v", err)
 	}
-	for name, artifact := range map[string]struct {
-		keyPath  string
-		certPath string
-		eku      asn1.ObjectIdentifier
-	}{
-		"issuer": {first.IssuerKeyReference, first.IssuerCertReference, issuerEKUOID},
-		"status": {first.StatusKeyReference, first.StatusCertReference, statusEKUOID},
-	} {
-		t.Run(name+" critical EKU", func(t *testing.T) {
-			assertCriticalEKU(t, loadCertificateArtifact(t, artifact.keyPath, artifact.certPath), artifact.eku)
-		})
-	}
-	firstReaderBytes, err := os.ReadFile(first.ReaderCertReference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstReaderKey, err := os.ReadFile(first.ReaderKeyReference)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	provider.readerPublicURL = "https://new-issuance.example"
-	second, err := provider.Provision(registration)
-	if err != nil {
-		t.Fatalf("reprovision changed reader public URL: %v", err)
-	}
-	secondReaderBytes, err := os.ReadFile(second.ReaderCertReference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Equal(firstReaderBytes, secondReaderBytes) {
-		t.Fatal("reader certificate was reused after the reader public URL changed")
-	}
-	secondReader := loadCertificateArtifact(t, second.ReaderKeyReference, second.ReaderCertReference)
-	if len(secondReader.DNSNames) != 1 || secondReader.DNSNames[0] != "new-issuance.example" {
-		t.Fatalf("reissued reader DNS SANs = %v, want [new-issuance.example]", secondReader.DNSNames)
-	}
-	if got := readerRequestOrigin(t, secondReader); got != "https://new-issuance.example/" {
-		t.Fatalf("reissued reader request origin = %q", got)
-	}
-	secondReaderKey, err := os.ReadFile(second.ReaderKeyReference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(firstReaderKey, secondReaderKey) {
-		t.Fatal("reader private key changed while refreshing only the certificate")
-	}
+	assertCriticalEKU(t, firstIssuer, issuerEKUOID)
+	assertCriticalEKU(t, loadCertificateArtifact(t, first.StatusKeyReference, first.StatusCertReference), statusEKUOID)
 
 	provider.now = func() time.Time { return fixedNow.AddDate(2, 0, 0) }
-	if _, err := provider.Provision(registration); err != nil {
+	second, err := provider.Provision(registration)
+	if err != nil {
 		t.Fatalf("reprovision expired leaf certificates using injected clock: %v", err)
+	}
+	renewed := loadCertificateArtifact(t, second.IssuerKeyReference, second.IssuerCertReference)
+	if renewed.Equal(firstIssuer) || !publicKeysEqual(firstIssuer.PublicKey.(*ecdsa.PublicKey), renewed.PublicKey) {
+		t.Fatal("an expired certificate must be renewed on the same key")
+	}
+}
+
+// Earlier versions wrote a reader key and certificate next to the others.
+// They stay on disk and are not read.
+func TestReaderFilesOfEarlierVersionsAreIgnored(t *testing.T) {
+	registration := sourceRegistration{
+		SourceID: "belastingdienst", SourceOIN: "99999999900000000200", Name: "Belastingdienst-mock",
+	}
+	now := time.Now().UTC()
+	root := t.TempDir()
+	writeTestDevelopmentCAs(t, root, now)
+	provider := newDevelopmentCAProvider(root)
+	provider.now = func() time.Time { return now }
+	if _, err := provider.Provision(registration); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		filepath.Join(root, "belastingdienst", "reader-key.der.b64"):  "a key",
+		filepath.Join(root, "belastingdienst", "reader-cert.der.b64"): "an expired certificate",
+	}
+	for path, body := range files {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	artifacts, err := provider.Provision(registration)
+	if err != nil {
+		t.Fatalf("provision again: %v", err)
+	}
+	if _, err := provider.Load(registration); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	store := newPublicDevelopmentCertificateStore(root)
+	store.provider.now = provider.now
+	if _, err := store.Load(registration); err != nil {
+		t.Fatalf("load public certificates: %v", err)
+	}
+	public := t.TempDir()
+	if err := projectPublicCertificateArtifacts(public, "belastingdienst", artifacts); err != nil {
+		t.Fatal(err)
+	}
+	if fileExists(filepath.Join(public, "belastingdienst", "reader-cert.der.b64")) {
+		t.Error("the reader certificate was published")
+	}
+	for path, want := range files {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s changed: %q, %v", filepath.Base(path), got, err)
+		}
 	}
 }
 
@@ -134,7 +145,7 @@ func TestDevelopmentCAProviderLoadDoesNotRequireCAPrivateKeys(t *testing.T) {
 	fixedNow := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
 	root := t.TempDir()
 	writeTestDevelopmentCAs(t, root, fixedNow)
-	provider := newDevelopmentCAProvider(root, "https://issuance.example")
+	provider := newDevelopmentCAProvider(root)
 	provider.now = func() time.Time { return fixedNow }
 	if _, err := provider.Provision(registration); err != nil {
 		t.Fatalf("provision certificate set: %v", err)
@@ -156,7 +167,7 @@ func TestDevelopmentCAProviderDerivesSourceIdentityAndSetFromSourceID(t *testing
 	fixedNow := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
 	root := t.TempDir()
 	writeTestDevelopmentCAs(t, root, fixedNow)
-	provider := newDevelopmentCAProvider(root, "https://issuance.example")
+	provider := newDevelopmentCAProvider(root)
 	provider.now = func() time.Time { return fixedNow }
 	if _, err := provider.Provision(provisioning); err != nil {
 		t.Fatalf("provision certificate set: %v", err)
@@ -181,24 +192,24 @@ func TestPublicCertificateStoreNeverRequiresLeafPrivateKeys(t *testing.T) {
 	now := time.Now().UTC()
 	root := t.TempDir()
 	writeTestDevelopmentCAs(t, root, now)
-	provider := newDevelopmentCAProvider(root, "https://issuance.example")
+	provider := newDevelopmentCAProvider(root)
 	provider.now = func() time.Time { return now }
 	artifacts, err := provider.Provision(registration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{artifacts.IssuerKeyReference, artifacts.ReaderKeyReference, artifacts.StatusKeyReference} {
+	for _, path := range []string{artifacts.IssuerKeyReference, artifacts.StatusKeyReference} {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
 	}
-	store := newPublicDevelopmentCertificateStore(root, "https://issuance.example")
+	store := newPublicDevelopmentCertificateStore(root)
 	store.provider.now = func() time.Time { return now }
 	loaded, err := store.Load(sourceRegistration{SourceID: registration.SourceID})
 	if err != nil {
 		t.Fatalf("public certificate validation opened a leaf private key: %v", err)
 	}
-	if loaded.IssuerKeyReference != "" || loaded.ReaderKeyReference != "" || loaded.StatusKeyReference != "" {
+	if loaded.IssuerKeyReference != "" || loaded.StatusKeyReference != "" {
 		t.Fatalf("public certificate store returned private-key references: %+v", loaded)
 	}
 	if loaded.sourceOIN != registration.SourceOIN || loaded.sourceName != registration.Name {
@@ -220,12 +231,11 @@ func TestPublicCertificateProjectionContainsNoPrivateKeys(t *testing.T) {
 		IssuerCACertReference: filepath.Join(caDir, "issuer-ca-cert.pem"),
 		ReaderCACertReference: filepath.Join(caDir, "reader-ca-cert.pem"),
 		IssuerCertReference:   filepath.Join(sourceDir, "issuer-cert.der.b64"),
-		ReaderCertReference:   filepath.Join(sourceDir, "reader-cert.der.b64"),
 		StatusCertReference:   filepath.Join(sourceDir, "status-cert.der.b64"),
 	}
 	for _, path := range []string{
 		artifacts.IssuerCACertReference, artifacts.ReaderCACertReference,
-		artifacts.IssuerCertReference, artifacts.ReaderCertReference, artifacts.StatusCertReference,
+		artifacts.IssuerCertReference, artifacts.StatusCertReference,
 	} {
 		if err := os.WriteFile(path, []byte(filepath.Base(path)), 0o600); err != nil {
 			t.Fatal(err)
@@ -244,7 +254,6 @@ func TestPublicCertificateProjectionContainsNoPrivateKeys(t *testing.T) {
 		filepath.Join(publicRoot, "development-ca", "issuer-ca-cert.pem"),
 		filepath.Join(publicRoot, "development-ca", "reader-ca-cert.pem"),
 		filepath.Join(publicRoot, "belastingdienst", "issuer-cert.der.b64"),
-		filepath.Join(publicRoot, "belastingdienst", "reader-cert.der.b64"),
 		filepath.Join(publicRoot, "belastingdienst", "status-cert.der.b64"),
 	} {
 		if _, err := os.Stat(path); err != nil {
@@ -309,43 +318,6 @@ func assertCriticalEKU(t *testing.T, cert *x509.Certificate, eku asn1.ObjectIden
 	if !containsOID(cert.UnknownExtKeyUsage, eku) {
 		t.Fatalf("certificate EKUs = %v, want %s", cert.UnknownExtKeyUsage, eku.String())
 	}
-}
-
-func readerRequestOrigin(t *testing.T, cert *x509.Certificate) string {
-	t.Helper()
-	payload := readerAuthorizationPayload(t, cert)
-	requestOrigin, ok := payload["requestOriginBaseUrl"].(string)
-	if !ok {
-		t.Fatalf("reader requestOriginBaseUrl = %#v, want string", payload["requestOriginBaseUrl"])
-	}
-	return requestOrigin
-}
-
-func assertReaderAuthorizationPolicies(t *testing.T, cert *x509.Certificate) {
-	t.Helper()
-	payload := readerAuthorizationPayload(t, cert)
-	purpose, ok := payload["purposeStatement"].(map[string]any)
-	if !ok || purpose["nl"] == "" || purpose["en"] == "" {
-		t.Fatalf("reader purposeStatement = %#v, want nl and en values", payload["purposeStatement"])
-	}
-	for field, child := range map[string]string{
-		"retentionPolicy": "intentToRetain",
-		"sharingPolicy":   "intentToShare",
-	} {
-		policy, ok := payload[field].(map[string]any)
-		if !ok || policy[child] != false {
-			t.Fatalf("reader %s = %#v, want %s=false", field, payload[field], child)
-		}
-	}
-	deletion, ok := payload["deletionPolicy"].(map[string]any)
-	if !ok || deletion["deleteable"] != true {
-		t.Fatalf("reader deletionPolicy = %#v, want deleteable=true", payload["deletionPolicy"])
-	}
-}
-
-func readerAuthorizationPayload(t *testing.T, cert *x509.Certificate) map[string]any {
-	t.Helper()
-	return authorizationPayload(t, cert, readerAuthExtensionOID)
 }
 
 func authorizationPayload(t *testing.T, cert *x509.Certificate, oid asn1.ObjectIdentifier) map[string]any {
@@ -421,7 +393,7 @@ func TestProvisionedDescriptionSurvivesCertificateReload(t *testing.T) {
 	fixedNow := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
 	root := t.TempDir()
 	writeTestDevelopmentCAs(t, root, fixedNow)
-	provider := newDevelopmentCAProvider(root, "https://issuance.example")
+	provider := newDevelopmentCAProvider(root)
 	provider.now = func() time.Time { return fixedNow }
 	if _, err := provider.Provision(registration); err != nil {
 		t.Fatalf("provision certificate set: %v", err)
@@ -431,7 +403,7 @@ func TestProvisionedDescriptionSurvivesCertificateReload(t *testing.T) {
 	if _, err := provider.Load(sourceRegistration{SourceID: "centric"}); err != nil {
 		t.Fatalf("load certificate set with a provisioned description: %v", err)
 	}
-	store := newPublicDevelopmentCertificateStore(root, "https://issuance.example")
+	store := newPublicDevelopmentCertificateStore(root)
 	store.provider.now = func() time.Time { return fixedNow }
 	if _, err := store.Load(sourceRegistration{SourceID: "centric"}); err != nil {
 		t.Fatalf("load public certificate set with a provisioned description: %v", err)
@@ -456,7 +428,7 @@ func TestDefaultDescriptionIsNotTreatedAsAnOverride(t *testing.T) {
 	fixedNow := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
 	root := t.TempDir()
 	writeTestDevelopmentCAs(t, root, fixedNow)
-	provider := newDevelopmentCAProvider(root, "https://issuance.example")
+	provider := newDevelopmentCAProvider(root)
 	provider.now = func() time.Time { return fixedNow }
 	if _, err := provider.Provision(registration); err != nil {
 		t.Fatalf("provision certificate set: %v", err)

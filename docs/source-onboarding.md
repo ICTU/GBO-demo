@@ -4,8 +4,8 @@ Een handmatig beheerd bestand in `sources/configured/` is de enige trigger om
 een bron te onboarden. Een FSC-contract alleen maakt dus nooit een bron aan. De
 bestandsnaam zonder extensie is de stabiele `source_id`: zo wordt
 `belastingdienst.yaml` de bron `belastingdienst`. Iedere logische bron verwijst
-naar een vooraf beheerde issuer-, reader- en statuscertificaatset met dezelfde
-sleutel als de `source_id`. De reconciler leest de juridische OIN en
+naar een vooraf beheerde set met een issuer- en een statuscertificaat, met
+dezelfde sleutel als de `source_id`. De reconciler leest de juridische OIN en
 organisatienaam uit die certificaten; dezelfde waarden staan daarom niet
 nogmaals in de bronconfig. De reconciler mint of vernieuwt geen certificaten.
 
@@ -414,7 +414,7 @@ verlopen is, antwoordt de ASIP met 503 op verify, retrieve en discovery.
   unsecured), en `service_reference` is dezelfde FSC-dataservice als die van de
   attestations: één document gebruikt één dataservice.
 - **Een document met alleen `asi` wordt nog geweigerd.** Het schema staat het
-  toe, maar onboarding eist per bron issuer-, reader- en statuscertificaten, en
+  toe, maar onboarding eist per bron een issuer- en een statuscertificaat, en
   welke certificaten een bron nodig heeft die alleen verificatie aanbiedt, is
   nog niet uitgewerkt.
 - **Een bron met `asi` krijgt snapshotversie `4.0`** in de Source Registry;
@@ -515,7 +515,7 @@ EU-catalogus is nog niet bekend.
 | Claimschema, `required`, `svg_id` en `vct`                                          | Door GBO gegenereerde Type Metadata                                                       |
 | Attributen voor verificatie en hun koppeling op de eigen velden                     | `asi` in `/.well-known/gbo` van de bron                                                   |
 | Vorm van een attribuutwaarde (`value_schema`) per identifier                        | GBO's attribuutcatalogus `schemas/asi-attributes.json`                                    |
-| Getoonde issuernaam en issuerlogo                                                   | vooraf beheerde issuer-/readercertificaten                                                |
+| Getoonde issuernaam en issuerlogo                                                   | vooraf beheerde issuercertificaten                                                        |
 | Kandidaten, statussen, immutable releases, Type Metadata en publieke offercatalogus | PostgreSQL Source Release Registry                                                        |
 | Actieve release                                                                     | transactionele singleton `active_release_id`                                              |
 | Private keys                                                                        | Kubernetes Secret of lokale secretopslag; uitsluitend gemount in de issuance-materializer |
@@ -643,7 +643,7 @@ niet eerder opgeslagen release oplevert.
 
 Certificaatprovisioning blijft een afzonderlijk, bevoegd beheerproces. Alleen
 dat proces heeft de CA-private keys nodig. De reconciler krijgt via een Secret-
-projectie uitsluitend publieke issuer-, reader- en statusleafs plus publieke
+projectie uitsluitend publieke issuer- en statusleafs plus publieke
 CA-certificaten. Alleen de issuance init-container krijgt de bijbehorende
 leaf-private keys.
 

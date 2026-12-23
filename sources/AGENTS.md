@@ -13,9 +13,8 @@ from FSC contracts, content from the document. This node also covers
 ## Contracts
 
 - The file name without `.yaml` is the `source_id`, unique across both
-  subdirectories, and the key of the source's certificate set (issuer, reader
-  and status leaves, which `make onboard-demo-sources` makes for the demo
-  sources).
+  subdirectories, and the key of the source's certificate set (issuer and status
+  leaves, which `make onboard-demo-sources` makes for the demo sources).
 - The reconciler reads `*.yaml` here and one directory down, and refuses the
   whole set when one file is invalid or two name the same metadata endpoint.
   Promotion takes the usable sources: a stale source goes in on its previous
