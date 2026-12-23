@@ -55,6 +55,14 @@ certificate target manually:
 make fsc-certs
 ```
 
+The PDP has a certificate of its own. Without it, `openftv-pdp` becomes
+unhealthy and logs `failed to start https service (main)`:
+
+```bash
+make fsc-pdp-cert
+docker compose restart openftv-pdp
+```
+
 ## A migration fails
 
 Each FSC migration runs once, after `postgres-init` has created the databases,

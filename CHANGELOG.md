@@ -326,6 +326,12 @@ and this project adheres to
   again** (#737). Both targets were declared but no longer defined, so make only
   said "Nothing to be done" and provisioned or started nothing; the steps in the
   test relying party's README now run as written.
+- **The PDP answers on a new checkout without the FSC stack**.
+  `make demo-manager`, `make demo-minimal` and `make up` now create the PDP's
+  TLS certificate when it is missing. Before, its HTTPS endpoint (port 9181)
+  stayed down, while the container was reported healthy. The healthcheck now
+  asks that endpoint too, so without a certificate `openftv-pdp` becomes
+  unhealthy and `docker compose up` stops with an error.
 
 ## [0.11.9] - 2026-12-14
 
