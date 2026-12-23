@@ -24,7 +24,6 @@ import (
 	"gbo-demo/qtsp-reference/internal/issuance"
 	"gbo-demo/qtsp-reference/internal/login"
 	"gbo-demo/qtsp-reference/internal/qtsp"
-	"rsc.io/qr"
 )
 
 // Attribute is an attribute the form offers, with an example value.
@@ -106,11 +105,8 @@ type Handler struct {
 	// then only the mock login is offered.
 	wallet   login.Wallet
 	issuance *issuance.Store
-	// issuanceLink is the static cross-device universal link for the QTSP
-	// usecase. The issuance server creates the actual session when scanned.
-	issuanceLink string
-	// issuer makes the one-QR offer for both wallets; nil when it is not
-	// configured, and then only the static link is offered.
+	// issuer makes the offer for a wallet; nil when it is not configured, and
+	// then the result page has no wallet action.
 	issuer   *Issuer
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -128,12 +124,11 @@ func NewHandler(client *qtsp.Client, attributes []Attribute, publicURL string, w
 }
 
 // NewHandlerWithIssuance adds the test-attestation action to accepted result
-// pages. The store is shared with the internal HTTPS callback listener. link
-// is the NL Wallet's static link and issuer the own credential issuer;
-// either may be absent.
-func NewHandlerWithIssuance(client *qtsp.Client, attributes []Attribute, publicURL string, wallet login.Wallet, store *issuance.Store, link string, issuer *Issuer, opts ...Option) http.Handler {
+// pages, when there is an issuer. The store is shared with the internal HTTPS
+// callback listener.
+func NewHandlerWithIssuance(client *qtsp.Client, attributes []Attribute, publicURL string, wallet login.Wallet, store *issuance.Store, issuer *Issuer, opts ...Option) http.Handler {
 	handler := newHandler(client, attributes, publicURL, wallet)
-	handler.issuance, handler.issuanceLink, handler.issuer = store, link, issuer
+	handler.issuance, handler.issuer = store, issuer
 	for _, o := range opts {
 		o(handler)
 	}
@@ -446,7 +441,7 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 	o := h.result(s.prepared, resp)
 	h.finish(s.request, o)
 	view := resultView{outcome: o, Who: h.loggedIn(r)}
-	view.WalletQR, view.OfferRef = h.offerIssuance(s.identity, s.prepared, o)
+	view.OfferRef = h.offerIssuance(s.identity, s.prepared, o)
 	render(w, http.StatusOK, resultPage, view)
 }
 
@@ -507,40 +502,27 @@ type outcome struct {
 }
 
 // resultView is the result page: the outcome, and who is logged in. With
-// an accepted result it offers the statement for a wallet: OfferRef for
-// the one-QR offer at the own credential issuer, WalletQR for the NL
-// Wallet's static link.
+// an accepted result it offers the statement for a wallet: OfferRef names it
+// in the offer at the credential issuer.
 type resultView struct {
 	outcome
 	Who      *login.Identity
-	WalletQR template.URL
 	OfferRef string
 }
 
-// offerIssuance only shows a wallet action after a complete, successful
-// verification of a product has become a pending result.
-func (h *Handler) offerIssuance(identity login.Identity, request prepared, out outcome) (template.URL, string) {
-	if h.issuance == nil || (h.issuanceLink == "" && h.issuer == nil) || request.vct == "" || out.Operation != "verify" {
-		return "", ""
+// offerIssuance returns the reference of the pending result, and so shows a
+// wallet action, only after a complete, successful verification of a product.
+func (h *Handler) offerIssuance(identity login.Identity, request prepared, out outcome) string {
+	if h.issuance == nil || h.issuer == nil || request.vct == "" || out.Operation != "verify" {
+		return ""
 	}
 	if out.Status != statusDone || out.Seal == nil || !out.Seal.Valid || !completeEvidence(request.attributes, out.Results) {
-		return "", ""
+		return ""
 	}
-	ref := h.issuance.Add(issuance.Request{
+	return h.issuance.Add(issuance.Request{
 		Identity: identity, Operation: out.Operation, VCT: request.vct, Source: out.Source,
 		VerifiedAt: h.now().UTC(), Evidence: out.Evidence,
 	})
-	if ref == "" {
-		return "", ""
-	}
-	if h.issuer != nil {
-		return "", ref
-	}
-	code, err := qr.Encode(h.issuanceLink, qr.M)
-	if err != nil {
-		return "", ""
-	}
-	return template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG())), ""
 }
 
 func completeEvidence(requested []qtsp.Attribute, results []row) bool {

@@ -68,40 +68,14 @@ export const links = {
   ),
 } as const
 
-/* Sinds nl-wallet v0.5.0 leidt de issuance-server de client_id zélf af uit
-   public_url: `x509_san_dns:<host van public_url>` (verifier.rs,
-   client_id_from_public_url) en eist de wallet dat de client_id in de
-   universal link daar letterlijk aan gelijk is. De server kent geen andere
-   waarde — extra SAN's in het reader-cert worden nooit als client_id
-   gebruikt — dus is hier niets te configureren: dezelfde afleiding uit
-   dezelfde bron is de enige waarde die werkt. */
-function clientIdFrom(publicUrl: string): string {
-  if (!publicUrl) return ''
-  try {
-    return `x509_san_dns:${new URL(publicUrl).hostname}`
-  } catch {
-    return ''
-  }
-}
-
-/* De QR wordt hier zelf samengesteld (zie src/eudi.ts). Daarvoor moet de
-   wallet op de telefoon de issuance-server publiek kunnen bereiken —
-   zonder publicUrl valt de QR weg en toont de pagina waarom. */
-const ownIssuerPublicUrl = resolve(rc?.ownIssuerPublicUrl, import.meta.env.VITE_OWN_ISSUER_PUBLIC_URL, '')
-const eudiPublicUrl = resolve(rc?.eudiPublicUrl, import.meta.env.VITE_EUDI_PUBLIC_URL, '')
-
-export const eudi = {
-  publicUrl: eudiPublicUrl,
-  clientId: clientIdFrom(eudiPublicUrl),
-  /* De eigen uitgever (eudi-credential-issuer). Ingesteld: dan komen de
-     wallet-links daarvandaan en niet uit de samenstelling hierboven. */
-  ownIssuerUrl: ownIssuerPublicUrl.replace(/\/+$/, ''),
-  ulBase: resolve(
-    rc?.eudiUlBase,
-    import.meta.env.VITE_EUDI_UL_BASE,
-    'https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance',
-  ),
-} as const
+/* De wallet-links komen van de uitgever (eudi-credential-issuer, zie
+   src/eudi.ts). Een telefoon moet hem publiek kunnen bereiken; zonder URL
+   valt de QR weg en toont de pagina waarom. */
+export const issuerUrl = resolve(
+  rc?.ownIssuerPublicUrl,
+  import.meta.env.VITE_OWN_ISSUER_PUBLIC_URL,
+  '',
+).replace(/\/+$/, '')
 
 /* Vaste externe bronnen — die verhuizen niet mee met de omgeving. */
 export const docs = {

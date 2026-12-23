@@ -17,12 +17,12 @@ afnemer → Outway → Inway (PEP) → OpenFTV PDP: mapper ftvgraphql → Rego-e
 
 ## PEP: de FSC-Inway (§5)
 
-| Eis                                                                                          | Hoe                                                                                                                                                                   |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Elk verzoek voor de bron gaat naar de PDP, met ruwe body (§5.1, §5.2)                        | `AUTHZEN_WITH_BODY=true` op elke Inway (`fsc-infra/docker-compose.yml`). De Inway stuurt de body alleen mee bij `application/json`; zonder body faalt de mapper dicht |
-| `subject.id` uit mTLS, `resource.id` het ruwe request-target, headers, `X-Request-ID` (§5.2) | standaardgedrag van de Inway; `X-Request-ID` is de `Fsc-Transaction-Id`                                                                                               |
-| Bij deny 401 of 403, niet doorsturen (§10.3)                                                 | de Inway antwoordt 401 en stuurt niets door                                                                                                                           |
-| `graphql.admin` nooit naar de afnemer (§10.3)                                                | OpenFTV geeft alleen `allow` en `reason` door; `reason` is de afnemerscode                                                                                            |
+| Eis                                                                                          | Hoe                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Elk verzoek voor de bron gaat naar de PDP, met ruwe body (§5.1, §5.2)                        | `AUTHZEN_WITH_BODY=true` op de Inways van de bronnen, `bd-inway` en `brp-inway` (`fsc-infra/docker-compose.yml`). De Inway stuurt de body alleen mee bij `application/json`; zonder body faalt de mapper dicht |
+| `subject.id` uit mTLS, `resource.id` het ruwe request-target, headers, `X-Request-ID` (§5.2) | standaardgedrag van de Inway; `X-Request-ID` is de `Fsc-Transaction-Id`                                                                                                                                        |
+| Bij deny 401 of 403, niet doorsturen (§10.3)                                                 | de Inway antwoordt 401 en stuurt niets door                                                                                                                                                                    |
+| `graphql.admin` nooit naar de afnemer (§10.3)                                                | OpenFTV geeft alleen `allow` en `reason` door; `reason` is de afnemerscode                                                                                                                                     |
 
 ## Mapper (§5.1, §6)
 
@@ -55,11 +55,12 @@ De testvectoren van Appendix A staan in `vectors_test.go`.
 ## Policy-engine (§9)
 
 De regels staan per regime in `policies/gbo/rules/` (`dvtp` voor toestemming,
-`eudi` voor PID), met per regime een helper (`dvtp_helper.rego`,
-`eudi_helper.rego`) voor wat de regels delen. Elke regel schrijft zijn controles
-uit als `deny contains "<CODE>" if ...` voor het verzoek als geheel en
-`deny_field[i]` voor één veld. `policies/gbo/engine.rego` bindt de velden aan de
-regels, controleert het mandaat van een integrator en kiest per veld de code.
+`eudi` voor PID, `asi` voor de ASIP). `dvtp` en `eudi` hebben een helper
+(`dvtp_helper.rego`, `eudi_helper.rego`) voor wat de regels delen. Elke regel
+schrijft zijn controles uit als `deny contains "<CODE>" if ...` voor het verzoek
+als geheel en `deny_field[i]` voor één veld. `policies/gbo/engine.rego` bindt de
+velden aan de regels, controleert het mandaat van een integrator en kiest per
+veld de code.
 
 | Eis                                                                                                       | Hoe                                                                                                                                           |
 | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -105,6 +106,7 @@ De tests van Appendix A staan in `appendix_a_test.rego`.
 - **Geen `traceparent` van de Inway.** Correlatie loopt via `X-Request-ID` (de
   `Fsc-Transaction-Id`), wat het profiel toestaat.
 
-Buiten het profiel, eigen aan GBO: de uitzondering in `policies/authz.rego` voor
-het bronmetadatadocument (`GET /.well-known/gbo` op de metadataservices, zonder
-GraphQL).
+Buiten het profiel, eigen aan GBO: de uitzonderingen in `policies/authz.rego`
+voor twee verzoeken zonder GraphQL, het bronmetadatadocument
+(`GET /.well-known/gbo` op de metadataservices) en het lezen van de
+leveringslogboeken door het consent-register (`LDV_READ_FSC`).

@@ -1,9 +1,9 @@
 # test-pid-source — bronpoort of the test PID
 
-A test fixture for the own credential issuer (#614). It gives the issuer the
-data of a test PID of the NL type (`urn:eudi:pid:nl:1`), so wallets without a
-real PID, such as the EUDI reference wallet, can show the disclosure-based
-route. It is no PID Provider and is only reachable inside the demo network.
+A test fixture for the credential issuer (#614). It gives the issuer the data of
+a test PID of the NL type (`urn:eudi:pid:nl:1`), so wallets without a real PID,
+such as the EUDI reference wallet, can show the disclosure-based route. It is no
+PID Provider and is only reachable inside the demo network.
 
 `POST /attestations` with `{"subject": {"bsn": "..."}}` answers the issuer's
 IssuableDocument contract: one PID document for a BSN in the BRP mock persons

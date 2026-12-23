@@ -1,6 +1,6 @@
-// Package issuance binds an accepted ASI result to the citizen who was
-// logged in at the reference QTSP and exchanges it for a test attestation
-// when that citizen discloses the same PID attributes to the issuance server.
+// Package issuance keeps an accepted ASI result of the citizen who was logged
+// in at the reference QTSP and exchanges it, by its reference, for a test
+// attestation when the credential issuer fetches it.
 package issuance
 
 import (
@@ -16,12 +16,10 @@ import (
 	"gbo-demo/qtsp-reference/internal/login"
 )
 
-const (
-	Usecase  = "qtsp-attestation"
-	Lifetime = 10 * time.Minute
-)
+// Lifetime is how long a result can be put in a wallet.
+const Lifetime = 10 * time.Minute
 
-// Request is a verification result waiting for the same citizen's wallet.
+// Request is a verification result waiting for the citizen's wallet.
 type Request struct {
 	Identity   login.Identity
 	Operation  string
@@ -32,7 +30,6 @@ type Request struct {
 }
 
 type pending struct {
-	identity login.Identity
 	document Document
 	id       uint64
 	// ref names the result in an offer the QTSP makes at the credential
@@ -42,7 +39,7 @@ type pending struct {
 	timer   *time.Timer
 }
 
-// Document is the response shape understood by nl-wallet's issuance server.
+// Document is the statement in the shape the credential issuer takes.
 type Document struct {
 	AttestationType string         `json:"attestation_type"`
 	Attributes      map[string]any `json:"attributes"`
@@ -85,19 +82,8 @@ func (s *Store) Add(request Request) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(now)
-	// A static issuance link cannot distinguish two pending results for the
-	// same identity. Keep the most recent successful request so a quick second
-	// demo scenario does not make both requests unusable.
-	s.pending = slices.DeleteFunc(s.pending, func(candidate pending) bool {
-		replaced := sameIdentity(candidate.identity, request.Identity)
-		if replaced {
-			candidate.timer.Stop()
-		}
-		return replaced
-	})
 	s.nextID++
 	candidate := pending{
-		identity: request.Identity,
 		document: Document{AttestationType: request.VCT, Attributes: claims, ID: randomID()},
 		id:       s.nextID, ref: randomRef(), expires: now.Add(Lifetime),
 	}
@@ -109,30 +95,6 @@ func (s *Store) Add(request Request) string {
 
 func completeIdentity(identity login.Identity) bool {
 	return identity.FamilyName != "" && identity.GivenName != "" && identity.Birthdate != "" && len(identity.Nationalities) > 0
-}
-
-// Take atomically exchanges the only unambiguous, unexpired result belonging
-// to identity for an issuable document. A result can therefore be issued once.
-func (s *Store) Take(identity login.Identity) *Document {
-	now := s.now().UTC()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.prune(now)
-	var matches []int
-	for index, candidate := range s.pending {
-		if sameIdentity(candidate.identity, identity) {
-			matches = append(matches, index)
-		}
-	}
-	// Defensive refusal if state was populated outside Add's replacement rule.
-	if len(matches) != 1 {
-		return nil
-	}
-	index := matches[0]
-	candidate := s.pending[index]
-	candidate.timer.Stop()
-	s.pending = slices.Delete(s.pending, index, index+1)
-	return &candidate.document
 }
 
 // VCTForRef selects the credential configuration without taking the result.
@@ -183,39 +145,6 @@ func (s *Store) remove(id uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending = slices.DeleteFunc(s.pending, func(candidate pending) bool { return candidate.id == id })
-}
-
-func sameIdentity(left, right login.Identity) bool {
-	if left.FamilyName != right.FamilyName || left.GivenName != right.GivenName || left.Birthdate != right.Birthdate {
-		return false
-	}
-	return slices.Equal(sortedUnique(nationalityCodes(left.Nationalities)), sortedUnique(nationalityCodes(right.Nationalities)))
-}
-
-// nationalityCodesByDescription maps the descriptions that a PID carries
-// (the NL PID takes the BRP description, "Nederlandse") to the ISO 3166-1
-// alpha-2 codes of the mock login, so the two forms compare equal. The demo's
-// test persons need no more.
-var nationalityCodesByDescription = map[string]string{"nederlandse": "NL", "belgische": "BE", "duitse": "DE"}
-
-// nationalityCodes turns each description it knows into its code and keeps
-// any other value as is, upper-cased, so it only matches the same value.
-func nationalityCodes(values []string) []string {
-	out := make([]string, len(values))
-	for i, v := range values {
-		v = strings.TrimSpace(v)
-		if code, ok := nationalityCodesByDescription[strings.ToLower(v)]; ok {
-			v = code
-		}
-		out[i] = strings.ToUpper(v)
-	}
-	return out
-}
-
-func sortedUnique(values []string) []string {
-	result := append([]string(nil), values...)
-	slices.Sort(result)
-	return slices.Compact(result)
 }
 
 func randomRef() string {

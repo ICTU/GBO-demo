@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -435,4 +436,42 @@ func publicationFromRelease(metadata onboarding.TypeMetadata) (*typeMetadataPubl
 		TypeVersion: metadata.Version, VCT: metadata.VCT, Integrity: metadata.Integrity,
 		body: append([]byte(nil), metadata.Bytes...), etag: `"` + fmt.Sprintf("%x", digest) + `"`, path: parsed.Path,
 	}, nil
+}
+
+// publicIssuanceOffer is one offer in /eudi-offers.json.
+type publicIssuanceOffer struct {
+	Key             string         `json:"key"`
+	Label           string         `json:"label"`
+	Description     string         `json:"description,omitempty"`
+	AttestationType string         `json:"attestation_type"`
+	SourceID        string         `json:"source_id"`
+	SourceOIN       string         `json:"source_oin"`
+	TypeID          string         `json:"type_id"`
+	Parameters      map[string]any `json:"parameters"`
+}
+
+func canonicalOfferParameter(value any) (string, error) {
+	switch typed := value.(type) {
+	case string:
+		return typed, nil
+	case bool:
+		return strconv.FormatBool(typed), nil
+	case float64:
+		if typed != float64(int64(typed)) {
+			return "", fmt.Errorf("numeric offer values must be integers")
+		}
+		return strconv.FormatInt(int64(typed), 10), nil
+	case int:
+		return strconv.Itoa(typed), nil
+	case int64:
+		return strconv.FormatInt(typed, 10), nil
+	case json.Number:
+		integer, err := typed.Int64()
+		if err != nil {
+			return "", fmt.Errorf("numeric offer values must be integers")
+		}
+		return strconv.FormatInt(integer, 10), nil
+	default:
+		return "", fmt.Errorf("unsupported offer value type %T", value)
+	}
 }

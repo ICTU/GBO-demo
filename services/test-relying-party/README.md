@@ -1,7 +1,7 @@
 # test-relying-party — test relying party of the developer portal
 
 A demo tool (#737): two fictional relying parties ask a wallet for an
-attestation of the own credential issuer over OpenID4VP 1.0 (HAIP 1.0), on the
+attestation of the credential issuer over OpenID4VP 1.0 (HAIP 1.0), on the
 attestation type and claims chosen in the developer portal. For every answer it
 records which copy was presented to whom: the fingerprint of the holder key in
 `cnf`, the same fingerprint the issuer's timeline shows per issued copy. The

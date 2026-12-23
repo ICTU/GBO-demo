@@ -21,8 +21,8 @@ cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 EXCEPTIONS="scripts/intent-layer-exceptions.txt"
 GUIDE="docs/intent-layer.md"
 
-# Tracked and new (not ignored) files. Submodules such as vendor/nl-wallet
-# are not expanded, so their files never show up here.
+# Tracked and new (not ignored) files. Submodules
+# are not expanded, so their files would never show up here.
 repo_files() {
   git ls-files --cached --others --exclude-standard -- "$@"
 }

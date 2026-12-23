@@ -17,7 +17,6 @@ services/dienstverlener-backend
 services/dvtp-onboarding-register
 services/eudi-adapter
 services/eudi-credential-issuer
-services/eudi-issuance-server
 services/eudi-wallet-verifier
 services/ftv-graphql-mapper
 services/oid4vc-kit

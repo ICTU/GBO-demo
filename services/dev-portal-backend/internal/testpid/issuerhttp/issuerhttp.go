@@ -1,4 +1,4 @@
-// Package issuerhttp asks the own credential issuer for offers through its
+// Package issuerhttp asks the credential issuer for offers through its
 // internal API (POST /offers). That API has no authentication and is only
 // reachable on the compose network; the browser never reaches it.
 package issuerhttp

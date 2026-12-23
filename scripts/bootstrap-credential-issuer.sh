@@ -7,7 +7,7 @@ set -eu
 : "${PGPASSWORD:?PGPASSWORD is required}"
 : "${CREDENTIAL_ISSUER_DB_PASSWORD:?CREDENTIAL_ISSUER_DB_PASSWORD is required}"
 
-# The own credential issuer gets its own role and database; it creates its
+# The credential issuer gets its own role and database; it creates its
 # schema and tables itself (eudi-credential-issuer migrate). Every statement
 # is idempotent; the advisory lock makes overlapping runs wait instead of
 # racing on CREATE ROLE and CREATE DATABASE.

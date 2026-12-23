@@ -4,7 +4,7 @@
 
 The source-owned gateway between a source's Inway and its GraphQL server. One
 image, three instances: `bron-sidecar` (BD), `brp-sidecar` and `lvg-sidecar`,
-told apart by `UPSTREAM_URL`, `OWN_PEER_OIN`, `PSEUDONYM_VARS` and their LDV
+told apart by `UPSTREAM_URL`, `FSC_LISTEN_HOST` and their LDV and delivery
 settings. Under a consent token (DvTP) it puts the BSN or the source's own
 pseudonym in place of the placeholder `consent:identity` or `consent:pseudonym`,
 read from the token's value for `OWN_PEER_OIN` by the decryption component
@@ -45,10 +45,10 @@ forwarded.
   [../data-usage-index](../data-usage-index/AGENTS.md)).
 - That logbook ID names the peer where the delivery logbook's read service is
   published, not where the source is: `brp-sidecar` uses `…0400/ldv-lezen-brp`
-  (RvIG's own peer), while every demo target publishes the BRP source itself as
-  service `brp` on `…0200` (`make fsc-seed-rvig-source`). `make fsc-seed-brp`
-  (`brp` on `…0400`) is run by no demo target. No DvTP consumer reads BRP yet,
-  so `brp-sidecar` passes requests on.
+  (RvIG's own peer), while `demo-eudi` and `demo-full` publish the BRP source
+  itself as service `brp` on `…0200` (`make fsc-seed-rvig-source`).
+  `make fsc-seed-brp` (`brp` on `…0400`) is run by no demo target. No DvTP
+  consumer reads BRP yet, so `brp-sidecar` passes requests on.
 
 ## Pitfalls
 

@@ -92,19 +92,15 @@ func serve() error {
 		return err
 	}
 	store := issuance.NewStore(time.Now)
-	link, err := walletIssuanceLink(os.Getenv("EUDI_PUBLIC_URL"), env("EUDI_UL_BASE", "https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance"))
-	if err != nil {
-		return err
-	}
 	issuer, err := issuerOffers()
 	if err != nil {
 		return err
 	}
-	issuanceSrv, link, issuer, err := optionalIssuanceServer(store, link, issuer)
+	issuanceSrv, issuer, err := optionalIssuanceServer(store, issuer)
 	if err != nil {
 		return err
 	}
-	handler := web.NewHandlerWithIssuance(client, web.DemoAttributes, env("QTSP_PUBLIC_URL", "http://localhost:4023"), wallet, store, link, issuer, opts...)
+	handler := web.NewHandlerWithIssuance(client, web.DemoAttributes, env("QTSP_PUBLIC_URL", "http://localhost:4023"), wallet, store, issuer, opts...)
 	srv := &http.Server{Addr: env("QTSP_ADDR", ":4023"), Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -143,24 +139,24 @@ func serve() error {
 	return srv.Shutdown(drainCtx)
 }
 
-// optionalIssuanceServer starts the callback both issuers fetch the
-// statement from, when either is configured. Without its certificate
-// material neither is offered.
-func optionalIssuanceServer(store *issuance.Store, link string, issuer *web.Issuer) (*http.Server, string, *web.Issuer, error) {
-	if link == "" && issuer == nil {
-		return nil, "", nil, nil
+// optionalIssuanceServer starts the callback the credential issuer fetches the
+// statement from, when an issuer is configured. Without its certificate
+// material the QTSP offers no wallet action.
+func optionalIssuanceServer(store *issuance.Store, issuer *web.Issuer) (*http.Server, *web.Issuer, error) {
+	if issuer == nil {
+		return nil, nil, nil
 	}
 	server, err := newIssuanceServer(store)
 	if errors.Is(err, errIssuanceUnavailable) || (err == nil && server == nil) {
 		slog.Warn("wallet issuance disabled because callback certificate material is absent")
-		return nil, "", nil, nil
+		return nil, nil, nil
 	}
-	return server, link, issuer, err
+	return server, issuer, err
 }
 
-// issuerOffers is the own credential issuer, when QTSP_ISSUER_OFFERS_URL
-// names its internal offer endpoint: the QTSP then offers one QR for both
-// wallets under QTSP_ISSUER_PROFILE, using the result’s product configuration.
+// issuerOffers is the credential issuer, when QTSP_ISSUER_OFFERS_URL names its
+// internal offer endpoint: the QTSP then offers one QR for every wallet under
+// QTSP_ISSUER_PROFILE, using the result's product configuration.
 func issuerOffers() (*web.Issuer, error) {
 	offersURL := strings.TrimSpace(os.Getenv("QTSP_ISSUER_OFFERS_URL"))
 	if offersURL == "" {
@@ -174,27 +170,6 @@ func issuerOffers() (*web.Issuer, error) {
 		OffersURL: offersURL, Profile: env("QTSP_ISSUER_PROFILE", "eudi"),
 		HTTP: &http.Client{Timeout: 20 * time.Second},
 	}, nil
-}
-
-func walletIssuanceLink(publicURL, universalLinkBase string) (string, error) {
-	if strings.TrimSpace(publicURL) == "" {
-		return "", nil
-	}
-	issuer, err := url.Parse(strings.TrimRight(publicURL, "/"))
-	if err != nil || issuer.Scheme != "https" || issuer.Host == "" || issuer.Hostname() == "" || issuer.User != nil || (issuer.Path != "" && issuer.Path != "/") || issuer.RawQuery != "" || issuer.Fragment != "" {
-		return "", errors.New("EUDI_PUBLIC_URL must be a root HTTPS URL")
-	}
-	base, err := url.Parse(universalLinkBase)
-	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-		return "", errors.New("EUDI_UL_BASE must be an absolute HTTPS URL without credentials, query or fragment")
-	}
-	requestURI := strings.TrimRight(issuer.String(), "/") + "/disclosure/" + issuance.Usecase + "/request_uri?session_type=cross_device"
-	query := base.Query()
-	query.Set("request_uri", requestURI)
-	query.Set("request_uri_method", "post")
-	query.Set("client_id", "x509_san_dns:"+issuer.Hostname())
-	base.RawQuery = query.Encode()
-	return base.String(), nil
 }
 
 func newIssuanceServer(store *issuance.Store) (*http.Server, error) {

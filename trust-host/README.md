@@ -47,7 +47,11 @@ First provision the existing GBO roots, the registrar and the test-PID. Their
 public projections must exist in
 `ONBOARDING_PUBLIC_CERTIFICATES_DIR/development-ca/`: `issuer-ca-cert.pem`,
 `reader-ca-cert.pem`, `registrar-ca-cert.pem` and `test-pid-ca-cert.pem`.
-Publication reads these certificates, not their keys.
+Publication reads these certificates, not their keys. It first copies the issuer
+and reader certificates there from `ONBOARDING_SECRETS_DIR/development-ca/`, so
+no source has to be provisioned before; a host without that directory uses the
+copies it has. Both certificates are checked first: when one is damaged or is
+not the CA of its role, the command stops and the earlier copies stay.
 
 The agreed temporary **demo shortcut** trusts the fixed official endpoint
 `https://static.preproductie.wallet.edi.bzk.nl/config/v1/0` over HTTPS without

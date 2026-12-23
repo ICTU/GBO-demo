@@ -105,7 +105,7 @@ decisions.
 
 ## Internal PID consumers
 
-The own credential issuer and the EUDI wallet verifier use the same central
+The credential issuer and the EUDI wallet verifier use the same central
 `PIDProviders.jwt` for PID disclosure verification. The ASI and QTSP login
 usecases share that EUDI verifier. Runtime configuration names one explicit
 source:
@@ -153,9 +153,9 @@ rejected. A configured LoTE source never falls back to a PEM roots file.
 
 Publish and serve the signed lists at the configured HTTPS sim host before using
 the PID flows. Then run the existing verifier provisioning targets and
-`make credential-issuer-up` for the own issuer. The normal `demo-asi` recreation
-path applies changed verifier config. No URL is tied to the local review
-hostname.
+`make credential-issuer-up` for the credential issuer. The normal `demo-asi`
+recreation path applies changed verifier config. No URL is tied to the local
+review hostname.
 
 This change covers PID issuer trust only. Wallet-provider and key-attestation
 trust, TLS/FSC roots, and QTSP software-statement/seal trust serve different

@@ -63,8 +63,8 @@ Lezen begint bij de applicatie die de verwerking startte en volgt
 
 1. Vraag `logboek-afnemer` op `traceId` `T`.
 2. Het record van de afnemer wijst met `nextLogbookId` naar de lees-API van de
-   Belastingdienst. De afnemer haalt die URL uit de dienstbeschrijving van de
-   bron.
+   Belastingdienst. In de demo staat die URL in `LDV_NEXT_LOGBOOK_IDS`; in een
+   echte keten komt hij uit de dienstbeschrijving van de bron.
 3. `logboek-bd` geeft onder `T` de records van de sidecar en de graphql-server.
    Voor het transport kent de FSC-txlog `X`; de beslissing van de PDP vind je in
    de ADL op `X`.

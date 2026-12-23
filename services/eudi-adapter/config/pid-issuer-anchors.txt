@@ -1,4 +1,4 @@
-# Trust anchors of PID issuers the own credential issuer accepts when no
+# Trust anchors of PID issuers the credential issuer accepts when no
 # central PID list is configured, base64 DER, one per line. ca.issuance: the
 # pre-production PID issuer CA of NL Wallet v0.7.2, from its wallet-config.
 MIIBrjCCAVSgAwIBAgIUddhK7F1wRNul+isZq03qLio75wAwCgYIKoZIzj0EAwIwIzEUMBIGA1UEAwwLY2EuaXNzdWFuY2UxCzAJBgNVBAYTAk5MMB4XDTI2MTIyMTA5NDQ1MFoXDTM2MTIxODA5NDQ1MFowIzEUMBIGA1UEAwwLY2EuaXNzdWFuY2UxCzAJBgNVBAYTAk5MMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElCWQckqKRiqkY7oennUVlOhIIGpd/6fxzs9/KYMm7SAry1fykiMw195oQUY4yMYDlBspwL+KCPador8z1HtpPKNmMGQwHwYDVR0jBBgwFoAUph24aCe2Prifcr8Trb5wNrW4k6wwDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBSmHbhoJ7Y+uJ9yvxOtvnA2tbiTrDASBgNVHRMBAf8ECDAGAQH/AgEAMAoGCCqGSM49BAMCA0gAMEUCIEq2MgsdtdsglJ+sF71n61rD3sKgo9GpcXYZNC3XDOG2AiEAilzIizlYMWivq/UaQjMGt2XFko4FC/2Q+zBPDuVCR80=

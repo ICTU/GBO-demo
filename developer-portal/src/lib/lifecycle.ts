@@ -1,5 +1,5 @@
 /* The credential lifecycle block: the batch, validity and refresh settings
-   of the own credential issuer, per source (provider) and per attestation
+   of the credential issuer, per source (provider) and per attestation
    type (credential configuration), its test clock, and a timeline of what
    the wallets did with them. The
    portal only passes the settings on; the issuer decides what is valid.

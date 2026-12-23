@@ -12,8 +12,7 @@ import (
 	"gbo-demo/dev-portal-backend/internal/lifecycle"
 )
 
-// ── Credential lifecycle: batch settings and the timeline of the own
-// credential issuer ─────────────────────────────────────────────────────────
+// ── Credential lifecycle: batch settings and the timeline of the credential issuer ─────────────────────────────────────────────────────────
 //
 //	GET    /credential-lifecycle/settings                       → the settings in force
 //	PUT    /credential-lifecycle/settings/providers/{p}          {batch_size}

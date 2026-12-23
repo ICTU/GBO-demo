@@ -4,7 +4,7 @@ Conformance claims: for every requirement of a specification, how the demo meets
 it.
 
 - **ASI route** (epic #336, slice 6) against ETSI TS 119 478 V1.1.1.
-- **Own credential issuer** (`services/eudi-credential-issuer`, #614) against
+- **Credential issuer** (`services/eudi-credential-issuer`, #614) against
   OpenID4VCI 1.0 and HAIP 1.0, per wallet profile (`nl`, `eudi`). The default
   status is the `eudi` profile's; `nl` differs where it says so. The issuer is
   Credential Issuer, its own Authorization Server, and Verifier for

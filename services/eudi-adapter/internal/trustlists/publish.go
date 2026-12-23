@@ -170,17 +170,31 @@ func Publish(ctx context.Context, options Options, source Source, signer Signer,
 
 func Fingerprint(der []byte) string { sum := sha256.Sum256(der); return hex.EncodeToString(sum[:]) }
 
-func merge(snapshot Snapshot, publicURL string) (map[Role][]Anchor, error) {
-	// The names of the CAs that NL Wallet v0.7.2 trusts come first; a
-	// deployment that has not replaced its CAs yet has the earlier ones.
-	expected := map[Role][]string{
-		PID:    {"GBO test-PID root"},
-		PubEAA: {"ca.gbo-eaa", "ca.gbo-issuer"},
-		WRPAC:  {"ca.gbo-wrpac", "ca.gbo-reader"},
-		WRPRC:  {"ca.gbo-wrprc", "GBO development registrar root"},
+// gboRootNames are the common names of the GBO root of each role. The names of
+// the CAs that NL Wallet v0.7.2 trusts come first; a deployment that has not
+// replaced its CAs yet has the earlier ones.
+var gboRootNames = map[Role][]string{
+	PID:    {"GBO test-PID root"},
+	PubEAA: {"ca.gbo-eaa", "ca.gbo-issuer"},
+	WRPAC:  {"ca.gbo-wrpac", "ca.gbo-reader"},
+	WRPRC:  {"ca.gbo-wrprc", "GBO development registrar root"},
+}
+
+// CheckGBORoot refuses a certificate that cannot be the GBO root of role.
+func CheckGBORoot(role Role, der []byte) error {
+	cert, err := x509.ParseCertificate(der)
+	if err != nil || !slices.Contains(gboRootNames[role], cert.Subject.CommonName) {
+		return fmt.Errorf("%s requires its own GBO root, one of %q", role, gboRootNames[role])
 	}
+	if !cert.IsCA || !cert.BasicConstraintsValid {
+		return fmt.Errorf("%s contains an invalid CA certificate", role)
+	}
+	return nil
+}
+
+func merge(snapshot Snapshot, publicURL string) (map[Role][]Anchor, error) {
 	known := map[string]Role{}
-	for role, names := range expected {
+	for role, names := range gboRootNames {
 		for _, name := range names {
 			known[name] = role
 		}
@@ -196,11 +210,10 @@ func merge(snapshot Snapshot, publicURL string) (map[Role][]Anchor, error) {
 		}
 	}
 	for _, role := range Roles {
-		gbo, err := x509.ParseCertificate(snapshot.GBO[role])
-		if err != nil || !slices.Contains(expected[role], gbo.Subject.CommonName) {
-			return nil, fmt.Errorf("%s requires its own GBO root, one of %q", role, expected[role])
+		if err := CheckGBORoot(role, snapshot.GBO[role]); err != nil {
+			return nil, err
 		}
-		entries := append([]Anchor{{DER: gbo.Raw, Origins: []string{publicURL + "/certificate-policy#GBO"}}}, snapshot.NL[role]...)
+		entries := append([]Anchor{{DER: snapshot.GBO[role], Origins: []string{publicURL + "/certificate-policy#GBO"}}}, snapshot.NL[role]...)
 		byHash := map[string]Anchor{}
 		for _, entry := range entries {
 			cert, err := x509.ParseCertificate(entry.DER)

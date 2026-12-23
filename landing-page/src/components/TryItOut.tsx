@@ -92,7 +92,7 @@ export default function TryItOut() {
       .catch((error: Error) => setOffersError(error.message))
   }, [])
 
-  const crossDeviceLink = usecase ? walletLinkFor(usecase, issuerLinks, 'cross_device') : ''
+  const walletLink = usecase ? walletLinkFor(usecase, issuerLinks) : ''
 
   return (
     <section id="uitproberen" data-reveal className="section section--blue reveal">
@@ -187,11 +187,11 @@ export default function TryItOut() {
                 </p>
               ))}
             </div>
-            {usecase && crossDeviceLink ? (
+            {usecase && walletLink ? (
               <>
                 <div className="tryout-qr">
                   <QRCodeSVG
-                    value={crossDeviceLink}
+                    value={walletLink}
                     size={188}
                     bgColor="#ffffff"
                     fgColor="#0e2b84"
@@ -208,7 +208,7 @@ export default function TryItOut() {
                     >
                       Scan met een andere telefoon dan waar je deze pagina op leest.
                       Zit je al op je telefoon?{' '}
-                      <a href={walletLinkFor(u, issuerLinks, 'same_device')} className="link-underline">
+                      <a href={walletLinkFor(u, issuerLinks)} className="link-underline">
                         Open de NL Wallet
                       </a>
                       .

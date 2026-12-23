@@ -4,8 +4,6 @@ window.__GBO_RUNTIME_CONFIG__ = {
   dienstverlenerUrl: "${DIENSTVERLENER_URL}",
   installatieRegisterUrl: "${INSTALLATIE_REGISTER_URL}",
   qtspUrl: "${QTSP_URL}",
-  eudiPublicUrl: "${EUDI_PUBLIC_URL}",
-  eudiUlBase: "${EUDI_UL_BASE}",
   ownIssuerPublicUrl: "${OWN_ISSUER_PUBLIC_URL}",
   jaegerUrl: "${JAEGER_PUBLIC_URL}",
   grafanaUrl: "${GRAFANA_PUBLIC_URL}",

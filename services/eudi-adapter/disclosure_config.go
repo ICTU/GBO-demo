@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Disclosure-based issuance in the own credential issuer: per source the
+// Disclosure-based issuance in the credential issuer: per source the
 // WRPRC of its verifier role, per source offer a disclosure offer, and the
 // PID issuers the issuer trusts.
 

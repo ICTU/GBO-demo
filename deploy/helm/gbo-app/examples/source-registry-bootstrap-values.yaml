@@ -17,7 +17,7 @@
 #     --from-file=bootstrap-source-registry.sh=scripts/bootstrap-source-registry.sh
 #
 # Order: this Job, then source-registry-migrations, then the adapter,
-# reconciler and issuance server.
+# reconciler and credential issuer.
 #
 # The two registry role Secrets carry a `password` key next to the `uri` key
 # the other releases read: this Job sets the passwords, they connect with them.

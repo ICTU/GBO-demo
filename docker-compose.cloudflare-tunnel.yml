@@ -1,41 +1,39 @@
-# Optional: Cloudflare named tunnel wrapping the two EUDI-facing services
-# (issuance-server + eudi-adapter). Opt in by adding this file explicitly:
-#   docker compose -f docker-compose.yml -f docker-compose.cloudflare-tunnel.yml --profile eudi up
+# Optional: Cloudflare named tunnel in front of the services a wallet reaches.
+# Opt in by adding this file explicitly:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.cloudflare-tunnel.yml make demo-eudi
 # Kept out of the main file on purpose: compose interpolates ${VAR:?...} at
 # parse time for the whole file, so the token guard would break plain
 # `docker compose up` / `make demo-minimal` runs that never use the tunnel.
-# The two public hostnames must be configured in the Cloudflare dashboard
-# and passed as EUDI_PUBLIC_URL / EUDI_BRI_URL. If you already have a
-# reverse proxy, another tunnel, or your own domain, skip this file and
-# just set the two URLs directly.
+# The public hostnames must be configured in the Cloudflare dashboard and
+# passed as the URLs below. If you already have a reverse proxy, another
+# tunnel, or your own domain, skip this file and just set the URLs directly.
 #
 # Public Hostname routes:
-#   EUDI_PUBLIC_URL host -> http://eudi-issuance-server:18001
+#   ISSUER_PUBLIC_URL host -> http://eudi-credential-issuer:8080
+#   EUDI_TRUST_PUBLIC_URL host -> http://trust-host:8080
+#     (the credential issuer and its trust host, profile eudi; #614. Only
+#     the issuer's public port: its internal API on 8081 has no
+#     authentication and is never routed.)
 #   EUDI_BRI_URL host    -> http://eudi-adapter:4009
 #   ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL host -> http://eudi-wallet-verifier:8001
 #     (the wallet verifier of the ASI route, profile asi; #639)
 #   ASI_AUTHORIZATION_SERVER_PUBLIC_URL host -> http://asi-authorization-server:4021
 #     (only for a wallet on a phone; same-device login needs it on https)
-#   ISSUER_PUBLIC_URL host -> http://eudi-credential-issuer:8080
-#   EUDI_TRUST_PUBLIC_URL host -> http://trust-host:8080
-#     (the own credential issuer and its trust host, profile
-#     credential-issuer; #614. Only the issuer's public port: its internal
-#     API on 8081 has no authentication and is never routed.)
 #   TEST_RP_PUBLIC_URL host -> http://test-relying-party:8080
 #     (the test relying party of the developer portal, profile
-#     credential-issuer; #737. Only its public port: the internal API on
+#     test-relying-party; #737. Only its public port: the internal API on
 #     8081 is never routed.)
 #
-# The complete EUDI_PUBLIC_URL host, the
+# The complete ISSUER_PUBLIC_URL host, the
 # ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL host, the
-# ASI_AUTHORIZATION_SERVER_PUBLIC_URL host, the ISSUER_PUBLIC_URL host and
-# the TEST_RP_PUBLIC_URL host must have a final Cloudflare Cache Rule
+# ASI_AUTHORIZATION_SERVER_PUBLIC_URL host and the TEST_RP_PUBLIC_URL host
+# must have a final Cloudflare Cache Rule
 # with Cache eligibility = Bypass cache. Purge the hostname after adding the
 # rule. Both issuer metadata and request_uri responses are dynamic.
 services:
   eudi-tunnel:
     image: cloudflare/cloudflared:latest
-    profiles: [eudi, full, asi, credential-issuer]
+    profiles: [eudi, full, asi, test-relying-party]
     command:
       - tunnel
       - --no-autoupdate
@@ -44,9 +42,6 @@ services:
       - ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env (Cloudflare Zero Trust -> Tunnels -> connector token)}
     # Each route needs its service only in the profiles that run it.
     depends_on:
-      eudi-issuance-server:
-        condition: service_started
-        required: false
       eudi-adapter:
         condition: service_started
         required: false
