@@ -31,7 +31,7 @@ func TestRegistrationReadsTheParticipant(t *testing.T) {
 			"peer_id": "99999999900000000300",
 			"name": "Demo Hypotheekverlener BV",
 			"active": true,
-			"services": [{"service": "aangiftegegevens", "purpose": "Hypotheek-aanvraag"}],
+			"services": [{"service": "aangiftegegevens", "purpose": "Hypotheek-aanvraag", "scopes": ["bd:ib:2025", "bd:ib:2024"]}],
 			"return_locations": ["http://localhost:9001/return"]
 		}`)
 	})
@@ -45,7 +45,7 @@ func TestRegistrationReadsTheParticipant(t *testing.T) {
 	want := consent.Registration{
 		Name:            "Demo Hypotheekverlener BV",
 		Active:          true,
-		Services:        []consent.RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag"}},
+		Services:        []consent.RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025", "bd:ib:2024"}}},
 		ReturnLocations: []string{"http://localhost:9001/return"},
 	}
 	if fmt.Sprint(registration) != fmt.Sprint(want) {
@@ -63,6 +63,36 @@ func TestRegistrationWithoutRegisteredServices(t *testing.T) {
 	}
 	if registration.Active || len(registration.Services) != 0 || len(registration.ReturnLocations) != 0 {
 		t.Fatalf("registration = %+v", registration)
+	}
+}
+
+// Each service keeps its own data sets. A service the register lists
+// without data sets has none: the checks then refuse every request for it.
+func TestRegistrationKeepsTheDataSetsPerService(t *testing.T) {
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{
+			"peer_id": "99999999900000000300",
+			"name": "Demo Hypotheekverlener BV",
+			"active": true,
+			"services": [
+				{"service": "aangiftegegevens", "purpose": "Hypotheek-aanvraag", "scopes": ["bd:ib:2025"]},
+				{"service": "woningcheck", "purpose": "Taxatie", "scopes": ["lvg:vbo:eigendom"]},
+				{"service": "zonder", "purpose": "Geen gegevenssets"}
+			],
+			"return_locations": []
+		}`)
+	})
+	registration, err := c.Registration(context.Background(), "99999999900000000300")
+	if err != nil {
+		t.Fatalf("Registration: %v", err)
+	}
+	want := []consent.RegisteredService{
+		{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025"}},
+		{Service: "woningcheck", Purpose: "Taxatie", Scopes: []string{"lvg:vbo:eigendom"}},
+		{Service: "zonder", Purpose: "Geen gegevenssets"},
+	}
+	if fmt.Sprint(registration.Services) != fmt.Sprint(want) {
+		t.Fatalf("services = %+v, want %+v", registration.Services, want)
 	}
 }
 

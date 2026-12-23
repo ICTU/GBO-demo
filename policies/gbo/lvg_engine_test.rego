@@ -60,12 +60,71 @@ test_engine_denies_an_lvg_consent_on_bd_fields if {
 	fx.refused_for(result, "SCOPE_NOT_ALLOWED")
 }
 
-# The mandate holds for LVG0001 too, although the rule does not name it.
-test_engine_denies_a_delegated_ownership_check_without_mandate if {
-	req := object.union(_lvg_input("99999999900000001100"), {"subject": {"attributes": {"outway_delegator_peer_id": _lvg_ir}}})
-	result := gbo.response with input as req
+# The mandate holds for LVG0001 too, although the rule does not name it: an
+# integrator registered for the provider may ask what the provider's consent
+# covers, and one registered for another provider may not.
+_lvg_integrator := "99999999900000001100"
+
+_lvg_delegated := object.union(_lvg_input(_lvg_integrator), {"subject": {"attributes": {"outway_delegator_peer_id": _lvg_ir}}})
+
+test_engine_allows_a_delegated_ownership_check_for_the_registered_provider if {
+	result := gbo.response with input as _lvg_delegated
 		with data.gbo.consent.resolved as _lvg_consent
-		with data.gbo.register.participants as {"99999999900000001100": {"active": true, "acts_for": [{"peer_id": _lvg_ir, "rules": ["DVT0001"]}]}}
+		with data.gbo.register.participants as {_lvg_integrator: {"active": true, "acts_for": [{"peer_id": _lvg_ir}]}}
+	result.decision == true
+	every g in result.context.granted {
+		g.rule == "LVG0001"
+	}
+}
+
+test_engine_denies_a_delegated_ownership_check_without_mandate if {
+	result := gbo.response with input as _lvg_delegated
+		with data.gbo.consent.resolved as _lvg_consent
+		with data.gbo.register.participants as {_lvg_integrator: {"active": true, "acts_for": [{"peer_id": _lvg_hv}]}}
 	result.decision == false
 	fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
+}
+
+# The refusals the mandate had before it lost its rule ID hold for LVG0001 as
+# for every rule. A suspended integrator is refused although its mandate names
+# the provider.
+test_engine_denies_a_delegated_ownership_check_from_a_suspended_integrator if {
+	result := gbo.response with input as _lvg_delegated
+		with data.gbo.consent.resolved as _lvg_consent
+		with data.gbo.register.participants as {_lvg_integrator: {"active": false, "acts_for": [{"peer_id": _lvg_ir}]}}
+	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+	fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
+}
+
+# An empty register is a register: nobody is admitted.
+test_engine_denies_a_delegated_ownership_check_with_an_empty_admission_register if {
+	result := gbo.response with input as _lvg_delegated
+		with data.gbo.consent.resolved as _lvg_consent
+		with data.gbo.register.participants as {}
+	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
+	fx.field_codes(result) == {"INTEGRATOR_NOT_REGISTERED"}
+}
+
+# An unreachable register is a PIP failure, not a missing mandate.
+test_engine_denies_a_delegated_ownership_check_without_the_admission_register if {
+	result := gbo.response with input as _lvg_delegated
+		with data.gbo.consent.resolved as _lvg_consent
+		with data.gbo.register.participants as null
+	result.decision == false
+	fx.client(result) == {"code": "ACCESS_DENIED"}
+	fx.request_code(result) == {"code": "PIP_UNAVAILABLE"}
+	fx.field_codes(result) == {"PIP_UNAVAILABLE"}
+	every d in fx.denied(result) {
+		every t in d.trace {
+			"INTEGRATOR_REGISTER_UNAVAILABLE" in t.reasons
+		}
+	}
+}
+
+# The provider's own call has no integrator, so it does not need the register.
+test_engine_allows_a_direct_ownership_check_without_the_admission_register if {
+	result := gbo.response with input as _lvg_input(_lvg_ir)
+		with data.gbo.consent.resolved as _lvg_consent
+		with data.gbo.register.participants as null
+	result.decision == true
 }
