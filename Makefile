@@ -264,7 +264,7 @@ source-metadata-up: policy-check
 onboarding-directories:
 	@echo "-> Source onboarding state is stored in PostgreSQL"
 
-# Provisioning the certificates of a source signs with the issuer CA only.
+# For the targets that sign with the issuer CA only.
 require-issuer-ca:
 	@test -f "$(DEVELOPMENT_CA_DIR)/issuer-ca-key.pem" || { echo "ERROR: pre-provisioned EUDI CA file is required: $(DEVELOPMENT_CA_DIR)/issuer-ca-key.pem"; echo "       Set ONBOARDING_SECRETS_DIR to the managed secrets root; trust anchors are never generated."; exit 1; }
 	@test -f "$(DEVELOPMENT_CA_DIR)/issuer-ca-cert.pem" || { echo "ERROR: pre-provisioned EUDI CA file is required: $(DEVELOPMENT_CA_DIR)/issuer-ca-cert.pem"; exit 1; }
@@ -277,7 +277,7 @@ require-development-cas: require-issuer-ca
 # issued by the pre-provisioned development issuer CA. Not a qualified
 # certificate for electronic seals.
 ASIP_SEAL_DIR ?= $(ONBOARDING_SECRETS_DIR)/asi-provider
-provision-asip-seal-certificate: require-development-cas
+provision-asip-seal-certificate: require-issuer-ca
 	@cd services/asi-provider && go run . provision-seal-certificate \
 		--ca-key "$(DEVELOPMENT_CA_DIR)/issuer-ca-key.pem" \
 		--ca-cert "$(DEVELOPMENT_CA_DIR)/issuer-ca-cert.pem" \
@@ -353,7 +353,7 @@ provision-development-certificates: require-issuer-ca
 
 # Issuer, status-list and internal callback TLS certificates of the reference
 # QTSP. They are separate from its ASIP client certificate.
-provision-qtsp-issuance-certificates: require-development-cas
+provision-qtsp-issuance-certificates: require-issuer-ca
 	@cd services/eudi-adapter && go run . provision-qtsp-issuance-certificates \
 		--qtsp-oin "$(DEVELOPMENT_QTSP_OIN)" \
 		--qtsp-name "$(DEVELOPMENT_QTSP_NAME)" \
@@ -459,7 +459,7 @@ reconcile-sources:
 # Complete, idempotent local onboarding for both demo sources. The sequence is
 # explicit so a clean checkout cannot configure the credential issuer before
 # metadata has been published, transported through FSC, verified and activated.
-onboard-demo-sources: require-development-cas
+onboard-demo-sources: require-issuer-ca
 	$(MAKE) fsc-all-up
 	$(MAKE) source-metadata-up
 	$(MAKE) fsc-seed-bri
@@ -473,7 +473,7 @@ onboard-demo-sources: require-development-cas
 # What the wallet needs of the demo sources and the reference QTSP at the
 # credential issuer, from the active Source Release.
 # Sequential: each step reads what the one before it made.
-provision-demo-issuance:
+provision-demo-issuance: require-development-cas
 	$(MAKE) onboard-demo-sources
 	$(MAKE) provision-qtsp-issuance-certificates
 	$(MAKE) provision-qtsp-wallet-registration
