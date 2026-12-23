@@ -210,6 +210,36 @@ func TestValidityPerConfiguration(t *testing.T) {
 	})
 }
 
+// The NL Wallet refuses a credential without a status reference, so on nl a
+// short-lived one carries it too, with the same validity.
+func TestShortLivedCredentialForTheNLWallet(t *testing.T) {
+	for name, tc := range map[string]struct {
+		validity issuance.Validity
+		unit, d  time.Duration
+	}{
+		"short":   {issuance.Validity{Kind: issuance.ValidityShort}, time.Hour, 24 * time.Hour},
+		"minutes": {issuance.Validity{Kind: issuance.ValidityMinutes, Minutes: 15}, time.Minute, 15 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, settings, _, _ := lifecycleEnv(t)
+			settings.setValidity("income", tc.validity)
+			resp, err := issueKeys(t, e, "nl", "income", func(target issuance.Target) *oid4vci.Proofs { return attestedKeys(t, e, target, 2) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resp.Credentials) != 2 {
+				t.Fatalf("%d credentials, want 2", len(resp.Credentials))
+			}
+			for _, c := range resp.Credentials {
+				wantWindow(t, "income", c.Credential, tc.unit, tc.d)
+				if !hasStatus(t, c.Credential) {
+					t.Error("the NL Wallet needs a status reference")
+				}
+			}
+		})
+	}
+}
+
 // G4: what a validity may be.
 func TestValidityValidation(t *testing.T) {
 	valid := []issuance.Validity{

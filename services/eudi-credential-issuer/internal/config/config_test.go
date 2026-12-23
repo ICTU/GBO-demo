@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -209,7 +210,7 @@ func TestLoadOtherWalletProviders(t *testing.T) {
 		    "credential_configurations": [{"id": "income", "scope": "income", "vct": "https://x.test/income", "valid_days": 1,
 		      "source_url": "https://src.test/a", "status_list": "income", "source_ca_file": "roots.pem"}]}],
 		  "profiles": [{"name": "eudi", "kind": "eudi", "wallet_provider_roots_file": "` + primary + `",
-		    "other_wallet_provider_roots_files": [` + other + `], "key_attestation_roots_file": "` + keyAttestation + `"}]}`
+		    "other_wallet_provider_roots_files": [` + other + `], "nl_wallet_provider_roots_files": [` + other + `], "key_attestation_roots_file": "` + keyAttestation + `"}]}`
 	}
 	path := filepath.Join(dir, "issuer.json")
 	load := func(primary, other, keyAttestation string) (config.Loaded, error) {
@@ -227,6 +228,9 @@ func TestLoadOtherWalletProviders(t *testing.T) {
 	if len(p.WalletProviders) != 2 || len(p.KeyAttestationProviders) != 2 || p.WalletProviders[0].Name == p.WalletProviders[1].Name ||
 		p.WalletProviders[0].Name != p.KeyAttestationProviders[0].Name || p.WalletProviders[1].Name != p.KeyAttestationProviders[1].Name {
 		t.Fatalf("profile %+v", p)
+	}
+	if !slices.Equal(p.NLWalletProviders, []string{p.WalletProviders[1].Name}) {
+		t.Fatalf("NL Wallet providers %v", p.NLWalletProviders)
 	}
 	if loaded.SourceRoots["income"] == nil {
 		t.Fatal("the source CA of the configuration is not loaded")

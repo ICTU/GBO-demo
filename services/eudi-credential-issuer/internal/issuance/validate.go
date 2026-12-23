@@ -238,6 +238,11 @@ func validateProfile(p Profile) error {
 		}
 		names[a.Name] = true
 	}
+	for _, name := range p.NLWalletProviders {
+		if !names[name] {
+			return fmt.Errorf("NL wallet provider %q is not one of the wallet providers", name)
+		}
+	}
 	attesting := map[string]bool{}
 	for _, a := range p.KeyAttestationProviders {
 		if !names[a.Name] || attesting[a.Name] {

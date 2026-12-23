@@ -4,6 +4,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/x509"
+	"slices"
 	"time"
 
 	"gbo-demo/oid4vc-kit/oid4vp"
@@ -82,6 +83,11 @@ type Profile struct {
 	// one set per wallet provider under the same name: a wallet's key
 	// attestation comes from the provider that attested the wallet.
 	KeyAttestationProviders []x5c.Anchors
+	// NLWalletProviders names the WalletProviders whose wallet is the NL
+	// Wallet. It gets a status reference in every credential, as it refuses
+	// one without, and the batch size the metadata gives, as it does not
+	// read a reuse policy. On a KindNL profile every wallet is one.
+	NLWalletProviders []string
 	// WalletStatusProviders are extra trust anchors for the status lists
 	// of WIAs and key attestations, next to the providers' own: a wallet
 	// provider may have its lists signed under another CA.
@@ -102,6 +108,11 @@ type Profile struct {
 	// trusts, for the authorization code flow. The flow is offered on a
 	// KindEUDI profile with these and a Login (K1, K5).
 	WalletRedirectURIs []string
+}
+
+// nlWallet reports whether walletProvider's wallet on p is the NL Wallet.
+func (p Profile) nlWallet(walletProvider string) bool {
+	return p.Kind == KindNL || slices.Contains(p.NLWalletProviders, walletProvider)
 }
 
 // CredentialConfiguration is one credential a provider offers.

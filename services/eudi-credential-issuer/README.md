@@ -82,14 +82,18 @@ profile that handed it out.
   `iss`, such as OID4VCgo, cannot check these status lists. The spec leaves key
   resolution to the ecosystem.
 - **A wallet that does not read `credential_reuse_policy` gets nothing when it
-  asks for more copies than the policy allows.** Such a wallet, for example
-  OID4VCgo (v0.56.0 and v0.98.0), asks for as many copies as it wants up to the
-  `batch_size` of `batch_credential_issuance`, which is the provider's. Up to
-  the policy's batch size (one for `limited_time` alone) it gets them; above it
-  the issuer refuses the request with `invalid_proof` "at most N keys per
-  request" (see below: refusing or capping is an open question in the technical
-  design). A wallet that follows ETSI TS 119 472-3 ignores
-  `batch_credential_issuance` once a policy is published (clause 4.2.4.2-14).
+  asks for more copies than the policy allows.** The NL Wallet does not read it
+  either, but the issuer knows it by its wallet provider
+  (`nl_wallet_provider_roots_files`) and gives it the `batch_size` of the
+  metadata: with `limited_time` it holds several copies where an EUDI wallet
+  holds one. Another such wallet, for example OID4VCgo (v0.56.0 and v0.98.0),
+  asks for as many copies as it wants up to the `batch_size` of
+  `batch_credential_issuance`, which is the provider's. Up to the policy's batch
+  size (one for `limited_time` alone) it gets them; above it the issuer refuses
+  the request with `invalid_proof` "at most N keys per request" (see below:
+  refusing or capping is an open question in the technical design). A wallet
+  that follows ETSI TS 119 472-3 ignores `batch_credential_issuance` once a
+  policy is published (clause 4.2.4.2-14).
 - **`/challenge` and `/nonce` take unauthenticated requests and store a row
   each.** Rate limiting belongs at the ingress.
 - **Each provider has its own status lists.** A list holds only the credentials
@@ -173,9 +177,13 @@ fictitious source, was tested on `nl` the same day.
 | Deferred issuance                              | reads the answer, does not ask again                                                                         | not offered                                        |
 | Reuse policy (`credential_reuse_policy`)       | does not read it                                                                                             | not published; the provider's batch size applies   |
 | Numbers with decimals                          | whole numbers only                                                                                           | source data with decimals is refused               |
-| Credential without a status entry              | refused                                                                                                      | every credential has one                           |
+| Credential without a status entry              | refused                                                                                                      | every credential has one, also a short-lived one   |
 | Renewed credential without a preview           | added as a new card                                                                                          | does not occur: `nl` has the preview               |
 | Authorization code flow                        | supported, used for its PID; not tested with another issuer                                                  | not offered                                        |
+
+On `eudi` the issuer knows the NL Wallet by its wallet provider, and there too
+gives it the provider's batch size and a status entry in every credential. The
+rest of `eudi` is the same for every wallet.
 
 ## Endpoints
 
@@ -452,6 +460,7 @@ Configuration file (paths relative to the file):
     {"name": "eudi", "kind": "eudi", "wallet_provider_roots_file": "eudi-wallet-providers.pem",
      "key_attestation_roots_file": "eudi-wallet-providers.pem",
      "other_wallet_provider_roots_files": ["nl-wallet-providers.pem"],
+     "nl_wallet_provider_roots_files": ["nl-wallet-providers.pem"],
      "key_storage": ["iso_18045_high"], "user_authentication": ["iso_18045_high"]}
   ]
 }
@@ -568,10 +577,11 @@ certificates.
 - A credential configuration's validity is `valid_days`, unless the demo sets
   another per type (`/demo/settings/configurations/{id}/validity`): days, 24
   hours or minutes. One valid for 24 hours or minutes carries no status
-  reference: nobody needs to revoke it (ARF VCR_01b). A session keeps the
-  validity in force when it was made; a re-issuance with a refresh token gets
-  the validity in force at the refresh, counted from then, not that of the first
-  issuance.
+  reference: nobody needs to revoke it (ARF VCR_01b). The NL Wallet gets one all
+  the same, also on `eudi`, because it refuses a credential without. A session
+  keeps the validity in force when it was made; a re-issuance with a refresh
+  token gets the validity in force at the refresh, counted from then, not that
+  of the first issuance.
 - Refresh is on for every credential configuration with the configured lifetime,
   unless the demo sets another per type. A session holds one refresh token for
   all its configurations, so the strictest holds: a refresh token only when each
@@ -610,9 +620,9 @@ certificates.
   a Credential for each cryptographic public key specified in the
   attested_keys"); the number of keys is bounded by the batch size in force:
   that of the configuration's reuse policy for an EUDI wallet (one for
-  `limited_time` alone), the provider's otherwise. The setting in force at the
-  credential request counts, also for a re-issuance with a refresh token;
-  credentials already issued are not affected.
+  `limited_time` alone), the provider's for the NL Wallet and without a policy.
+  The setting in force at the credential request counts, also for a re-issuance
+  with a refresh token; credentials already issued are not affected.
 - More keys than the batch size are refused with `invalid_proof`. OpenID4VCI 1.0
   defines `batch_size` as the maximum size of the `proofs` array (section
   12.2.4) and lets the issuer issue fewer credentials than keys (sections 8.3

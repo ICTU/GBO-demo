@@ -412,6 +412,30 @@ func TestLoTENLPIDCAReplacement(t *testing.T) {
 	}
 }
 
+// The PID CA of NL Wallet versions before v0.7 has another name. While both
+// are in the configuration, the one that is not pinned stops the publication
+// too, and the lists published before stay as they are.
+func TestLoTENLEarlierPIDCANextToThePinnedOne(t *testing.T) {
+	f := newLoTEFixture(t)
+	if _, err := f.publish(nil, false, f.now); err != nil {
+		t.Fatal(err)
+	}
+	before := f.files(t)
+	earlier := loteRoot(t, "issuance-ca.nonprod.wallet.edi.bzk.nl", f.now)
+	f.config["issuer_trust_anchors"] = append(f.config["issuer_trust_anchors"].([]string), base64.StdEncoding.EncodeToString(earlier))
+	source := loteSourceFunc(func(context.Context) (trustlists.Snapshot, error) {
+		snapshot, err := f.nlSource().Verify(f.signed(t, f.nlKey))
+		snapshot.GBO = f.snapshot.GBO
+		return snapshot, err
+	})
+	if _, err := f.publish(source, false, f.now); err == nil || !strings.Contains(err.Error(), "review its fingerprint") {
+		t.Fatalf("earlier PID CA, not pinned: %v", err)
+	}
+	if !reflect.DeepEqual(before, f.files(t)) {
+		t.Fatal("refusal changed publication")
+	}
+}
+
 func TestLoTENLConfigurationExpiry(t *testing.T) {
 	f := newLoTEFixture(t)
 	f.config["exp"] = time.Now().Add(time.Hour).Unix()

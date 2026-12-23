@@ -371,6 +371,16 @@ func TestBatchSizeAtRefresh(t *testing.T) {
 // to.
 func refresh(t *testing.T, e env, target issuance.Target, refreshToken string, dpopKey *ecdsa.PrivateKey) oid4vci.TokenResponse {
 	t.Helper()
+	resp, err := refreshed(t, e, target, refreshToken, dpopKey)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	return resp
+}
+
+// refreshed is refresh with the issuer's refusal.
+func refreshed(t *testing.T, e env, target issuance.Target, refreshToken string, dpopKey *ecdsa.PrivateKey) (oid4vci.TokenResponse, error) {
+	t.Helper()
 	ctx := context.Background()
 	wiaKey := testpki.NewKey(t)
 	challenge, err := e.svc.Challenge(ctx, target)
@@ -378,16 +388,12 @@ func refresh(t *testing.T, e env, target issuance.Target, refreshToken string, d
 		t.Fatal(err)
 	}
 	id := e.svc.Identifier(target)
-	resp, err := e.svc.Token(ctx, issuance.TokenRequest{
+	return e.svc.Token(ctx, issuance.TokenRequest{
 		Target: target, GrantType: oid4vci.GrantRefreshToken, RefreshToken: refreshToken,
 		ClientAttestation:    e.provider.WIA(t, client, wiaKey, time.Now().Add(time.Hour)),
 		ClientAttestationPoP: testwallet.PoP(t, wiaKey, client, id, challenge),
 		DPoP:                 []string{testwallet.DPoP(t, dpopKey, "POST", id+"/token", "")},
 	})
-	if err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	return resp
 }
 
 // A reuse policy with a batch never stands next to metadata that says the

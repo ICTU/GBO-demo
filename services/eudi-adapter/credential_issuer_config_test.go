@@ -141,6 +141,15 @@ func TestMaterializeCredentialIssuer(t *testing.T) {
 	})
 }
 
+// The issuer serves the NL Wallet on eudi by its own rules, so it must know
+// which provider is that wallet's, also when it is the only one.
+func TestMaterializeCredentialIssuerNLWalletOnEUDI(t *testing.T) {
+	out := newCredentialIssuerFixture(t).materialized(t)
+	if eudi := out.Profiles[1]; eudi.Name != "eudi" || !slices.Equal(eudi.NLWalletProviderRootsFiles, []string{nlWalletProvidersFile}) {
+		t.Fatalf("eudi %+v", eudi)
+	}
+}
+
 func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 	f := newCredentialIssuerFixture(t)
 	caDir := filepath.Join(f.options.secretsDir, "development-ca")
@@ -156,7 +165,8 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 	t.Run("eudi trusts the NL Wallet's provider next to the EUDI wallets'", func(t *testing.T) {
 		out := f.materialized(t)
 		if len(out.Profiles) != 2 || out.Profiles[1].WalletProviderRootsFile != eudiWalletProvidersFile ||
-			!slices.Equal(out.Profiles[1].OtherWalletProviderRootsFiles, []string{nlWalletProvidersFile}) || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 {
+			!slices.Equal(out.Profiles[1].OtherWalletProviderRootsFiles, []string{nlWalletProvidersFile}) ||
+			!slices.Equal(out.Profiles[1].NLWalletProviderRootsFiles, []string{nlWalletProvidersFile}) || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 {
 			t.Fatalf("profiles %+v", out.Profiles)
 		}
 	})
@@ -174,7 +184,8 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 		if err := os.Rename(nl, filepath.Join(g.options.rootsDir, eudiWalletProvidersFile)); err != nil {
 			t.Fatal(err)
 		}
-		if out := g.materialized(t); len(out.Profiles) != 1 || out.Profiles[0].Name != "eudi" || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 {
+		if out := g.materialized(t); len(out.Profiles) != 1 || out.Profiles[0].Name != "eudi" || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 ||
+			len(out.Profiles[0].NLWalletProviderRootsFiles) != 0 {
 			t.Fatalf("profiles %+v", out.Profiles)
 		}
 	})
