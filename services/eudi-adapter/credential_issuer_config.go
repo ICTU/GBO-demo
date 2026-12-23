@@ -28,7 +28,7 @@ import (
 	"gbo-demo/source-registry/postgresregistry"
 )
 
-// Configuration of the own credential issuer (services/eudi-credential-issuer)
+// Configuration of the credential issuer (services/eudi-credential-issuer)
 // from the active Source Release: per source an Attestation Provider with its
 // certificates and wallet registration, per activated type a credential
 // configuration, and the wallet profiles whose trusted wallet providers are
@@ -36,8 +36,7 @@ import (
 
 const (
 	credentialIssuerConfigFile = "issuer.json"
-	// credentialValidDays and the issuer's default batch size of four match
-	// the attestation settings of the current issuance server.
+	// credentialValidDays is how long a credential is valid.
 	credentialValidDays     = 365
 	nlWalletProvidersFile   = "nl-wallet-providers.pem"
 	eudiWalletProvidersFile = "eudi-wallet-providers.pem"
@@ -746,4 +745,34 @@ func issuerClaims(claims sourceClaims) []issuerClaim {
 		out = append(out, claim)
 	}
 	return out
+}
+
+func parseAdapterBaseURL(raw string) (*url.URL, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("adapter base URL must be an absolute HTTP(S) URL without credentials, query or fragment")
+	}
+	return parsed, nil
+}
+
+func validateIssuanceRelease(release onboarding.SourceRelease) error {
+	if release.ID == "" || len(release.Sources) == 0 {
+		return fmt.Errorf("active Source Release is incomplete")
+	}
+	return nil
+}
+
+func certificateArtifactsForMountedSecret(root, certificateSet string) certificateArtifacts {
+	source := filepath.Join(root, certificateSet)
+	ca := filepath.Join(root, "development-ca")
+	return certificateArtifacts{
+		IssuerKeyReference:    filepath.Join(source, "issuer-key.der.b64"),
+		IssuerCertReference:   filepath.Join(source, "issuer-cert.der.b64"),
+		ReaderKeyReference:    filepath.Join(source, "reader-key.der.b64"),
+		ReaderCertReference:   filepath.Join(source, "reader-cert.der.b64"),
+		StatusKeyReference:    filepath.Join(source, "status-key.der.b64"),
+		StatusCertReference:   filepath.Join(source, "status-cert.der.b64"),
+		IssuerCACertReference: filepath.Join(ca, "issuer-ca-cert.pem"),
+		ReaderCACertReference: filepath.Join(ca, "reader-ca-cert.pem"),
+	}
 }

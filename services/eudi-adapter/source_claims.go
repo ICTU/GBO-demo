@@ -218,7 +218,7 @@ func validateSourceClaims(definition sourceAttestationDefinition) error {
 			return fmt.Errorf("claim %q is reserved for the issuer", claim.Name)
 		}
 		if claim.Source.Datatype == "number" {
-			return fmt.Errorf("claim %q uses number, which nl-wallet v0.5 cannot represent; use integer or string", claim.Name)
+			return fmt.Errorf("claim %q uses number, which the NL Wallet cannot represent; use integer or string", claim.Name)
 		}
 		if len(claim.Label) == 0 {
 			return fmt.Errorf("claim %q needs a label in at least one language", claim.Name)

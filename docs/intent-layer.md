@@ -47,8 +47,7 @@ to update.
   is a hint, not a requirement.
 - **Small directories** without invariants of their own usually get no node;
   their knowledge goes in the node above.
-- **Never** a node in `vendor/` (the `vendor/nl-wallet` submodule) or in
-  generated directories.
+- **Never** a node in `vendor/` (third-party code) or in generated directories.
 - **One large flat package** (such as `services/eudi-adapter`): one node with a
   section per group of files. Splitting the code is a separate decision.
 

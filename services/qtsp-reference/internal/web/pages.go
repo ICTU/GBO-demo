@@ -195,14 +195,6 @@ var resultPage = template.Must(template.New("result").Funcs(template.FuncMap{"ba
 <p>U krijgt één QR-code die u met uw wallet-app scant. Dat werkt met de NL Wallet en met een EU-wallet.</p>
 <form method="post" action="/wallet-offer"><input type="hidden" name="ref" value="{{.OfferRef}}"><button class="qp-btn" type="submit">Toon de QR-code</button></form>
 <div class="qp-note warn"><span aria-hidden="true">!</span><div>Deze verklaring is een test en geen gekwalificeerde elektronische attestatie van attributen.</div></div>
-</section>
-{{else if .WalletQR}}<section class="qp-card">
-<h2>Zet de verklaring in uw NL Wallet</h2>
-<div class="qp-qrwrap">
-<div class="qp-qr"><img src="{{.WalletQR}}" alt="QR-code om de testverklaring in de NL Wallet te zetten" width="280" height="280"></div>
-<div><p>Scan deze code met de NL Wallet op uw telefoon.</p>
-<div class="qp-note warn"><span aria-hidden="true">!</span><div>Deze verklaring is een test en geen gekwalificeerde elektronische attestatie van attributen.</div></div></div>
-</div>
 </section>{{end}}
 <div class="qp-actions"><a class="qp-btn sec" href="/">Nieuwe aanvraag</a></div>
 </main>

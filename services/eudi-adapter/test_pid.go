@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// The test PID: a PID of the NL type that the own credential issuer gives to
+// The test PID: a PID of the NL type that the credential issuer gives to
 // wallets without a real one (the EUDI reference wallet), so the
 // disclosure-based route can be shown with them. A test fixture, not a PID
 // Provider: its credentials chain to a development root of its own, which
@@ -74,7 +74,7 @@ func provisionTestPID(options walletRegistrationOptions, dirs testPIDDirs) error
 			return err
 		}
 	}
-	if _, err := parseDevelopmentRootURL(options.trustPublicURL, false); err != nil {
+	if _, err := parseDevelopmentRootURL(options.trustPublicURL); err != nil {
 		return fmt.Errorf("trust public URL: %w", err)
 	}
 	identifiers, err := testPIDIdentifiers(options.issuerPublicURL)
@@ -138,7 +138,7 @@ func testPIDLeafTemplate(eku asn1.ObjectIdentifier, now time.Time, uris []*url.U
 // testPIDIdentifiers are the credential issuer identifiers of the test PID
 // provider, one per profile, under the issuer's public root URL.
 func testPIDIdentifiers(issuerPublicURL string) ([]*url.URL, error) {
-	root, err := parseDevelopmentRootURL(issuerPublicURL, false)
+	root, err := parseDevelopmentRootURL(issuerPublicURL)
 	if err != nil {
 		return nil, fmt.Errorf("issuer public URL (ISSUER_PUBLIC_URL): %w", err)
 	}

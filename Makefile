@@ -1,19 +1,16 @@
 .PHONY: up down logs clean require-ftv-postgres demo-manager manager-seed fsc-local-env fsc-ca fsc-up fsc-networks check-fsc-isolation fsc-all-up fsc-certs fsc-down fsc-test fsc-clean \
         fsc-seed-bri fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-ldv-lezen fsc-seed-lvg fsc-seed-int fsc-seed-asip fsc-seed-brp fsc-seed-rvig-source fsc-seed-metadata fsc-pdp-cert pdp-up \
-        eudi-images source-metadata-up \
-        require-development-cas create-development-registrar-root provision-wallet-registration provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
-        demo-full demo-integrator demo-asi demo-down eudi-config policy-check policy-test check-safety fsc-peers fsc-peers-check check-intent-layer md-fmt md-check
+        source-metadata-up \
+        require-development-cas require-credential-issuer create-development-registrar-root provision-wallet-registration provision-demo-wallet-registrations provision-demo-issuance provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
+        demo-full demo-integrator demo-asi demo-down policy-check policy-test check-safety fsc-peers fsc-peers-check check-intent-layer md-fmt md-check
 
 -include .env
 -include fsc-infra/.env
 export
-
-# nl-wallet source for the eudi-issuance-server build. Pinned via git
-# submodule (vendor/nl-wallet, v0.5.0). Server and wallet app move in
-# lockstep: a v0.5.0 server rejects a v0.4.1 app and vice versa, because
-# v0.5.0 made the `x509_san_dns:` client_id prefix mandatory. Override in
-# .env if needed.
-NLWALLET_PATH ?= $(PWD)/vendor/nl-wallet
+# A .env from before the credential issuer may still hold this. The adapter
+# reads it as the host of the unused reader certificate; the reconciler in
+# Compose does not get it, and the two must agree.
+unexport EUDI_PUBLIC_URL
 
 # How often a healthy container is probed. Override in .env.
 HEALTHCHECK_INTERVAL ?= 30s
@@ -31,6 +28,11 @@ DEVELOPMENT_UNSECURED_SOURCE_NAME ?= Demo unsecured source
 DEVELOPMENT_UNSECURED_SOURCE_LOGO ?= assets/issuer-logos/belastingdienst.svg
 DEVELOPMENT_QTSP_OIN ?= 99999999900000001300
 DEVELOPMENT_QTSP_NAME ?= GBO demo test QTSP
+# Fictional KvK numbers of the demo sources, for their wallet registrations.
+DEVELOPMENT_SOURCE_KVK_NUMBER ?= 99990200
+DEVELOPMENT_BRP_SOURCE_KVK_NUMBER ?= 99990300
+DEVELOPMENT_UNSECURED_SOURCE_KVK_NUMBER ?= 99990900
+WALLET_ROOTS_DIR ?= $(PWD)/.local/wallet-roots
 ONBOARDING_OUTWAY_URL ?= http://localhost:$(or $(FSC_PORT_EDI_OUTWAY),8087)
 ONBOARDING_SECRETS_DIR ?= $(PWD)/.local/secrets
 ONBOARDING_PUBLIC_CERTIFICATES_DIR ?= $(PWD)/.local/public-certificates
@@ -105,6 +107,7 @@ PORT_ASI_EUDI_WALLET_VERIFIER := $(or $(GBO_PORT_ASI_EUDI_WALLET_VERIFIER),9432)
 PORT_JAEGER := $(or $(GBO_PORT_JAEGER),9686)
 PORT_PDP := $(or $(GBO_PORT_OPA),9181)
 PORT_EUDI_ADAPTER := $(or $(GBO_PORT_EUDI_ADAPTER),9409)
+PORT_CREDENTIAL_ISSUER := $(or $(GBO_PORT_CREDENTIAL_ISSUER),9429)
 PORT_DVTP_ONBOARDING_REGISTER := $(or $(GBO_PORT_DVTP_ONBOARDING_REGISTER),9415)
 
 PUBLIC_HOST := $(or $(GBO_PUBLIC_HOST),localhost)
@@ -259,59 +262,8 @@ demo-dvtp: policy-check require-ftv-postgres fsc-all-up fsc-seed-bri fsc-seed-br
 	@printf "  %-21s http://localhost:%s\n" "DvTP toelatingsregister:" "$(PORT_DVTP_ONBOARDING_REGISTER)"
 	$(call banner,Jaeger:,$(PORT_JAEGER))
 
-EUDI_REQUIRED_VARS := EUDI_PUBLIC_URL EUDI_BRI_URL EUDI_POSTGRES_PASSWORD SOURCE_REGISTRY_PASSWORD SOURCE_REGISTRY_READER_PASSWORD
-
-eudi-config:
-	@set -eu; set -a; [ -f .env ] && . ./.env; set +a; \
-	missing=""; for v in $(EUDI_REQUIRED_VARS); do \
-	  eval "val=\$$$$v"; \
-	  [ -n "$$val" ] || missing="$$missing $$v"; \
-	done; \
-	if [ -n "$$missing" ]; then \
-	  echo "ERROR: missing env-vars (see .env.example):$$missing"; \
-	  exit 1; \
-	fi; \
-	docker compose --profile eudi run --build --rm eudi-issuance-materialize; \
-	docker compose --profile eudi up -d --force-recreate eudi-issuance-server; \
-	echo "-> Materialized the active Source Release and restarted the issuance-server"
-
-# eudi-issuance-server has no published image — built from the local
-# nl-wallet checkout ($NLWALLET_PATH). The build is expensive, so an
-# existing image is reused — but only while it was built from the sources
-# now on disk. The nl-wallet revision is stamped on the image as a label
-# and compared here, so bumping the submodule (or editing an overridden
-# checkout) rebuilds instead of silently running the previous pin's binary
-# against this pin's config. Server and wallet app move in lockstep; a
-# stale binary here is a broken flow, not a slightly older one.
-eudi-images:
-	@if [ ! -f "$$NLWALLET_PATH/wallet_core/Cargo.toml" ]; then \
-	  echo "ERROR: nl-wallet sources not found at $$NLWALLET_PATH"; \
-	  echo "       Run: git submodule update --init vendor/nl-wallet"; \
-	  exit 1; \
-	fi
-	@rev="$$(git -C "$$NLWALLET_PATH" describe --tags --always --dirty 2>/dev/null || echo unknown)"; \
-	built="$$(docker image inspect gbo/eudi-issuance-server:dev \
-	    --format '{{index .Config.Labels "gbo.nlwallet-rev"}}' 2>/dev/null || true)"; \
-	if [ -n "$$built" ] && [ "$$built" = "$$rev" ]; then \
-	  echo "-> gbo/eudi-issuance-server:dev is current (nl-wallet $$rev)"; \
-	else \
-	  if [ -n "$$built" ]; then \
-	    echo "-> Rebuilding gbo/eudi-issuance-server:dev — image holds nl-wallet $$built, checkout is $$rev"; \
-	  else \
-	    echo "-> Building gbo/eudi-issuance-server:dev from $$NLWALLET_PATH (nl-wallet $$rev)"; \
-	  fi; \
-	  docker build -t gbo/eudi-issuance-server:dev \
-	    --label gbo.nlwallet-rev="$$rev" \
-	    -f services/eudi-issuance-server/Dockerfile "$$NLWALLET_PATH"; \
-	fi
-
-# The URL defaults only satisfy Compose's required-variable checks for the
-# whole file; none of the services started here reads them.
 source-metadata-up: policy-check
-	EUDI_PUBLIC_URL="$${EUDI_PUBLIC_URL:-http://localhost:18001}" \
-	EUDI_BRI_URL="$${EUDI_BRI_URL:-http://localhost:9409}" \
-	EUDI_POSTGRES_PASSWORD="$${EUDI_POSTGRES_PASSWORD:-local-not-used}" \
-		docker compose up --build --force-recreate -d openftv-pdp graphql-server brp-graphql-server unsecured-graphql-server bron-sidecar brp-sidecar
+	docker compose up --build --force-recreate -d openftv-pdp graphql-server brp-graphql-server unsecured-graphql-server bron-sidecar brp-sidecar
 
 onboarding-directories:
 	@echo "-> Source onboarding state is stored in PostgreSQL"
@@ -361,7 +313,7 @@ provision-asi-eudi-wallet-verifier: require-development-cas
 
 # The test relying parties of the developer portal: two fictional
 # Service_Providers under the development reader CA, registered for every
-# attestation type and claim of the own credential issuer, which this reads
+# attestation type and claim of the credential issuer, which this reads
 # from the running issuer's metadata (make credential-issuer-up first). Run
 # again after a new attestation type; then make test-relying-party-up.
 TEST_RP_PUBLIC_URL ?= http://localhost:$(or $(GBO_PORT_TEST_RP),9433)
@@ -375,7 +327,7 @@ provision-test-relying-parties: require-development-cas
 		--test-pid-ca "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)/development-ca/test-pid-ca-cert.pem"
 
 test-relying-party-up:
-	docker compose --profile eudi --profile credential-issuer up -d --build --force-recreate test-relying-party-runtime test-relying-party
+	docker compose --profile test-relying-party up -d --build --force-recreate test-relying-party-runtime test-relying-party
 
 # Test QTSP certificate for the ASIP authorization server
 # (services/asi-authorization-server), issued by the development reader CA.
@@ -397,31 +349,29 @@ provision-development-certificates: require-development-cas
 		--source-name "$(SOURCE_NAME)" \
 		--source-description "$(SOURCE_DESCRIPTION)" \
 		--source-logo "$(if $(SOURCE_LOGO),$(abspath $(SOURCE_LOGO)),)" \
-		--reader-public-url "$${EUDI_PUBLIC_URL:-}" \
 		--secrets-dir "$(ONBOARDING_SECRETS_DIR)" \
 		--public-certificates-dir "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)"
 
-# Wallet reader, issuer, status-list and internal callback TLS certificates
-# of the reference QTSP. They are separate from its ASIP client certificate.
+# Issuer, status-list and internal callback TLS certificates of the reference
+# QTSP. They are separate from its ASIP client certificate.
 provision-qtsp-issuance-certificates: require-development-cas
 	@cd services/eudi-adapter && go run . provision-qtsp-issuance-certificates \
 		--qtsp-oin "$(DEVELOPMENT_QTSP_OIN)" \
 		--qtsp-name "$(DEVELOPMENT_QTSP_NAME)" \
-		--reader-public-url "$${EUDI_PUBLIC_URL:?set EUDI_PUBLIC_URL before provisioning QTSP issuance}" \
 		--secrets-dir "$(ONBOARDING_SECRETS_DIR)" \
 		--tls-host qtsp-reference
 
-# Registrar root for the Registration Certificates (WRPRC) of the own
-# credential issuer. The one trust anchor this setup creates: only on
-# request, once, next to the pre-provisioned CAs, and never replaced, since
-# wallets trust it by its key. It is a root of its own because a wallet
+# Registrar root for the Registration Certificates (WRPRC) of the credential
+# issuer. The one trust anchor this setup creates: only on request, once, next
+# to the pre-provisioned CAs, and never replaced, since wallets trust it by its
+# key. It is a root of its own because a wallet
 # recognises a WRPRC signer only by the trust list it chains to. Its
 # certificate is copied to the public certificate projection.
 create-development-registrar-root:
 	@cd services/eudi-adapter && go run . create-development-registrar-root \
 		--secrets-dir "$(ONBOARDING_SECRETS_DIR)" --public-certificates-dir "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)"
 
-# Wallet registration of one source for the own credential issuer: its
+# Wallet registration of one source for the credential issuer: its
 # access certificate (WRPAC) under the reader root and its registration
 # certificate (WRPRC) for the types activated in the active Source Release,
 # plus the reader-root CRL and the WRPRC status list in
@@ -439,19 +389,44 @@ provision-wallet-registration: require-development-cas
 		| (cd services/eudi-adapter && go run . provision-wallet-registration --source-file - \
 			--secrets-dir "$(ONBOARDING_SECRETS_DIR)" --publish-dir "$(EUDI_TRUST_PUBLISH_DIR)" --kvk-number "$(KVK_NUMBER)")
 
-# Own credential issuer beside eudi-issuance-server (profile
-# credential-issuer). Checks the settings the issuer and the trust host
-# cannot start without, rematerializes the configuration and recreates the
-# issuer so it reads it.
-credential-issuer-up:
-	@test -n "$(ISSUER_PUBLIC_URL)" || { echo "ERROR: set ISSUER_PUBLIC_URL (public host of the issuer)"; exit 1; }
-	@test -n "$(EUDI_TRUST_PUBLIC_URL)" || { echo "ERROR: set EUDI_TRUST_PUBLIC_URL (public host of the trust host)"; exit 1; }
-	@test -n "$(CREDENTIAL_ISSUER_DB_PASSWORD)" || { echo "ERROR: set CREDENTIAL_ISSUER_DB_PASSWORD"; exit 1; }
-	@test -f "$(EUDI_TRUST_PUBLISH_DIR)/reader-root.crl" || { echo "ERROR: run make provision-wallet-registration first"; exit 1; }
-	docker compose --profile eudi --profile credential-issuer up -d --build --force-recreate \
+# Wallet registrations of the three demo sources. A source that is registered
+# keeps its KvK number; the numbers above are only for the first time.
+provision-demo-wallet-registrations: require-development-cas
+	@set -eu; record="$(DEVELOPMENT_CA_DIR)/wallet-registration.json"; \
+	for source in belastingdienst:$(DEVELOPMENT_SOURCE_KVK_NUMBER) rvig:$(DEVELOPMENT_BRP_SOURCE_KVK_NUMBER) demo-unsecured:$(DEVELOPMENT_UNSECURED_SOURCE_KVK_NUMBER); do \
+	  id="$${source%%:*}"; number="$${source#*:}"; \
+	  if [ -f "$$record" ] && jq -e --arg id "$$id" '.kvk_numbers[$$id]' "$$record" >/dev/null; then number=; fi; \
+	  $(MAKE) provision-wallet-registration SOURCE_ID="$$id" KVK_NUMBER="$$number"; \
+	done
+
+# Everything the credential issuer cannot start without and make cannot
+# create: settings, the registrar root, the trust list signer and the trusted
+# wallet providers. Names all that is missing at once, before a demo target
+# starts anything.
+CREDENTIAL_ISSUER_REQUIRED_VARS := ISSUER_PUBLIC_URL EUDI_TRUST_PUBLIC_URL EUDI_BRI_URL EUDI_POSTGRES_PASSWORD SOURCE_REGISTRY_PASSWORD SOURCE_REGISTRY_READER_PASSWORD CREDENTIAL_ISSUER_DB_PASSWORD ISSUER_EUDI_KEY_STORAGE ISSUER_EUDI_USER_AUTHENTICATION
+require-credential-issuer: require-development-cas
+	@missing=; for v in $(CREDENTIAL_ISSUER_REQUIRED_VARS); do \
+	  eval "val=\$${$$v:-}"; [ -n "$$val" ] || missing="$$missing $$v"; \
+	done; \
+	fail=; \
+	if [ -n "$$missing" ]; then echo "ERROR: missing settings (see .env.example):$$missing"; fail=1; fi; \
+	if [ ! -f "$(DEVELOPMENT_CA_DIR)/registrar-ca-key.pem" ]; then echo "ERROR: no registrar root; run make create-development-registrar-root (once)"; fail=1; fi; \
+	if [ ! -f "$(GBO_LOTE_SIGNER_ROOT_FILE)" ]; then echo "ERROR: no trust list signer; run make provision-trust-list-signer (once) and make publish-trust-lists"; fail=1; \
+	elif [ ! -f "$(EUDI_TRUST_PUBLISH_DIR)/lote/PIDProviders.jwt" ]; then echo "ERROR: no trust lists; run make publish-trust-lists"; fail=1; fi; \
+	if [ ! -f "$(WALLET_ROOTS_DIR)/nl-wallet-providers.pem" ] && [ ! -f "$(WALLET_ROOTS_DIR)/eudi-wallet-providers.pem" ]; then \
+	  echo "ERROR: no trusted wallet providers: put nl-wallet-providers.pem and/or eudi-wallet-providers.pem in $(WALLET_ROOTS_DIR) (WALLET_ROOTS_DIR)"; fail=1; fi; \
+	[ -z "$$fail" ]
+
+# The credential issuer and the trust host. The issuer reads its configuration
+# at start only, so this materializes it again from the active Source Release
+# and recreates the issuer: run it after a change of the release, of a wallet
+# registration or of the issuer's settings.
+credential-issuer-up: require-credential-issuer
+	@test -f "$(EUDI_TRUST_PUBLISH_DIR)/reader-root.crl" || { echo "ERROR: run make provision-demo-wallet-registrations first"; exit 1; }
+	docker compose --profile eudi up -d --build --force-recreate \
 		credential-issuer-materialize eudi-credential-issuer trust-host test-pid-source
 
-# Test PID provider of the own credential issuer: a PID of the NL type
+# Test PID provider of the credential issuer: a PID of the NL type
 # (urn:eudi:pid:nl:1) for wallets without a real one, under a development
 # root of its own that only the demo's wallet builds and verifier trust. It
 # is registered like a source (WRPAC, WRPRC with the PID_Provider
@@ -470,7 +445,7 @@ provision-test-pid: require-development-cas
 		--public-certificates-dir "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)" --root-dir "$(TEST_PID_ROOT_DIR)" \
 		--issuer-public-url "$(ISSUER_PUBLIC_URL)"
 
-# The reference QTSP as a provider of the own credential issuer: a WRPAC and
+# The reference QTSP as a provider of the credential issuer: a WRPAC and
 # a WRPRC (QEAA_Provider, fictional KvK number 99991300) next to the
 # certificates of make provision-qtsp-issuance-certificates. Then run
 # make credential-issuer-up.
@@ -483,8 +458,8 @@ reconcile-sources:
 	docker compose --profile onboarding run --build --rm source-reconciler
 
 # Complete, idempotent local onboarding for both demo sources. The sequence is
-# explicit so a clean checkout cannot reach eudi-config before metadata has
-# been published, transported through FSC, verified and activated.
+# explicit so a clean checkout cannot configure the credential issuer before
+# metadata has been published, transported through FSC, verified and activated.
 onboard-demo-sources: require-development-cas
 	$(MAKE) fsc-all-up
 	$(MAKE) source-metadata-up
@@ -496,17 +471,29 @@ onboard-demo-sources: require-development-cas
 	$(MAKE) provision-development-certificates SOURCE_ID=demo-unsecured SOURCE_OIN=$(DEVELOPMENT_UNSECURED_SOURCE_OIN) SOURCE_NAME="$(DEVELOPMENT_UNSECURED_SOURCE_NAME)" SOURCE_LOGO="$(DEVELOPMENT_UNSECURED_SOURCE_LOGO)"
 	$(MAKE) reconcile-sources
 
-demo-eudi: policy-check require-ftv-postgres onboard-demo-sources provision-qtsp-issuance-certificates eudi-images
+# What the wallet needs of the demo sources and the reference QTSP at the
+# credential issuer, from the active Source Release.
+# Sequential: each step reads what the one before it made.
+provision-demo-issuance:
+	$(MAKE) onboard-demo-sources
+	$(MAKE) provision-qtsp-issuance-certificates
+	$(MAKE) provision-qtsp-wallet-registration
+	$(MAKE) provision-demo-wallet-registrations
+
+demo-eudi: require-credential-issuer policy-check require-ftv-postgres provision-demo-issuance
 	@echo "-> EUDI stack: base + eudi branch + fsc-infra"
 	docker compose --profile eudi up --build -d
+	$(MAKE) credential-issuer-up
 	@echo ""
 	$(call banner,Dev-portal:,$(PORT_DEV_PORTAL))
+	$(call banner,Credential issuer:,$(PORT_CREDENTIAL_ISSUER))
 	$(call banner,EUDI-adapter:,$(PORT_EUDI_ADAPTER))
 	$(call banner,Jaeger:,$(PORT_JAEGER))
 
-demo-full: policy-check require-ftv-postgres onboard-demo-sources provision-qtsp-issuance-certificates fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-lvg fsc-seed-ldv-lezen eudi-images
+demo-full: require-credential-issuer policy-check require-ftv-postgres provision-demo-issuance fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-lvg fsc-seed-ldv-lezen
 	@echo "-> Full stack: everything on"
 	docker compose --profile full up --build -d
+	$(MAKE) credential-issuer-up
 
 # Opt-in: an integrator that queries BD on behalf of Hypotheek-BV, next to
 # the direct path the demo uses by default. Run after demo-dvtp or demo-full:
@@ -534,7 +521,7 @@ demo-asi: fsc-certs
 	$(MAKE) fsc-seed-asip
 	@test -f "$(ASIP_SEAL_DIR)/seal-cert.pem" || $(MAKE) provision-asip-seal-certificate
 	@test -f "$(ASIP_QTSP_DIR)/qtsp-cert.pem" || $(MAKE) provision-asip-qtsp-certificate
-	@if [ -n "$(EUDI_PUBLIC_URL)" ]; then $(MAKE) provision-qtsp-issuance-certificates; fi
+	$(MAKE) provision-qtsp-issuance-certificates
 	@# After a new provisioning (its marker) the services are recreated:
 	@# compose does not see the new files, and the QTSP registers again, as
 	@# the authorization server keeps registrations in memory.
@@ -559,7 +546,7 @@ demo-asi: fsc-certs
 	$(call banner,ASI wallet verifier:,$(PORT_ASI_EUDI_WALLET_VERIFIER))
 
 demo-down:
-	docker compose --profile full --profile manager --profile integrator --profile asi down
+	docker compose --profile full --profile manager --profile integrator --profile asi --profile test-relying-party down
 	$(FSC_COMPOSE) --profile integrator --profile asi down
 
 logs:

@@ -33,7 +33,7 @@ import (
 	"gbo-demo/source-registry/postgresregistry"
 )
 
-// Wallet registration material for the own credential issuer: per source a
+// Wallet registration material for the credential issuer: per source a
 // Wallet-Relying Party Access Certificate (WRPAC) under the development
 // reader root and a Registration Certificate (WRPRC) signed by a separate
 // development registrar root, plus the CRL and WRPRC status list a wallet
@@ -418,7 +418,7 @@ type registration struct {
 }
 
 func beginRegistration(options walletRegistrationOptions, source walletRegistrationSource) (registration, error) {
-	trustURL, err := parseDevelopmentRootURL(options.trustPublicURL, false)
+	trustURL, err := parseDevelopmentRootURL(options.trustPublicURL)
 	if err != nil {
 		return registration{}, fmt.Errorf("trust public URL: %w", err)
 	}

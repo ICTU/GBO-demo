@@ -3,7 +3,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import {
   adapterPathFor,
   loadIssuerLinks,
-  ownIssuerConfigured,
+  issuerConfigured,
   walletLinksFor,
   type IssuanceOffer,
   type IssuerLinks,
@@ -23,15 +23,8 @@ type Props = {
   onPlaygroundToggle?: (active: boolean) => void
 }
 
-// Show the wallet link of an offer as QR + a same-device link: the own
-// credential issuer's when it is configured, else one assembled here.
-// Supports both same-device (open on this phone) and cross-device (scan
-// with another device) — mirrors what demo-issuer's <nl-wallet-button>
-// would render, but without a tab-switch.
-//
-// There is deliberately no link to the demo-issuer's own QR page: that
-// service is not in docker-compose, and its usecase keys never gained the
-// year suffix (let alone akte_van_overlijden), so the link 404'd.
+// Show the credential issuer's link of an offer as a QR code (scan with
+// another device) and as a link to open on this phone.
 export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlaygroundToggle }: Props) {
   const offer = offers.find((candidate) => candidate.key === usecaseKey)
   const [bsn, setBsn] = useState('999991772')
@@ -65,11 +58,10 @@ export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlayground
   // euLogin is the same offer with a login instead of PID disclosure
   // (authorization code flow), when the issuer offers it.
   const links = walletLinksFor(offer, issuerLinks ?? new Map())
-  const loading = ownIssuerConfigured && issuerLinks === null
+  const loading = issuerConfigured && issuerLinks === null
   // Only an offer with a link for both wallets gives a choice.
   const wallet: Wallet = links.eu && (chosenWallet === 'eu' || !links.nl) ? 'eu' : 'nl'
-  const crossDeviceUl = wallet === 'eu' ? links.eu : links.nl
-  const sameDeviceUl = wallet === 'eu' ? links.eu : links.nlSameDevice
+  const walletLink = wallet === 'eu' ? links.eu : links.nl
 
   const makeReferenceOffer = async () => {
     // The issuer asks the source while it makes the offer; that run must not
@@ -145,35 +137,33 @@ export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlayground
             </div>
           </>
         )}
-        {!crossDeviceUl ? (
+        {!walletLink ? (
           <div className="empty" style={{ padding: 20, textAlign: 'center' }} aria-live="polite">
             {loading ? (
               'De wallet-link wordt opgehaald…'
-            ) : ownIssuerConfigured ? (
+            ) : issuerConfigured ? (
               <>
-                De eigen uitgever geeft geen link voor deze verklaring. Start hem
+                De uitgever geeft geen link voor deze verklaring. Start hem
                 met <code className="mono">make credential-issuer-up</code> en kijk of de verklaring in de actieve
                 bronrelease zit.
               </>
             ) : (
               <>
-                <b>EUDI_PUBLIC_URL</b> is niet gezet — kan QR niet samenstellen.
+                <b>ISSUER_PUBLIC_URL</b> is niet gezet, dus er is geen uitgever om een link van te tonen.
                 Zet 'm in <code className="mono">.env</code> en herstart de compose.
               </>
             )}
           </div>
         ) : (
           <>
-            <QRCodeSVG value={crossDeviceUl} size={220} bgColor="#ffffff" fgColor="#000000" includeMargin />
+            <QRCodeSVG value={walletLink} size={220} bgColor="#ffffff" fgColor="#000000" includeMargin />
             <div style={{ fontSize: 12, color: 'var(--mute)', textAlign: 'center' }} aria-live="polite">
               {wallet === 'eu'
                 ? 'Scan met de GBO-testbuild van de EUDI-referentiewallet van de Europese Commissie; alleen die build vertrouwt de GBO-ontwikkelcertificaten. Deel de BSN uit je test-PID; kent de bron die niet, dan krijg je geen kaart.'
-                : ownIssuerConfigured
-                  ? 'Scan met de NL Wallet. Deel de BSN uit je PID; kent de bron die niet, dan krijg je geen kaart.'
-                  : 'Scan met TestFlight-wallet (cross-device). PID-disclosure met een BSN die de bron kent — anders 404 aan het eind.'}
+                : 'Scan met de NL Wallet. Deel de BSN uit je PID; kent de bron die niet, dan krijg je geen kaart.'}
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-              <a className="btn mini" href={sameDeviceUl} target="_blank" rel="noopener noreferrer">
+              <a className="btn mini" href={walletLink} target="_blank" rel="noopener noreferrer">
                 same-device link
               </a>
             </div>

@@ -236,10 +236,10 @@ location:
 - Request store en code store zijn in-memory, met één replica: een herstart laat
   open verzoeken en codes vervallen.
 - De FSC-listener van het portaal (`/par`, `/token`) vertrouwt
-  `Fsc-Authorization` zonder de handtekening te verifiëren, en is net als
-  `consent-status` ook zonder `cr-inway` bereikbaar op de netwerken `fsc-infra`
-  en `backend`. Een echte uitrol verifieert het token of zet mTLS tussen Inway
-  en service.
+  `Fsc-Authorization` zonder de handtekening te verifiëren. Hij is, net als
+  `consent-status`, alleen via `cr-inway` bereikbaar (`FSC_LISTEN_HOST`, zie
+  [FSC-listeners achter de Inway](fsc-service-isolation.md)). Een echte uitrol
+  verifieert het token of zet mTLS tussen Inway en service.
 - De bekende data sets zijn backend-config naast de teksten van de portal.
 - De portal-login (mock-DigiD) is een bearer-token in `sessionStorage`; een
   echte uitrol houdt de sessie van de burger server-side achter een
@@ -465,8 +465,7 @@ Demo shortcuts: beide endpoints van het register zijn, net als `POST /consents`,
 zonder authenticatie bereikbaar op het `backend`-netwerk; een echte uitrol
 beperkt ze tot de portal-backend. De binding van het refresh token aan de client
 steunt op `Fsc-Authorization`: de FSC-listener van het portaal vertrouwt die
-header zonder hem te verifiëren en is ook zonder de Inway bereikbaar (zie de
-shortcuts hierboven); een echte uitrol bindt de listener aan de Inway of
+header zonder hem te verifiëren (zie de shortcuts hierboven); een echte uitrol
 verifieert het token.
 
 De bestaande API-veldnaam `dienstverlener_oin` bevat in deze flow de FSC Peer ID
@@ -474,9 +473,10 @@ waarmee de PDP de token aan `subject.id` bindt, of, als een integrator namens de
 dienstverlener verbindt, aan de delegator uit de FSC-verbinding (zie
 [Integrator namens een dienstverlener](integrator.md)). De voorgedefinieerde
 issuance-scenario's van het developer portal vullen dit veld vanuit
-`DVTP_CONSUMER_PEER_ID`; alleen lokaal geldt bij ontbrekende configuratie de
-default `99999999900000000300`. Handmatig ingevoerde en opgeslagen payloads
-worden niet door deze configuratie overschreven.
+`DVTP_CONSUMER_PEER_ID` of, voor `lvg:`-scopes, `IR_CONSUMER_PEER_ID`; alleen
+lokaal gelden bij ontbrekende configuratie de defaults `99999999900000000300` en
+`99999999900000001000`. Handmatig ingevoerde en opgeslagen payloads worden niet
+door deze configuratie overschreven.
 
 ## 2. Toestemming gebruiken
 

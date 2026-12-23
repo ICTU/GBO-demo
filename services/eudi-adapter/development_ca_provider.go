@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -87,7 +88,7 @@ func (p *developmentCAProvider) binding(registration sourceRegistration) (develo
 	issuerHost := "issuer-" + registration.SourceOIN + ".gbo.local"
 	readerHost := "reader-" + registration.SourceOIN + ".gbo.local"
 	if p.readerPublicURL != "" {
-		parsed, err := parseDevelopmentRootURL(p.readerPublicURL, false)
+		parsed, err := parseDevelopmentRootURL(p.readerPublicURL)
 		if err != nil {
 			return developmentCertificateBinding{}, fmt.Errorf("development reader public URL: %w", err)
 		}
@@ -175,7 +176,7 @@ func (p *developmentCAProvider) Provision(registration sourceRegistration) (cert
 
 // ProvisionTLSServerCertificate issues the internal HTTPS certificate used
 // by an attestation callback. It deliberately chains to the issuer CA: the
-// issuance server pins that CA for callback transport.
+// credential issuer pins that CA for callback transport.
 func (p *developmentCAProvider) ProvisionTLSServerCertificate(registration sourceRegistration, host string) error {
 	if p == nil || p.root == "" || strings.TrimSpace(host) == "" {
 		return fmt.Errorf("development CA secret directory and TLS host are required")
@@ -605,15 +606,11 @@ func validateProvisionedCertificate(cert, ca *x509.Certificate, registration sou
 	return nil
 }
 
-func parseDevelopmentRootURL(value string, requireHTTPS bool) (*url.URL, error) {
+func parseDevelopmentRootURL(value string) (*url.URL, error) {
 	parsed, err := url.Parse(value)
-	validScheme := parsed != nil && (parsed.Scheme == "https" || (!requireHTTPS && parsed.Scheme == "http"))
+	validScheme := parsed != nil && (parsed.Scheme == "https" || parsed.Scheme == "http")
 	if err != nil || !validScheme || parsed.Hostname() == "" || parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
-		scheme := "HTTP(S)"
-		if requireHTTPS {
-			scheme = "HTTPS"
-		}
-		return nil, fmt.Errorf("must be a root %s URL without credentials, query or fragment", scheme)
+		return nil, errors.New("must be a root HTTP(S) URL without credentials, query or fragment")
 	}
 	return parsed, nil
 }

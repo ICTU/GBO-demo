@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The reference QTSP as a provider of the own credential issuer: it issues
+// The reference QTSP as a provider of the credential issuer: it issues
 // its test statement through a pre-authorized offer it makes itself, under
 // the issuer's eudi profile. It is not part of the Source Release; its
 // issuer and status certificates and its callback come from
@@ -24,8 +24,7 @@ const (
 	// wrprcQEAAEntitlement is the QTSP's role: it issues (test) statements
 	// as a qualified trust service provider would.
 	wrprcQEAAEntitlement = "https://uri.etsi.org/19475/Entitlement/QEAA_Provider"
-	// qtspValidDays is how long the statement is valid, as the QTSP issues
-	// it through eudi-issuance-server.
+	// qtspValidDays is how long the statement is valid.
 	qtspValidDays = 30
 )
 

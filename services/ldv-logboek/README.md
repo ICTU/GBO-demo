@@ -4,10 +4,12 @@ One image, one instance per logbook: `logboek-bd` (Belastingdienst),
 `logboek-brp` (RvIG), `logboek-afnemer` (Hypotheek-BV, the demo consumer), for
 the voorziening itself `logboek-toestemming` (consent register and portal) and
 `logboek-eudi-adapter`, and for the LVG/Installatie Register pilot `logboek-lvg`
-and `logboek-ir` ([`docs/lvg-ir.md`](../../docs/lvg-ir.md)). A Verantwoordelijke
-may keep more than one logbook; the read extension then treats each as a
-separate application with its own read API. Nothing in the code knows about a
-particular organisation — an instance is "the Belastingdienst's" because of the
+and `logboek-ir` ([`docs/lvg-ir.md`](../../docs/lvg-ir.md)). Each source has a
+second one for its deliveries under a consent: `logboek-levering-bd`,
+`logboek-levering-brp` and `logboek-levering-lvg`. A Verantwoordelijke may keep
+more than one logbook; the read extension then treats each as a separate
+application with its own read API. Nothing in the code knows about a particular
+organisation — an instance is "the Belastingdienst's" because of the
 organisation whose register it takes and the components configured to write to
 it.
 
@@ -31,7 +33,7 @@ three organisations at once, and each of them needs a logbook to write to.
 the Belastingdienst and RvIG each run their own; GBO neither builds nor operates
 those. GBO runs its own, for its own processing, and ships the _client_ — the
 contract about record shape, mandatory attributes, confirmation and no sampling
-— to everyone else in the chain. Seven near-identical instances are a simulation
+— to everyone else in the chain. Ten near-identical instances are a simulation
 artefact, not an architecture proposal.
 
 **What you would run instead.** The record is OTel-shaped and the standard
@@ -92,8 +94,7 @@ An OTel-shaped log record with the mandatory fields — `trace_id`, `span_id`,
     "dpl.core.processing_activity_id": "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2025/v1",
     "dpl.core.data_subject_id": "LP-5b1f0e8a2c47d9e3a6b0f1c2",
     "dpl.core.data_subject_id_type": "logboek-pseudoniem",
-    "dpl.core.foreign_operation.processor": "https://fsc.gbo.overheid.nl/peers/AAAABBBBCCCCDDDDEEEE",
-    "dpl.gbo.belastingjaar": 2025
+    "dpl.core.foreign_operation.processor": "https://fsc.gbo.overheid.nl/peers/AAAABBBBCCCCDDDDEEEE"
   }
 }
 ```
@@ -215,12 +216,13 @@ references below and in the trees under
 [Which flow lands where](#which-flow-lands-where) are short for the full URI a
 record carries, `<base_uri>/<activiteitcode>/<versie>`. The Belastingdienst's:
 
-| reference                        | Dataverwerking                                        | logged by        |
-| -------------------------------- | ----------------------------------------------------- | ---------------- |
-| `bd-identiteit-ontsleuteling/v1` | reading the encrypted identity from the consent token | `bron-sidecar`   |
-| `bd-bronquery-doorgifte/v1`      | receiving and forwarding a bronbevraging              | `bron-sidecar`   |
-| `bd-ib-2025/v1`                  | verstrekking inkomensgegevens IB 2025                 | `graphql-server` |
-| `bd-ib-2024/v1`                  | verstrekking inkomensgegevens IB 2024                 | `graphql-server` |
+| reference                          | Dataverwerking                                        | logged by        |
+| ---------------------------------- | ----------------------------------------------------- | ---------------- |
+| `bd-identiteit-ontsleuteling/v1`   | reading the encrypted identity from the consent token | `bron-sidecar`   |
+| `bd-bronquery-doorgifte/v1`        | receiving and forwarding a bronbevraging              | `bron-sidecar`   |
+| `bd-ib-2025/v1`                    | verstrekking inkomensgegevens IB 2025                 | `graphql-server` |
+| `bd-ib-2024/v1`                    | verstrekking inkomensgegevens IB 2024                 | `graphql-server` |
+| `bd-levering-onder-toestemming/v1` | a delivery under a consent, in `logboek-levering-bd`  | `bron-sidecar`   |
 
 RvIG's:
 
@@ -230,6 +232,7 @@ RvIG's:
 | `brp-bronquery-doorgifte/v1`           | receiving and forwarding a bronbevraging              | `brp-sidecar`        |
 | `brp-akte-overlijden/v1`               | verstrekking akte van overlijden                      | `brp-graphql-server` |
 | `brp-persoonsgegevens-verstrekking/v1` | verstrekking BRP-persoonsgegevens                     | `brp-graphql-server` |
+| `brp-levering-onder-toestemming/v1`    | a delivery under a consent, in `logboek-levering-brp` | `brp-sidecar`        |
 
 Hypotheek-BV's, for `logboek-afnemer` — a fictitious consumer's, applied
 provisionally (see [Scope](#scope)):
@@ -247,6 +250,7 @@ GBO's own, for `logboek-toestemming`:
 | `gbo-toestemming-intrekken/v1`         | revoking a consent                                                                                                                                                                                                | `consent-register`       |
 | `gbo-toestemming-status/v1`            | confirming a consent's status to the PDP                                                                                                                                                                          | `consent-register`       |
 | `gbo-toestemming-inzage/v1`            | showing a citizen their own consents                                                                                                                                                                              | `consent-register`       |
+| `gbo-toestemming-gebruik-lezen/v1`     | reading the uses of a consent from the delivery logbooks, for the citizen                                                                                                                                         | `consent-register`       |
 | `gbo-toestemmingsbewijs-vernieuwen/v1` | signing a new proof of a running consent on a refresh, over values the portal had made again, for the client that refreshed                                                                                       | `consent-register`       |
 
 And for `logboek-eudi-adapter`:
@@ -255,6 +259,7 @@ And for `logboek-eudi-adapter`:
 | -------------------------------- | ------------------------------------------------------------------------------ | -------------- |
 | `gbo-pid-bsn-extractie/v1`       | reading the BSN out of a disclosed PID                                         | `eudi-adapter` |
 | `gbo-bsn-ontvangst-aanvrager/v1` | receiving the BSN from the caller of a pre-authorized offer (no PID presented) | `eudi-adapter` |
+| `gbo-bsn-uit-inloggen/v1`        | receiving the BSN from the citizen's login at the authorization server         | `eudi-adapter` |
 | `gbo-attestatie-samenstellen/v1` | assembling an attestation from source data                                     | `eudi-adapter` |
 
 The LVG/Installatie Register pilot's activities are in the same file; who logs
@@ -411,7 +416,7 @@ Producer configuration:
 | `LDV_OUTBOX_PATH`                                 | where the local spool lives; must be on a volume that survives a restart                                                                                                                                                                                                                                                                                         |
 | `LDV_WRITE_TOKEN`                                 | must match the logbook's                                                                                                                                                                                                                                                                                                                                         |
 | `LDV_SUBJECT_PSEUDONYM_KEY`                       | key for `logboek-pseudoniem` derivation                                                                                                                                                                                                                                                                                                                          |
-| `LDV_DECRYPTION_ACTIVITY`, `LDV_FORWARD_ACTIVITY` | `bron-sidecar`/`brp-sidecar` only — the same image runs in front of every bron, and each bron's register names its activities in its own terms                                                                                                                                                                                                                   |
+| `LDV_DECRYPTION_ACTIVITY`, `LDV_FORWARD_ACTIVITY` | the sidecars only (`bron-`, `brp-` and `lvg-sidecar`) — the same image runs in front of every bron, and each bron's register names its activities in its own terms                                                                                                                                                                                               |
 | `LDV_YEAR_ACTIVITY_TEMPLATE`                      | `graphql-server` only, the full activity URI with the year as `%d`, e.g. `https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-%d/v1`                                                                                                                                                                                                      |
 | `LDV_ACTIVITY_BASE`                               | `lvg-graphql-server` only; the source appends its fixed `lvg-vbo-eigendom/v1` activity. `LDV_SCOPE_ACTIVITY_BASE` remains a fallback for existing deployments                                                                                                                                                                                                    |
 | `LDV_BSNK_NEXT_LOGBOOK_ID`                        | `consent-portal-backend` only — where BSNk's side of a consent intake can be looked up, set as `dpl.read.nextLogbookId` on that record. Deriving the portal's own reference and a source reading its value call nobody, so their records point nowhere. BSNk has no read API in the demo, so it is a page about the mock, the fallback the read extension allows |
@@ -429,6 +434,8 @@ Records carry a handful of attributes the core standard does not define:
 | `dpl.gbo.betrokkeneRol`                                            | BRP              | aanvrager, or a relative named in the certificate                              |
 | `dpl.gbo.overledeneVerwerkt`                                       | BRP              | records that the deceased's data was disclosed while they are not a Betrokkene |
 | `dpl.gbo.consentId` / `dpl.gbo.consentCount`                       | consent register | which consent, and how many were shown                                         |
+| `dpl.gbo.dienstverlenerOin`                                        | consent register | which provider refreshed a proof                                               |
+| `dpl.gbo.sourcesRead` / `dpl.gbo.useCount`                         | consent register | how many logbooks were read for a citizen, and how many uses were shown        |
 | `dpl.gbo.pseudonimiseringAanleiding`                               | portal           | which flow triggered the pseudonymisation                                      |
 | `dpl.gbo.sourceId` / `dpl.gbo.typeId` / `dpl.gbo.attestatieClaims` | adapter          | which source and attestation, and how much was disclosed                       |
 
@@ -437,7 +444,7 @@ attribute to carry `dpl.<extensienaam>.`, so `gbo.scope` — which is what these
 used to be — was outside the namespace the standard reserves and could not be
 made conformant by documenting it.
 
-Eight attributes remain. Everything that followed from the
+Eleven attributes remain. Everything that followed from the
 verwerkingsactiviteit, the record's own status, or its `data_subject_id_type`
 was removed rather than renamed: `gbo.scope` and `gbo.belastingjaar` (a record
 naming `…/bd-ib-2025/v1` has already said which year),
@@ -456,17 +463,16 @@ path `replace` rather than published and versioned: a change to the client has
 to be usable by the services in the same commit, without a tag in between.
 
 Its consequence is that the services depending on it build from the repository
-root — the same arrangement `eudi-adapter` and `dev-portal-backend` already use,
-since they bake in `./policies`. A `.dockerignore` keeps that context from
-including the nl-wallet submodule.
+root — the same arrangement `dev-portal-backend` and `openftv-pdp` already use,
+since they bake in `./policies`. A `.dockerignore` keeps that context small.
 
 The module owns everything that is the same everywhere: configuration and the
-"not in an LDV chain" case, the register fetch, the confirmed write, trace and
-span ids, the attribute map, the FSC claim decoding, and the subject derivation
-for components that hold a BSN. `ldvtest` in the same module is the fake logbook
-the services' tests drive. What stays per service is what only that service
-knows: which of its verwerkingsactiviteiten a given request performed and who it
-was about — a small wrapper type embedding the client.
+"not in an LDV chain" case, the confirmed write, trace and span ids, the
+attribute map, the FSC claim decoding, and the subject derivation for components
+that hold a BSN. `ldvtest` in the same module is the fake logbook the services'
+tests drive. What stays per service is what only that service knows: which of
+its verwerkingsactiviteiten a given request performed and who it was about — a
+small wrapper type embedding the client.
 
 `consent-portal-backend` uses it too, behind its own port: it is laid out as
 ports and adapters, so its core owns a `Logbook` port and `ldv/` implements it
@@ -512,7 +518,6 @@ flowchart LR
     DV -->|FSC| BS
     EA -->|FSC| BS
     EA -->|FSC| BRPS
-    EA --> CR
 
     classDef book fill:#1f2933,stroke:#7b8794,color:#e4e7eb
     class LAFN,LBD,LBRP,LTOE,LEA book
@@ -525,22 +530,24 @@ because what it did was GBO's processing, not BD's.
 
 ### What each component logs
 
-| Component                | Logboek      | Verwerkingsactiviteit                                                                               | Betrokkene heet daar                   |
-| ------------------------ | ------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `dienstverlener-backend` | afnemer      | `hbv-inkomensgegevens-opvragen`                                                                     | `consent-id`                           |
-| `bron-sidecar`           | bd           | `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte`                                             | `logboek-pseudoniem`                   |
-| `graphql-server`         | bd           | `bd-ib-2024`, `bd-ib-2025`                                                                          | `logboek-pseudoniem`                   |
-| `brp-sidecar`            | brp          | `brp-identiteit-ontsleuteling`, `brp-bronquery-doorgifte`                                           | `logboek-pseudoniem`                   |
-| `brp-graphql-server`     | brp          | `brp-akte-overlijden`, `brp-persoonsgegevens-verstrekking`                                          | `logboek-pseudoniem`, `brp-persoon-id` |
-| `consent-register`       | toestemming  | `gbo-toestemming-verlenen`, `-intrekken`, `-status`, `-inzage`, `gbo-toestemmingsbewijs-vernieuwen` | `portal-subject`                       |
-| `consent-portal-backend` | toestemming  | `gbo-bsn-pseudonimisering`                                                                          | `portal-subject`                       |
-| `eudi-adapter`           | eudi-adapter | `gbo-pid-bsn-extractie`, `gbo-attestatie-samenstellen`                                              | `logboek-pseudoniem`                   |
+| Component                | Logboek      | Verwerkingsactiviteit                                                                                                 | Betrokkene heet daar                   |
+| ------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `dienstverlener-backend` | afnemer      | `hbv-inkomensgegevens-opvragen`                                                                                       | `consent-id`                           |
+| `bron-sidecar`           | bd           | `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte`                                                               | `logboek-pseudoniem`                   |
+| `bron-sidecar`           | levering-bd  | `bd-levering-onder-toestemming`                                                                                       | `logboek-pseudoniem`                   |
+| `graphql-server`         | bd           | `bd-ib-2024`, `bd-ib-2025`                                                                                            | `logboek-pseudoniem`                   |
+| `brp-sidecar`            | brp          | `brp-identiteit-ontsleuteling`, `brp-bronquery-doorgifte`                                                             | `logboek-pseudoniem`                   |
+| `brp-sidecar`            | levering-brp | `brp-levering-onder-toestemming`                                                                                      | `logboek-pseudoniem`                   |
+| `brp-graphql-server`     | brp          | `brp-akte-overlijden`, `brp-persoonsgegevens-verstrekking`                                                            | `logboek-pseudoniem`, `brp-persoon-id` |
+| `consent-register`       | toestemming  | `gbo-toestemming-verlenen`, `-intrekken`, `-status`, `-inzage`, `-gebruik-lezen`, `gbo-toestemmingsbewijs-vernieuwen` | `portal-subject`                       |
+| `consent-portal-backend` | toestemming  | `gbo-bsn-pseudonimisering`                                                                                            | `portal-subject`                       |
+| `eudi-adapter`           | eudi-adapter | `gbo-pid-bsn-extractie`, `gbo-bsn-ontvangst-aanvrager`, `gbo-bsn-uit-inloggen`, `gbo-attestatie-samenstellen`         | `logboek-pseudoniem`                   |
 
 The last column is the part that surprises people. **The same citizen has a
 different name in every logbook**, by design — the consent `c-5d0e2b71…` at
-Hypotheek-BV, `LP-5b1f0e8a…` at the Belastingdienst, `EP-c44cade3…` at GBO — and
-no party holds the mapping. Hypotheek-BV holds no identifier of the citizen at
-all, and the source logs under a pseudonym of its own, so no identifier is
+Hypotheek-BV, `LP-5b1f0e8a…` at the Belastingdienst, `SR1-c44cade3…` at GBO —
+and no party holds the mapping. Hypotheek-BV holds no identifier of the citizen
+at all, and the source logs under a pseudonym of its own, so no identifier is
 shared between two logbooks. That is what stops the logbooks from being
 reassembled into the central register LDV exists to avoid. It is also what makes
 citizen inzage a real design problem rather than a query: see [Scope](#scope).
@@ -554,6 +561,7 @@ worth knowing by heart because it is the shape you check a change against:
 | ---------------------- | ------- | ----------------------------------------------------------------------------- |
 | `logboek-afnemer`      | 1       | `inkomensgegevens-opvragen`, pointing at `logboek-bd`                         |
 | `logboek-bd`           | 4       | `identiteit-ontsleuteling`, `bronquery-doorgifte`, `bd-ib-2024`, `bd-ib-2025` |
+| `logboek-levering-bd`  | 1       | `levering-onder-toestemming`                                                  |
 | `logboek-brp`          | 0       | the flow never touches the BRP                                                |
 | `logboek-toestemming`  | 1       | `toestemming-status`                                                          |
 | `logboek-eudi-adapter` | 0       | the flow never touches the adapter                                            |
@@ -598,10 +606,10 @@ A consent lifecycle, in `logboek-toestemming` — each step under the
 portal-scoped reference, which is the only identifier this side ever holds:
 
 ```
-gbo-bsn-pseudonimisering/v1  consent-portal-backend  EP-3f9a… (portal-subject)
-gbo-toestemming-verlenen/v1  consent-register        EP-3f9a… (portal-subject)
-gbo-toestemming-status/v1    consent-register        EP-3f9a… (portal-subject)
-gbo-toestemming-intrekken/v1 consent-register        EP-3f9a… (portal-subject)
+gbo-bsn-pseudonimisering/v1  consent-portal-backend  SR1-3f9a… (portal-subject)
+gbo-toestemming-verlenen/v1  consent-register        SR1-3f9a… (portal-subject)
+gbo-toestemming-status/v1    consent-register        SR1-3f9a… (portal-subject)
+gbo-toestemming-intrekken/v1 consent-register        SR1-3f9a… (portal-subject)
 ```
 
 The status check is logged like any other processing rather than treated as a
@@ -650,8 +658,10 @@ Belastingdienst — 3 records · via nextLogbookId uit Hypotheek-BV
   bronquery-doorgifte          [bd-bronquery-doorgifte/v1]       LP-5b1f0e8a… (logboek-pseudoniem)
     identiteit-ontsleuteling   [bd-identiteit-ontsleuteling/v1]  LP-5b1f0e8a… (logboek-pseudoniem)
     bronbevraging              [bd-ib-2025/v1]                   LP-5b1f0e8a… (logboek-pseudoniem)
+BD leveringen — 1 record · startpunt
+  levering-onder-toestemming   [bd-levering-onder-toestemming/v1]  LP-5b1f0e8a… (logboek-pseudoniem)
 GBO, logboek-toestemming — 1 record · geen pointer naartoe
-  toestemming-status    [gbo-toestemming-status/v1]  EP-c44cade3… (portal-subject)
+  toestemming-status    [gbo-toestemming-status/v1]  SR1-c44cade3… (portal-subject)
 Zonder records voor deze trace: GBO (logboek-eudi-adapter), RvIG
 ```
 

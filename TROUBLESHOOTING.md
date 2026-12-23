@@ -195,9 +195,11 @@ contract.
 Start with the generated and activated state:
 
 ```bash
-find .local/onboarding/active -type f -name '*.json' -print
-jq -r '.[].key' services/eudi-issuance-server/config/eudi-offers.json
-docker compose ps
+docker compose --profile onboarding run --rm source-reconciler \
+  ./eudi-adapter inspect-source-registry
+curl -s http://localhost:9409/eudi-offers.json | jq -r '.[].key'
+curl -s http://localhost:9429/disclosure-offers | jq -r '.[] | "\(.provider)/\(.key)"'
+docker compose --profile eudi ps -a
 ```
 
 `make demo-eudi` should create three active source records and four offers:
@@ -206,10 +208,16 @@ docker compose ps
 demonstration.
 
 **The QR opens but no applicable PID can be shared**: `make demo-eudi` does not
-onboard the wallet or issue a PID. Use a v0.5.0-compatible test wallet with a
-trusted `urn:eudi:pid:nl:1` credential. Mock BSN `999991772` is the persona that
-has data for all three offers. Also verify that the wallet trusts the issuer and
-reader CA certificates installed under `.local/secrets/development-ca`.
+onboard the wallet or issue a PID. Use the NL Wallet v0.7.2 or an EUDI wallet
+with a trusted `urn:eudi:pid:nl:1` credential. Mock BSN `999991772` is the
+persona that has data for every offer. Also verify that the wallet trusts the
+issuer, reader and registrar CA certificates installed under
+`.local/secrets/development-ca`. [The runbook](docs/debugging-eudi-wallet.md)
+tells the causes apart.
+
+**`make demo-eudi` stops with `ERROR: missing settings` or `no …`**: the
+credential issuer cannot start without what the messages name. See
+[the complete demo](README.md#the-complete-demo-with-eudi).
 
 **`make publish-trust-lists` fails with `requires its own GBO root`**: the
 issuer, reader or registrar CA files are not the GBO CAs (CN `ca.gbo-eaa`,
@@ -226,28 +234,28 @@ output:
 
 ```bash
 make onboard-demo-sources
-make eudi-config
+make credential-issuer-up
 docker compose --profile eudi up --build --force-recreate -d \
-  eudi-adapter eudi-issuance-server developer-portal landing-page
+  eudi-adapter developer-portal landing-page
 ```
 
-**The wallet fails after PID sharing and the issuance-server logs
-`requested credential previews not found in session`**: compare the public and
+**The wallet fails although the issuer works locally**: compare the public and
 local issuer metadata. With Cloudflare, `CF-Cache-Status: HIT` or an `Age`
 header on the issuance hostname means a broad cache rule is overriding the
 origin's `Cache-Control: no-store`. Add a final hostname-wide **Bypass cache**
-rule, purge the hostname, reload the QR page, and scan a newly generated QR.
+rule, purge the hostname and scan again.
 
 ```bash
 set -a; . ./.env; set +a
-curl -sSI "${EUDI_PUBLIC_URL%/}/.well-known/openid-credential-issuer" \
+metadata="${ISSUER_PUBLIC_URL%/}/.well-known/openid-credential-issuer/belastingdienst/eudi"
+curl -sS -D - -o /dev/null "$metadata" \
   | grep -Ei 'cf-cache-status|age|cache-control'
-curl -s "${EUDI_PUBLIC_URL%/}/.well-known/openid-credential-issuer" \
+curl -s "$metadata" \
   | jq -r '.credential_configurations_supported | keys[]'
 ```
 
-Expect `DYNAMIC` or `BYPASS`, no increasing `Age`, and the same VCT version as
-the active source record.
+Expect `DYNAMIC` or `BYPASS`, no increasing `Age`, and the offers of the active
+source release.
 
 **FSC seed reports PostgreSQL password authentication failed**: see
 [Contract seed fails](#contract-seed-fails). Do not wipe a non-disposable

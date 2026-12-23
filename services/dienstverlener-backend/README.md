@@ -2,9 +2,11 @@
 
 The server-side half of a demo service provider. Compose runs it twice: as
 `dienstverlener-backend` for Hypotheek-BV (peer `…0300`, `QUERY_KIND=bd`) and as
-`ir-backend` for the Installatie Register (peer `…1000`, `QUERY_KIND=lvg`). Its
-frontend (`dienstverlener-mock`, `keyper-mock`) reaches it only through the Vite
-proxy at `/api`; the backend reaches everything else through its own FSC Outway.
+`ir-backend` for the Installatie Register (peer `…1000`, `QUERY_KIND=lvg`). With
+profile `integrator` it also runs as `integrator-backend`
+([`docs/integrator.md`](../../docs/integrator.md)). Its frontend
+(`dienstverlener-mock`, `keyper-mock`) reaches it only through the Vite proxy at
+`/api`; the backend reaches everything else through its own FSC Outway.
 
 ## Endpoints
 

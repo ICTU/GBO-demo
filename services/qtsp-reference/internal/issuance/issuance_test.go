@@ -23,67 +23,6 @@ func addressRequest() Request {
 
 const testAddress = `{"street":"Coolsingel","house_number":"12 B","postal_code":"3011 AD","city":"Rotterdam","country":"NL"}`
 
-func TestPendingAttestationIsIssuedOnceToMatchingPID(t *testing.T) {
-	store := NewStore(time.Now)
-	if store.Add(addressRequest()) == "" {
-		t.Fatal("valid verification result was not accepted")
-	}
-	matching := frouke
-	matching.Nationalities = []string{"BE", "NL"}
-	document := store.Take(matching)
-	if document == nil || document.AttestationType != AddressVCT {
-		t.Fatalf("document = %+v, want one %s", document, AddressVCT)
-	}
-	if !regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$").MatchString(document.ID) {
-		t.Errorf("document id = %q, want UUIDv4", document.ID)
-	}
-	if second := store.Take(matching); second != nil {
-		t.Fatalf("second document = %+v, want nil", second)
-	}
-}
-
-func TestDifferentAndExpiredPIDReceiveNothingAndNewestRequestWins(t *testing.T) {
-	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	store := NewStore(func() time.Time { return now })
-	request := addressRequest()
-	store.Add(request)
-
-	other := frouke
-	other.FamilyName = "Bakker"
-	if document := store.Take(other); document != nil {
-		t.Fatalf("other citizen document = %+v, want nil", document)
-	}
-
-	// A second pending result for the same identity replaces the first.
-	request.Source = "Newest source"
-	store.Add(request)
-	if document := store.Take(frouke); document == nil || document.Attributes["source_legal_name"] != "Newest source" {
-		t.Fatalf("replacement document = %+v, want newest request", document)
-	}
-
-	expiredStore := NewStore(func() time.Time { return now })
-	expiredStore.Add(request)
-	now = now.Add(Lifetime + time.Second)
-	if document := expiredStore.Take(frouke); document != nil {
-		t.Fatalf("expired document = %+v, want nil", document)
-	}
-}
-
-func TestMockLoginDoesNotSayWhichWalletMayReceiveTheStatement(t *testing.T) {
-	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	store := NewStore(func() time.Time { return now })
-	mocked := frouke
-	mocked.Means, mocked.FamilyName = login.MeansMock, "Testpersoon"
-	request := addressRequest()
-	request.Identity = mocked
-	if store.Add(request) == "" {
-		t.Fatal("expected a pending result for the mock identity")
-	}
-	if document := store.Take(frouke); document != nil {
-		t.Fatalf("wallet that differs from the mock login received %+v", document)
-	}
-}
-
 func TestOnlySuccessfulResultsBecomePending(t *testing.T) {
 	for name, change := range map[string]func(*Request){
 		"NoMatch":            func(r *Request) { r.Evidence[0].Outcome = "NoMatch" },
@@ -100,39 +39,16 @@ func TestOnlySuccessfulResultsBecomePending(t *testing.T) {
 			request := addressRequest()
 			change(&request)
 			store := NewStore(time.Now)
-			if store.Add(request) != "" || store.Take(request.Identity) != nil {
+			if store.Add(request) != "" || len(store.pending) != 0 {
 				t.Fatal("failed verification became pending")
 			}
 		})
 	}
 }
 
-// Q8: the mock login names nationalities by code, a PID by description; they
-// compare on code. An unknown description only matches itself.
-func TestNationalitiesCompareOnCode(t *testing.T) {
-	mock := frouke
-	mock.Nationalities = []string{"NL", "BE"}
-	for name, tc := range map[string]struct {
-		pid  []string
-		want bool
-	}{
-		"descriptions":        {[]string{"Nederlandse", "Belgische"}, true},
-		"mixed, other order":  {[]string{"BE", "nederlandse"}, true},
-		"one missing":         {[]string{"Nederlandse"}, false},
-		"another nationality": {[]string{"Nederlandse", "Duitse"}, false},
-		"unknown description": {[]string{"Nederlandse", "Belgisch"}, false},
-	} {
-		pid := frouke
-		pid.Nationalities = tc.pid
-		if got := sameIdentity(mock, pid); got != tc.want {
-			t.Errorf("%s: %v, want %v", name, got, tc.want)
-		}
-	}
-}
-
 // An offer at the credential issuer names the result by its reference: it
-// is issued once, by reference or by PID, and not after it expired or a
-// newer result of the same citizen replaced it.
+// is issued once and not after it expired. A newer result of the same citizen
+// has its own reference and leaves the earlier one alone.
 func TestPendingAttestationIsIssuedOnceByReference(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	store := NewStore(func() time.Time { return now })
@@ -144,22 +60,20 @@ func TestPendingAttestationIsIssuedOnceByReference(t *testing.T) {
 	if store.TakeRef("") != nil || store.TakeRef(ref+"x") != nil {
 		t.Fatal("an empty or other reference received a document")
 	}
-	if document := store.TakeRef(ref); document == nil || document.AttestationType != AddressVCT {
+	document := store.TakeRef(ref)
+	if document == nil || document.AttestationType != AddressVCT {
 		t.Fatalf("document = %+v", document)
 	}
-	if store.TakeRef(ref) != nil || store.Take(frouke) != nil {
+	if !regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$").MatchString(document.ID) {
+		t.Errorf("document id = %q, want UUIDv4", document.ID)
+	}
+	if store.TakeRef(ref) != nil {
 		t.Fatal("the result was issued twice")
 	}
 
-	ref = store.Add(request)
-	if store.Take(frouke) == nil || store.TakeRef(ref) != nil {
-		t.Fatal("a result issued by PID can still be issued by reference")
-	}
-
-	replaced := store.Add(request)
-	newest := store.Add(request)
-	if replaced == newest || store.TakeRef(replaced) != nil || store.TakeRef(newest) == nil {
-		t.Fatal("a replaced result can still be issued")
+	earlier, later := store.Add(request), store.Add(request)
+	if earlier == later || store.TakeRef(later) == nil || store.TakeRef(earlier) == nil {
+		t.Fatal("two results of one citizen are not issued apart")
 	}
 
 	ref = store.Add(request)

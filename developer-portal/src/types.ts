@@ -46,8 +46,8 @@ export type UsePayload = {
 // EUDI-issuance is externally triggered (wallet scans a QR), so the payload
 // captures what the user selected in the dev-portal to launch the run — not
 // what the wallet later sends. The BSN comes exclusively from the wallet-PID;
-// here we only capture the issuance-product selection. The key maps to
-// disclosure_settings in the issuance-server; onboarding generates that
+// here we only capture the issuance-product selection. The key is
+// the offer's key at the credential issuer; onboarding generates that
 // product's adapter route from source OIN, type and concrete parameters.
 export type EudiPayload = {
   usecase: string

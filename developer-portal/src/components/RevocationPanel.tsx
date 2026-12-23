@@ -5,7 +5,7 @@ import {
   type RevocationOffers, type StatusListView,
 } from '../lib/revocation'
 
-// Revocation of what the portal had the own credential issuer offer, a
+// Revocation of what the portal had the credential issuer offer, a
 // single status list entry, and the public status lists of those offers.
 // Hidden when the backend has no revocation routes.
 export default function RevocationPanel() {

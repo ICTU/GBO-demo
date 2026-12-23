@@ -1,8 +1,9 @@
-// Package main implements the EUDI adapter — a bridge between nl-wallet's
-// issuance-server and the PEP/OpenFTV-PDP/graphql-server chain.
+// Package main implements the EUDI adapter — a bridge between the
+// credential issuer and the PEP/OpenFTV-PDP/graphql-server chain.
 //
 // Role:
-//  1. Receives a POST from the issuance-server (contains disclosed PID with BSN)
+//  1. Receives a POST from the credential issuer (contains disclosed PID with
+//     BSN, or the subject of an offer or a login)
 //  2. POSTs through the transport selected during source onboarding. The
 //     currently implemented profile is FSC: no explicit token fetch or Bearer. The
 //     adapter sends the grant hash resolved from the contract; Outway opens mTLS to the target Inway,
@@ -127,13 +128,13 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
-// issuanceServerRequest supports the two disclosure shapes used by the
+// disclosureRequest supports the two disclosure shapes used by the
 // issuance integration:
 //   - `attributes.urn:eudi:pid:nl:1.bsn` (nested, real PID sd-jwt)
 //   - `attributes.bsn` (flat, test shape)
 //
 // We decode as `map[string]any` so both shapes can be scanned.
-type issuanceServerRequest []struct {
+type disclosureRequest []struct {
 	Attestations []struct {
 		AttestationType string         `json:"attestation_type"`
 		Attributes      map[string]any `json:"attributes"`
@@ -145,7 +146,7 @@ type issuanceServerRequest []struct {
 type subjectOrigin int
 
 const (
-	// subjectFromPID: a wallet disclosed its PID to the issuance server.
+	// subjectFromPID: a wallet disclosed its PID to the credential issuer.
 	subjectFromPID subjectOrigin = iota
 	// subjectFromOfferCaller: the caller that made a pre-authorized offer
 	// named the subject; no PID was presented.
@@ -191,7 +192,7 @@ func decodeIssuanceSubject(body []byte) (string, subjectOrigin, error) {
 		}
 		return bsn, subjectFromLogin, nil
 	}
-	var request issuanceServerRequest
+	var request disclosureRequest
 	if err := json.Unmarshal(trimmed, &request); err != nil || len(request) == 0 || len(request[0].Attestations) == 0 {
 		return "", 0, fmt.Errorf("the request contains no disclosed attestation")
 	}
@@ -224,9 +225,9 @@ func extractBSN(attrs map[string]any) string {
 	return ""
 }
 
-// attestation is the generic shape consumed by the issuance-server. It
+// attestation is the shape the credential issuer consumes. It
 // expects a flat array without an envelope; credential metadata is resolved
-// from the generated issuance configuration.
+// from its generated configuration.
 type attestation struct {
 	AttestationType string         `json:"attestation_type"`
 	Attributes      map[string]any `json:"attributes"`
@@ -381,9 +382,9 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		if !logAssembly(len(projection.Claims), nil) {
 			return
 		}
-		// nl-wallet turns attestation_type into the credential's vct and
-		// computes vct#integrity from the installed Type Metadata bytes. Both
-		// are internal claims and must not be supplied as ordinary attributes.
+		// The issuer sets the credential's vct from its own configuration and
+		// computes vct#integrity from the Type Metadata bytes. Both are
+		// internal claims and must not be supplied as ordinary attributes.
 		documents := []attestation{{
 			AttestationType: metadata.VCT,
 			Attributes:      projection.Claims,
@@ -436,7 +437,7 @@ func newFscTransactionID() (string, error) {
 // The UUID itself is stashed in the request context so callViaFSC can
 // set it as the Fsc-Transaction-Id header on the outway call (same
 // value, no second UUID). If the caller already sent a Traceparent
-// (e.g. an issuance-server with OTel), we leave it alone — the flow
+// (e.g. an issuer with OTel), we leave it alone — the flow
 // then hangs off the existing trace and we only mint the FSC-tx-id for
 // FSC propagation.
 func withFscTraceContext(next http.Handler) http.Handler {
@@ -686,12 +687,6 @@ func main() {
 	if handled, err := runWalletRegistrationCommand(ctx, os.Args[1:], os.Stdout, os.Stderr); handled {
 		if err != nil {
 			fatal("wallet registration provisioning failed", err)
-		}
-		return
-	}
-	if handled, err := runIssuanceReleaseCommand(ctx, os.Args[1:], os.Stdout, os.Stderr); handled {
-		if err != nil {
-			fatal("issuance Source Release materialization failed", err)
 		}
 		return
 	}

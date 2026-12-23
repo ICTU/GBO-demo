@@ -41,12 +41,10 @@ The web demo can pin a product to a specific data service:
    whose certificate chain leads to `QTSP_SEAL_TRUST_ANCHORS`. Otherwise the
    result is reported as not accepted.
 7. **Issue a test statement to a wallet** when all attributes of one
-   verification product returned `Match` or `MatchWithVariation`. With the own
-   credential issuer configured, "Toon de QR-code" makes a pre-authorized offer
-   there and shows one QR code for both wallets; the static QR code of usecase
-   `qtsp-attestation` for the central issuance server stays under "NL Wallet
-   (huidige app)". Either issuer asks the QTSP for the pending statement over
-   internal HTTPS and signs it with the QTSP's own issuer certificate.
+   verification product returned `Match` or `MatchWithVariation`. "Toon de
+   QR-code" makes a pre-authorized offer at the credential issuer and shows one
+   QR code for every wallet. The issuer asks the QTSP for the pending statement
+   over internal HTTPS and signs it with the QTSP's own issuer certificate.
 
 ## Login
 
@@ -167,26 +165,18 @@ so the web side works with the browser on the same machine
 ## Wallet issuance
 
 An accepted result is kept in memory for at most ten minutes and is removed
-after its first issuance. The wallet discloses `family_name`, `given_name`,
-`birthdate` and `nationalities` from its PID. These must equal the identity from
-the QTSP login; nationality order does not matter, and nationalities compare on
-their ISO code: the mock login names them by code, a PID by description
-("Nederlandse"), and the QTSP maps the descriptions of the demo's test persons
-(Nederlandse, Belgische, Duitse) to NL, BE and DE. A newer successful request
-for the same identity replaces the previous pending request. No match, an
-expired or already used result returns an empty document list. This is a demo
-binding and is not a unique civil identity check.
+after its first issuance. Each result has its own unguessable reference, so two
+results of one citizen can both be issued.
 
-The own credential issuer needs no disclosure: the QTSP identified the citizen
-at login. `POST /wallet-offer` asks the issuer's internal `POST /offers` for an
-offer under profile `QTSP_ISSUER_PROFILE` with the configuration derived from
-the pending result's VCT. The offer subject is the result's unguessable
-reference (`{"qtsp_request": "<ref>"}`); the page carries the reference in a
-hidden field. The issuer posts that subject to the callback while making the
-offer, which takes the result. The page shows the `openid-credential-offer://`
-link as a QR code; it works with the NL Wallet (v0.7.2) and the EUDI wallets.
-The static link of the issuance server is then not shown. If the result is
-unknown, used or expired, the page says to request the check again. If the
+The issuer needs no disclosure: the QTSP identified the citizen at login.
+`POST /wallet-offer` asks the issuer's internal `POST /offers` for an offer
+under profile `QTSP_ISSUER_PROFILE` with the configuration derived from the
+pending result's VCT. The offer subject is the result's unguessable reference
+(`{"qtsp_request": "<ref>"}`); the page carries the reference in a hidden field.
+The issuer posts that subject to the callback while making the offer, which
+takes the result. The page shows the `openid-credential-offer://` link as a QR
+code; it works with the NL Wallet (v0.7.2) and the EUDI wallets. If the result
+is unknown, used or expired, the page says to request the check again. If the
 issuer cannot be reached, or is unable to reach the callback
 (`source_unavailable`): the result stays and the page offers to try again. The
 issuer refusing the request (400: unknown profile or configuration): the page
@@ -217,24 +207,21 @@ On upgrade from the generic type, rerun
 `make provision-qtsp-wallet-registration` to register the new VCTs. Remove
 `QTSP_ISSUER_CONFIGURATION` from deployment settings and use the adapter's
 `--qtsp-type-metadata-dir` option instead of the old single-file option if set.
-The own credential issuer continues publishing the shared QTSP status list.
+The credential issuer continues publishing the shared QTSP status list.
 
-The existing central `eudi-issuance-server` remains unmodified. Its generated
-configuration adds a separate usecase and QTSP reader, issuer and status-list
-certificates. The QTSP callback listens only on the Compose networks under
+The callback listens only on the Compose networks under
 `https://qtsp-reference:4443/attestations/<secret>`; the secret path is
 generated with the certificates and shared only through their mounted directory.
 Its server certificate chains to the development issuer CA pinned by the
-issuance server. The path prevents other containers from calling the obvious
+credential issuer. The path prevents other containers from calling the obvious
 endpoint accidentally, but it is not a replacement for client authentication.
 There is no client-certificate support in the configured callback client, so the
 internal network boundary remains a deliberate demo shortcut.
 
 Missing QTSP issuance certificates do not take down either route: the QTSP logs
-a warning and continues without the wallet action, while the central
-materializer warns and emits the ordinary source-issuance configuration. A
-partial certificate set remains a startup error. `make demo-asi` provisions the
-set when `EUDI_PUBLIC_URL` is configured.
+a warning and continues without the wallet action, and the issuer leaves the
+QTSP out as a provider. A partial certificate set remains a startup error.
+`make demo-asi` provisions the set.
 
 ## CLI
 
@@ -287,12 +274,10 @@ Configuration:
   `QTSP_WALLET_VERIFIER_STATUS_URL` (its wallet API, for the session status) and
   `QTSP_WALLET_VERIFIER_API_KEY_FILE`; without the key file only the mock login
   is offered;
-- `EUDI_PUBLIC_URL` and `EUDI_UL_BASE`, used to construct the static wallet
-  issuance link; without it and without `QTSP_ISSUER_OFFERS_URL` no issuance
-  action is shown;
-- `QTSP_ISSUER_OFFERS_URL` (the own credential issuer's internal offer endpoint,
-  `http://eudi-credential-issuer:8081/offers` in Compose; empty, the default,
-  turns the one-QR offer off) and `QTSP_ISSUER_PROFILE` (default `eudi`);
+- `QTSP_ISSUER_OFFERS_URL` (the credential issuer's internal offer endpoint,
+  `http://eudi-credential-issuer:8081/offers` in Compose; empty, the service's
+  default, turns the wallet action off) and `QTSP_ISSUER_PROFILE` (default
+  `eudi`);
 - `QTSP_ISSUANCE_ADDR` (default `:4443`), `QTSP_ISSUANCE_TLS_KEY_FILE`,
   `QTSP_ISSUANCE_TLS_CERT_FILE` and `QTSP_ISSUANCE_CALLBACK_PATH_FILE`, for the
   internal HTTPS callback;
@@ -314,8 +299,8 @@ the server is unavailable, it tries again.
 | `internal/cli`              | the CLI: options, one run, the report                                                  |
 | `internal/login`            | who the citizen is: the identity, the wallet port, the mock's checks                   |
 | `internal/walletlogin`      | a wallet as login means, through its verifier                                          |
-| `internal/issuance`         | transport-independent short-lived identity binding and one-time statement creation     |
-| `internal/issuancecallback` | the issuance-server HTTPS callback adapter                                             |
+| `internal/issuance`         | transport-independent short-lived results and one-time statement creation              |
+| `internal/issuancecallback` | the HTTPS callback for the credential issuer                                           |
 | `internal/web`              | the web side, the login and the request API                                            |
 | `internal/urlmap`           | the transport map from public to internal URLs                                         |
 | `main.go`                   | composition root                                                                       |

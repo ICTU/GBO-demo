@@ -1,4 +1,4 @@
-/* The fixed links of the own credential issuer's offers (GET
+/* The fixed links of the credential issuer's offers (GET
    /disclosure-offers): per offer the link that starts with a PID
    disclosure, for the NL Wallet and for the EU-wallet, and the EU-wallet's
    login link of the authorization code flow, where the citizen logs in

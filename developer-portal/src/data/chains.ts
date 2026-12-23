@@ -71,16 +71,13 @@ export function useBranches(consumer: Consumer = HYPOTHEEK_BV): NodeDef[] {
 // usecases and the whole DvTP-flow use.
 export function eudiIssuanceChain(bron: BronProfile = BD_BRON): NodeDef[] {
   return [
-    // Two routes share this chain: the NL Wallet through the issuance-server
-    // and the EUDI wallets through the own credential issuer. Neither
-    // emits traces, so a watched trace does not say which one ran.
+    // The same chain for every wallet. The issuer emits no traces, so a
+    // watched trace does not say which wallet asked.
     { id: 'wallet', role: 'Actor', name: 'Wallet', svc: 'NL Wallet / EUDI-wallet' },
-    // De QR-stap zit architectuurgewijs bij de issuer, maar wordt in deze
-    // demo door het portal zelf gerenderd (EudiQrPanel bouwt de
-    // universal-link client-side). De nl-wallet demo_issuer draaide hier
-    // ooit voor; die is verwijderd omdat hij niet in compose stond.
-    { id: 'demo-issuer', role: 'QR', name: 'QR / universal-link', svc: 'developer-portal' },
-    { id: 'issuance-server', role: 'IS', name: 'Uitgever', svc: 'eudi-issuance-server / eudi-credential-issuer' },
+    // De link komt van de uitgever (GET /disclosure-offers); het portal
+    // toont hem als QR (EudiQrPanel).
+    { id: 'wallet-qr', role: 'QR', name: 'QR / universal-link', svc: 'developer-portal' },
+    { id: 'credential-issuer', role: 'Issuer', name: 'Uitgever', svc: 'eudi-credential-issuer' },
     { id: 'eudi-adapter', role: 'Adapter', name: 'EUDI-adapter', svc: 'eudi-adapter' },
     { id: 'edi-outway', role: 'FSC', name: 'EDI-Outway', svc: 'edi-outway' },
     { id: 'bd-inway', role: 'FSC', name: 'BD-Inway', svc: 'bd-inway' },
@@ -122,13 +119,13 @@ export const ASI_BRANCHES: NodeDef[] = [
   { id: 'opa', role: 'PDP · engine', name: 'OpenFTV', svc: 'opa', branchOf: 'pdp' },
 ]
 
-// Nodes for which we structurally get no OTel spans: browser-/Rust-side
-// steps without OTel instrumentation and OpenFSC containers (bd-inway/
+// Nodes for which we structurally get no OTel spans: browser- and
+// wallet-side steps and the credential issuer, without OTel instrumentation, and OpenFSC containers (bd-inway/
 // edi-outway/edi-manager and the use-chain's outway/outway-manager don't
 // export traces without specific OTel-config). The UI shows these as 'no-otel' instead of
 // 'grey' — absence of data means "not measurable" here, not "not yet".
 export const NO_OTEL_NODE_IDS = new Set<string>([
-  'wallet', 'demo-issuer', 'issuance-server',
+  'wallet', 'wallet-qr', 'credential-issuer',
   'edi-outway', 'bd-inway', 'edi-manager',
   'outway', 'outway-manager',
   'qtsp', 'asi-authorization-server', 'asip-outway', 'asip-manager',

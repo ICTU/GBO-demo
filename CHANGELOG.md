@@ -81,6 +81,20 @@ and this project adheres to
 
 ### Changed
 
+- **`make demo-eudi` and `make demo-full` start the credential issuer** (#576)
+  and its trust host, and register the three demo sources and the reference QTSP
+  with it. The Compose profile `credential-issuer` is gone: the issuer is in
+  `eudi` and `full`, and the test relying party has a profile of its own,
+  `test-relying-party`. Both targets need `ISSUER_PUBLIC_URL`,
+  `EUDI_TRUST_PUBLIC_URL`, `CREDENTIAL_ISSUER_DB_PASSWORD`,
+  `ISSUER_EUDI_KEY_STORAGE` and `ISSUER_EUDI_USER_AUTHENTICATION`, the registrar
+  root, the trust lists and a wallet provider list. They name all that is
+  missing before they start anything; see "The complete demo, with EUDI" in the
+  README. `make demo` and `make demo-minimal` need no EUDI settings any more.
+- **The reference QTSP keeps a result per request** (#576). A newer accepted
+  result for the same citizen no longer replaces the earlier one. In Compose the
+  QTSP shows its wallet action by default; an empty `QTSP_ISSUER_OFFERS_URL`
+  turns it off.
 - **One button to log in with a wallet** (#576), at the authorization server of
   the ASI route and at the reference QTSP: "Inloggen met een wallet", for the NL
   Wallet and the EUDI wallets. Both used the same verifier, so the choice said
@@ -91,18 +105,15 @@ and this project adheres to
   `/login/eudi-wallet` are gone; `AZSP_WALLET_VERIFIER_*` and
   `QTSP_WALLET_VERIFIER_*` serve both wallets.
 - **The reference QTSP offers its attestation on profile `eudi`** (#576)
-  (`QTSP_ISSUER_PROFILE`), and shows one QR code for both wallets. With
-  `QTSP_ISSUER_OFFERS_URL` set it no longer shows the static link of
-  `eudi-issuance-server`.
+  (`QTSP_ISSUER_PROFILE`), and shows one QR code for both wallets.
 - **`PID_TRUST_ANCHORS_FILE` defaults to
   `services/eudi-adapter/config/pid-issuer-anchors.txt`** (#576), with the PID
   CA of NL Wallet v0.7.2 instead of the earlier one. It is read only when no
   central PID list is configured.
 - **The landing page and the developer portal show the NL Wallet links of the
-  own credential issuer** (#576), once `ISSUER_PUBLIC_URL` is set. They then no
-  longer show the QR codes of `eudi-issuance-server`, also not when the issuer
-  is down: the page says that there is no link. Without `ISSUER_PUBLIC_URL`
-  nothing changes. The issuer's links now open the NL Wallet pre-production app;
+  own credential issuer** (#576) at `ISSUER_PUBLIC_URL`. Without that URL, or
+  when the issuer is down, the page says that there is no link. The issuer's
+  links now open the NL Wallet pre-production app;
   `ISSUER_NL_UNIVERSAL_LINK_BASE` sets another one. After updating, run
   `make credential-issuer-up` and
   `docker compose up -d landing-page developer-portal`.
@@ -114,8 +125,7 @@ and this project adheres to
   `GBO_LOTE_NL_CONFIG_URL` or `GBO_LOTE_NL_PID_CA_SHA256`, remove them or take
   over the new values from `.env.example`. The lists take the GBO CAs that this
   wallet trusts (`ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`), and still the
-  earlier ones. The NL Wallet configuration of `eudi-issuance-server` is
-  unchanged.
+  earlier ones.
 - **The own credential issuer's `nl` profile follows the `eudi` profile**
   (#576), for NL Wallet v0.7.2. The wallet must attest its keys, at the same
   levels as on `eudi` and by the NL Wallet's own provider, and the metadata
@@ -178,6 +188,23 @@ and this project adheres to
 
 ### Removed
 
+- **`eudi-issuance-server`** (#576), nl-wallet's `issuance_server`, with its
+  image, port 18001, the `vendor/nl-wallet` submodule, `make eudi-config`,
+  `make eudi-images`, the adapter command `materialize-issuance-release` and the
+  settings `EUDI_PUBLIC_URL`, `EUDI_UL_BASE` and `NLWALLET_PATH`. The credential
+  issuer serves every wallet. To update:
+  - remove those settings from `.env` and the tunnel route of `EUDI_PUBLIC_URL`,
+    take over the new block from `.env.example`, and run `make demo-eudi` or
+    `make demo-full`. That also renews the unused reader certificates, which
+    carried the host of `EUDI_PUBLIC_URL`; reconciling the sources without that
+    refuses them;
+  - remove the old containers with
+    `docker compose --profile full up -d --remove-orphans`. The database
+    `issuance_server` in `postgres-eudi` and the volumes `eudi-issuance-runtime`
+    and `eudi-tsl-publish` stay until you remove them;
+  - a deployment that still runs the server must stop it before it takes this
+    version of the adapter, which no longer makes its configuration. Cards it
+    issued stay in the wallet, but nothing publishes their status list any more.
 - **`asi-wallet-verifier`** (#576), nl-wallet's `verification_server`, with its
   image, port 9428, `make asi-wallet-verifier-image`,
   `make provision-asi-wallet-verifier` and the command `export-pid-trust`. Both

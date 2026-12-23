@@ -1,7 +1,7 @@
 # Read by oxfmt (and Prettier). scripts/md-format.sh passes Markdown files
 # only; this file keeps out what is not ours to reformat.
 
-# Git submodule with upstream code and docs.
+# Upstream code and docs, such as the removed nl-wallet submodule.
 vendor/
 
 # Installed and generated files.

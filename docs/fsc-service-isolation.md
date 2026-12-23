@@ -28,7 +28,7 @@ The compose files do this as follows:
   `<service>.<org>-inway`, for example `consent-register.cr-inway`.
 - `FSC_LISTEN_HOST` names that alias. The service binds the FSC listener to the
   address the alias resolves to inside the container. If it is empty, the
-  listener binds to every interface. Tests and the Go AppHost use that.
+  listener binds to every interface. Tests use that.
 - The service endpoint URL in the seed scripts and the `Makefile` uses the same
   alias, so the Inway connects to that address.
 - A health check on an FSC listener uses the alias too, because `localhost` is
@@ -136,9 +136,6 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
 - Isolation is by network and bind address, which is option (a) of #700. A real
   deployment can add mTLS between the Inway and the service (c), or have the
   service verify the token's signature (b).
-- The Go AppHost runs every resource on one container network. There
-  `FSC_LISTEN_HOST` is unset, so the listeners bind to every interface and the
-  isolation does not hold.
 
 ## Verify
 

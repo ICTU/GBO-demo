@@ -1,7 +1,6 @@
 // Package source calls the bronpoort over HTTP with the IssuableDocument
-// contract that nl-wallet's issuance_server uses towards its attestation
-// server, so backends built for that server (eudi-adapter, qtsp-reference)
-// serve this issuer unchanged.
+// contract of nl-wallet's issuance_server towards its attestation server,
+// which eudi-adapter and qtsp-reference serve.
 package source
 
 import (
@@ -62,8 +61,7 @@ type issuableDocument struct {
 // disclosedAttestations is the request of nl-wallet's issuance_server after
 // a disclosure (attestation_data::disclosure::DisclosedAttestations): the
 // disclosed attestations per DCQL credential query. Attributes are plain
-// JSON values, as v0.5.0 (which eudi-issuance-server runs) sends them and
-// the backends read them; v0.6.0 tags each value ({"type", "value"}).
+// JSON values, as v0.5.0 sends them and the backends read them; v0.6.0 tags each value ({"type", "value"}).
 type disclosedAttestations struct {
 	ID           string                 `json:"id"`
 	Attestations []disclosedAttestation `json:"attestations"`

@@ -1,4 +1,4 @@
-// Package demoapi reaches the demo API of the own credential issuer
+// Package demoapi reaches the demo API of the credential issuer
 // (/demo/ on its internal port). That API has no authentication and is only
 // reachable on the compose network; the browser never reaches it.
 package demoapi

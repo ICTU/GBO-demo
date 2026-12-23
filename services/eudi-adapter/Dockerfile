@@ -16,7 +16,6 @@ FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25d
 RUN apk add --no-cache ca-certificates wget
 WORKDIR /app
 COPY --from=builder /eudi-adapter .
-COPY services/eudi-adapter/config/issuance_server.toml.example ./issuance_server.toml.example
 COPY services/eudi-adapter/config/qtsp-types/ ./qtsp-types/
 EXPOSE 4009
 CMD ["./eudi-adapter"]

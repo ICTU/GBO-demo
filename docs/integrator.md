@@ -121,7 +121,7 @@ request-policy lezen hetzelfde feed.
 Het contract alleen is niet genoeg. Het zegt dat drie partijen mogen verbinden,
 maar niet voor welke regel, en het blijft geldig nadat een integrator is
 geschorst. Het register wordt per aanroep gelezen: schorsen of een mandaat
-intrekken werkt binnen één PIP-interval.
+intrekken werkt vanaf de eerstvolgende beslissing.
 
 De integratie staat nog in configuratie en niet in de beheer-UI. Dat is bewust
 klein gehouden. Een integratie laat ook niemand toe: integrator en

@@ -19,7 +19,7 @@ import (
 	"rsc.io/qr"
 )
 
-// Issuer is the own credential issuer, at which the QTSP makes a
+// Issuer is the credential issuer, at which the QTSP makes a
 // pre-authorized offer for an accepted result: one QR that a wallet scans
 // without a second disclosure, as the QTSP has identified the citizen
 // already. The issuer fetches the statement from the QTSP's callback with
@@ -35,7 +35,7 @@ type Issuer struct {
 // Why an offer failed, by what it means for the result.
 var (
 	// errOfferNoData means the issuer found no result for the reference: it
-	// expired, was replaced or was issued already.
+	// expired or was issued already.
 	errOfferNoData = errors.New("no pending result for the offer")
 	// errOfferUnavailable means the issuer, or the callback behind it, could
 	// not be reached: the result is still there.

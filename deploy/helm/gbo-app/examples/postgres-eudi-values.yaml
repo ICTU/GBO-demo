@@ -43,7 +43,7 @@ env:
   - name: POSTGRES_USER
     value: wallet
   - name: POSTGRES_DB
-    value: issuance_server
+    value: postgres
   - name: POSTGRES_PASSWORD
     valueFrom:
       secretKeyRef:

@@ -1,4 +1,4 @@
-# The conformance claim of the own credential issuer (services/eudi-credential-issuer, #614) against
+# The conformance claim of the credential issuer (services/eudi-credential-issuer, #614) against
 # OpenID4VC High Assurance Interoperability Profile 1.0: a status per normative statement (see README.md).
 # The issuer is Credential Issuer, its own Authorization Server, and Verifier for disclosure-based issuance.
 # The default status is the eudi profile's; nl (NL Wallet v0.7.2) differs where it says so. Requirements on wallets and on ecosystems are outside the claim.

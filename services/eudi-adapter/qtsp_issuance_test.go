@@ -17,7 +17,6 @@ func TestProvisionQTSPCertificatesAuthorizesPIDClaimsAndInternalTLS(t *testing.T
 		"provision-qtsp-issuance-certificates",
 		"--qtsp-oin=99999999900000001300",
 		"--qtsp-name=GBO demo test QTSP",
-		"--reader-public-url=https://issuance.example",
 		"--secrets-dir=" + root,
 		"--tls-host=qtsp-reference",
 	}, os.Stdout, os.Stderr)
