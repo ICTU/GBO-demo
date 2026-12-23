@@ -274,7 +274,8 @@ type Document struct {
 	NotBefore       time.Time
 	Expires         time.Time
 	// WithoutStatus: the credentials carry no status reference, as they are
-	// valid for 24 hours or less (ValidityShort, ValidityMinutes).
+	// valid for 24 hours or less (ValidityShort, ValidityMinutes). The NL
+	// Wallet gets the reference all the same.
 	WithoutStatus bool `json:",omitempty"`
 }
 
