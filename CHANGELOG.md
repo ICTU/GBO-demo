@@ -264,7 +264,8 @@ and this project adheres to
   longer needs it, and a reconciled source no longer has it in the Source
   Release; a source that cannot be reached keeps its earlier entry until it can.
   The reader CA stays: it signs the access certificates that the wallet checks.
-  To update:
+  Provisioning the certificates of a source needs only its certificate, no
+  longer its private key. To update:
   - remove `--reader-public-url` from every `reconcile-sources` and
     `provision-development-certificates` command. The option is gone, and a
     command that still has it stops with an unknown-option error;

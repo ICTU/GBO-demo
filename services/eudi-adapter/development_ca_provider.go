@@ -97,9 +97,9 @@ func (p *developmentCAProvider) Provision(registration sourceRegistration) (cert
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
-	readerCA, err := p.loadPreProvisionedCA(caDir, "reader")
-	if err != nil {
-		return certificateArtifacts{}, err
+	readerCACert := filepath.Join(caDir, "reader-ca-cert.pem")
+	if _, err := loadDevelopmentCACertificate(readerCACert); err != nil {
+		return certificateArtifacts{}, fmt.Errorf("load pre-provisioned development reader CA certificate: %w", err)
 	}
 	sourceDir := filepath.Join(p.root, registration.certificateSetID())
 	if err := ensurePrivateDirectory(sourceDir); err != nil {
@@ -133,7 +133,7 @@ func (p *developmentCAProvider) Provision(registration sourceRegistration) (cert
 		StatusKeyReference:    status.keyPath,
 		StatusCertReference:   status.certPath,
 		IssuerCACertReference: issuerCA.certPath,
-		ReaderCACertReference: readerCA.certPath,
+		ReaderCACertReference: readerCACert,
 		IssuerSubject:         issuer.cert.Subject.String(),
 		CertificateExpires:    issuer.cert.NotAfter.UTC().Format(time.RFC3339),
 		sourceOIN:             registration.SourceOIN,

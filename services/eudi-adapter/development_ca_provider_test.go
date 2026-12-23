@@ -136,6 +136,38 @@ func TestReaderFilesOfEarlierVersionsAreIgnored(t *testing.T) {
 	}
 }
 
+// The reader CA signs nothing here, so provisioning needs its certificate only.
+func TestDevelopmentCAProviderProvisionsWithoutTheReaderCAKey(t *testing.T) {
+	registration := sourceRegistration{
+		SourceID:  "belastingdienst",
+		SourceOIN: "99999999900000000200",
+		Name:      "Belastingdienst-mock",
+	}
+	now := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
+	root := t.TempDir()
+	writeTestDevelopmentCAs(t, root, now)
+	provider := newDevelopmentCAProvider(root)
+	provider.now = func() time.Time { return now }
+	readerCA := filepath.Join(root, "development-ca", "reader-ca-")
+	if err := os.Remove(readerCA + "key.pem"); err != nil {
+		t.Fatal(err)
+	}
+	artifacts, err := provider.Provision(registration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if artifacts.ReaderCACertReference != readerCA+"cert.pem" {
+		t.Fatalf("reader CA certificate %q", artifacts.ReaderCACertReference)
+	}
+
+	if err := os.Remove(readerCA + "cert.pem"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Provision(registration); err == nil || !strings.Contains(err.Error(), "reader CA certificate") {
+		t.Fatalf("Provision() error = %v, want missing reader CA certificate", err)
+	}
+}
+
 func TestDevelopmentCAProviderLoadDoesNotRequireCAPrivateKeys(t *testing.T) {
 	registration := sourceRegistration{
 		SourceID:  "belastingdienst",
