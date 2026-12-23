@@ -69,9 +69,11 @@ type SourceCandidate struct {
 }
 
 type ReleaseSource struct {
-	SourceID                   string               `json:"source_id"`
-	MetadataVersion            string               `json:"metadata_version"`
-	MetadataPayloadDigest      string               `json:"metadata_payload_digest"`
+	SourceID              string `json:"source_id"`
+	MetadataVersion       string `json:"metadata_version"`
+	MetadataPayloadDigest string `json:"metadata_payload_digest"`
+	// MetadataETag is set only in releases of earlier versions, whose ID
+	// covers it. A source can change it without changing its content.
 	MetadataETag               string               `json:"metadata_etag,omitempty"`
 	DeploymentDigest           string               `json:"deployment_digest"`
 	CheckedAt                  time.Time            `json:"checked_at"`
@@ -281,8 +283,8 @@ func NewSourceRelease(createdAt time.Time, candidates []SourceCandidate) (Source
 		})
 		sources = append(sources, ReleaseSource{
 			SourceID: candidate.SourceID, MetadataVersion: candidate.MetadataVersion,
-			MetadataPayloadDigest: candidate.MetadataPayloadDigest, MetadataETag: candidate.MetadataETag,
-			DeploymentDigest: candidate.DeploymentDigest, CheckedAt: candidate.CheckedAt.UTC(), ExpiresAt: candidate.ExpiresAt.UTC(),
+			MetadataPayloadDigest: candidate.MetadataPayloadDigest,
+			DeploymentDigest:      candidate.DeploymentDigest, CheckedAt: candidate.CheckedAt.UTC(), ExpiresAt: candidate.ExpiresAt.UTC(),
 			FreshUntil: candidate.FreshUntil.UTC(), StaleUntil: candidate.StaleUntil.UTC(),
 			TransportAuthenticated: candidate.TransportAuthenticated, DataTransportAuthenticated: candidate.DataTransportAuthenticated,
 			Snapshot: append(json.RawMessage(nil), candidate.Snapshot...), CertificateSet: candidate.CertificateSet,
@@ -390,8 +392,9 @@ func validateTypeMetadata(allMetadata []TypeMetadata) error {
 // releaseDigestDocument deliberately excludes observation timestamps. A 304
 // refresh extends freshness without creating a new immutable release; the
 // registry updates those lifecycle observations on the active materialization.
-// includeETag distinguishes the complete release identity from the issuance
-// materialization digest without making polling time part of either identity.
+// includeETag distinguishes the complete identity of a release of an earlier
+// version, which holds the ETag of each source, from the issuance
+// materialization digest. A new release holds none.
 func releaseDigestDocument(release SourceRelease, includeETag bool) ([]byte, error) {
 	type digestSource struct {
 		SourceID               string               `json:"source_id"`

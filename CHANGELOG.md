@@ -270,18 +270,19 @@ and this project adheres to
 
 - **An unchanged source keeps its Source Release** (#805). Every reconcile run
   made and activated a new release, because the stored source snapshot held the
-  time of the check. Now a check only extends the freshness, a source without
-  changes reports `active` instead of `rollout_required`, and the reconciler
-  logs `source release … is active`. An operator's rollback therefore lasts:
-  until a source publishes other content, or drops out or returns while another
-  stays usable. As long as it lasts, the sources that can be checked keep the
-  release that is active fresh, up to the `expires_at` of that older version. To
-  update:
+  time of the check. A new ETag on the same document did so too. Now a check
+  only extends the freshness, a source without changes reports `active` instead
+  of `rollout_required`, and the reconciler logs `source release … is active`.
+  An operator's rollback therefore lasts: until a source publishes other
+  content, or drops out or returns while another stays usable. As long as it
+  lasts, the sources that can be checked keep the release that is active fresh,
+  up to the `expires_at` of that older version. To update:
   - run the reconciler with `--migrate`; the registry gets two columns for the
     rollback. The first successful check of the sources makes one new release. A
     rollback from before the update ends at the first run;
   - releases of earlier versions stay readable. To go back to an earlier version
-    of the adapter, reconcile the sources with it.
+    of the adapter, reconcile the sources with it. A source that cannot be
+    reached then keeps its last version within its grace.
 
 - **`make publish-trust-lists` works on a new checkout** (#576). It copies the
   issuer and reader CA certificates to the public certificates itself. Before,

@@ -21,7 +21,9 @@ versions what it produced.
   `data_transport_authenticated` (added after releases existed). A field added
   to that document gives the same material a new ID, which auto-promote
   activates, also over an operator's rollback. That holds for a snapshot too: no
-  check times in it.
+  check times and no ETag in it, and a new release leaves `metadata_etag` empty.
+  Only `source_candidates.snapshot` holds them, for going back to an earlier
+  version of the adapter; `Candidate` takes them out.
 - `active_source_release` holds an operator's rollback: `rolled_back_from` is
   the release put aside with `ActivateRelease`, `rolled_back_to` the one chosen;
   it counts only while the latter is active. `Promote` leaves the pointer alone

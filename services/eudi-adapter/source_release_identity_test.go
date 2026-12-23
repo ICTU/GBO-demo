@@ -79,12 +79,17 @@ func (f identityFixture) fetched(t *testing.T, version, label string, after time
 	if err != nil {
 		t.Fatal(err)
 	}
+	validated.MetadataETag = testETag(after)
 	activation, err := f.backend.Activate(validated, f.certificates)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return activation
 }
+
+// testETag is another one in every round: a source may change it without
+// changing its document, for example after a restart.
+func testETag(after time.Duration) string { return `"` + after.String() + `"` }
 
 // notModified is a round in which the source answered 304.
 func (f identityFixture) notModified(t *testing.T, after time.Duration) *sourceActivation {
@@ -133,6 +138,13 @@ func TestAnUnchangedSourceKeepsItsRelease(t *testing.T) {
 				}
 				if got := state.Sources[0].FreshUntil.Sub(f.start); state.ReleaseID != first || got != after+15*time.Minute {
 					t.Fatalf("active release %s, fresh until %s after the start", state.ReleaseID, got)
+				}
+				stored, err := f.backend.CurrentCandidate("demo")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if name == "200" && stored.MetadataETag != testETag(after) {
+					t.Fatalf("the next request would send ETag %s", stored.MetadataETag)
 				}
 			}
 		})

@@ -70,16 +70,15 @@ type transportAuthentication struct {
 	data     bool
 }
 
-// registryActivationSnapshot is the content of a source. When it was checked,
-// and until when it is fresh, is stored beside it: a snapshot with those times
-// would make every check a new release.
+// registryActivationSnapshot is the content of a source. What only says
+// something about the last check, the times and the ETag, is stored beside it:
+// in the snapshot it would make a new release of the same content.
 type registryActivationSnapshot struct {
 	SchemaVersion              string                  `json:"schema_version"`
 	Source                     sourceRegistration      `json:"source"`
 	MetadataURL                string                  `json:"metadata_url"`
 	MetadataVersion            string                  `json:"metadata_version"`
 	MetadataPayloadDigest      string                  `json:"metadata_payload_digest"`
-	MetadataETag               string                  `json:"metadata_etag,omitempty"`
 	ExpiresAt                  time.Time               `json:"expires_at"`
 	TransportAuthenticated     bool                    `json:"transport_authenticated"`
 	DataTransportAuthenticated bool                    `json:"data_transport_authenticated"`
@@ -359,7 +358,7 @@ func registrySnapshotFromActivation(activation *sourceActivation) (registryActiv
 	return registryActivationSnapshot{
 		SchemaVersion: registrySnapshotVersionFor(activation.ASI), Source: activation.Source, MetadataURL: activation.MetadataURL,
 		MetadataVersion: activation.MetadataVersion, MetadataPayloadDigest: activation.MetadataPayloadDigest,
-		MetadataETag: activation.MetadataETag, ExpiresAt: activation.ExpiresAt,
+		ExpiresAt:              activation.ExpiresAt,
 		TransportAuthenticated: activation.TransportAuthenticated, DataTransportAuthenticated: activation.DataTransportAuthenticated,
 		Types: types, ASI: activation.ASI,
 	}, nil
@@ -401,7 +400,7 @@ func activationFromRegistryCandidate(candidate onboarding.SourceCandidate) (*sou
 	return &sourceActivation{
 		SchemaVersion: snapshot.SchemaVersion, Source: snapshot.Source, MetadataURL: snapshot.MetadataURL,
 		MetadataVersion: snapshot.MetadataVersion, MetadataPayloadDigest: snapshot.MetadataPayloadDigest,
-		MetadataETag: snapshot.MetadataETag, ExpiresAt: snapshot.ExpiresAt,
+		MetadataETag: candidate.MetadataETag, ExpiresAt: snapshot.ExpiresAt,
 		CheckedAt:  candidate.CheckedAt,
 		FreshUntil: candidate.FreshUntil, StaleUntil: candidate.StaleUntil,
 		TransportAuthenticated: snapshot.TransportAuthenticated, DataTransportAuthenticated: snapshot.DataTransportAuthenticated,

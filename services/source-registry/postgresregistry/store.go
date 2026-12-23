@@ -194,7 +194,9 @@ func (s *Store) Candidate(ctx context.Context, sourceID string) (onboarding.Sour
 	row := tx.QueryRow(ctx, `
 		SELECT source_id, metadata_version, metadata_payload_digest, metadata_etag,
 		       deployment_digest, checked_at, expires_at, fresh_until, stale_until,
-		       transport_authenticated, data_transport_authenticated, snapshot, offers, certificate_set
+		       transport_authenticated, data_transport_authenticated,
+		       snapshot - ARRAY['checked_at', 'fresh_until', 'stale_until', 'metadata_etag'],
+		       offers, certificate_set
 		FROM source_candidates WHERE source_id = $1
 	`, sourceID)
 	candidate, err := scanCandidate(row)
@@ -215,6 +217,10 @@ func (s *Store) Candidate(ctx context.Context, sourceID string) (onboarding.Sour
 	return candidate, true, nil
 }
 
+// PutCandidate also puts the check times and the ETag in the stored snapshot,
+// and Candidate takes them out again. The adapter before migration 003 reads
+// them only there: without them it would drop a source it cannot reach just
+// after going back, within the grace of that source.
 func (s *Store) PutCandidate(ctx context.Context, candidate onboarding.SourceCandidate) error {
 	if err := candidate.Validate(); err != nil {
 		return err
@@ -233,7 +239,10 @@ func (s *Store) PutCandidate(ctx context.Context, candidate onboarding.SourceCan
 			source_id, metadata_version, metadata_payload_digest, metadata_etag,
 			deployment_digest, checked_at, expires_at, fresh_until, stale_until,
 			transport_authenticated, data_transport_authenticated, snapshot, offers, certificate_set, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,now())
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+			$12::jsonb || jsonb_build_object('checked_at', $6::timestamptz, 'fresh_until', $8::timestamptz,
+				'stale_until', $9::timestamptz, 'metadata_etag', $4::text),
+			$13,$14,now())
 		ON CONFLICT (source_id) DO UPDATE SET
 			metadata_version = EXCLUDED.metadata_version,
 			metadata_payload_digest = EXCLUDED.metadata_payload_digest,
