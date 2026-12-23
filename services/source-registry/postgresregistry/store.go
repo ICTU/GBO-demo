@@ -363,30 +363,47 @@ func (s *Store) Promote(ctx context.Context, release onboarding.SourceRelease) (
 			}
 		}
 	}
-	activated := true
-	if exists {
-		// The conditional upsert takes the active-pointer row lock and decides
-		// atomically whether an operator has selected another stored release.
-		// Reconciliation may refresh lifecycle data, but must not undo rollback.
-		result, err := tx.Exec(ctx, `
-			INSERT INTO active_source_release (singleton, release_id) VALUES (1, $1)
-			ON CONFLICT (singleton) DO UPDATE SET release_id = EXCLUDED.release_id
-			WHERE active_source_release.release_id = EXCLUDED.release_id
-		`, release.ID)
-		if err != nil {
-			return false, fmt.Errorf("preserve or activate source release %q: %w", release.ID, err)
-		}
-		activated = result.RowsAffected() == 1
-	} else if _, err := tx.Exec(ctx, `
+	// The conditional upsert takes the active-pointer row lock and decides
+	// atomically whether an operator put this release aside.
+	pointer, err := tx.Exec(ctx, `
 		INSERT INTO active_source_release (singleton, release_id) VALUES (1, $1)
-		ON CONFLICT (singleton) DO UPDATE SET release_id = EXCLUDED.release_id
-	`, release.ID); err != nil {
+		ON CONFLICT (singleton) DO UPDATE
+			SET release_id = EXCLUDED.release_id, rolled_back_from = NULL, rolled_back_to = NULL
+		WHERE (active_source_release.rolled_back_from, active_source_release.rolled_back_to)
+			IS DISTINCT FROM (EXCLUDED.release_id, active_source_release.release_id)
+	`, release.ID)
+	if err != nil {
 		return false, fmt.Errorf("activate source release %q: %w", release.ID, err)
+	}
+	activated := pointer.RowsAffected() == 1
+	if !activated {
+		if err := keepRolledBackReleaseFresh(ctx, tx, release.Sources); err != nil {
+			return false, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("commit source release promotion: %w", err)
 	}
 	return activated, nil
+}
+
+// keepRolledBackReleaseFresh gives the sources of the active release the check
+// times of the same sources in the release the operator put aside. The active
+// version keeps its own expiry, and a source that could not be reached brings
+// the times of its last successful check.
+func keepRolledBackReleaseFresh(ctx context.Context, tx pgx.Tx, checked []onboarding.ReleaseSource) error {
+	for _, source := range checked {
+		if _, err := tx.Exec(ctx, `
+			UPDATE source_release_sources AS active
+			SET checked_at = $2, fresh_until = LEAST($3, active.expires_at), stale_until = LEAST($4, active.expires_at)
+			FROM active_source_release AS pointer
+			WHERE pointer.singleton = 1 AND active.release_id = pointer.release_id
+			  AND active.source_id = $1 AND active.checked_at < $2
+		`, source.SourceID, source.CheckedAt, source.FreshUntil, source.StaleUntil); err != nil {
+			return fmt.Errorf("keep source %q of the rolled back release fresh: %w", source.SourceID, err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) ActiveReleaseState(ctx context.Context) (onboarding.ActiveReleaseState, bool, error) {
@@ -468,7 +485,14 @@ func (s *Store) ActivateRelease(ctx context.Context, releaseID string) error {
 	result, err := s.pool.Exec(ctx, `
 		INSERT INTO active_source_release (singleton, release_id)
 		SELECT 1, release_id FROM source_releases WHERE release_id = $1
-		ON CONFLICT (singleton) DO UPDATE SET release_id = EXCLUDED.release_id
+		ON CONFLICT (singleton) DO UPDATE SET release_id = EXCLUDED.release_id,
+			-- A second rollback still puts aside what the reconciler wants, and
+			-- going back to that ends the rollback.
+			rolled_back_from = NULLIF(COALESCE(
+				CASE WHEN active_source_release.rolled_back_to = active_source_release.release_id
+					THEN active_source_release.rolled_back_from END,
+				active_source_release.release_id), EXCLUDED.release_id),
+			rolled_back_to = EXCLUDED.release_id
 	`, releaseID)
 	if err != nil {
 		return fmt.Errorf("activate source release %q: %w", releaseID, err)

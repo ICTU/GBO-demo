@@ -113,9 +113,11 @@ type SourceRegistry interface {
 	Candidate(context.Context, string) (SourceCandidate, bool, error)
 	PutCandidate(context.Context, SourceCandidate) error
 	PutStatus(context.Context, Status) error
-	// Promote stores a complete release and returns whether it activated that
-	// release. An existing inactive release must not replace the operator-selected
-	// active pointer.
+	// Promote stores a complete release, or takes over its check times when it
+	// is stored already, and returns whether it is the active one afterwards. It
+	// is not when an operator put this very release aside with ActivateRelease;
+	// the check times then also go to the release the operator chose, within
+	// that release's own expiry. Any other release ends the rollback.
 	Promote(context.Context, SourceRelease) (bool, error)
 	ActiveReleaseState(context.Context) (ActiveReleaseState, bool, error)
 	ActiveRelease(context.Context) (SourceRelease, error)
@@ -123,8 +125,8 @@ type SourceRegistry interface {
 	ActivateRelease(context.Context, string) error
 }
 
-// PromotionResult distinguishes a newly activated release from an existing
-// release whose reactivation was suppressed to preserve an operator rollback.
+// PromotionResult distinguishes a release that is active from an existing
+// release that an operator put aside.
 type PromotionResult struct {
 	Release   SourceRelease
 	Activated bool
@@ -169,9 +171,9 @@ func PromoteUsableSources(ctx context.Context, registry SourceRegistry, sources 
 		return PromotionResult{}, err
 	}
 	if !activated {
-		// The desired candidate material was active before, but an operator
-		// deliberately selected another stored release. Preserve that rollback
-		// until genuinely new candidate material creates a new release ID.
+		// An operator put this release aside for another stored one. That
+		// rollback lasts until the usable sources give another release: new
+		// content, or a source that drops out or returns.
 		return PromotionResult{Release: release, Activated: false}, nil
 	}
 	for _, candidate := range candidates {

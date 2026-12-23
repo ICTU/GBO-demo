@@ -149,9 +149,9 @@ func runReconcileCommand(ctx context.Context, arguments []string, dependencies r
 					return err
 				}
 				if promotion.Activated {
-					_, _ = fmt.Fprintf(dependencies.stdout, "source release %s activated\n", promotion.Release.ID)
+					_, _ = fmt.Fprintf(dependencies.stdout, "source release %s is active\n", promotion.Release.ID)
 				} else {
-					_, _ = fmt.Fprintf(dependencies.stdout, "source release %s already exists; preserving operator-selected active release\n", promotion.Release.ID)
+					_, _ = fmt.Fprintf(dependencies.stdout, "source release %s is not active; the release an operator rolled back to stays active\n", promotion.Release.ID)
 				}
 				return nil
 			}

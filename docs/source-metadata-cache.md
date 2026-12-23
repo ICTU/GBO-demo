@@ -94,6 +94,7 @@ daarom nog steeds een gecontroleerde restart van de issuer. Lokaal voert
 `make credential-issuer-up` die materialisatie en restart uit. Automatisch een
 rollout triggeren blijft bewust buiten deze implementatie.
 
-Rollback wijzigt uitsluitend `active_release_id` naar een bewaarde vorige
-release. De adapter neemt die wijziging live over; de issuer moet daarna opnieuw
-worden gestart.
+Rollback zet `active_release_id` op een bewaarde vorige release en onthoudt van
+welke release de operator terugging; zie
+[Inspectie en rollback](source-onboarding.md#inspectie-en-rollback). De adapter
+neemt die wijziging live over; de issuer moet daarna opnieuw worden gestart.

@@ -584,11 +584,18 @@ in PostgreSQL staan, maar zijn met deze adapter geen rollbackdoel. Wie naar zo'n
 release terug wil, moet ook de adapter terugzetten naar een versie die dat
 schema leest.
 
-Een reconciler met `--watch --auto-promote` respecteert deze handmatige
-rollback. Wanneer de huidige kandidaatset al als release bestaat, maar een
-operator een andere bestaande release heeft geactiveerd, laat auto-promotie de
-actieve pointer ongemoeid. Nieuwe kandidaatinhoud maakt een nieuw release-ID en
-wordt wel automatisch geactiveerd; een rollback is dus geen permanente freeze.
+Een reconciler met `--watch --auto-promote` respecteert deze handmatige rollback
+zolang de bruikbare bronnen dezelfde release opleveren als die waarvan de
+operator is teruggegaan. Nieuwe broninhoud, of een bron die wegvalt of terugkomt
+terwijl een andere bruikbaar blijft, geeft een andere release. Die wordt wel
+automatisch geactiveerd; een rollback is dus geen permanente freeze.
+
+Tijdens een rollback houdt de reconciler ook de teruggezette release vers. Elke
+bron die hij nog kan controleren, blijft bruikbaar tot uiterlijk de `expires_at`
+van de teruggezette versie. Staat een oude release net weer aan, dan is zijn
+freshness nog die van toen: tot de eerstvolgende ronde antwoordt de adapter
+mogelijk met 503. Draai de reconciler daarom direct na het activeren, of wacht
+één interval.
 
 ## Productie
 

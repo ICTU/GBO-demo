@@ -20,7 +20,14 @@ versions what it produced.
   lifecycle timestamps (a `304` refresh updates them in place) and
   `data_transport_authenticated` (added after releases existed). A field added
   to that document gives the same material a new ID, which auto-promote
-  activates, also over an operator's rollback.
+  activates, also over an operator's rollback. That holds for a snapshot too: no
+  check times in it.
+- `active_source_release` holds an operator's rollback: `rolled_back_from` is
+  the release put aside with `ActivateRelease`, `rolled_back_to` the one chosen;
+  it counts only while the latter is active. `Promote` leaves the pointer alone
+  for the release put aside only, and then gives its check times to the active
+  one, within the latter's own `expires_at`. Any other release ends the
+  rollback, also when a source only dropped out or returned.
 - Migrations are `postgresregistry/migrations/NNN_name.sql`, embedded and
   applied once per number under an advisory lock: an edit to an applied file
   never runs. A table the runtime reads needs a grant in `GrantReadOnly`;
@@ -38,8 +45,10 @@ versions what it produced.
 ## Pitfalls
 
 - Auto-promote re-activated an existing release over an operator's rollback;
-  `Promote` now moves the pointer only for a new release:
-  [#276](https://github.com/ICTU/GBO-demo/pull/276).
+  `Promote` now respects the rollback:
+  [#276](https://github.com/ICTU/GBO-demo/pull/276). Do not take "the release
+  exists already" for a rollback: a source that drops out and returns unchanged
+  gives an existing release as well.
 
 ## Verify
 
