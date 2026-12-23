@@ -133,6 +133,13 @@ jobs:
         run: >-
           SOURCE_REGISTRY_TEST_DATABASE_URL="postgres://postgres:${SOURCE_REGISTRY_TEST_PASSWORD}@127.0.0.1:5432/registrytest?sslmode=disable"
           go test -count=1 -timeout 60s ./postgresregistry
+      - name: what the eudi-adapter stores and reads back
+        working-directory: services/eudi-adapter
+        env:
+          SOURCE_REGISTRY_TEST_PASSWORD: registrytest
+        run: >-
+          SOURCE_REGISTRY_TEST_DATABASE_URL="postgres://postgres:${SOURCE_REGISTRY_TEST_PASSWORD}@127.0.0.1:5432/registrytest?sslmode=disable"
+          go test -count=1 -timeout 120s -run 'ThroughPostgres$|KeepsItsRelease$' .
 
   credential-issuer-db:
     name: Credential issuer — PostgreSQL store contract + purge

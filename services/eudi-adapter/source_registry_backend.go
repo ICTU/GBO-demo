@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -68,17 +70,16 @@ type transportAuthentication struct {
 	data     bool
 }
 
+// registryActivationSnapshot is the content of a source. What only says
+// something about the last check, the times and the ETag, is stored beside it:
+// in the snapshot it would make a new release of the same content.
 type registryActivationSnapshot struct {
 	SchemaVersion              string                  `json:"schema_version"`
 	Source                     sourceRegistration      `json:"source"`
 	MetadataURL                string                  `json:"metadata_url"`
 	MetadataVersion            string                  `json:"metadata_version"`
 	MetadataPayloadDigest      string                  `json:"metadata_payload_digest"`
-	MetadataETag               string                  `json:"metadata_etag,omitempty"`
-	CheckedAt                  time.Time               `json:"checked_at"`
 	ExpiresAt                  time.Time               `json:"expires_at"`
-	FreshUntil                 time.Time               `json:"fresh_until"`
-	StaleUntil                 time.Time               `json:"stale_until"`
 	TransportAuthenticated     bool                    `json:"transport_authenticated"`
 	DataTransportAuthenticated bool                    `json:"data_transport_authenticated"`
 	Types                      []registryActivatedType `json:"types"`
@@ -306,12 +307,23 @@ func registryCandidateFromActivation(activation *sourceActivation, certificateSe
 	if err != nil {
 		return onboarding.SourceCandidate{}, fmt.Errorf("marshal source offers: %w", err)
 	}
+	// A refresh of what the registry stored must give the digest of the first
+	// activation. The registry returns Type Metadata by vct, and the snapshot
+	// with its keys and escapes rewritten.
+	typeMetadata = slices.Clone(typeMetadata)
+	slices.SortFunc(typeMetadata, func(a, b onboarding.TypeMetadata) int {
+		return cmp.Or(strings.Compare(a.VCT, b.VCT), strings.Compare(a.Version, b.Version))
+	})
+	var snapshotContent any
+	if err := json.Unmarshal(snapshotBody, &snapshotContent); err != nil {
+		return onboarding.SourceCandidate{}, fmt.Errorf("read registry source snapshot: %w", err)
+	}
 	material, err := json.Marshal(struct {
-		Snapshot     json.RawMessage                 `json:"snapshot"`
+		Snapshot     any                             `json:"snapshot"`
 		Certificates onboarding.PublicCertificateSet `json:"certificates"`
 		TypeMetadata []onboarding.TypeMetadata       `json:"type_metadata"`
 		Offers       json.RawMessage                 `json:"offers"`
-	}{Snapshot: snapshotBody, Certificates: certificateSet, TypeMetadata: typeMetadata, Offers: offersBody})
+	}{Snapshot: snapshotContent, Certificates: certificateSet, TypeMetadata: typeMetadata, Offers: offersBody})
 	if err != nil {
 		return onboarding.SourceCandidate{}, fmt.Errorf("marshal source deployment material: %w", err)
 	}
@@ -323,7 +335,7 @@ func registryCandidateFromActivation(activation *sourceActivation, certificateSe
 		ExpiresAt: activation.ExpiresAt, FreshUntil: activation.FreshUntil, StaleUntil: activation.StaleUntil,
 		TransportAuthenticated: activation.TransportAuthenticated, DataTransportAuthenticated: activation.DataTransportAuthenticated,
 		Snapshot: snapshotBody, Offers: offersBody,
-		CertificateSet: certificateSet, TypeMetadata: append([]onboarding.TypeMetadata(nil), typeMetadata...),
+		CertificateSet: certificateSet, TypeMetadata: typeMetadata,
 	}, nil
 }
 
@@ -346,9 +358,7 @@ func registrySnapshotFromActivation(activation *sourceActivation) (registryActiv
 	return registryActivationSnapshot{
 		SchemaVersion: registrySnapshotVersionFor(activation.ASI), Source: activation.Source, MetadataURL: activation.MetadataURL,
 		MetadataVersion: activation.MetadataVersion, MetadataPayloadDigest: activation.MetadataPayloadDigest,
-		MetadataETag: activation.MetadataETag, ExpiresAt: activation.ExpiresAt,
-		CheckedAt:  activation.CheckedAt,
-		FreshUntil: activation.FreshUntil, StaleUntil: activation.StaleUntil,
+		ExpiresAt:              activation.ExpiresAt,
 		TransportAuthenticated: activation.TransportAuthenticated, DataTransportAuthenticated: activation.DataTransportAuthenticated,
 		Types: types, ASI: activation.ASI,
 	}, nil
@@ -390,9 +400,9 @@ func activationFromRegistryCandidate(candidate onboarding.SourceCandidate) (*sou
 	return &sourceActivation{
 		SchemaVersion: snapshot.SchemaVersion, Source: snapshot.Source, MetadataURL: snapshot.MetadataURL,
 		MetadataVersion: snapshot.MetadataVersion, MetadataPayloadDigest: snapshot.MetadataPayloadDigest,
-		MetadataETag: snapshot.MetadataETag, ExpiresAt: snapshot.ExpiresAt,
-		CheckedAt:  snapshot.CheckedAt,
-		FreshUntil: snapshot.FreshUntil, StaleUntil: snapshot.StaleUntil,
+		MetadataETag: candidate.MetadataETag, ExpiresAt: snapshot.ExpiresAt,
+		CheckedAt:  candidate.CheckedAt,
+		FreshUntil: candidate.FreshUntil, StaleUntil: candidate.StaleUntil,
 		TransportAuthenticated: snapshot.TransportAuthenticated, DataTransportAuthenticated: snapshot.DataTransportAuthenticated,
 		Types:                    types,
 		ASI:                      snapshot.ASI,

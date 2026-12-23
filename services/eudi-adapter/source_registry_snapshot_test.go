@@ -46,15 +46,16 @@ func TestIncompatibleRegistrySnapshotIsTreatedAsAbsent(t *testing.T) {
 	}
 }
 
-// jsonb reorders object keys. Claims and languages are shown in the order the
-// source wrote them, so that order has to survive the registry.
-func TestRegistrySnapshotPreservesClaimOrderThroughPostgres(t *testing.T) {
+// openAdapterTestStore is an empty registry in a schema of its own, dropped
+// after the test. Without a test database the test is skipped.
+func openAdapterTestStore(t *testing.T) *postgresregistry.Store {
+	t.Helper()
 	databaseURL := os.Getenv("SOURCE_REGISTRY_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("SOURCE_REGISTRY_TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
-	schema := fmt.Sprintf("registry_test_claim_order_%d", time.Now().UnixNano()%1_000_000)
+	schema := fmt.Sprintf("registry_test_adapter_%d", time.Now().UnixNano()%1_000_000)
 	store, err := postgresregistry.Open(ctx, postgresregistry.Options{DatabaseURL: databaseURL, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +75,14 @@ func TestRegistrySnapshotPreservesClaimOrderThroughPostgres(t *testing.T) {
 	if err := store.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
+	return store
+}
+
+// jsonb reorders object keys. Claims and languages are shown in the order the
+// source wrote them, so that order has to survive the registry.
+func TestRegistrySnapshotPreservesClaimOrderThroughPostgres(t *testing.T) {
+	ctx := context.Background()
+	store := openAdapterTestStore(t)
 
 	raw, err := os.ReadFile("../brp-graphql-server/config/gbo-source-metadata.json")
 	if err != nil {
