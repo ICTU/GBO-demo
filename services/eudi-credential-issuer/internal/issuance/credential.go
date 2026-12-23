@@ -226,6 +226,10 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 	} else if !reserved {
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "this credential has been issued already or is being issued")
 	}
+	// The NL Wallet refuses a credential without a status reference.
+	if p.Kind == KindNL {
+		doc.WithoutStatus = false
+	}
 	iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, toNLWallet)
 	resp, indices, err := s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
 	// The eudi profile tells the wallet where to notify (section 11); the

@@ -82,8 +82,9 @@ and this project adheres to
 - **The trust lists read the configuration of NL Wallet v0.7.2** (#576). The PID
   list carries that wallet's new PID CA, and no longer the one of earlier
   versions: a PID from an NL Wallet before v0.7 is refused by the services that
-  use the list. A configuration past its expiry date is refused too. Run
-  `make publish-trust-lists` to publish the new lists. When `.env` sets
+  use the list. A configuration past its expiry date is refused too, and so is
+  one with a PID CA that is not pinned, also under the name of earlier versions.
+  Run `make publish-trust-lists` to publish the new lists. When `.env` sets
   `GBO_LOTE_NL_CONFIG_URL` or `GBO_LOTE_NL_PID_CA_SHA256`, remove them or take
   over the new values from `.env.example`. The lists take the GBO CAs that this
   wallet trusts (`ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`), and still the
@@ -95,10 +96,12 @@ and this project adheres to
   offers encrypted requests and responses. NL Wallets before v0.7 cannot attest
   keys and get no card on this profile any more. The profile keeps what the NL
   Wallet needs besides: the credential preview, its own link for sharing the BSN
-  first, and its answer when the source has no data. To run it, set
-  `ISSUER_EUDI_KEY_STORAGE` and `ISSUER_EUDI_USER_AUTHENTICATION` also when only
-  `nl-wallet-providers.pem` is mounted; without them the configuration is
-  refused. The profile for both wallets on one identifier is unchanged.
+  first, and its answer when the source has no data. Its cards always carry a
+  status reference, also one valid for 24 hours or minutes, because the NL
+  Wallet refuses a card without. To run it, set `ISSUER_EUDI_KEY_STORAGE` and
+  `ISSUER_EUDI_USER_AUTHENTICATION` also when only `nl-wallet-providers.pem` is
+  mounted; without them the configuration is refused. The profile for both
+  wallets on one identifier is unchanged.
 - **The test PID and revocation blocks of the developer portal take less room**.
   They sit side by side above the credential lifecycle block. The test PID block
   puts the test person and "Maak QR" on one line, with a smaller QR and, as the

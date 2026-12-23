@@ -169,7 +169,7 @@ fictitious source, was tested on `nl` the same day.
 | Deferred issuance                              | reads the answer, does not ask again                                                                         | not offered                                        |
 | Reuse policy (`credential_reuse_policy`)       | does not read it                                                                                             | not published; the provider's batch size applies   |
 | Numbers with decimals                          | whole numbers only                                                                                           | source data with decimals is refused               |
-| Credential without a status entry              | refused                                                                                                      | every credential has one                           |
+| Credential without a status entry              | refused                                                                                                      | every credential has one, also a short-lived one   |
 | Renewed credential without a preview           | added as a new card                                                                                          | does not occur: `nl` has the preview               |
 | Authorization code flow                        | supported, used for its PID; not tested with another issuer                                                  | not offered                                        |
 
@@ -561,7 +561,8 @@ certificates.
 - A credential configuration's validity is `valid_days`, unless the demo sets
   another per type (`/demo/settings/configurations/{id}/validity`): days, 24
   hours or minutes. One valid for 24 hours or minutes carries no status
-  reference: nobody needs to revoke it (ARF VCR_01b). A session keeps the
+  reference: nobody needs to revoke it (ARF VCR_01b). On `nl` it does carry one,
+  because the NL Wallet refuses a credential without. A session keeps the
   validity in force when it was made; a re-issuance with a refresh token gets
   the validity in force at the refresh, counted from then, not that of the first
   issuance.

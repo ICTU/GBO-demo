@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,14 +28,15 @@ import (
 // The last part is the id of the key that signs it, so it changes with that key.
 const DefaultURL = "https://static.preproductie.wallet.edi.bzk.nl/config/v1/0"
 
-// DefaultPIDFingerprint identifies the PID CA (pidCASubject) of the NL
+// DefaultPIDFingerprint identifies the PID CA of the NL
 // pre-production configuration for NL Wallet v0.7.2, valid from 21 December 2026.
 // A replacement requires an intentional operator configuration change.
 const DefaultPIDFingerprint = "e3da41f8c083c5f56ab6bfff9fffe8ac088c94371203b771bb75f0097940a3d2"
 
-// pidCASubject is the common name of the NL PID CA: a certificate under it
-// that is not pinned is a replacement to review, not another attestation CA.
-const pidCASubject = "ca.issuance"
+// pidCASubjects are the common names of the NL PID CAs, that of NL Wallet
+// v0.7.2 and that of earlier versions: a certificate under one of them that
+// is not pinned is a PID CA to review, not another attestation CA.
+var pidCASubjects = []string{"ca.issuance", "issuance-ca.nonprod.wallet.edi.bzk.nl"}
 
 type Source struct {
 	URL                string
@@ -174,7 +176,7 @@ func (s Source) decode(body []byte, authentication trustlists.NLAuthentication) 
 		role := trustlists.PubEAA
 		if pins[trustlists.Fingerprint(der)] {
 			role = trustlists.PID
-		} else if cert.Subject.CommonName == pidCASubject {
+		} else if slices.Contains(pidCASubjects, cert.Subject.CommonName) {
 			return snapshot, errors.New("NL PID CA changed: review its fingerprint before publication")
 		}
 		if err := add(encoded, role); err != nil {
