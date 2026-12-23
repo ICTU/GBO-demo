@@ -143,9 +143,8 @@ func TestLoadConfigurationReadsTheDataSetsOfAService(t *testing.T) {
 	}
 }
 
-// A mandate names only the provider. A configuration that still lists the
-// policy rules of an integration is refused, so that an operator notices
-// that the rules no longer limit anything.
+// Reject obsolete rule lists so operators notice that the listed rules
+// no longer restrict the integrator's mandate.
 func TestLoadConfigurationRejectsRulesOnAnIntegration(t *testing.T) {
 	body := `{
   "source_holders": [{"peer_id":"0000009958MINBZK0000","name":"MinBZK"}],

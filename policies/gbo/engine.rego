@@ -245,13 +245,12 @@ _data_fields := [df |
 ]
 
 # ── The integrator's mandate ────────────────────────────────────────────────
-# Every delegated call needs a mandate for the represented provider, whatever
-# the rule says: it is about who may act for whom, like the FSC delegation
-# itself, so no rule can leave it out. The mandate names only the provider.
-# What the integrator may ask for follows from the consents given to that
-# provider, which the rules check. The admission register is read live
-# (register.rego); a direct call has no integrator to check, so it never asks
-# the register.
+# On every delegated call the engine checks that the integrator is active
+# and has a mandate for the represented provider. As a demo shortcut, the
+# mandate covers all that provider's services until #702 adds a list of
+# services and a validity period. The source's rules still check consent
+# where required, independently of the mandate check.
+# Only delegated calls read the live register (register.rego).
 
 _mandate_reasons := {"INTEGRATOR_REGISTER_UNAVAILABLE"} if {
 	lib.delegated

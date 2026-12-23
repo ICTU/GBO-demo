@@ -27,11 +27,10 @@ type Participant struct {
 	UpdatedAt            string   `json:"-"`
 }
 
-// Integration registers an integrator as processor for a service provider:
-// it may connect to a source on that provider's behalf, over an FSC delegated
-// connection. The mandate names only the provider. What the integrator may
-// ask for follows from the consents given to that provider; a narrower limit
-// belongs in the processing agreement between the two.
+// Integration registers an integrator as a processor that may connect to a
+// source on a service provider's behalf over an FSC delegated connection.
+// The provider-wide mandate is a demo shortcut until #702 adds the services
+// it covers and its validity period.
 type Integration struct {
 	IntegratorPeerID      string `json:"integrator_peer_id"`
 	ServiceProviderPeerID string `json:"service_provider_peer_id"`

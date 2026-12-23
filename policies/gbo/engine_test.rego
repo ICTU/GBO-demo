@@ -819,9 +819,8 @@ test_delegated_call_for_an_unregistered_provider_denied if {
 	fx.refused_for(result, "INTEGRATOR_NOT_REGISTERED")
 }
 
-# The mandate names the provider, not a rule: a rule ID on the register's
-# entry does not narrow it. What the integrator may ask for follows from the
-# provider's consent, which the rule checks.
+# During an upgrade the old register may still send rule IDs. Its LVG0001
+# entry must not prevent DVT0001 from granting this request.
 test_delegated_call_is_not_limited_to_a_rule_on_the_mandate if {
 	result := gbo.response with input as _delegated_input(_integrator)
 		with data.gbo.consent.resolved as _consent

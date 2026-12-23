@@ -51,13 +51,15 @@ delegator uit de gedelegeerde verbinding, en bij een directe aanroep
 `subject.id` zoals voorheen. De integrator komt aan zijn bevoegdheid via een
 eigen mandaat, niet via het consent: de engine (`INTEGRATOR_NOT_REGISTERED`)
 eist dat de verbindende peer in het toelatingsregister actief is en voor die
-dienstverlener mag handelen. Het mandaat noemt alleen de dienstverlener, geen
-regel: wat de integrator mag opvragen volgt uit de consents van de
-dienstverlener. Een nauwere grens hoort in de verwerkersovereenkomst tussen
-dienstverlener en integrator. De controle geldt bij elke regel, ook als de regel
-het zelf niet noemt, en ook bij regels zonder consent. De binding wordt dus niet
-opgerekt: een integrator kan geen consent gebruiken dat aan een andere
-dienstverlener of aan hemzelf is gegeven (`CONSENT_ACTOR_MISMATCH`).
+dienstverlener mag handelen. De engine controleert het mandaat bij elke
+gedelegeerde aanroep, ook bij regels zonder consent. Een integrator kan geen
+consent gebruiken dat aan een andere dienstverlener of aan hemzelf is gegeven
+(`CONSENT_ACTOR_MISMATCH`).
+
+Het mandaat geldt in de demo voorlopig voor alle diensten van die
+dienstverlener. Een integrator die voor één dienst werkt, kan daardoor ook een
+consent voor een andere dienst van dezelfde dienstverlener gebruiken als de bron
+de aanvraag toestaat.
 
 OpenFSC vult de claims anders dan de FSC-spec doet vermoeden. De Manager van de
 bron (v2.4.0, `get_token_info.sql`) zet de **delegator** in `act.sub` en de
@@ -115,10 +117,18 @@ deploymentconfiguratie:
  "service_provider_peer_id": "99999999900000000300"}
 ```
 
-Het mandaat noemt alleen voor welke dienstverlener de integrator handelt, geen
-policyregels. Regel-ID's horen bij de policies van één bron; het register legt
-vast wat over bronnen heen geldt. Welke data sets een dienstverlener mag vragen
-staat per dienst in `service_providers` van hetzelfde register (zie
+Deze registratie van alleen de integrator en de dienstverlener is een
+tussenstap. Volgens de
+[werkhypothese van Q-94](https://github.com/ICTU/GBO-TO/issues/178#issuecomment-7949442150)
+omvat een mandaat één of meer diensten van de dienstverlener.
+[REQ-106](https://ictu.github.io/GBO-TO/main/requirements/consent/#req-106)
+vereist ook een geldigheidsperiode.
+[#702](https://github.com/ICTU/GBO-demo/issues/702) voegt beide toe aan het
+mandaat.
+
+Regel-ID's horen bij de policies van één bron en staan daarom niet in het
+mandaat. Welke data sets een dienstverlener mag vragen staat per dienst in
+`service_providers` van hetzelfde register (zie
 [consent-flow.md](consent-flow.md#weigeringen-en-uitkomsten)). Een consent bevat
 daardoor alleen geregistreerde data sets, en de regel van de bron controleert
 dat het consent dekt wat er gevraagd wordt. Dat begrenst ook de integrator. Een

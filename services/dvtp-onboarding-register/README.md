@@ -18,19 +18,21 @@ Compose; a deployment should mount its own file. Technical participants are
 included in the internal OpenFTV feed but are neither persisted nor editable
 through the UI.
 
-Integrations are deployment configuration as well (`integrations`): an
-integrator's Peer ID and the service provider it may act for. The mandate names
-only the provider: what the integrator may ask for follows from the consents
-given to that provider, and a narrower limit belongs in the processing agreement
-between the two. The OpenFTV feed carries the mandates as `acts_for` on the
-integrator's entry, a list of `{"peer_id": "…"}`. Contract autosign admits a
-delegated connection only for a registered pair, and the request policy checks
-the mandate on every delegated call; see
-[docs/integrator.md](../../docs/integrator.md). An integration admits no one by
-itself: the integrator and the service provider each still need an active
-participant entry. Every entry carries `acts_for`, empty when it acts for
-nobody. An integration that still lists `rules` is an unknown field, so startup
-fails.
+In the deployment configuration, each entry in `integrations` pairs an
+integrator's Peer ID with the Peer ID of the service provider it may act for. As
+a demo shortcut, the mandate currently covers all of that provider's services
+and has no validity period. [#702](https://github.com/ICTU/GBO-demo/issues/702)
+will limit each mandate to one or more of those services and specify when it is
+valid.
+
+The OpenFTV feed carries the mandates as `acts_for` on the integrator's entry, a
+list of `{"peer_id": "…"}`. Contract autosign admits a delegated connection only
+for a registered pair, and the request policy checks the mandate on every
+delegated call; see [docs/integrator.md](../../docs/integrator.md). An
+integration admits no one by itself: the integrator and the service provider
+each still need an active participant entry. Every entry carries `acts_for`,
+empty when it acts for nobody. If an integration still lists `rules`, the
+register rejects the unknown field at startup.
 
 Service providers are deployment configuration too (`service_providers`), keyed
 by Peer ID and separate from the seeds, so a party added through the UI can be

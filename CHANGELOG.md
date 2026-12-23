@@ -142,16 +142,14 @@ and this project adheres to
   developer API. A deployment with its own register configuration has to add
   `scopes` to every service: without them the register does not start.
 
-- **An integrator's mandate names only the provider** (#701). `integrations[]`
-  in the DvTP onboarding register no longer has `rules`, and `acts_for` in the
-  OpenFTV feed is a list of `{"peer_id": "…"}`. The request policy still refuses
-  a delegated call from an integrator that is not active or not registered for
-  the represented provider with `INTEGRATOR_NOT_REGISTERED`, now whatever rule
-  grants: what the integrator may ask for follows from the provider's consents,
-  and a narrower limit belongs in the processing agreement between the two.
-  Contract autosign already read only the provider. A deployment with its own
-  register configuration has to remove `rules` from every integration: the
-  register refuses the unknown field at startup.
+- **Integrator mandates no longer list policy rules** (#701). Remove `rules`
+  from every entry in `integrations[]` or the DvTP onboarding register will fail
+  to start. The OpenFTV feed now lists each provider in `acts_for` as
+  `{"peer_id": "…"}`. As a demo shortcut, the mandate covers all of the
+  provider's services until #702 adds a list of covered services and a validity
+  period. The request policy still returns `INTEGRATOR_NOT_REGISTERED` for an
+  inactive integrator or one without a mandate for the represented provider,
+  whichever rule applies. Contract autosign already used only the provider ID.
 
 - **The demo providers show why a start was refused** (#701). When the consent
   portal refuses a consent request, the dienstverlener-mock and the keyper-mock
