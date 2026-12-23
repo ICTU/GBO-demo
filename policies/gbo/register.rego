@@ -14,7 +14,8 @@ package gbo.register
 # an integrator's mandate on every delegated call.
 #
 # Each participant: peer_id, name, active, allowed_source_peer_ids and, for
-# an integrator, acts_for (the service providers and rules it acts for).
+# an integrator, acts_for (the service providers it acts for, each by its
+# peer_id).
 
 _timeout := "2s"
 
