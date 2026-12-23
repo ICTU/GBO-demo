@@ -24,11 +24,17 @@ type Fetch = typeof fetch
 export class ConsentFlowError extends Error {
   readonly status: number
   readonly code: string
+  // What the backend passed on from the consent portal's refusal: the reason
+  // code and the portal's own sentence, as they came.
+  readonly reason: string
+  readonly description: string
 
-  constructor(status: number, code: string) {
+  constructor(status: number, code: string, reason = '', description = '') {
     super(`consent flow failed (${status}${code ? `: ${code}` : ''})`)
     this.status = status
     this.code = code
+    this.reason = reason
+    this.description = description
   }
 }
 
@@ -41,7 +47,8 @@ async function postJSON(fetchImpl: Fetch, path: string, body: unknown): Promise<
   })
   const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok) {
-    throw new ConsentFlowError(res.status, typeof answer.error === 'string' ? answer.error : '')
+    const text = (value: unknown) => (typeof value === 'string' ? value : '')
+    throw new ConsentFlowError(res.status, text(answer.error), text(answer.reason), text(answer.error_description))
   }
   return answer
 }
@@ -65,6 +72,39 @@ export async function startConsent(request: ConsentRequest, fetchImpl: Fetch = f
   const to = portalAddress(answer.redirect_to)
   if (!to) throw new ConsentFlowError(502, 'invalid_redirect')
   return to
+}
+
+// StartFailure is what a start screen shows when the request did not start.
+export type StartFailure = {
+  // retry: trying again later can help. False when the consent portal refused
+  // the request: the same request is refused again.
+  retry: boolean
+  // details: the refusal as the backend passed it on. Demo shortcut: the mock
+  // shows it in a block marked as demo-only, so the reason is visible without
+  // the browser's developer tools. A real provider chooses its own message
+  // for the citizen and keeps the reason in its own log.
+  details: StartFailureDetails | null
+}
+
+export type StartFailureDetails = {
+  status: number
+  error: string
+  reason: string
+  description: string
+}
+
+// startFailure reads a failed start. A refusal is an answer with a reason or
+// a description; anything else (no answer, an answer without them) is a
+// failure the screen can only call temporary. A portal that could not check
+// the request (503) is a refusal that trying again later can lift.
+export function startFailure(err: unknown): StartFailure {
+  if (!(err instanceof ConsentFlowError) || (!err.reason && !err.description)) {
+    return { retry: true, details: null }
+  }
+  return {
+    retry: err.status === 503,
+    details: { status: err.status, error: err.code, reason: err.reason, description: err.description },
+  }
 }
 
 // readPortalReturn reads what the portal put on the return address: a code
