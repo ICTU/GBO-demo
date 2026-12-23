@@ -419,7 +419,7 @@ func postgresTestCandidate(sourceID, offerKey string, now time.Time) onboarding.
 	metadataBytes := []byte(`{"name":"example"}`)
 	metadataDigest := sha256.Sum256(metadataBytes)
 	certificates := make([]onboarding.PublicCertificate, 0, 5)
-	for _, role := range []string{"issuer", "reader", "status", "issuer_ca", "reader_ca"} {
+	for _, role := range []string{"issuer", "status", "issuer_ca", "reader_ca"} {
 		certificates = append(certificates, onboarding.PublicCertificate{
 			Role: role, Subject: "CN=" + sourceID + " " + role, SHA256: strings.Repeat("c", 64), NotAfter: now.AddDate(1, 0, 0),
 		})

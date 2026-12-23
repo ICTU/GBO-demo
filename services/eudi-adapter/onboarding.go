@@ -90,7 +90,6 @@ type onboardingOptions struct {
 	sourceDescription     string
 	sourceLogoPath        string
 	certificateStoreName  string
-	readerPublicURL       string
 	secretsDir            string
 	publicCertificatesDir string
 }
@@ -120,15 +119,15 @@ func defaultOnboardingDependencies() onboardingDependencies {
 }
 
 func configuredCertificateProvider(options onboardingOptions) (certificateProvider, error) {
-	return newDevelopmentCAProvider(options.secretsDir, options.readerPublicURL), nil
+	return newDevelopmentCAProvider(options.secretsDir), nil
 }
 
 func configuredCertificateStore(options onboardingOptions) (certificateStore, error) {
 	switch options.certificateStoreName {
 	case "filesystem":
-		return newDevelopmentCAProvider(options.secretsDir, options.readerPublicURL), nil
+		return newDevelopmentCAProvider(options.secretsDir), nil
 	case "public-filesystem":
-		return newPublicDevelopmentCertificateStore(options.secretsDir, options.readerPublicURL), nil
+		return newPublicDevelopmentCertificateStore(options.secretsDir), nil
 	default:
 		return nil, fmt.Errorf("unsupported certificate store %q", options.certificateStoreName)
 	}
@@ -181,7 +180,6 @@ func parseOnboardingOptions(command string, arguments []string, errorOutput io.W
 	set.StringVar(&options.sourceName, "source-name", "", "source name for the certificate subject (defaults to a generic OIN-based name)")
 	set.StringVar(&options.sourceDescription, "source-description", "", "organisation description in the certificate authorization metadata (defaults to marking the source as a local development source)")
 	set.StringVar(&options.sourceLogoPath, "source-logo", "", "SVG, PNG or JPEG logo to embed in the certificate authorization metadata")
-	set.StringVar(&options.readerPublicURL, "reader-public-url", os.Getenv("EUDI_PUBLIC_URL"), "URL whose host becomes the reader certificate DNS SAN; empty derives one from the OIN")
 	set.StringVar(&options.secretsDir, "secrets-dir", ".local/secrets", "filesystem secret directory")
 	set.StringVar(&options.publicCertificatesDir, "public-certificates-dir", getEnv("ONBOARDING_PUBLIC_CERTIFICATES_DIR", ".local/public-certificates"), "public-only certificate projection directory")
 	if err := set.Parse(arguments); err != nil {

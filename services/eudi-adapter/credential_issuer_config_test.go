@@ -245,7 +245,7 @@ func TestMaterializeCredentialIssuerRefuses(t *testing.T) {
 		}, requestEncryptionKeyFile},
 		"mounted certificates of another release": {func(t *testing.T, f *credentialIssuerFixture) {
 			dir := filepath.Join(f.options.secretsDir, "belastingdienst")
-			copyTestFile(t, filepath.Join(dir, "reader-cert.der.b64"), filepath.Join(dir, "issuer-cert.der.b64"))
+			copyTestFile(t, filepath.Join(dir, "status-cert.der.b64"), filepath.Join(dir, "issuer-cert.der.b64"))
 		}, "does not match the active release"},
 		"a source id the issuer does not take": {func(_ *testing.T, f *credentialIssuerFixture) {
 			f.release.Sources[0].SourceID = "belasting_dienst"
@@ -337,6 +337,38 @@ func assertProviderCertificates(t *testing.T, f credentialIssuerFixture, p issue
 	}
 	if info, err := os.Stat(filepath.Join(f.options.outputDir, p.RequestEncryptionKeyFile)); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("request encryption key mode %v, %v", info.Mode(), err)
+	}
+}
+
+// Releases of earlier versions name a reader certificate for each source. It
+// need not be mounted; the certificates in use still have to match.
+func TestMaterializeCredentialIssuerFromAReleaseWithAReaderCertificate(t *testing.T) {
+	fixture := func(t *testing.T) credentialIssuerFixture {
+		f := newCredentialIssuerFixture(t)
+		set := &f.release.Sources[0].CertificateSet
+		reader := set.Certificates[0]
+		reader.Role, reader.SHA256 = "reader", strings.Repeat("0", 64)
+		set.Certificates = slices.Insert(slices.Clone(set.Certificates), 1, reader)
+		return f
+	}
+
+	f := fixture(t)
+	if out := f.materialized(t); len(out.Providers) != 1 || out.Providers[0].Name != "belastingdienst" {
+		t.Fatalf("providers %+v", out.Providers)
+	}
+	if got := len(f.release.Sources[0].CertificateSet.Certificates); got != 5 {
+		t.Fatalf("the release now has %d certificates, want it unchanged", got)
+	}
+
+	for replaced, by := range map[string]string{"issuer": "status", "status": "issuer"} {
+		t.Run("another "+replaced+" certificate mounted", func(t *testing.T) {
+			f := fixture(t)
+			dir := filepath.Join(f.options.secretsDir, "belastingdienst")
+			copyTestFile(t, filepath.Join(dir, by+"-cert.der.b64"), filepath.Join(dir, replaced+"-cert.der.b64"))
+			if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "does not match the active release") {
+				t.Fatalf("got %v", err)
+			}
+		})
 	}
 }
 

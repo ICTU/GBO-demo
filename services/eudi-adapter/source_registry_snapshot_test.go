@@ -95,7 +95,7 @@ func TestRegistrySnapshotPreservesClaimOrderThroughPostgres(t *testing.T) {
 		MetadataEndpoint: sourceMetadataEndpoint{Transport: sourceTransportUnsecured, Endpoint: "https://metadata.example"},
 		DataAccess:       sourceDataAccess{Transport: sourceTransportUnsecured},
 	}
-	provider := newDevelopmentCAProvider(secrets, "https://issuer.example")
+	provider := newDevelopmentCAProvider(secrets)
 	provider.now = func() time.Time { return now }
 	artifacts, err := provider.Provision(registration)
 	if err != nil {

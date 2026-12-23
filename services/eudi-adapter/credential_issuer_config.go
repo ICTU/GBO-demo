@@ -550,7 +550,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 	if err != nil {
 		return provider, nil, fmt.Errorf("public certificates: %w", err)
 	}
-	if !reflect.DeepEqual(mountedPublic, source.CertificateSet) {
+	if !reflect.DeepEqual(mountedPublic, certificatesInUse(source.CertificateSet)) {
 		return provider, nil, errors.New("mounted certificate material does not match the active release")
 	}
 	vcts := make([]string, 0, len(activation.Types))
@@ -767,14 +767,21 @@ func validateIssuanceRelease(release onboarding.SourceRelease) error {
 	return nil
 }
 
+// certificatesInUse leaves out the reader certificate that earlier versions
+// stored with each source; nothing uses it, and it need not be mounted.
+func certificatesInUse(set onboarding.PublicCertificateSet) onboarding.PublicCertificateSet {
+	set.Certificates = slices.DeleteFunc(slices.Clone(set.Certificates), func(certificate onboarding.PublicCertificate) bool {
+		return certificate.Role == "reader"
+	})
+	return set
+}
+
 func certificateArtifactsForMountedSecret(root, certificateSet string) certificateArtifacts {
 	source := filepath.Join(root, certificateSet)
 	ca := filepath.Join(root, "development-ca")
 	return certificateArtifacts{
 		IssuerKeyReference:    filepath.Join(source, "issuer-key.der.b64"),
 		IssuerCertReference:   filepath.Join(source, "issuer-cert.der.b64"),
-		ReaderKeyReference:    filepath.Join(source, "reader-key.der.b64"),
-		ReaderCertReference:   filepath.Join(source, "reader-cert.der.b64"),
 		StatusKeyReference:    filepath.Join(source, "status-key.der.b64"),
 		StatusCertReference:   filepath.Join(source, "status-cert.der.b64"),
 		IssuerCACertReference: filepath.Join(ca, "issuer-ca-cert.pem"),

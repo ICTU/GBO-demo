@@ -346,7 +346,8 @@ func (certificates PublicCertificateSet) validate() error {
 		return fmt.Errorf("public certificate set is required")
 	}
 	seenRoles := make(map[string]struct{}, len(certificates.Certificates))
-	requiredRoles := map[string]struct{}{"issuer": {}, "reader": {}, "status": {}, "issuer_ca": {}, "reader_ca": {}}
+	// Sets of earlier versions also hold a role "reader", which nothing uses.
+	requiredRoles := map[string]struct{}{"issuer": {}, "status": {}, "issuer_ca": {}, "reader_ca": {}}
 	for _, certificate := range certificates.Certificates {
 		if certificate.Role == "" || certificate.Subject == "" || !validHexDigest(certificate.SHA256) || certificate.NotAfter.IsZero() {
 			return fmt.Errorf("public certificate descriptor is incomplete")

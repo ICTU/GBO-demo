@@ -2,15 +2,13 @@ package main
 
 import (
 	"crypto/x509"
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
 
-func TestProvisionQTSPCertificatesAuthorizesPIDClaimsAndInternalTLS(t *testing.T) {
+func TestProvisionQTSPCertificatesIncludesInternalTLS(t *testing.T) {
 	root := t.TempDir()
 	writeTestDevelopmentCAs(t, root, time.Now().UTC())
 	handled, err := runQTSPIssuanceProvisionCommand([]string{
@@ -24,18 +22,13 @@ func TestProvisionQTSPCertificatesAuthorizesPIDClaimsAndInternalTLS(t *testing.T
 		t.Fatalf("provision command: handled=%t err=%v", handled, err)
 	}
 	directory := filepath.Join(root, qtspCertificateSetID)
-	reader := loadCertificateArtifact(t, filepath.Join(directory, "reader-key.der.b64"), filepath.Join(directory, "reader-cert.der.b64"))
-	payload, err := json.Marshal(readerAuthorizationPayload(t, reader)["authorizedAttributes"])
-	if err != nil {
-		t.Fatal(err)
+	if available, err := qtspMaterialAvailable(root); err != nil || !available {
+		t.Fatalf("provisioned material: available=%t err=%v", available, err)
 	}
-	for _, want := range []string{"family_name", "given_name", "birthdate", "nationalities"} {
-		if !strings.Contains(string(payload), want) {
-			t.Errorf("authorizedAttributes = %s, missing %s", payload, want)
+	for _, name := range []string{"reader-key.der.b64", "reader-cert.der.b64"} {
+		if fileExists(filepath.Join(directory, name)) {
+			t.Errorf("%s was provisioned", name)
 		}
-	}
-	if strings.Contains(string(payload), "bsn") {
-		t.Errorf("authorizedAttributes = %s, must not contain BSN", payload)
 	}
 	tlsCert := loadCertificateArtifact(t, filepath.Join(directory, "tls-key.der.b64"), filepath.Join(directory, "tls-cert.der.b64"))
 	if len(tlsCert.DNSNames) != 1 || tlsCert.DNSNames[0] != "qtsp-reference" {
@@ -104,4 +97,28 @@ func TestQTSPMaterialDetectsAbsentAndPartialSets(t *testing.T) {
 	if _, err := qtspMaterialAvailable(root); err == nil {
 		t.Fatal("partial material was accepted")
 	}
+
+	t.Run("reader files of an earlier version do not count", func(t *testing.T) {
+		root := t.TempDir()
+		directory := filepath.Join(root, qtspCertificateSetID)
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write := func(names ...string) {
+			for _, name := range names {
+				if err := os.WriteFile(filepath.Join(directory, name), []byte("content"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		write("reader-key.der.b64", "reader-cert.der.b64", "issuer-key.der.b64", "issuer-cert.der.b64",
+			"status-key.der.b64", "tls-key.der.b64", "tls-cert.der.b64", qtspCallbackPathFile)
+		if _, err := qtspMaterialAvailable(root); err == nil {
+			t.Fatal("a set without the status certificate was accepted")
+		}
+		write("status-cert.der.b64")
+		if available, err := qtspMaterialAvailable(root); err != nil || !available {
+			t.Fatalf("complete set: available=%t err=%v", available, err)
+		}
+	})
 }
