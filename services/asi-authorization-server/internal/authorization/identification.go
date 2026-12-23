@@ -55,7 +55,7 @@ type Identifier interface {
 var ErrNotIdentified = errors.New("the user was not identified")
 
 // SessionIdentifier is a means that first opens a session with the user's
-// device, such as the NL Wallet: Start opens it, Progress follows it, and
+// device, such as a wallet: Start opens it, Progress follows it, and
 // Identify takes the finished session as its credential. The core keeps the
 // session with the transaction and never takes one from the browser, so a
 // session cannot be carried over to another transaction: whoever sees the

@@ -128,6 +128,14 @@ func TestCache(t *testing.T) {
 			t.Fatalf("after the ttl: revoked %v, %d fetches", got, l.fetches)
 		}
 	})
+	t.Run("a cached list says nothing for other roots of the same name", func(t *testing.T) {
+		_, c, anchors, _ := setup(t)
+		revoked(t, c, ref, anchors)
+		other := []x5c.Anchors{x5c.NewAnchors(anchors[0].Name, testpki.NewRoot(t, "other root").Cert)}
+		if _, err := c.Revoked(ctx, ref, other); err == nil {
+			t.Fatal("a list signed under other roots is accepted from the cache")
+		}
+	})
 	t.Run("at most five minutes, whatever the ttl", func(t *testing.T) {
 		l, c, anchors, now := setup(t)
 		l.ttl = time.Hour

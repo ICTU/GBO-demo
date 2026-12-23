@@ -67,7 +67,7 @@ func postOffer(h *Handler, ref string) *httptest.ResponseRecorder {
 }
 
 // P4: with the issuer configured, an accepted result offers one QR for both
-// wallets, and the NL Wallet's static link as the small alternative. The
+// wallets, and the static link of the issuance server is not shown. The
 // offer names the result by its reference; once made, the result is used.
 func TestAcceptedResultOffersOneQRAtTheIssuer(t *testing.T) {
 	store := issuance.NewStore(time.Now)
@@ -76,15 +76,15 @@ func TestAcceptedResultOffersOneQRAtTheIssuer(t *testing.T) {
 	defer server.Close()
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 	h.issuance, h.issuanceLink = store, "https://wallet.example/issue"
-	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", HTTP: server.Client()}
+	h.issuer = &Issuer{OffersURL: server.URL, Profile: "eudi", HTTP: server.Client()}
 
 	view, identity := acceptedResult(t, h)
-	if view.OfferRef == "" || view.WalletQR == "" {
-		t.Fatalf("view = ref %q qr %q, want both", view.OfferRef, view.WalletQR)
+	if view.OfferRef == "" || view.WalletQR != "" {
+		t.Fatalf("view = ref %q qr %q, want the offer only", view.OfferRef, view.WalletQR)
 	}
 	page := httptest.NewRecorder()
 	render(page, http.StatusOK, resultPage, view)
-	for _, text := range []string{`action="/wallet-offer"`, `value="` + view.OfferRef + `"`, "Zet de verklaring in uw wallet", "NL Wallet (huidige app)", "geen gekwalificeerde"} {
+	for _, text := range []string{`action="/wallet-offer"`, `value="` + view.OfferRef + `"`, "Zet de verklaring in uw wallet", "met de NL Wallet en met een EU-wallet", "geen gekwalificeerde"} {
 		if !strings.Contains(page.Body.String(), text) {
 			t.Errorf("result page does not contain %q", text)
 		}
@@ -96,11 +96,11 @@ func TestAcceptedResultOffersOneQRAtTheIssuer(t *testing.T) {
 	}
 	subject, _ := requests[0]["subject"].(map[string]any)
 	ids, _ := requests[0]["credential_configuration_ids"].([]any)
-	if requests[0]["profile"] != "wallet" || len(ids) != 1 || ids[0] != "qtsp-reference-address-verification" || subject["qtsp_request"] != view.OfferRef {
+	if requests[0]["profile"] != "eudi" || len(ids) != 1 || ids[0] != "qtsp-reference-address-verification" || subject["qtsp_request"] != view.OfferRef {
 		t.Fatalf("offer request = %v", requests[0])
 	}
 	if store.Take(identity) != nil {
-		t.Fatal("the static link can still issue a result that was offered")
+		t.Fatal("the issuance server can still issue a result that was offered")
 	}
 
 	// P6: a used (or expired) result gives no second offer.
@@ -119,7 +119,7 @@ func TestUnreachableIssuerKeepsTheResult(t *testing.T) {
 	server.Close()
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 	h.issuance = store
-	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet"}
+	h.issuer = &Issuer{OffersURL: server.URL, Profile: "eudi"}
 
 	view, _ := acceptedResult(t, h)
 	if view.OfferRef == "" || view.WalletQR != "" {
@@ -158,7 +158,7 @@ func TestIssuerFailuresByWhatTheyMeanForTheResult(t *testing.T) {
 		}))
 		h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 		h.issuance = issuance.NewStore(time.Now)
-		h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", HTTP: server.Client()}
+		h.issuer = &Issuer{OffersURL: server.URL, Profile: "eudi", HTTP: server.Client()}
 		view, _ := acceptedResult(t, h)
 		rec := postOffer(h, view.OfferRef)
 		server.Close()
@@ -195,7 +195,7 @@ func TestEachVerificationProductOffersItsAttestation(t *testing.T) {
 	h := newHandler(nil, DemoAttributes, "http://localhost:4023", nil)
 	WithVerificationEndpoints("https://brp.example", "https://enable-u.example")(h)
 	h.issuance, h.issuanceLink = store, "https://wallet.example/issue"
-	h.issuer = &Issuer{OffersURL: server.URL, Profile: "wallet", HTTP: server.Client()}
+	h.issuer = &Issuer{OffersURL: server.URL, Profile: "eudi", HTTP: server.Client()}
 	identity := login.Identity{FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL"}}
 	for _, product := range h.products {
 		t.Run(product.ID, func(t *testing.T) {
@@ -224,8 +224,8 @@ func TestEachVerificationProductOffersItsAttestation(t *testing.T) {
 			}
 			result := h.result(request, qtsp.Response{Status: http.StatusOK, Body: body, Seal: &seal.Check{Signer: "Test source"}})
 			image, ref := h.offerIssuance(identity, request, result)
-			if image == "" || ref == "" {
-				t.Fatal("successful product verification has no wallet action")
+			if image != "" || ref == "" {
+				t.Fatal("a successful product verification must have the offer as its only wallet action")
 			}
 			if rec := postOffer(h, ref); rec.Code != http.StatusOK {
 				t.Fatalf("wallet offer failed: %d %s", rec.Code, rec.Body.String())

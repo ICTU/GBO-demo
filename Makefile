@@ -1,7 +1,7 @@
 .PHONY: up down logs clean require-ftv-postgres demo-manager manager-seed fsc-local-env fsc-ca fsc-up fsc-networks check-fsc-isolation fsc-all-up fsc-certs fsc-down fsc-test fsc-clean \
         fsc-seed-bri fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-ldv-lezen fsc-seed-lvg fsc-seed-int fsc-seed-asip fsc-seed-brp fsc-seed-rvig-source fsc-seed-metadata fsc-pdp-cert pdp-up \
-        eudi-images asi-wallet-verifier-image source-metadata-up \
-        require-development-cas create-development-registrar-root provision-wallet-registration provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-wallet-verifier provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
+        eudi-images source-metadata-up \
+        require-development-cas create-development-registrar-root provision-wallet-registration provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
         demo-full demo-integrator demo-asi demo-down eudi-config policy-check policy-test check-safety fsc-peers fsc-peers-check check-intent-layer md-fmt md-check
 
 -include .env
@@ -101,7 +101,6 @@ PORT_ASI_PROVIDER := $(or $(GBO_PORT_ASI_PROVIDER),9424)
 PORT_ASI_AUTHORIZATION_SERVER := $(or $(GBO_PORT_ASI_AUTHORIZATION_SERVER),9425)
 PORT_ASI_DISCOVERY := $(or $(GBO_PORT_ASI_DISCOVERY),9426)
 PORT_QTSP := $(or $(GBO_PORT_QTSP),9427)
-PORT_ASI_WALLET_VERIFIER := $(or $(GBO_PORT_ASI_WALLET_VERIFIER),9428)
 PORT_ASI_EUDI_WALLET_VERIFIER := $(or $(GBO_PORT_ASI_EUDI_WALLET_VERIFIER),9432)
 PORT_JAEGER := $(or $(GBO_PORT_JAEGER),9686)
 PORT_PDP := $(or $(GBO_PORT_OPA),9181)
@@ -306,29 +305,6 @@ eudi-images:
 	    -f services/eudi-issuance-server/Dockerfile "$$NLWALLET_PATH"; \
 	fi
 
-# asi-wallet-verifier: nl-wallet's verification_server, the OpenID4VP
-# verifier of the ASI authorization server (slice 7 of #336). Built from the
-# same nl-wallet checkout as eudi-issuance-server and stamped with its
-# revision in the same way, so it is rebuilt when the submodule moves and
-# stays in lockstep with the wallet app.
-asi-wallet-verifier-image:
-	@if [ ! -f "$$NLWALLET_PATH/wallet_core/Cargo.toml" ]; then \
-	  echo "ERROR: nl-wallet sources not found at $$NLWALLET_PATH"; \
-	  echo "       Run: git submodule update --init vendor/nl-wallet"; \
-	  exit 1; \
-	fi
-	@rev="$$(git -C "$$NLWALLET_PATH" describe --tags --always --dirty 2>/dev/null || echo unknown)"; \
-	built="$$(docker image inspect gbo/asi-wallet-verifier:dev \
-	    --format '{{index .Config.Labels "gbo.nlwallet-rev"}}' 2>/dev/null || true)"; \
-	if [ -n "$$built" ] && [ "$$built" = "$$rev" ]; then \
-	  echo "-> gbo/asi-wallet-verifier:dev is current (nl-wallet $$rev)"; \
-	else \
-	  echo "-> Building gbo/asi-wallet-verifier:dev from $$NLWALLET_PATH (nl-wallet $$rev)"; \
-	  docker build -t gbo/asi-wallet-verifier:dev \
-	    --label gbo.nlwallet-rev="$$rev" \
-	    -f services/asi-wallet-verifier/Dockerfile "$$NLWALLET_PATH"; \
-	fi
-
 # The URL defaults only satisfy Compose's required-variable checks for the
 # whole file; none of the services started here reads them.
 source-metadata-up: policy-check
@@ -356,41 +332,8 @@ provision-asip-seal-certificate: require-development-cas
 		--ca-cert "$(DEVELOPMENT_CA_DIR)/issuer-ca-cert.pem" \
 		--out-dir "$(ASIP_SEAL_DIR)"
 
-# Configuration of the ASI wallet verifier (nl-wallet's verification_server,
-# slice 7 of #336): the reader certificates of usecase asi-login (the
-# authorization server) and qtsp-login (the reference QTSP, slice 14; a demo
-# shortcut, as the two share this verifier) from the development reader CA,
-# which the test wallet trusts, with the verifier's public host as DNS SAN;
-# PID roots from the verified central LoTE; and the API key of its internal
-# API. Publish the central HTTPS list before provisioning. Run again
-# when ASI_WALLET_VERIFIER_PUBLIC_URL changes; the next make demo-asi then
-# recreates the ASI services (marker .provisioned).
-ASI_WALLET_VERIFIER_DIR ?= $(ONBOARDING_SECRETS_DIR)/asi-wallet-verifier
-# The API key of the verifier's internal API, apart from its configuration:
-# the authorization server mounts only this directory.
-ASI_WALLET_VERIFIER_CLIENT_DIR ?= $(ONBOARDING_SECRETS_DIR)/asi-authorization-server-wallet
-ASI_WALLET_VERIFIER_PUBLIC_URL ?= http://localhost:$(PORT_ASI_WALLET_VERIFIER)
-# Base of the wallet's universal link in the QR code; the verifier appends
-# "disclosure". The default is the pre-production NL Wallet (TestFlight).
-ASI_WALLET_UL_BASE ?= https://app.preproductie.wallet.edi.bzk.nl/deeplink/
-provision-asi-wallet-verifier: require-development-cas
-	@cd services/eudi-adapter && go run . export-pid-trust \
-		--url "$(GBO_PID_TRUST_LIST_URL)" --signer-root "$(GBO_LOTE_SIGNER_ROOT_FILE)" \
-		--out-file "$(ASI_WALLET_VERIFIER_DIR)/pid-issuer-anchors.txt"
-	@cd services/asi-authorization-server && go run . provision-wallet-verifier \
-		--ca-key "$(DEVELOPMENT_CA_DIR)/reader-ca-key.pem" \
-		--ca-cert "$(DEVELOPMENT_CA_DIR)/reader-ca-cert.pem" \
-		--pid-issuer-anchors "$(ASI_WALLET_VERIFIER_DIR)/pid-issuer-anchors.txt" \
-		--public-url "$(ASI_WALLET_VERIFIER_PUBLIC_URL)" \
-		--universal-link-base "$(ASI_WALLET_UL_BASE)" \
-		--request-origin "$(or $(ASI_AUTHORIZATION_SERVER_PUBLIC_URL),$(PUBLIC_SCHEME)://$(PUBLIC_HOST):$(PORT_ASI_AUTHORIZATION_SERVER))" \
-		--qtsp-request-origin "$(or $(QTSP_PUBLIC_URL),$(PUBLIC_SCHEME)://$(PUBLIC_HOST):$(PORT_QTSP))" \
-		--out-dir "$(ASI_WALLET_VERIFIER_DIR)" \
-		--api-key-file "$(ASI_WALLET_VERIFIER_CLIENT_DIR)/api-key"
-	@touch "$(ASI_WALLET_VERIFIER_DIR)/.provisioned"
-
-# Configuration of the ASI's EUDI wallet verifier (eudi-wallet-verifier,
-# #639): the authorization server registered as relying party like a source
+# Configuration of the ASI's wallet verifier (eudi-wallet-verifier, #639),
+# for the NL Wallet and the EUDI wallets: the authorization server registered as relying party like a source
 # (a WRPAC under the reader root and a WRPRC with the Service_Provider
 # entitlement for the PID claims of its login, fictional KvK number
 # 99991400), the PID issuers it trusts (the NL PID issuer CAs and the test
@@ -582,7 +525,8 @@ demo-integrator: fsc-certs
 # ASIP's FSC peer (...1200), seeds its contract for brp with the grant link
 # /brp, issues the development seal certificate when missing, and starts both
 # services, the discovery stub and the reference QTSP (with a test QTSP
-# certificate when missing), the NL Wallet verifier and, with the tunnel
+# certificate when missing), the wallet verifier when it is provisioned and,
+# with the tunnel
 # overlay, the Cloudflare tunnel. The admission register lists the ASIP as a
 # system participant.
 demo-asi: fsc-certs
@@ -591,30 +535,17 @@ demo-asi: fsc-certs
 	@test -f "$(ASIP_SEAL_DIR)/seal-cert.pem" || $(MAKE) provision-asip-seal-certificate
 	@test -f "$(ASIP_QTSP_DIR)/qtsp-cert.pem" || $(MAKE) provision-asip-qtsp-certificate
 	@if [ -n "$(EUDI_PUBLIC_URL)" ]; then $(MAKE) provision-qtsp-issuance-certificates; fi
-	@# The wallet verifier needs the nl-wallet sources; without them the ASI
-	@# route runs with DigiD (mock) only. It is provisioned before the
-	@# authorization server and the QTSP start, which read the API key at
-	@# startup; again when the configuration lacks the QTSP's usecase or
-	@# its ASI return mode differs from the configured public URL.
-	@if [ -f "$$NLWALLET_PATH/wallet_core/Cargo.toml" ]; then $(MAKE) asi-wallet-verifier-image; \
-	else echo "-> no nl-wallet sources at $$NLWALLET_PATH: the ASI wallet verifier is not started (DigiD (mock) only)"; fi
-	@desired_return_mode=neither; \
-	case "$(or $(ASI_AUTHORIZATION_SERVER_PUBLIC_URL),$(PUBLIC_SCHEME)://$(PUBLIC_HOST):$(PORT_ASI_AUTHORIZATION_SERVER))" in https://*) desired_return_mode=same_device ;; esac; \
-	current_return_mode=$$(awk '/^\[usecases\.asi-login\]$$/ { in_login=1; next } /^\[/ { in_login=0 } in_login && /^session_type_return_url = / { gsub(/"/, "", $$3); print $$3; exit }' "$(ASI_WALLET_VERIFIER_DIR)/verification_server.toml" 2>/dev/null); \
-	if [ -f "$$NLWALLET_PATH/wallet_core/Cargo.toml" ] && { [ ! -f "$(ASI_WALLET_VERIFIER_CLIENT_DIR)/api-key" ] || ! grep -q '^\[usecases.qtsp-login\]' "$(ASI_WALLET_VERIFIER_DIR)/verification_server.toml" 2>/dev/null || [ "$$current_return_mode" != "$$desired_return_mode" ]; }; then \
-	  $(MAKE) provision-asi-wallet-verifier; fi
 	@# After a new provisioning (its marker) the services are recreated:
 	@# compose does not see the new files, and the QTSP registers again, as
 	@# the authorization server keeps registrations in memory.
-	@# The EUDI wallet verifier runs when it is provisioned
+	@# The wallet verifier runs when it is provisioned
 	@# (make provision-asi-eudi-wallet-verifier); without it the
-	@# authorization server does not offer the EU-wallet.
-	@recreate=; if [ -f "$(ASI_WALLET_VERIFIER_DIR)/.provisioned" ] || [ -f "$(ASI_EUDI_WALLET_VERIFIER_DIR)/.provisioned" ]; then recreate=--force-recreate; fi; \
+	@# authorization server and the QTSP offer no wallet login.
+	@recreate=; if [ -f "$(ASI_EUDI_WALLET_VERIFIER_DIR)/.provisioned" ]; then recreate=--force-recreate; fi; \
 	if [ -f "$(ASI_EUDI_WALLET_VERIFIER_DIR)/config.json" ]; then docker compose --profile asi up --build -d $$recreate eudi-wallet-verifier; \
-	else echo "-> eudi-wallet-verifier not provisioned: the EU-wallet is not offered (make provision-asi-eudi-wallet-verifier)"; fi && \
+	else echo "-> eudi-wallet-verifier not provisioned: DigiD (mock) only, no wallet login (make provision-asi-eudi-wallet-verifier)"; fi && \
 	docker compose --profile asi up --build -d $$recreate asi-authorization-server asi-provider asi-discovery-stub qtsp-reference && \
-	if [ -f "$$NLWALLET_PATH/wallet_core/Cargo.toml" ]; then docker compose --profile asi up -d $$recreate asi-wallet-verifier; fi && \
-	rm -f "$(ASI_WALLET_VERIFIER_DIR)/.provisioned" "$(ASI_EUDI_WALLET_VERIFIER_DIR)/.provisioned"
+	rm -f "$(ASI_EUDI_WALLET_VERIFIER_DIR)/.provisioned"
 	@# With the Cloudflare tunnel overlay (COMPOSE_FILE), the wallet reaches the
 	@# verifier through the tunnel: start it, or recreate it so it joins the
 	@# backend network. --no-deps leaves the EUDI services alone.
@@ -625,8 +556,7 @@ demo-asi: fsc-certs
 	$(call banner,ASIP:,$(PORT_ASI_PROVIDER))
 	$(call banner,ASI discovery (stub):,$(PORT_ASI_DISCOVERY))
 	$(call banner,Reference QTSP:,$(PORT_QTSP))
-	$(call banner,ASI wallet verifier:,$(PORT_ASI_WALLET_VERIFIER))
-	$(call banner,ASI EUDI wallet verifier:,$(PORT_ASI_EUDI_WALLET_VERIFIER))
+	$(call banner,ASI wallet verifier:,$(PORT_ASI_EUDI_WALLET_VERIFIER))
 
 demo-down:
 	docker compose --profile full --profile manager --profile integrator --profile asi down

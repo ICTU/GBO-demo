@@ -108,8 +108,7 @@ type walletOfferView struct {
 
 // walletOffer makes the offer for the result the form names and shows its
 // QR. The issuer takes the result from the QTSP while making the offer, so
-// the result is used once the offer exists, also for the NL Wallet's
-// static link.
+// the result is used once the offer exists.
 func (h *Handler) walletOffer(w http.ResponseWriter, r *http.Request) {
 	if h.issuer == nil {
 		http.NotFound(w, r)

@@ -24,19 +24,11 @@ const (
 	// (tx_code) or does not use (refresh tokens, notifications, the login,
 	// the reuse policy) is left out.
 	KindNL Kind = "nl"
-	// KindEUDI serves wallets that follow HAIP and the ARF: key attestation
+	// KindEUDI serves wallets that follow HAIP and the ARF, the NL Wallet
+	// (v0.7.2) among them for pre-authorized offers: key attestation
 	// is required, no preview endpoint, encrypted requests and responses
 	// are supported.
 	KindEUDI Kind = "eudi"
-	// KindCombined serves both under one credential issuer identifier, so
-	// one offer (one QR code) reaches either wallet: the metadata offers the
-	// jwt proof type without key attestation, which the NL Wallet uses, and
-	// the attestation proof type with it, which the EUDI wallets prefer. A
-	// wallet whose WIA comes from a provider in PlainJWTWalletProviders may
-	// prove possession without key attestation; any other wallet must
-	// attest its keys, as on the other profiles. The NL preview endpoint is
-	// offered too.
-	KindCombined Kind = "combined"
 )
 
 // Provider is an Attestation Provider: the party a wallet sees as the
@@ -87,8 +79,15 @@ type Profile struct {
 	// WalletProviders are the trust anchors for Wallet Instance
 	// Attestations. A WIA from another provider is refused on this profile.
 	WalletProviders []x5c.Anchors
-	// KeyAttestationProviders are the trust anchors for key attestations.
+	// KeyAttestationProviders are the trust anchors for key attestations,
+	// one set per wallet provider under the same name: a wallet's key
+	// attestation comes from the provider that attested the wallet.
 	KeyAttestationProviders []x5c.Anchors
+	// NLWalletProviders names the WalletProviders whose wallet is the NL
+	// Wallet. It gets a status reference in every credential, as it refuses
+	// one without, and the batch size the metadata gives, as it does not
+	// read a reuse policy. On a KindNL profile every wallet is one.
+	NLWalletProviders []string
 	// WalletStatusProviders are extra trust anchors for the status lists
 	// of WIAs and key attestations, next to the providers' own: a wallet
 	// provider may have its lists signed under another CA.
@@ -98,13 +97,7 @@ type Profile struct {
 	// assert; published in key_attestations_required (ARF ISSU_27d).
 	KeyStorage         []string
 	UserAuthentication []string
-	// PlainJWTWalletProviders names the WalletProviders anchor sets whose
-	// wallets may send jwt proofs without key attestation (KindCombined):
-	// the NL Wallet's provider, as long as the NL Wallet cannot attest keys.
-	// Without it a combined profile serves the EUDI wallets only.
-	PlainJWTWalletProviders []string
-	// UniversalLinkBase is the wallet's universal link base (KindNL,
-	// KindCombined).
+	// UniversalLinkBase is the wallet's universal link base (KindNL).
 	UniversalLinkBase string
 	// PIDTrustedAuthorities are base64url KeyIdentifiers the PID query of
 	// disclosure-based issuance names as an aki trusted_authorities query
@@ -115,6 +108,11 @@ type Profile struct {
 	// trusts, for the authorization code flow. The flow is offered on a
 	// KindEUDI profile with these and a Login (K1, K5).
 	WalletRedirectURIs []string
+}
+
+// nlWallet reports whether walletProvider's wallet on p is the NL Wallet.
+func (p Profile) nlWallet(walletProvider string) bool {
+	return p.Kind == KindNL || slices.Contains(p.NLWalletProviders, walletProvider)
 }
 
 // CredentialConfiguration is one credential a provider offers.
@@ -254,21 +252,3 @@ const (
 	DefaultRefreshTTL     = 30 * 24 * time.Hour
 	DefaultDeferralTTL    = 24 * time.Hour
 )
-
-// servesNL reports whether the NL Wallet is served: its preview endpoint,
-// its universal link and its rule of whole numbers.
-func (p Profile) servesNL() bool { return p.Kind == KindNL || p.Kind == KindCombined }
-
-// toNLWallet reports whether a wallet attested by the wallet provider anchor
-// set walletProvider is the NL Wallet: always on KindNL, and on
-// KindCombined the wallet that does not attest its keys.
-func (p Profile) toNLWallet(walletProvider string) bool {
-	return p.Kind == KindNL || (p.Kind == KindCombined && !p.requiresKeyAttestation(walletProvider))
-}
-
-// requiresKeyAttestation reports whether a wallet attested by the wallet
-// provider anchor set walletProvider must attest its keys: every wallet
-// but those a combined profile exempts.
-func (p Profile) requiresKeyAttestation(walletProvider string) bool {
-	return p.Kind != KindCombined || !slices.Contains(p.PlainJWTWalletProviders, walletProvider)
-}

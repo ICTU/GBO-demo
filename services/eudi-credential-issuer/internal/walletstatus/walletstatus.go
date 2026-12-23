@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +37,16 @@ type Checker struct {
 }
 
 type cached struct {
-	list  statuslist.List
-	until time.Time
+	list statuslist.List
+	// anchors are what the list was verified against.
+	anchors []x5c.Anchors
+	until   time.Time
+}
+
+// sameAnchors reports whether a and b hold the same roots: a name says
+// nothing here, as a provider's wallet and key attestations share one.
+func sameAnchors(a, b []x5c.Anchors) bool {
+	return slices.EqualFunc(a, b, func(x, y x5c.Anchors) bool { return x.Name == y.Name && x.Roots.Equal(y.Roots) })
 }
 
 // HTTPFetcher fetches over https only and follows no redirects: the uri
@@ -75,7 +84,7 @@ func (c *Checker) list(ctx context.Context, uri string, anchors []x5c.Anchors) (
 	// A list verified against one set of anchors says nothing for another.
 	key := uri + " " + strings.Join(names, ",")
 	c.mu.Lock()
-	if hit, ok := c.lists[key]; ok && now.Before(hit.until) {
+	if hit, ok := c.lists[key]; ok && now.Before(hit.until) && sameAnchors(hit.anchors, anchors) {
 		c.mu.Unlock()
 		return hit.list, nil
 	}
@@ -101,7 +110,7 @@ func (c *Checker) list(ctx context.Context, uri string, anchors []x5c.Anchors) (
 	if c.lists == nil {
 		c.lists = map[string]cached{}
 	}
-	c.lists[key] = cached{list: list, until: until}
+	c.lists[key] = cached{list: list, anchors: anchors, until: until}
 	c.mu.Unlock()
 	return list, nil
 }

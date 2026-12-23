@@ -1,6 +1,6 @@
 // Package login is who the citizen is at the reference QTSP. The QTSP
 // identifies the citizen itself before a request starts (eIDAS Article
-// 24(1)): with the NL Wallet, a means with a session on
+// 24(1)): with a wallet, a means with a session on
 // the citizen's phone, or with test data (a mock that checks nothing). A
 // login gives the name, date of birth and nationalities, never the BSN,
 // which a QTSP may not process.
@@ -16,10 +16,10 @@ import (
 
 // The means, as the QTSP names them.
 const (
-	MeansWallet = "nl-wallet"
-	// MeansEUDIWallet is an EUDI wallet, through eudi-wallet-verifier.
-	MeansEUDIWallet = "eudi-wallet"
-	MeansMock       = "test-data-mock"
+	// MeansWallet is the NL Wallet or an EUDI wallet: the PID does not say
+	// which.
+	MeansWallet = "wallet"
+	MeansMock   = "test-data-mock"
 )
 
 // Identity is the citizen as a login means gives them.

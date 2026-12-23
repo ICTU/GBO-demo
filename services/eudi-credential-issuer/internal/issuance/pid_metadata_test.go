@@ -14,7 +14,6 @@ import (
 	"gbo-demo/eudi-credential-issuer/internal/memstore"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 	"gbo-demo/oid4vc-kit/testpki"
-	"gbo-demo/oid4vc-kit/testwallet"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -70,24 +69,19 @@ func issuerEnv(t *testing.T, uris []string, configure func(*issuance.CredentialC
 // the parsed credential.
 func issued(t *testing.T, e env, root testpki.Cert) sdjwtvc.Parsed {
 	t.Helper()
-	return issuedAt(t, e, root, tax("nl"), true)
+	return issuedAt(t, e, root, tax("nl"))
 }
 
 // issuedAt runs the pre-authorized code flow at target and returns the
-// parsed credential. With attest the proof is a key attestation; otherwise
-// a plain jwt proof, as the NL Wallet may send on the combined profile.
-func issuedAt(t *testing.T, e env, root testpki.Cert, target issuance.Target, attest bool) sdjwtvc.Parsed {
+// parsed credential.
+func issuedAt(t *testing.T, e env, root testpki.Cert, target issuance.Target) sdjwtvc.Parsed {
 	t.Helper()
 	_, c := code(t, e, target.Profile, "ref")
 	tok, dpopKey, err := tokenAt(t, e, target, target, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofs := attestedKeys(t, e, target, 1)
-	if !attest {
-		proofs = plainJWTProof(t, e, target)
-	}
-	resp, err := credentialAt(t, e, target, tok, dpopKey, proofs)
+	resp, err := credentialAt(t, e, target, tok, dpopKey, attestedKeys(t, e, target, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,17 +110,6 @@ func pidMetadata(c *issuance.CredentialConfiguration) {
 	}
 }
 
-// withCombined adds the combined profile "wallet", which trusts the EUDI
-// wallets of the eudi profile and, without key attestation, nl.
-func withCombined(nl testwallet.Provider) func(*issuance.Config) {
-	return func(cfg *issuance.Config) {
-		cfg.Profiles = append(cfg.Profiles, issuance.Profile{Name: "wallet", Kind: issuance.KindCombined,
-			WalletProviders:         append(append([]x5c.Anchors{}, cfg.Profiles[1].WalletProviders...), nl.Anchors("nl")),
-			PlainJWTWalletProviders: []string{"nl"}, KeyAttestationProviders: cfg.Profiles[1].KeyAttestationProviders,
-			KeyStorage: []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"}})
-	}
-}
-
 // identifiers are the tax provider's credential issuer identifiers.
 func identifiers(profiles ...string) []string {
 	var out []string
@@ -139,7 +122,7 @@ func identifiers(profiles ...string) []string {
 func TestIssuerClaim(t *testing.T) {
 	t.Run("R4 an EUDI wallet gets iss: the identifier the issuer certificate names", func(t *testing.T) {
 		e, root := issuerEnv(t, identifiers("nl", "eudi"), nil, nil)
-		p := issuedAt(t, e, root, tax("eudi"), true)
+		p := issuedAt(t, e, root, tax("eudi"))
 		if p.Claims["iss"] != e.svc.Identifier(tax("eudi")) || disclosed(p, "iss") {
 			t.Fatalf("iss %v, want %s in the clear", p.Claims["iss"], e.svc.Identifier(tax("eudi")))
 		}
@@ -150,27 +133,15 @@ func TestIssuerClaim(t *testing.T) {
 			t.Fatalf("iss %v: the NL Wallet reads iss as an attribute its preview does not have", p.Claims["iss"])
 		}
 	})
-	t.Run("R3 on the combined profile the NL Wallet gets no iss, an EUDI wallet does", func(t *testing.T) {
-		nl := testwallet.NewProvider(t, "nl provider")
-		e, root := issuerEnv(t, identifiers("wallet"), nil, nil, withCombined(nl))
-		if p := issuedAt(t, e, root, tax("wallet"), true); p.Claims["iss"] != e.svc.Identifier(tax("wallet")) {
-			t.Fatalf("EUDI wallet: iss %v", p.Claims["iss"])
-		}
-		nlWallet := e
-		nlWallet.provider = nl
-		if p := issuedAt(t, nlWallet, root, tax("wallet"), false); p.Claims["iss"] != nil {
-			t.Fatalf("NL Wallet: iss %v", p.Claims["iss"])
-		}
-	})
 	t.Run("T3 without a SAN URI in the issuer certificate, no iss", func(t *testing.T) {
 		e, root := issuerEnv(t, nil, nil, nil)
-		if p := issuedAt(t, e, root, tax("eudi"), true); p.Claims["iss"] != nil {
+		if p := issuedAt(t, e, root, tax("eudi")); p.Claims["iss"] != nil {
 			t.Fatalf("iss %v", p.Claims["iss"])
 		}
 	})
 	t.Run("T3 a certificate that names another identifier gives no iss", func(t *testing.T) {
 		e, root := issuerEnv(t, identifiers("nl"), nil, nil)
-		if p := issuedAt(t, e, root, tax("eudi"), true); p.Claims["iss"] != nil {
+		if p := issuedAt(t, e, root, tax("eudi")); p.Claims["iss"] != nil {
 			t.Fatalf("iss %v: the issuer certificate does not name %s", p.Claims["iss"], e.svc.Identifier(tax("eudi")))
 		}
 	})

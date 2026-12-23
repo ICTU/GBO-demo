@@ -1,19 +1,20 @@
-# eudi-wallet-verifier — the EUDI-wallet verifier of the ASI route
+# eudi-wallet-verifier — the wallet verifier of the ASI route
 
-The OpenID4VP verifier with which the ASI authorization server has the citizen
-disclose the PID from an EUDI wallet (#639). It runs the verifier of
-`oid4vc-kit/oid4vp` behind the part of nl-wallet's `verification_server` API
-that the authorization server uses, so the server only gets a second verifier
-configured. The NL Wallet keeps `asi-wallet-verifier` until the NL Wallet v0.6
-app works.
+The OpenID4VP verifier with which the ASI authorization server and the reference
+QTSP have the citizen disclose the PID, from the NL Wallet (v0.7.2) or an EUDI
+wallet (#639). It runs the verifier of `oid4vc-kit/oid4vp` behind the part of
+nl-wallet's `verification_server` API that they use. Both wallets get the same
+request, and the answer does not say which one it was. Tested with NL Wallet
+v0.7.2 (pre-production app, 23 December 2026), usecases `asi-login` and
+`qtsp-login`, cross-device.
 
 ## What it does
 
 - OpenID4VP 1.0 as HAIP 1.0 section 5 profiles it: a request object fetched by
   reference (GET), signed with the key of the usecase's access certificate
   (WRPAC), `client_id` its `x509_hash`; the registration certificate (WRPRC) in
-  `verifier_info` as a JWT, as the EUDI wallets read it; DCQL with an `aki`
-  `trusted_authorities` query; response mode `direct_post.jwt`.
+  `verifier_info` as a JWT; DCQL with an `aki` `trusted_authorities` query;
+  response mode `direct_post.jwt`.
 - The query of a session stays within the usecase's registration: its PID type
   and claims. Without a query the session asks for all of them.
 - The kit checks the PID: issuer chain against the configured anchors, key

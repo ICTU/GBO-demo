@@ -28,13 +28,12 @@ import (
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
-// credentialProfiles are the profiles with the wallets they serve; the
-// combined profile serves both.
+// credentialProfiles are the profiles with the wallets they serve; eudi
+// serves both.
 var credentialProfiles = []struct{ name, profile, as string }{
 	{"nl", "nl", "nl"},
 	{"eudi", "eudi", "eudi"},
-	{"wallet as nl", "wallet", "nl"},
-	{"wallet as eudi", "wallet", "eudi"},
+	{"eudi with the NL Wallet", "eudi", "nl"},
 }
 
 // credentialCase is a fresh offer redeemed by a wallet of kind as on a
@@ -57,15 +56,11 @@ func newCredentialCase(t *testing.T, f *fixture, profile, as string) *credential
 // aud is the credential issuer identifier the case's proofs are for.
 func (c *credentialCase) aud() string { return c.f.idOf(c.w.issuer, c.w.profile) }
 
-// proofs returns valid proofs for one fresh key with a fresh c_nonce: an
-// attestation proof, or a plain jwt proof from the NL Wallet on the
-// combined profile.
+// proofs returns a valid attestation proof for one fresh key with a fresh
+// c_nonce.
 func (c *credentialCase) proofs(t *testing.T) *oid4vci.Proofs {
 	t.Helper()
-	if c.w.attests() {
-		return c.w.attestation(testpki.NewKey(t))
-	}
-	return &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), c.aud(), c.w.nonce(), "")}}
+	return c.w.attestation(testpki.NewKey(t))
 }
 
 // keyAttestation is a valid key attestation from the wallet's provider at
@@ -391,10 +386,8 @@ func TestKeyProofRefusals(t *testing.T) {
 			// header, drop removes a claim.
 			proof := func(alg jose.SignatureAlgorithm, signer any, key *ecdsa.PrivateKey, change map[jose.HeaderKey]any, drop string) string {
 				nonce := c.w.nonce()
-				h := map[jose.HeaderKey]any{jose.HeaderType: oid4vci.ProofType, "jwk": jose.JSONWebKey{Key: &key.PublicKey}}
-				if c.w.attests() {
-					h["key_attestation"] = c.keyAttestation(t, []*ecdsa.PrivateKey{key}, nonce)
-				}
+				h := map[jose.HeaderKey]any{jose.HeaderType: oid4vci.ProofType, "jwk": jose.JSONWebKey{Key: &key.PublicKey},
+					"key_attestation": c.keyAttestation(t, []*ecdsa.PrivateKey{key}, nonce)}
 				for k, v := range change {
 					if v == nil {
 						delete(h, k)
@@ -431,16 +424,12 @@ func TestKeyProofRefusals(t *testing.T) {
 }
 
 // OID4VCI-D.1-01 to D.1-05, D.1-08, F.1-09, F.3-01, F.3-04: key
-// attestations, in a jwt proof and as the attestation proof type, on the
-// profiles for the wallets that must attest. A key attestation with one
+// attestations, in a jwt proof and as the attestation proof type. A key attestation with one
 // element wrong is an invalid_proof; an unknown c_nonce is an
 // invalid_nonce (section 8.3.1.2).
 func TestKeyAttestationRefusals(t *testing.T) {
 	f := newFixture(t)
 	for _, p := range credentialProfiles {
-		if !f.walletOn(p.profile, p.as).attests() {
-			continue
-		}
 		t.Run(p.name, func(t *testing.T) {
 			c := newCredentialCase(t, f, p.profile, p.as)
 			signer := c.w.provider.Signer

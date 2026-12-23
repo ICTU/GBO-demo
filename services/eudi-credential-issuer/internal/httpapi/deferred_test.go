@@ -59,10 +59,8 @@ func TestDeferredMetadata(t *testing.T) { // D-1
 	if md := f.metadata(t, "tax", "eudi"); md["deferred_credential_endpoint"] != f.id("eudi")+"/deferred_credential" {
 		t.Errorf("eudi deferred_credential_endpoint = %v", md["deferred_credential_endpoint"])
 	}
-	for _, profile := range []string{"nl", "wallet"} {
-		if md := f.metadata(t, "tax", profile); md["deferred_credential_endpoint"] != nil {
-			t.Errorf("%s publishes a deferred_credential_endpoint", profile)
-		}
+	if md := f.metadata(t, "tax", "nl"); md["deferred_credential_endpoint"] != nil {
+		t.Error("nl publishes a deferred_credential_endpoint")
 	}
 }
 

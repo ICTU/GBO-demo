@@ -192,16 +192,9 @@ var resultPage = template.Must(template.New("result").Funcs(template.FuncMap{"ba
 </section>{{end}}{{end}}
 {{if .OfferRef}}<section class="qp-card">
 <h2>Zet de verklaring in uw wallet</h2>
-<p>U krijgt één QR-code die u met uw wallet-app scant. Dat werkt nu met de EU-referentiewallet in de GBO-testversie; de NL Wallet volgt met haar volgende versie.</p>
+<p>U krijgt één QR-code die u met uw wallet-app scant. Dat werkt met de NL Wallet en met een EU-wallet.</p>
 <form method="post" action="/wallet-offer"><input type="hidden" name="ref" value="{{.OfferRef}}"><button class="qp-btn" type="submit">Toon de QR-code</button></form>
 <div class="qp-note warn"><span aria-hidden="true">!</span><div>Deze verklaring is een test en geen gekwalificeerde elektronische attestatie van attributen.</div></div>
-{{if .WalletQR}}<details class="qp-details">
-<summary>NL Wallet (huidige app)</summary>
-<div class="qp-qrwrap">
-<div class="qp-qr"><img src="{{.WalletQR}}" alt="QR-code om de testverklaring in de huidige NL Wallet-app te zetten" width="280" height="280"></div>
-<div><p>Scan deze code met de huidige NL Wallet-app.</p><p class="sec">De verklaring gaat één keer naar een wallet: via deze code of via de QR-code hierboven.</p></div>
-</div>
-</details>{{end}}
 </section>
 {{else if .WalletQR}}<section class="qp-card">
 <h2>Zet de verklaring in uw NL Wallet</h2>
@@ -223,7 +216,7 @@ var walletOfferPage = template.Must(template.New("wallet-offer").Parse(head + `
 <div class="qp-qrwrap">
 <div class="qp-qr"><img src="{{.QR}}" alt="QR-code om de testverklaring in uw wallet te zetten" width="280" height="280"></div>
 <div><p>Scan deze code met uw wallet-app. De code is enkele minuten geldig en werkt één keer.</p>
-<p class="sec">Dit werkt nu met de EU-referentiewallet in de GBO-testversie. De huidige NL Wallet-app kan deze code nog niet lezen.</p>
+<p class="sec">Dit werkt met de NL Wallet en met een EU-wallet.</p>
 <div class="qp-note warn"><span aria-hidden="true">!</span><div>Deze verklaring is een test en geen gekwalificeerde elektronische attestatie van attributen.</div></div></div>
 </div>
 <div class="qp-actions"><a class="qp-btn sec" href="/">Nieuwe aanvraag</a></div>

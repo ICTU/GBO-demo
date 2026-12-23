@@ -5,10 +5,10 @@ it.
 
 - **ASI route** (epic #336, slice 6) against ETSI TS 119 478 V1.1.1.
 - **Own credential issuer** (`services/eudi-credential-issuer`, #614) against
-  OpenID4VCI 1.0 and HAIP 1.0, per wallet profile (`nl`, `eudi`, `wallet`). The
-  default status is the `eudi` profile's; `nl` and `wallet` differ where they
-  say so. The issuer is Credential Issuer, its own Authorization Server, and
-  Verifier for disclosure-based issuance. It issues SD-JWT VC only.
+  OpenID4VCI 1.0 and HAIP 1.0, per wallet profile (`nl`, `eudi`). The default
+  status is the `eudi` profile's; `nl` differs where it says so. The issuer is
+  Credential Issuer, its own Authorization Server, and Verifier for
+  disclosure-based issuance. It issues SD-JWT VC only.
 
 | File                                            |                                                                                                                                                                                                                     |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,9 +39,9 @@ give each ID a role after it (`OID4VCI-8.2-03 issuer`); without one the role
 comes from the ID, as for ETSI (`REQ-<role>-…`). A group covers IDs by `prefix`,
 by `role`, or both; an entry overrides it, and of two groups the one with the
 longer prefix wins, then the one with a role. A matrix that lists `profiles`
-(for example `[nl, eudi, wallet]`) may give an entry or a group another status
-per profile under `profiles:`, with the same rules; the summary is then per
-profile and role.
+(for example `[nl, eudi]`) may give an entry or a group another status per
+profile under `profiles:`, with the same rules; the summary is then per profile
+and role.
 
 A test is `<dir>:<TestName>`, or `<dir>:<TestName>/<subtest>`, with the
 directory relative to the repository root. A subtest cannot be listed without

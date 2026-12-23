@@ -369,10 +369,9 @@ func (s *Service) refreshOf(configurationIDs []string) Refresh {
 }
 
 // reusePolicy returns the reuse policy of c a wallet on p is told about:
-// only the profiles that serve the EUDI wallets publish it, and on a
-// combined profile the NL Wallet does not read it.
-func (s *Service) reusePolicy(p Profile, c CredentialConfiguration, toNLWallet bool) (ReusePolicy, bool) {
-	if p.Kind == KindNL || toNLWallet {
+// the nl profile does not publish it.
+func (s *Service) reusePolicy(p Profile, c CredentialConfiguration) (ReusePolicy, bool) {
+	if p.Kind == KindNL {
 		return ReusePolicy{}, false
 	}
 	return s.cfg.Settings.ReusePolicy(c.ID)
@@ -388,7 +387,7 @@ func (s *Service) advertisedBatchSize(prov *provider, p Profile) int {
 		if c.Provider != prov.Name {
 			continue
 		}
-		if policy, ok := s.reusePolicy(p, c, false); ok && policy.BatchSize > n {
+		if policy, ok := s.reusePolicy(p, c); ok && policy.BatchSize > n {
 			n = policy.BatchSize
 		}
 	}
@@ -396,10 +395,14 @@ func (s *Service) advertisedBatchSize(prov *provider, p Profile) int {
 }
 
 // batchSize is the batch size in force for c on p, and where it comes
-// from: its reuse policy, if the wallet is told about one (ETSI TS 119
-// 472-3 clause 4.2.4.2-14), the provider otherwise.
-func (s *Service) batchSize(p Profile, c CredentialConfiguration, toNLWallet bool) (int, string) {
-	if policy, ok := s.reusePolicy(p, c, toNLWallet); ok {
+// from: its reuse policy, if the wallet is told about one and reads it (ETSI
+// TS 119 472-3 clause 4.2.4.2-14), what the metadata gives for the provider
+// otherwise.
+func (s *Service) batchSize(prov *provider, p Profile, c CredentialConfiguration, walletProvider string) (int, string) {
+	if p.nlWallet(walletProvider) {
+		return s.advertisedBatchSize(prov, p), BatchSizeFromProvider
+	}
+	if policy, ok := s.reusePolicy(p, c); ok {
 		return policy.MaxPerRequest(), BatchSizeFromReusePolicy
 	}
 	return s.cfg.Settings.BatchSize(c.Provider), BatchSizeFromProvider

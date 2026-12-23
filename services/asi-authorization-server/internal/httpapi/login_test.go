@@ -15,13 +15,13 @@ import (
 )
 
 // L1: one screen names the QTSP by its legal name, what it asks and at which
-// source, and offers DigiD (mock), the NL Wallet and deny.
+// source, and offers DigiD (mock), a wallet and deny.
 func TestRequestPage(t *testing.T) {
 	as := newTestAS(t)
 	tx := as.startAuthorization(t, authorizeParams(newPKCE()))
 	for _, want := range []string{
 		"Testomgeving — geen echte identificatie", testClientName, "Daarvoor wil " + testClientName + " bij Basisregistratie Personen (test) laten controleren of uw gegevens kloppen.", "Controleren of uw gegevens kloppen",
-		`value="digid"><img src="/static/Logo_of_DigiD.png" alt="">Inloggen met DigiD (mock)`, `value="wallet">Inloggen met NL Wallet`, `value="deny">Geen toestemming geven`,
+		`value="digid"><img src="/static/Logo_of_DigiD.png" alt="">Inloggen met DigiD (mock)`, `value="wallet">Inloggen met een wallet`, `value="deny">Geen toestemming geven`,
 	} {
 		if !strings.Contains(tx.page, want) {
 			t.Errorf("request page lacks %q:\n%s", want, tx.page)
@@ -192,10 +192,12 @@ func TestChoiceThatCannotBeRedirected(t *testing.T) {
 func TestWalletChoiceLeavesTheTransaction(t *testing.T) {
 	as := newTestASWithoutWallet(t)
 	tx := as.startAuthorization(t, authorizeParams(newPKCE()))
-	if !strings.Contains(tx.page, `value="wallet" disabled>Inloggen met NL Wallet`) {
+	if !strings.Contains(tx.page, `value="wallet" disabled>Inloggen met een wallet`) {
 		t.Errorf("without a verifier the wallet is not inactive:\n%s", tx.page)
 	}
-	_ = as.decide(t, tx.id, tx.cookie, url.Values{"decision": {"wallet"}})
+	if resp := as.decide(t, tx.id, tx.cookie, url.Values{"decision": {"wallet"}}); resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" {
+		t.Errorf("choosing the wallet without a verifier = %d to %q, want 400", resp.StatusCode, resp.Header.Get("Location"))
+	}
 	if q := redirectParams(t, as.digidLogin(t, tx.id, tx.cookie, bsnFrouke)); q.Get("code") == "" {
 		t.Fatalf("DigiD after the wallet choice = %v, want a code", q)
 	}

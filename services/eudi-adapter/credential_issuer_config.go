@@ -46,8 +46,6 @@ const (
 	// eudi wallets' WIA and key attestations: the EU reference wallet
 	// provider has them signed under another CA than its attestations.
 	eudiWalletStatusFile = "eudi-wallet-status-roots.pem"
-	// combinedProfileName is the profile both wallets share.
-	combinedProfileName = "wallet"
 )
 
 // issuerNamePattern is what the issuer accepts as a provider, profile or
@@ -186,10 +184,13 @@ type issuerProfileFile struct {
 	UniversalLinkBase       string   `json:"universal_link_base,omitempty"`
 	KeyStorage              []string `json:"key_storage,omitempty"`
 	UserAuthentication      []string `json:"user_authentication,omitempty"`
-	// PlainJWTWalletProvidersFile, on the combined profile, holds the NL
-	// wallet providers: their wallets may skip key attestation.
-	PlainJWTWalletProvidersFile string   `json:"plain_jwt_wallet_providers_file,omitempty"`
-	PIDTrustedAuthorities       []string `json:"pid_trusted_authorities,omitempty"`
+	// OtherWalletProviderRootsFiles, on the eudi profile, holds the NL
+	// Wallet's provider next to those of the EUDI wallets.
+	OtherWalletProviderRootsFiles []string `json:"other_wallet_provider_roots_files,omitempty"`
+	// NLWalletProviderRootsFiles, on the eudi profile, are those of its roots
+	// files that are of the NL Wallet's provider.
+	NLWalletProviderRootsFiles []string `json:"nl_wallet_provider_roots_files,omitempty"`
+	PIDTrustedAuthorities      []string `json:"pid_trusted_authorities,omitempty"`
 }
 
 func runCredentialIssuerConfigCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) (bool, error) {
@@ -395,8 +396,8 @@ func rootsMounted(path string) (bool, error) {
 	return err == nil, err
 }
 
-// credentialIssuerProfiles configures nl and eudi when their trusted wallet
-// providers are mounted, and refuses when neither is.
+// credentialIssuerProfiles configures eudi for every wallet provider that is
+// mounted, nl when the NL Wallet's is, and refuses when none is.
 func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileFile, error) {
 	var profiles []issuerProfileFile
 	mounted := map[string]bool{}
@@ -420,7 +421,10 @@ func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileF
 		profiles = append(profiles, issuerProfileFile{Name: "nl", Kind: "nl", WalletProviderRootsFile: roots, KeyAttestationRootsFile: roots,
 			KeyStorage: options.keyStorage, UserAuthentication: options.userAuthentication, UniversalLinkBase: options.universalLinkBase})
 	}
-	if mounted[eudiWalletProvidersFile] {
+	eudi := issuerProfileFile{Name: "eudi", Kind: "eudi", KeyStorage: options.keyStorage,
+		UserAuthentication: options.userAuthentication, PIDTrustedAuthorities: options.eudiPIDTrustedAuthorities}
+	switch {
+	case mounted[eudiWalletProvidersFile]:
 		roots, err := copyRoots(options, eudiWalletProvidersFile)
 		if err != nil {
 			return nil, err
@@ -439,23 +443,19 @@ func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileF
 				return nil, err
 			}
 		}
-		profiles = append(profiles, issuerProfileFile{Name: "eudi", Kind: "eudi", WalletProviderRootsFile: roots,
-			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.keyStorage,
-			UserAuthentication: options.userAuthentication, PIDTrustedAuthorities: options.eudiPIDTrustedAuthorities})
-		// One identifier for both wallets, for an offer behind one QR code
-		// (the reference QTSP's). The NL Wallet joins once its providers
-		// are mounted.
-		combined := issuerProfileFile{Name: combinedProfileName, Kind: "combined", WalletProviderRootsFile: roots,
-			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.keyStorage,
-			UserAuthentication: options.userAuthentication}
+		eudi.WalletProviderRootsFile, eudi.KeyAttestationRootsFile, eudi.WalletStatusRootsFile = roots, attestationRoots, statusRoots
 		if mounted[nlWalletProvidersFile] {
 			if err := disjointRoots(options, nlWalletProvidersFile, eudiWalletProvidersFile); err != nil {
 				return nil, err
 			}
-			combined.PlainJWTWalletProvidersFile = nlWalletProvidersFile
-			combined.UniversalLinkBase = options.universalLinkBase
+			eudi.OtherWalletProviderRootsFiles = []string{nlWalletProvidersFile}
+			eudi.NLWalletProviderRootsFiles = []string{nlWalletProvidersFile}
 		}
-		profiles = append(profiles, combined)
+		profiles = append(profiles, eudi)
+	case mounted[nlWalletProvidersFile]:
+		eudi.WalletProviderRootsFile, eudi.KeyAttestationRootsFile = nlWalletProvidersFile, nlWalletProvidersFile
+		eudi.NLWalletProviderRootsFiles = []string{nlWalletProvidersFile}
+		profiles = append(profiles, eudi)
 	}
 	if len(profiles) == 0 {
 		return nil, fmt.Errorf("no wallet profile: mount %s or %s in %s", nlWalletProvidersFile, eudiWalletProvidersFile, options.rootsDir)
@@ -463,8 +463,8 @@ func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileF
 	return profiles, nil
 }
 
-// disjointRoots refuses a root in both files: on the combined profile its
-// wallets would have to attest their keys or not.
+// disjointRoots refuses a root in both files: the issuer could not tell
+// which provider attested a wallet, and so whose key attestations it may use.
 func disjointRoots(options credentialIssuerOptions, a, b string) error {
 	read := func(name string) ([]*x509.Certificate, error) {
 		body, err := os.ReadFile(filepath.Join(options.rootsDir, name))
@@ -494,7 +494,7 @@ func disjointRoots(options credentialIssuerOptions, a, b string) error {
 	}
 	for _, c := range left {
 		if slices.ContainsFunc(right, c.Equal) {
-			return fmt.Errorf("root %q is in both %s and %s; the combined profile cannot tell whether its wallets must attest their keys", c.Subject, a, b)
+			return fmt.Errorf("root %q is in both %s and %s; the issuer cannot tell which provider attested a wallet", c.Subject, a, b)
 		}
 	}
 	return nil

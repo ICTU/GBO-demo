@@ -17,18 +17,18 @@ ASIP only knows the issuer and fetches the signing keys through the metadata.
 
 ## What is real and what is not
 
-| Part                                                                                                     | Status                                                                                                                                                                                                                                                                                                                |
-| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authorization code flow (RFC 6749 section 4.1) with PKCE, S256 only (REQ-AZSP-6.1.3.1-01, -04)           | implemented                                                                                                                                                                                                                                                                                                           |
-| Client authentication with `private_key_jwt` (REQ-AZSP-6.1.3.1-05)                                       | implemented; the only method offered                                                                                                                                                                                                                                                                                  |
-| DPoP-bound access tokens (REQ-AZSP-6.1.3.1-06)                                                           | implemented; every token is bound                                                                                                                                                                                                                                                                                     |
-| JWT access tokens per RFC 9068 (REQ-AZSP-6.1.3.1-08)                                                     | implemented; contents below                                                                                                                                                                                                                                                                                           |
-| Metadata (RFC 8414) and JWKS                                                                             | implemented                                                                                                                                                                                                                                                                                                           |
-| Dynamic client registration with a sealed software statement (REQ-AZSP-6.1.3.2-01)                       | implemented; see below. Clients can also be registered in configuration                                                                                                                                                                                                                                               |
-| Register of wallet-relying parties (CIR (EU) 2025/848, D9)                                               | **stub**: entries from `testdata/register.json`, read again on every lookup; the national register and its API (ETSI/EUDI TS5) are not available to this project                                                                                                                                                      |
-| QTSP certificates (REQ-AZSP-6.1.3.2-02)                                                                  | **test certificates** from the development reader CA, not Wallet-Relying Party Access Certificates according to ETSI TS 119 411-8                                                                                                                                                                                     |
-| User identification and authorization by the user (REQ-AZSP-6.1.3.1-02, -03; clause 6.1.3.3, steps 7-11) | one page shows the request and offers a login with the **NL Wallet** (OpenID4VP PID disclosure through nl-wallet's verification_server, on the same device when the issuer uses HTTPS or cross-device with a QR code) or with a **DigiD mock**, which checks nothing and provides the BSN only (stub, not conformant) |
-| mTLS, PAR, refresh tokens                                                                                | not offered (see below)                                                                                                                                                                                                                                                                                               |
+| Part                                                                                                     | Status                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authorization code flow (RFC 6749 section 4.1) with PKCE, S256 only (REQ-AZSP-6.1.3.1-01, -04)           | implemented                                                                                                                                                                                                                                                                                                                                       |
+| Client authentication with `private_key_jwt` (REQ-AZSP-6.1.3.1-05)                                       | implemented; the only method offered                                                                                                                                                                                                                                                                                                              |
+| DPoP-bound access tokens (REQ-AZSP-6.1.3.1-06)                                                           | implemented; every token is bound                                                                                                                                                                                                                                                                                                                 |
+| JWT access tokens per RFC 9068 (REQ-AZSP-6.1.3.1-08)                                                     | implemented; contents below                                                                                                                                                                                                                                                                                                                       |
+| Metadata (RFC 8414) and JWKS                                                                             | implemented                                                                                                                                                                                                                                                                                                                                       |
+| Dynamic client registration with a sealed software statement (REQ-AZSP-6.1.3.2-01)                       | implemented; see below. Clients can also be registered in configuration                                                                                                                                                                                                                                                                           |
+| Register of wallet-relying parties (CIR (EU) 2025/848, D9)                                               | **stub**: entries from `testdata/register.json`, read again on every lookup; the national register and its API (ETSI/EUDI TS5) are not available to this project                                                                                                                                                                                  |
+| QTSP certificates (REQ-AZSP-6.1.3.2-02)                                                                  | **test certificates** from the development reader CA, not Wallet-Relying Party Access Certificates according to ETSI TS 119 411-8                                                                                                                                                                                                                 |
+| User identification and authorization by the user (REQ-AZSP-6.1.3.1-02, -03; clause 6.1.3.3, steps 7-11) | one page shows the request and offers a login with a **wallet**, the NL Wallet or an EUDI wallet (OpenID4VP PID disclosure through `services/eudi-wallet-verifier`, on the same device when the issuer uses HTTPS or cross-device with a QR code) or with a **DigiD mock**, which checks nothing and provides the BSN only (stub, not conformant) |
+| mTLS, PAR, refresh tokens                                                                                | not offered (see below)                                                                                                                                                                                                                                                                                                                           |
 
 ## Endpoints
 
@@ -38,7 +38,7 @@ ASIP only knows the issuer and fetches the signing keys through the metadata.
 | `GET /jwks.json`                              | the public token signing key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `GET /authorize`                              | authorization request: `response_type=code`, `client_id`, `redirect_uri`, `scope` (`verify`, `retrieve` or both; `issuance` for a credential issuer), `state`, `code_challenge`, `code_challenge_method=S256`, `resource` (one data service of the ASIP; the issuance resource of its organisation for a credential issuer), and optionally one RFC 9396 `authorization_details` object that binds the same resource and operations to selected attribute identifiers. A valid request gets the request page |
 | `POST /authorize/decision`                    | the user's choice on the request page: `transaction`, `decision` (`deny`, `digid` or `wallet`). Deny answers with the redirect to the client; `digid` leads to the DigiD mock; `wallet` opens a disclosure session and leads to the wallet page (refused when no verifier is configured, 503 when it is unreachable)                                                                                                                                                                                         |
-| `GET /authorize/wallet`                       | the NL Wallet: the same-device universal link and cross-device QR code of the disclosure session, refreshing itself; once the wallet disclosed the PID, the redirect to the client; when declined, expired or unusable, the request page again                                                                                                                                                                                                                                                               |
+| `GET /authorize/wallet`                       | a wallet: the same-device link and cross-device QR code of the disclosure session, refreshing itself; once the wallet disclosed the PID, the redirect to the client; when declined, expired or unusable, the request page again                                                                                                                                                                                                                                                                              |
 | `GET /authorize/wallet/return`                | return from a same-device wallet session: `transaction`, `session_token` and the verifier's return `nonce`; the session and browser must belong to that transaction before the disclosed PID is requested                                                                                                                                                                                                                                                                                                    |
 | `GET`, `POST /authorize/digid`                | the DigiD mock: the login page, and the login with `transaction`, `username` (ignored) and `bsn`; a login answers with the redirect to the client                                                                                                                                                                                                                                                                                                                                                            |
 | `POST /token`                                 | token request: `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier`, `client_assertion_type`, `client_assertion`, and a `DPoP` proof header                                                                                                                                                                                                                                                                                                                                              |
@@ -153,16 +153,16 @@ registration endpoint in the metadata.
 Ports and adapters, as [`services/AGENTS.md`](../AGENTS.md) asks for a service
 with an authorization boundary:
 
-| Package                   |                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `internal/authorization`  | the core: the authorization, token and registration requests, PKCE, codes, client authentication, DPoP proofs, token issuance, re-verification and the binding of a wallet return to its transaction and browser. Ports `Clients`, `Register` and `Identifier`: an identification means identifies the user behind the port, and the core names the means in the token            |
-| `internal/clientconfig`   | `Clients` from the configuration file                                                                                                                                                                                                                                                                                                                                             |
-| `internal/stubregister`   | `Register`: the stub register                                                                                                                                                                                                                                                                                                                                                     |
-| `internal/qtspcert`       | the `provision-qtsp-certificate` command                                                                                                                                                                                                                                                                                                                                          |
-| `internal/walletverifier` | the NL Wallet as identification means: the client of the verifier's API (start a disclosure session with its return template, obtain both device links, follow its status and read the disclosed PID with the return nonce when required), and the `provision-wallet-verifier` command: the reader certificate and configuration of the verifier (`services/asi-wallet-verifier`) |
-| `internal/digidmock`      | `Identifier`: the DigiD mock, an adapter with its login page, in two files so it can move to a service of its own                                                                                                                                                                                                                                                                 |
-| `internal/httpapi`        | the endpoints, and the translation to the responses of RFC 6749                                                                                                                                                                                                                                                                                                                   |
-| `main.go`                 | composition root                                                                                                                                                                                                                                                                                                                                                                  |
+| Package                   |                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `internal/authorization`  | the core: the authorization, token and registration requests, PKCE, codes, client authentication, DPoP proofs, token issuance, re-verification and the binding of a wallet return to its transaction and browser. Ports `Clients`, `Register` and `Identifier`: an identification means identifies the user behind the port, and the core names the means in the token |
+| `internal/clientconfig`   | `Clients` from the configuration file                                                                                                                                                                                                                                                                                                                                  |
+| `internal/stubregister`   | `Register`: the stub register                                                                                                                                                                                                                                                                                                                                          |
+| `internal/qtspcert`       | the `provision-qtsp-certificate` command                                                                                                                                                                                                                                                                                                                               |
+| `internal/walletverifier` | a wallet as identification means: the client of the verifier's API (start a disclosure session with its return template, obtain both device links, follow its status and read the disclosed PID with the return nonce when required)                                                                                                                                   |
+| `internal/digidmock`      | `Identifier`: the DigiD mock, an adapter with its login page, in two files so it can move to a service of its own                                                                                                                                                                                                                                                      |
+| `internal/httpapi`        | the endpoints, and the translation to the responses of RFC 6749                                                                                                                                                                                                                                                                                                        |
+| `main.go`                 | composition root                                                                                                                                                                                                                                                                                                                                                       |
 
 ## The access token
 
@@ -175,7 +175,7 @@ A JWT according to RFC 9068, signed with ES256, `typ` `at+jwt`, with:
 | `scope`                                                                     | `verify`, `retrieve` or both: the operations ETSI TS 119 478 authorizes (clause 6.1.3.2); `issuance` for a credential issuer                                                                                                                                                                                                                                                                     |
 | `authorization_details`                                                     | present when the request supplied the optional RFC 9396 detail approved by the user: its `locations`, `actions` and `attribute_identifiers` bind the token to one data service, the operation(s) and selected attributes; absent for ETSI operation-only authorization                                                                                                                           |
 | `cnf.jkt`                                                                   | the thumbprint of the client's DPoP key (RFC 9449 section 6)                                                                                                                                                                                                                                                                                                                                     |
-| `acr`, `amr`                                                                | the means that identified the user (RFC 9068 section 2.2.3.1): `nl-wallet` or `digid-mock`                                                                                                                                                                                                                                                                                                       |
+| `acr`, `amr`                                                                | the means that identified the user (RFC 9068 section 2.2.3.1): `wallet` or `digid-mock`                                                                                                                                                                                                                                                                                                          |
 | `https://gbo.example/claims/bsn`                                            | the BSN of the user, **in plain text** (D3). The BSN has no entry in the IANA JWT registry, so the claim name is collision-resistant (RFC 9068 section 2.2.2); the namespace is provisional (D8). Slice 9 of #336 protects it                                                                                                                                                                    |
 | `family_name`, `given_name`, `birthdate`, `place_of_birth`, `nationalities` | only when the means provides them, which DigiD does not (D7): the mandatory PID attributes of the user (CIR (EU) 2024/2977), under the names of the IANA JWT Claims Registry (RFC 9068 section 2.2.2), which the SD-JWT VC encoding of the PID rulebook uses too. `place_of_birth` is an object with `country`, `region` and/or `locality`; `nationalities` an array of ISO 3166-1 alpha-2 codes |
 
@@ -197,11 +197,11 @@ source; for retrieval the data themselves. Without attributes (an operation-only
 request) the list and the note leave them out. Under "Bevestig wie u bent" the
 page says that the user logs in to confirm that the data are theirs, so gives
 the QTSP consent for this request only, logs in at this service, not at the
-QTSP, and returns to the QTSP afterwards: the NL Wallet names the authorization
-server, whose reader certificate cannot name each QTSP. The user logs in with
-the NL Wallet or DigiD (mock), or denies: "Geen toestemming geven" asks nothing
-of the source and gives `access_denied`. Without a configured verifier the NL
-Wallet is shown but disabled.
+QTSP, and returns to the QTSP afterwards: a wallet names the authorization
+server, whose reader certificate cannot name each QTSP. The user logs in with a
+wallet or DigiD (mock), or denies: "Geen toestemming geven" asks nothing of the
+source and gives `access_denied`. Without a configured verifier the NL Wallet is
+shown but disabled.
 
 Choosing a means starts the approval; the grant is established only after the
 login succeeds (RFC 6749 section 3.1; ETSI TS 119 478 figure 3, step 9). There
@@ -236,35 +236,34 @@ is no second confirmation page.
   or without the cookie, gets an error page, not a redirect.
 - The pages are not cached and may not be framed.
 
-## The NL Wallet
+## Logging in with a wallet
 
-With the NL Wallet the authorization server has the citizen disclose the PID
-through nl-wallet's `verification_server` (`services/asi-wallet-verifier`),
-behind the core's `SessionIdentifier` port (`internal/walletverifier`):
+With the NL Wallet or an EUDI wallet the authorization server has the citizen
+disclose the PID through `services/eudi-wallet-verifier`, behind the core's
+`SessionIdentifier` port (`internal/walletverifier`):
 
 - choosing the wallet opens a disclosure session for usecase `asi-login` that
   asks `bsn`, `family_name`, `given_name`, `birthdate` and `nationalities` of
   `urn:eudi:pid:nl:1`. The core keeps the session with the transaction and never
   takes one from the browser, so a finished session cannot be carried over to
   another transaction;
-- the wallet page always offers the universal link as “Open NL Wallet” and the
+- the wallet page always offers the `openid4vp://` link as “Open wallet” and the
   cross-device QR code. On a narrow screen CSS puts the button first. It
   refreshes every two seconds and has no script, so the strict CSP stays (it
-  allows `data:` images). Because nl-wallet accepts only an HTTPS return
+  allows `data:` images). Because the verifier accepts only an HTTPS return
   template, a local HTTP issuer shows the same-device button disabled with an
   explanation while the QR flow remains available;
 - for an HTTPS issuer, the session start carries a return template for
   `/authorize/wallet/return`. The verifier is provisioned with
-  `session_type_return_url = "same_device"`: the wallet returns only a
-  same-device browser, with the session token and a verifier nonce. The core
-  first checks that the session is the one stored with this browser's
-  transaction and only then asks the verifier for the PID with that nonce.
-  Cross-device login continues to use the polling page, including when the
-  optional same-device link cannot be obtained;
+  `"return_url": "same_device"`: the wallet returns only a same-device browser,
+  with the session token and a verifier nonce. The core first checks that the
+  session is the one stored with this browser's transaction and only then asks
+  the verifier for the PID with that nonce. Cross-device login continues to use
+  the polling page, including when the optional same-device link cannot be
+  obtained;
 - when the wallet disclosed the PID, the core logs the user in: the token
-  carries the BSN, the four PID attributes and `acr`/`amr` `nl-wallet`. The NL
-  PID has no place of birth, so one of the five mandatory PID attributes is
-  missing;
+  carries the BSN, the four PID attributes and `acr`/`amr` `wallet`. The NL PID
+  has no place of birth, so one of the five mandatory PID attributes is missing;
 - declined in the wallet or expired, a return without the correct nonce, or a
   disclosure without a BSN or of another type: the request page again, with why,
   and the transaction stays. A verifier that cannot be reached, fails or refuses
@@ -277,36 +276,18 @@ Configuration: `AZSP_WALLET_VERIFIER_URL` (internal API),
 `AZSP_WALLET_VERIFIER_STATUS_URL` (wallet API, for the session status) and
 `AZSP_WALLET_VERIFIER_API_KEY_FILE`, read at startup; without the key file the
 wallet is not offered. Compose mounts only the directory with the key, not the
-verifier's configuration. `make demo-asi` reprovisions when the return mode
-required by `ASI_AUTHORIZATION_SERVER_PUBLIC_URL` differs from the current
-configuration. Run `make provision-asi-wallet-verifier` again after changing
-that URL's host: the reader certificate also binds the origin.
+verifier's configuration. Run `make provision-asi-eudi-wallet-verifier` again
+after changing `ASI_AUTHORIZATION_SERVER_PUBLIC_URL`: an HTTPS one turns
+same-device login on.
 
-## The EUDI wallets
-
-With an EUDI wallet the citizen logs in the same way, through
-`services/eudi-wallet-verifier` (#639): OpenID4VP 1.0 as HAIP 1.0 profiles it,
-on the verifier of `oid4vc-kit`, behind the same API and the same client
-(`internal/walletverifier`) as the NL Wallet. The core names it `eudi-wallet`,
-in the token's `acr` and `amr`.
-
-- The request page shows “Inloggen met EU-wallet (test)” only when its verifier
-  is configured; the NL Wallet's button does not depend on it.
-- The wallet page and its return have their own paths, `/authorize/eudi-wallet`
-  and `/authorize/eudi-wallet/return`. The links are `openid4vp://`; the page
-  passes them through only for that scheme and `https`.
-- The usecase `asi-login` asks the same claims of `urn:eudi:pid:nl:1`. The
-  verifier adds its trusted authorities, refuses a PID that is revoked or whose
-  status cannot be determined, and releases the PID of a same-device session
-  only with the return's nonce.
-- For both wallets, a same-device session that is done does not log in through
-  the waiting page, which has no nonce: the page keeps waiting for the return
-  (HAIP 1.0 section 5.1).
-
-Configuration: `AZSP_EUDI_WALLET_VERIFIER_URL`,
-`AZSP_EUDI_WALLET_VERIFIER_STATUS_URL` and
-`AZSP_EUDI_WALLET_VERIFIER_API_KEY_FILE` (default
-`/eudi-wallet-verifier/api-key`), as for the NL Wallet.
+The NL Wallet and the EUDI wallets use the same button, session and usecase
+(`asi-login`). The token says `wallet` for both: the PID names its issuer, not
+the wallet it came from. The links are `openid4vp://`; the page passes them
+through only for that scheme and `https`. The verifier adds its trusted
+authorities, refuses a PID that is revoked or whose status cannot be determined,
+and releases the PID of a same-device session only with the return's nonce. A
+same-device session that is done does not log in through the waiting page, which
+has no nonce: the page keeps waiting for the return (HAIP 1.0 section 5.1).
 
 ## Credential issuers as clients
 

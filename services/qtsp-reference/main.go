@@ -3,7 +3,7 @@
 // data service's authorization server, lets the user authorize, takes a
 // DPoP-bound token, verifies or retrieves, and accepts a result only with a
 // valid seal. The web side is where a user starts, after logging in at the
-// QTSP with the NL Wallet or test data (a mock); the CLI runs the same
+// QTSP with a wallet or test data (a mock); the CLI runs the same
 // flow with the DigiD mock login played by a test harness.
 //
 // This file is the composition root.
@@ -91,11 +91,6 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	if eudi, err := eudiWalletLogin(); err != nil {
-		return err
-	} else if eudi != nil {
-		opts = append(opts, web.WithEUDIWallet(eudi))
-	}
 	store := issuance.NewStore(time.Now)
 	link, err := walletIssuanceLink(os.Getenv("EUDI_PUBLIC_URL"), env("EUDI_UL_BASE", "https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance"))
 	if err != nil {
@@ -176,7 +171,7 @@ func issuerOffers() (*web.Issuer, error) {
 		return nil, errors.New("QTSP_ISSUER_OFFERS_URL must be an absolute HTTP(S) URL without credentials")
 	}
 	return &web.Issuer{
-		OffersURL: offersURL, Profile: env("QTSP_ISSUER_PROFILE", "wallet"),
+		OffersURL: offersURL, Profile: env("QTSP_ISSUER_PROFILE", "eudi"),
 		HTTP: &http.Client{Timeout: 20 * time.Second},
 	}, nil
 }
@@ -463,7 +458,7 @@ func env(name, fallback string) string {
 	return fallback
 }
 
-// walletLogin is the NL Wallet as the citizen's login means, when the
+// walletLogin is a wallet as the citizen's login means, when the
 // verifier is configured: QTSP_WALLET_VERIFIER_URL (its internal API),
 // QTSP_WALLET_VERIFIER_STATUS_URL (its wallet API, where the session status
 // is) and the API key in QTSP_WALLET_VERIFIER_API_KEY_FILE. Without the key
@@ -473,10 +468,10 @@ func walletLogin() (loginport.Wallet, error) {
 	if internal == "" {
 		return nil, nil
 	}
-	keyFile := env("QTSP_WALLET_VERIFIER_API_KEY_FILE", "/wallet-verifier/api-key")
+	keyFile := env("QTSP_WALLET_VERIFIER_API_KEY_FILE", "/eudi-wallet-verifier/api-key")
 	key, err := os.ReadFile(keyFile)
 	if errors.Is(err, os.ErrNotExist) {
-		slog.Warn("NL Wallet verifier not configured: no API key; logging in with the NL Wallet is not offered", "file", keyFile)
+		slog.Warn("wallet verifier not configured: no API key; logging in with a wallet is not offered", "file", keyFile)
 		return nil, nil
 	}
 	if err != nil {
@@ -484,27 +479,4 @@ func walletLogin() (loginport.Wallet, error) {
 	}
 	status := env("QTSP_WALLET_VERIFIER_STATUS_URL", internal)
 	return walletlogin.New(internal, status, strings.TrimSpace(string(key))), nil
-}
-
-// eudiWalletLogin is an EUDI wallet as the citizen's login means,
-// when eudi-wallet-verifier is configured: QTSP_EUDI_WALLET_VERIFIER_URL,
-// QTSP_EUDI_WALLET_VERIFIER_STATUS_URL and the API key in
-// QTSP_EUDI_WALLET_VERIFIER_API_KEY_FILE, as for the NL Wallet. Without the
-// key file the EU-wallet is not offered.
-func eudiWalletLogin() (loginport.Wallet, error) {
-	internal := os.Getenv("QTSP_EUDI_WALLET_VERIFIER_URL")
-	if internal == "" {
-		return nil, nil
-	}
-	keyFile := env("QTSP_EUDI_WALLET_VERIFIER_API_KEY_FILE", "/eudi-wallet-verifier/api-key")
-	key, err := os.ReadFile(keyFile)
-	if errors.Is(err, os.ErrNotExist) {
-		slog.Warn("EU-wallet verifier not configured: no API key; logging in with the EU-wallet is not offered", "file", keyFile)
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	status := env("QTSP_EUDI_WALLET_VERIFIER_STATUS_URL", internal)
-	return walletlogin.NewEUDI(internal, status, strings.TrimSpace(string(key))), nil
 }

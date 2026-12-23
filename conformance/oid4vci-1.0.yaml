@@ -1,11 +1,11 @@
 # The conformance claim of the own credential issuer (services/eudi-credential-issuer, #614) against
 # OpenID for Verifiable Credential Issuance 1.0: a status per normative statement (see README.md).
 # The issuer is Credential Issuer and its own Authorization Server. The default status is the eudi
-# profile's; nl (NL Wallet v0.7.2) and wallet (both wallets on one identifier, QTSP route) differ
-# where they say so. Requirements on wallets, ecosystems and other parties are outside the claim.
+# profile's; nl (NL Wallet v0.7.2) differs
+# where it says so. Requirements on wallets, ecosystems and other parties are outside the claim.
 spec: OpenID for Verifiable Credential Issuance 1.0
 ids: oid4vci-1.0-ids.txt
-profiles: [nl, eudi, wallet]
+profiles: [nl, eudi]
 
 groups:
   - role: wallet
@@ -24,7 +24,7 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
+      - "services/eudi-credential-issuer/internal/httpapi:TestOneOfferServesTheNLWalletAndTheEUDIWallets"
   OID4VCI-3.3.2-02:
     status: passed
     tests:
@@ -45,12 +45,6 @@ requirements:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T2 expired code"
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/W2 unknown wallet provider"
         reason: "No transaction code: the NL Wallet (v0.7.2) refuses an offer with one. Offers live 5 minutes, are used once and are redeemed only by a wallet of a trusted provider with DPoP; a leaked offer can still be redeemed by another trusted wallet."
-      wallet:
-        status: deviation
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestAnOfferWithATransactionCode"
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedToken"
-        reason: "No transaction code: the combined profile serves the NL Wallet (v0.6.0), which refuses an offer with one. Offers live 5 minutes, are used once and are redeemed only by a wallet of a trusted provider with DPoP; a leaked offer can still be redeemed by another trusted wallet."
   OID4VCI-4.1-01:
     status: not-applicable
     reason: "The issuer sends Credential Offers by value only (credential_offer); it never uses credential_offer_uri."
@@ -94,9 +88,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No transaction code on this profile: the NL Wallet (v0.7.2) refuses an offer with a tx_code."
-      wallet:
-        status: not-applicable
-        reason: "No transaction code on this profile: the NL Wallet (v0.6.0), which the combined profile serves, refuses an offer with a tx_code."
   OID4VCI-4.1.1-14:
     status: not-applicable
     reason: "The issuer is its own Authorization Server: the metadata carries no authorization_servers and the offers no authorization_server."
@@ -128,9 +119,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5-02:
     status: passed
     tests:
@@ -142,9 +130,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.1-01:
     status: passed
     tests:
@@ -154,9 +139,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.1-02:
     status: passed
     tests:
@@ -165,9 +147,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.1-03:
     status: passed
     tests:
@@ -176,9 +155,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.1-04:
     status: passed
     tests:
@@ -188,9 +164,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.2-01:
     status: passed
     tests:
@@ -201,9 +174,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.2-02:
     status: passed
     tests:
@@ -213,9 +183,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.2-03:
     status: deviation
     tests:
@@ -225,9 +192,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.2-04:
     status: passed
     tests:
@@ -236,9 +200,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.2-06:
     status: passed
     tests:
@@ -247,9 +208,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.2-07:
     status: passed
     tests:
@@ -258,9 +216,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.3-01:
     status: passed
     tests:
@@ -270,9 +225,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.3-02:
     status: passed
     tests:
@@ -281,9 +233,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.1.4-01:
     status: passed
     tests:
@@ -294,9 +243,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.2-01:
     status: passed
     tests:
@@ -306,9 +252,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-5.3-01:
     status: passed
     tests:
@@ -320,9 +263,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
   OID4VCI-6-01:
     status: passed
     tests:
@@ -331,7 +271,7 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestToken/W2 unknown wallet provider"
       - "services/eudi-credential-issuer/internal/httpapi:TestTheCodeIsBoundToThePushedRequest/P16: another code_verifier"
       - "services/eudi-credential-issuer/internal/httpapi:TestRefreshTokenRefusals/F-3: another DPoP key"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedToken"
+      - "services/eudi-credential-issuer/internal/httpapi:TestAWalletOfAnUntrustedProviderGetsNoToken"
   OID4VCI-6.1-01:
     status: passed
     tests:
@@ -345,9 +285,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No transaction code on this profile: the NL Wallet (v0.7.2) refuses an offer with a tx_code."
-      wallet:
-        status: not-applicable
-        reason: "No transaction code on this profile: the NL Wallet (v0.6.0), which the combined profile serves, refuses an offer with a tx_code."
   OID4VCI-6.1-03:
     status: passed
     tests:
@@ -356,16 +293,13 @@ requirements:
       nl:
         status: not-applicable
         reason: "The pre-authorized code grant is the only grant on this profile."
-      wallet:
-        status: not-applicable
-        reason: "The pre-authorized code grant is the only grant on this profile."
   OID4VCI-6.1-04:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestToken"
       - "services/eudi-credential-issuer/internal/httpapi:TestTheCodeIsBoundToThePushedRequest/P16: another redirect_uri"
       - "services/eudi-credential-issuer/internal/httpapi:TestTheCodeIsBoundToThePushedRequest/P16: another wallet"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedToken"
+      - "services/eudi-credential-issuer/internal/httpapi:TestAWalletOfAnUntrustedProviderGetsNoToken"
   OID4VCI-6.1-07:
     status: passed
     tests:
@@ -407,7 +341,7 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
+      - "services/eudi-credential-issuer/internal/httpapi:TestOneOfferServesTheNLWalletAndTheEUDIWallets"
   OID4VCI-8-02:
     status: passed
     tests:
@@ -458,8 +392,7 @@ requirements:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedResponseIsNotCompressed/eudi"
-      - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedResponseIsNotCompressed/wallet as nl"
-      - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedResponseIsNotCompressed/wallet as eudi"
+      - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedResponseIsNotCompressed/eudi with the NL Wallet"
   OID4VCI-8.2-11:
     status: passed
     tests:
@@ -481,7 +414,6 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionRefusals/E7 undecryptable request"
       - "services/oid4vc-kit/oid4vci:TestDecryptRequest"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedEncryption"
   OID4VCI-8.2-18:
     status: passed
     tests:
@@ -491,7 +423,7 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
+      - "services/eudi-credential-issuer/internal/httpapi:TestOneOfferServesTheNLWalletAndTheEUDIWallets"
   OID4VCI-8.3-02:
     status: passed
     tests:
@@ -500,18 +432,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-8.3-03:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestDeferredIssuance"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-8.3-04:
@@ -539,18 +465,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-8.3-09:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestDeferredIssuance"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-8.3-10:
@@ -561,9 +481,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-8.3-12:
     status: passed
     tests:
@@ -572,21 +489,14 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-8.3-14:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestCredentialResponseMembers/eudi deferred"
       - "services/eudi-credential-issuer/internal/httpapi:TestCredentialResponseMembers/nl"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCredentialResponseMembers/wallet as nl"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCredentialResponseMembers/wallet as eudi"
+      - "services/eudi-credential-issuer/internal/httpapi:TestCredentialResponseMembers/eudi with the NL Wallet"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-8.3.1.2-01:
@@ -607,7 +517,7 @@ requirements:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestDescriptionKeepsAllowedCharacters"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedEUDIMustAttest"
+      - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
   OID4VCI-8.3.1.2-05:
     status: passed
     tests:
@@ -620,9 +530,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9-02:
     status: passed
     tests:
@@ -632,18 +539,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.1-01:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestDeferredRefusals/D-7: another session's token, another DPoP key, unknown id"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.1-02:
@@ -655,18 +556,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.1-03:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestConformanceDeferredRequestIgnoresUnknownMembers"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.1-05:
@@ -678,18 +573,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.1-08:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedDeferredRequest"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.2-01:
@@ -701,18 +590,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.2-02:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestDeferredIssuance"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.2-03:
@@ -723,18 +606,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.2-05:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedDeferredRequest"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.2-06:
@@ -745,9 +622,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-9.2-07:
     status: passed
     tests:
@@ -755,9 +629,6 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance/E4 encrypted request, plain response"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
-      wallet:
         status: not-applicable
         reason: "No deferred credential endpoint on this profile: the data is fetched when the offer is made, so every credential is issued at once."
   OID4VCI-10-01:
@@ -804,18 +675,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11-02:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestNotifications"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11-03:
@@ -827,9 +692,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11.1-01:
     status: passed
     tests:
@@ -838,18 +700,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11.1-02:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestNotifications/N-4: unknown event"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11.1-03:
@@ -861,18 +717,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11.1-06:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestConformanceNotificationIgnoresUnknownMembers"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11.2-01:
@@ -883,18 +733,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11.2-02:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestNotifications"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-11.3-01:
@@ -907,15 +751,12 @@ requirements:
       nl:
         status: not-applicable
         reason: "No notification endpoint on this profile; credential responses carry no notification_id."
-      wallet:
-        status: not-applicable
-        reason: "No notification endpoint on this profile; credential responses carry no notification_id."
   OID4VCI-12.2.2-01:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
       - "services/eudi-credential-issuer/internal/httpapi:TestProviders/P-1 metadata of a provider"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedMetadata"
+      - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata"
   OID4VCI-12.2.2-02:
     status: passed
     tests:
@@ -1009,9 +850,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No deferred_credential_endpoint on this profile: there is no authorization code flow, the only route that defers."
-      wallet:
-        status: not-applicable
-        reason: "No deferred_credential_endpoint on this profile: there is no authorization code flow, the only route that defers."
   OID4VCI-12.2.4-09:
     status: passed
     tests:
@@ -1019,9 +857,6 @@ requirements:
       - "services/eudi-credential-issuer/internal/issuance:TestNewAcceptsPublicURLs"
     profiles:
       nl:
-        status: not-applicable
-        reason: "No notification_endpoint on this profile."
-      wallet:
         status: not-applicable
         reason: "No notification_endpoint on this profile."
   OID4VCI-12.2.4-10:
@@ -1085,9 +920,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile, so the authorization server receives no scope; every configuration has a unique scope nonetheless."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile, so the authorization server receives no scope; every configuration has a unique scope nonetheless."
   OID4VCI-12.2.4-24:
     status: passed
     tests:
@@ -1123,9 +955,6 @@ requirements:
       nl:
         status: not-applicable
         reason: "No authorization code flow on this profile, so the authorization server renders no consent; the offer is made for the citizen in advance."
-      wallet:
-        status: not-applicable
-        reason: "No authorization code flow on this profile, so the authorization server renders no consent; the offer is made for the citizen in advance."
   OID4VCI-13.2-01:
     status: passed
     tests:
@@ -1143,12 +972,6 @@ requirements:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T3 no DPoP proof"
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
         reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
-      wallet:
-        status: deviation
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedPreviewOnlyForNL"
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
-        reason: "Access tokens are DPoP-bound, but for a wallet of the NL Wallet provider the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.6.0) calls it without DPoP; an EUDI wallet's token is refused there."
   OID4VCI-13.2-02:
     status: passed
     tests:
@@ -1166,18 +989,13 @@ requirements:
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken"
         reason: "This issuer offers the NL Wallet (v0.7.2) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile. At the token endpoint client authentication and DPoP are required."
-      wallet:
-        status: deviation
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedToken"
-        reason: "The combined profile carries pre-authorized offers that both wallets can read (QTSP route); this issuer offers the NL Wallet (v0.6.0) the pre-authorized code flow only, so EUDI wallets use the eudi profile for the authorization code flow. At the token endpoint client authentication and DPoP are required."
   OID4VCI-13.2-03:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
       - "services/eudi-credential-issuer/internal/httpapi:TestToken/W2 unknown wallet provider"
       - "services/eudi-credential-issuer/internal/httpapi:TestPushedAuthorizationRefusals/P5: no client attestation"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedToken"
+      - "services/eudi-credential-issuer/internal/httpapi:TestAWalletOfAnUntrustedProviderGetsNoToken"
   OID4VCI-13.2-04:
     status: passed
     tests:
@@ -1193,12 +1011,6 @@ requirements:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T3 no DPoP proof"
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
         reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
-      wallet:
-        status: deviation
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedPreviewOnlyForNL"
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
-        reason: "Access tokens are DPoP-bound, but for a wallet of the NL Wallet provider the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.6.0) calls it without DPoP; an EUDI wallet's token is refused there."
   OID4VCI-13.3-01:
     status: passed
     tests:
@@ -1212,7 +1024,7 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
       - "services/eudi-credential-issuer/internal/issuance:TestProofWithoutNonceIsInvalidProof"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
+      - "services/eudi-credential-issuer/internal/httpapi:TestOneOfferServesTheNLWalletAndTheEUDIWallets"
   OID4VCI-13.8-02:
     status: passed
     tests:
@@ -1225,12 +1037,6 @@ requirements:
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNLRefusals"
           - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
-      wallet:
-        status: deviation
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedEUDIMustAttest"
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
-        reason: "A wallet of the NL Wallet provider, recognised by its Wallet Instance Attestation, may prove possession without key attestation, because the NL Wallet (v0.6.0) cannot attest its keys; any other wallet must attest them."
   OID4VCI-13.9-01:
     status: not-applicable
     reason: "Incoming TLS ends at the proxy in front of the issuer, where BCP 195 applies; the issuer requires an https public URL. Outgoing calls use Go's TLS defaults (TLS 1.2 or higher)."
@@ -1251,12 +1057,6 @@ requirements:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T3 no DPoP proof"
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
         reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
-      wallet:
-        status: deviation
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedPreviewOnlyForNL"
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
-        reason: "Access tokens are DPoP-bound, but for a wallet of the NL Wallet provider the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.6.0) calls it without DPoP; an EUDI wallet's token is refused there."
   OID4VCI-14.3-01:
     status: passed
     tests:
@@ -1272,9 +1072,6 @@ requirements:
         status: passed
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
-      wallet:
-        status: not-applicable
-        reason: "Pre-authorized offers only: the offer is made at the citizen's own request to the offer caller (the QTSP), and the wallet shows it before accepting."
   OID4VCI-15.1-02:
     status: passed
     tests:
@@ -1286,9 +1083,6 @@ requirements:
         status: passed
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
-      wallet:
-        status: not-applicable
-        reason: "Pre-authorized offers only: the offer is made at the citizen's own request to the offer caller (the QTSP), and the wallet shows it before accepting. A wallet of the NL Wallet provider also gets the NL credential preview."
   OID4VCI-15.2-01:
     status: passed
     tests:
@@ -1314,7 +1108,7 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI/C1 jwt proof with key attestation"
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLPlainJWT"
+      - "services/eudi-credential-issuer/internal/httpapi:TestOneOfferServesTheNLWalletAndTheEUDIWallets"
   OID4VCI-15.4.1-02:
     status: passed
     tests:
@@ -1423,22 +1217,10 @@ requirements:
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNLRefusals"
           - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
-      wallet:
-        status: passed
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedEUDIMustAttest"
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedNLWithKeyAttestation"
   OID4VCI-D-03:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
-    profiles:
-      wallet:
-        status: deviation
-        tests:
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedMetadata"
-          - "services/eudi-credential-issuer/internal/httpapi:TestCombinedEUDIMustAttest"
-        reason: "The jwt proof type in the metadata has no key_attestations_required, for the NL Wallet (v0.6.0), which cannot attest its keys; wallets of other providers must attest their keys all the same, which the metadata does not say. The attestation proof type carries key_attestations_required."
   OID4VCI-D.1-01:
     status: passed
     tests:
@@ -1487,7 +1269,7 @@ requirements:
       - "services/oid4vc-kit/clientattest:TestVerify"
       - "services/eudi-credential-issuer/internal/httpapi:TestToken/W2 unknown wallet provider"
       - "services/eudi-credential-issuer/internal/httpapi:TestPushedAuthorizationRefusals/P5: attestation of an untrusted wallet"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCombinedToken"
+      - "services/eudi-credential-issuer/internal/httpapi:TestAWalletOfAnUntrustedProviderGetsNoToken"
   OID4VCI-E-02:
     status: passed
     tests:
@@ -1505,8 +1287,7 @@ requirements:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestCredentialRequestProofs/eudi"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCredentialRequestProofs/wallet as eudi"
-      - "services/eudi-credential-issuer/internal/httpapi:TestCredentialRequestProofs/wallet as nl"
+      - "services/eudi-credential-issuer/internal/httpapi:TestCredentialRequestProofs/eudi with the NL Wallet"
   OID4VCI-F.1-01:
     status: passed
     tests:

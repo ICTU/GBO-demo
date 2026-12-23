@@ -255,9 +255,11 @@ type PendingSource struct {
 // CodeBinding binds an authorization code to the pushed authorization
 // request it was issued for.
 type CodeBinding struct {
-	ClientID      string `json:"client_id"`
-	RedirectURI   string `json:"redirect_uri"`
-	CodeChallenge string `json:"code_challenge"`
+	ClientID string `json:"client_id"`
+	// WalletProvider names the anchor set that accepted the client's WIA.
+	WalletProvider string `json:"wallet_provider,omitempty"`
+	RedirectURI    string `json:"redirect_uri"`
+	CodeChallenge  string `json:"code_challenge"`
 	// DPoPJKT is the thumbprint of the DPoP key of the pushed request, if
 	// it had one (RFC 9449 section 10).
 	DPoPJKT string `json:"dpop_jkt,omitempty"`

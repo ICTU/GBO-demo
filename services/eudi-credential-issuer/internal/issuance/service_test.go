@@ -209,17 +209,6 @@ func attestedKey(t *testing.T, e env) *oid4vci.Proofs {
 	return attestedKeys(t, e, tax("nl"), 1)
 }
 
-// plainJWTProof is a jwt proof for target without key attestation, as the
-// combined profile takes from the NL Wallet.
-func plainJWTProof(t *testing.T, e env, target issuance.Target) *oid4vci.Proofs {
-	t.Helper()
-	nonce, err := e.svc.Nonce(context.Background(), target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), e.svc.Identifier(target), nonce, "")}}
-}
-
 func refusedWith(t *testing.T, err error, code string) {
 	t.Helper()
 	var pe *issuance.Error
@@ -739,57 +728,47 @@ func TestDisclosureOfferLinks(t *testing.T) {
 	}
 }
 
-// combinedProfile is a combined profile on validConfig's wallet providers.
-func combinedProfile(t *testing.T, cfg issuance.Config) issuance.Profile {
-	t.Helper()
-	nl := testwallet.NewProvider(t, "nl provider").Anchors("nl")
-	return issuance.Profile{Name: "wallet", Kind: issuance.KindCombined,
-		WalletProviders:         append(append([]x5c.Anchors{}, cfg.Profiles[1].WalletProviders...), nl),
-		PlainJWTWalletProviders: []string{"nl"}, KeyAttestationProviders: cfg.Profiles[1].KeyAttestationProviders,
-		KeyStorage: []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"}}
-}
-
-// A7: what a combined profile needs, and that only it names wallets that may
-// skip key attestation.
-func TestNewRefusesCombinedProfiles(t *testing.T) {
+// What a profile needs of its wallet providers: named sets, each with the
+// anchors of its own key attestations.
+func TestNewRefusesUnpairedWalletProviders(t *testing.T) {
 	store := memstore.New()
-	cfg, _ := validConfig(t)
-	cfg.Profiles = append(cfg.Profiles, combinedProfile(t, cfg))
-	if _, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now); err != nil {
-		t.Fatalf("the base configuration: %v", err)
-	}
-	// Without the NL Wallet's providers it serves the EUDI wallets only.
-	cfg.Profiles[2].PlainJWTWalletProviders = nil
-	if _, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now); err != nil {
-		t.Fatalf("a combined profile without plain-jwt providers: %v", err)
-	}
+	other := testwallet.NewProvider(t, "other provider").Anchors("other")
+	eudi := func(c *issuance.Config) *issuance.Profile { return &c.Profiles[1] }
 	for name, tc := range map[string]struct {
 		mutate func(*issuance.Config)
 		want   string
 	}{
-		"plain-jwt provider not trusted": {func(c *issuance.Config) { c.Profiles[2].PlainJWTWalletProviders = []string{"other"} }, "not a trusted wallet provider"},
-		"plain-jwt providers on nl":      {func(c *issuance.Config) { c.Profiles[0].PlainJWTWalletProviders = []string{"provider"} }, "combined profile only"},
-		"no key attestation levels":      {func(c *issuance.Config) { c.Profiles[2].KeyStorage = nil }, "ISSU_27d"},
-		"no key attestation providers":   {func(c *issuance.Config) { c.Profiles[2].KeyAttestationProviders = nil }, "key attestation providers"},
-		"wallet provider without a name": {func(c *issuance.Config) { c.Profiles[2].WalletProviders[0].Name = "" }, "needs a name"},
-		"duplicate wallet provider names": {func(c *issuance.Config) {
-			c.Profiles[2].WalletProviders = append(c.Profiles[2].WalletProviders, c.Profiles[2].WalletProviders[0])
+		"two providers, each with its key attestations": {func(c *issuance.Config) {
+			eudi(c).WalletProviders = append(slices.Clone(eudi(c).WalletProviders), other)
+			eudi(c).KeyAttestationProviders = append(slices.Clone(eudi(c).KeyAttestationProviders), other)
+		}, ""},
+		"a wallet provider without key attestation anchors": {func(c *issuance.Config) {
+			eudi(c).WalletProviders = append(slices.Clone(eudi(c).WalletProviders), other)
+		}, `wallet provider "other" has no key attestation anchors`},
+		"key attestation anchors of no wallet provider": {func(c *issuance.Config) {
+			eudi(c).KeyAttestationProviders = append(slices.Clone(eudi(c).KeyAttestationProviders), other)
+		}, `key attestation anchor set "other"`},
+		"the same key attestation anchors twice": {func(c *issuance.Config) {
+			eudi(c).KeyAttestationProviders = append(slices.Clone(eudi(c).KeyAttestationProviders), eudi(c).KeyAttestationProviders[0])
+		}, "must be there once"},
+		"a wallet provider without a name": {func(c *issuance.Config) {
+			eudi(c).WalletProviders = []x5c.Anchors{{Roots: other.Roots}}
+		}, "needs a name"},
+		"an NL Wallet provider that is not trusted": {func(c *issuance.Config) {
+			eudi(c).NLWalletProviders = []string{"other"}
+		}, `NL wallet provider "other" is not one of`},
+		"the same wallet provider twice": {func(c *issuance.Config) {
+			eudi(c).WalletProviders = append(slices.Clone(eudi(c).WalletProviders), eudi(c).WalletProviders[0])
 		}, "occurs twice"},
-		"no registration certificate": {func(c *issuance.Config) {
-			c.Profiles = []issuance.Profile{c.Profiles[1], c.Profiles[2]}
-			c.Providers[0].RegistrationCertificate = nil
-		}, "registration certificate"},
-		"no request encryption key": {func(c *issuance.Config) {
-			c.Profiles = []issuance.Profile{c.Profiles[0], c.Profiles[2]}
-			c.Providers[0].RequestEncryptionKey = nil
-		}, "request encryption key"},
 	} {
-		cfg, _ := validConfig(t)
-		cfg.Profiles = append(cfg.Profiles, combinedProfile(t, cfg))
-		tc.mutate(&cfg)
-		if _, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v, want a refusal with %q", name, err, tc.want)
-		}
+		t.Run(name, func(t *testing.T) {
+			cfg, _ := validConfig(t)
+			tc.mutate(&cfg)
+			_, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("%v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
