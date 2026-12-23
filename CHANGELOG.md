@@ -243,9 +243,7 @@ and this project adheres to
   issuer serves every wallet. To update:
   - remove those settings from `.env` and the tunnel route of `EUDI_PUBLIC_URL`,
     take over the new block from `.env.example`, and run `make demo-eudi` or
-    `make demo-full`. That also renews the unused reader certificates, which
-    carried the host of `EUDI_PUBLIC_URL`; reconciling the sources without that
-    refuses them;
+    `make demo-full`;
   - remove the old containers with
     `docker compose --profile full up -d --remove-orphans`. The database
     `issuance_server` in `postgres-eudi` and the volumes `eudi-issuance-runtime`
@@ -261,6 +259,30 @@ and this project adheres to
   `make provision-asi-eudi-wallet-verifier` once, then `make demo-asi`. Without
   the first the verifier refuses logins at the reference QTSP. Without it the
   ASI route offers DigiD (mock) only.
+- **The reader certificate of each source** (#576), which nothing used since
+  `eudi-issuance-server` is gone. Provisioning no longer makes it, onboarding no
+  longer needs it, and a reconciled source no longer has it in the Source
+  Release; a source that cannot be reached keeps its earlier entry until it can.
+  The reader CA stays: it signs the access certificates that the wallet checks.
+  Provisioning the certificates of a source or of the reference QTSP needs only
+  its certificate, no longer its private key. To update:
+  - remove `--reader-public-url` from every `reconcile-sources` and
+    `provision-development-certificates` command. The option is gone, and a
+    command that still has it stops with an unknown-option error;
+  - in a deployment, take this version of the adapter, the credential issuer's
+    configuration step and `asi-provider` before the reconciler. Earlier
+    versions refuse a release without the reader certificate; this version also
+    reads the earlier releases;
+  - remove the `*-reader-cert.der.b64` items from the volumes that mount the
+    source certificates, as in the Helm examples.
+
+  The files `reader-key.der.b64` and `reader-cert.der.b64` stay on disk, unused,
+  so that you can go back: restore those volume items in a deployment, and
+  reconcile the sources with the earlier version. The first is a private key.
+  Once you no longer need to go back, remove both with
+  `find .local/secrets .local/public-certificates -type f \( -name reader-key.der.b64 -o -name reader-cert.der.b64 \) -delete`.
+  After that, going back also needs the certificates provisioned again.
+
 - **The issuer's combined profile `wallet`** (#576), and with it key proofs
   without key attestation. Offers made on it can no longer be redeemed; use
   `eudi`. A PID issued on it is no longer revoked when the wallet provider

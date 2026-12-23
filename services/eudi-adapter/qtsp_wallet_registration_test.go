@@ -12,7 +12,7 @@ import (
 // callback path, as make provision-qtsp-issuance-certificates does.
 func provisionQTSPMaterial(t *testing.T, f credentialIssuerFixture) {
 	t.Helper()
-	provider := newDevelopmentCAProvider(f.options.secretsDir, "https://issuer.example")
+	provider := newDevelopmentCAProvider(f.options.secretsDir)
 	provider.now = f.registration.now
 	registration := qtspRegistration("99999999900000001300", qtspName)
 	if _, err := provider.Provision(registration); err != nil {

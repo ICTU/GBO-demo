@@ -1,16 +1,12 @@
 .PHONY: up down logs clean require-ftv-postgres demo-manager manager-seed fsc-local-env fsc-ca fsc-up fsc-networks check-fsc-isolation fsc-all-up fsc-certs fsc-down fsc-test fsc-clean \
         fsc-seed-bri fsc-seed-bri-hv fsc-seed-consent-status fsc-seed-data-usage-index fsc-seed-consent-authorization fsc-seed-ldv-lezen fsc-seed-lvg fsc-seed-int fsc-seed-asip fsc-seed-brp fsc-seed-rvig-source fsc-seed-metadata fsc-pdp-cert pdp-up \
         source-metadata-up \
-        require-development-cas require-credential-issuer create-development-registrar-root provision-wallet-registration provision-demo-wallet-registrations provision-demo-issuance provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
+        require-issuer-ca require-development-cas require-credential-issuer create-development-registrar-root provision-wallet-registration provision-demo-wallet-registrations provision-demo-issuance provision-test-pid provision-qtsp-wallet-registration credential-issuer-up provision-development-certificates provision-qtsp-issuance-certificates provision-asip-seal-certificate provision-asip-qtsp-certificate provision-asi-eudi-wallet-verifier provision-test-relying-parties test-relying-party-up reconcile-sources onboard-demo-sources onboarding-directories demo demo-minimal demo-dvtp demo-eudi \
         demo-full demo-integrator demo-asi demo-down policy-check policy-test check-safety fsc-peers fsc-peers-check check-intent-layer md-fmt md-check
 
 -include .env
 -include fsc-infra/.env
 export
-# A .env from before the credential issuer may still hold this. The adapter
-# reads it as the host of the unused reader certificate; the reconciler in
-# Compose does not get it, and the two must agree.
-unexport EUDI_PUBLIC_URL
 
 # How often a healthy container is probed. Override in .env.
 HEALTHCHECK_INTERVAL ?= 30s
@@ -268,17 +264,20 @@ source-metadata-up: policy-check
 onboarding-directories:
 	@echo "-> Source onboarding state is stored in PostgreSQL"
 
-require-development-cas:
+# For the targets that sign with the issuer CA only.
+require-issuer-ca:
 	@test -f "$(DEVELOPMENT_CA_DIR)/issuer-ca-key.pem" || { echo "ERROR: pre-provisioned EUDI CA file is required: $(DEVELOPMENT_CA_DIR)/issuer-ca-key.pem"; echo "       Set ONBOARDING_SECRETS_DIR to the managed secrets root; trust anchors are never generated."; exit 1; }
 	@test -f "$(DEVELOPMENT_CA_DIR)/issuer-ca-cert.pem" || { echo "ERROR: pre-provisioned EUDI CA file is required: $(DEVELOPMENT_CA_DIR)/issuer-ca-cert.pem"; exit 1; }
-	@test -f "$(DEVELOPMENT_CA_DIR)/reader-ca-key.pem" || { echo "ERROR: pre-provisioned EUDI CA file is required: $(DEVELOPMENT_CA_DIR)/reader-ca-key.pem"; exit 1; }
 	@test -f "$(DEVELOPMENT_CA_DIR)/reader-ca-cert.pem" || { echo "ERROR: pre-provisioned EUDI CA file is required: $(DEVELOPMENT_CA_DIR)/reader-ca-cert.pem"; exit 1; }
+
+require-development-cas: require-issuer-ca
+	@test -f "$(DEVELOPMENT_CA_DIR)/reader-ca-key.pem" || { echo "ERROR: pre-provisioned EUDI CA file is required: $(DEVELOPMENT_CA_DIR)/reader-ca-key.pem"; exit 1; }
 
 # Development seal certificate for the ASIP mock (services/asi-provider),
 # issued by the pre-provisioned development issuer CA. Not a qualified
 # certificate for electronic seals.
 ASIP_SEAL_DIR ?= $(ONBOARDING_SECRETS_DIR)/asi-provider
-provision-asip-seal-certificate: require-development-cas
+provision-asip-seal-certificate: require-issuer-ca
 	@cd services/asi-provider && go run . provision-seal-certificate \
 		--ca-key "$(DEVELOPMENT_CA_DIR)/issuer-ca-key.pem" \
 		--ca-cert "$(DEVELOPMENT_CA_DIR)/issuer-ca-cert.pem" \
@@ -340,7 +339,7 @@ provision-asip-qtsp-certificate: require-development-cas
 		--ca-cert "$(DEVELOPMENT_CA_DIR)/reader-ca-cert.pem" \
 		--out-dir "$(ASIP_QTSP_DIR)"
 
-provision-development-certificates: require-development-cas
+provision-development-certificates: require-issuer-ca
 	@test -n "$(SOURCE_ID)" || { echo "ERROR: SOURCE_ID=<source_id> is required"; exit 1; }
 	@test -n "$(SOURCE_OIN)" || { echo "ERROR: SOURCE_OIN=<20-digit OIN> is required"; exit 1; }
 	@cd services/eudi-adapter && go run . provision-development-certificates \
@@ -354,7 +353,7 @@ provision-development-certificates: require-development-cas
 
 # Issuer, status-list and internal callback TLS certificates of the reference
 # QTSP. They are separate from its ASIP client certificate.
-provision-qtsp-issuance-certificates: require-development-cas
+provision-qtsp-issuance-certificates: require-issuer-ca
 	@cd services/eudi-adapter && go run . provision-qtsp-issuance-certificates \
 		--qtsp-oin "$(DEVELOPMENT_QTSP_OIN)" \
 		--qtsp-name "$(DEVELOPMENT_QTSP_NAME)" \
@@ -460,7 +459,7 @@ reconcile-sources:
 # Complete, idempotent local onboarding for both demo sources. The sequence is
 # explicit so a clean checkout cannot configure the credential issuer before
 # metadata has been published, transported through FSC, verified and activated.
-onboard-demo-sources: require-development-cas
+onboard-demo-sources: require-issuer-ca
 	$(MAKE) fsc-all-up
 	$(MAKE) source-metadata-up
 	$(MAKE) fsc-seed-bri
@@ -474,7 +473,7 @@ onboard-demo-sources: require-development-cas
 # What the wallet needs of the demo sources and the reference QTSP at the
 # credential issuer, from the active Source Release.
 # Sequential: each step reads what the one before it made.
-provision-demo-issuance:
+provision-demo-issuance: require-development-cas
 	$(MAKE) onboard-demo-sources
 	$(MAKE) provision-qtsp-issuance-certificates
 	$(MAKE) provision-qtsp-wallet-registration

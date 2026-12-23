@@ -46,7 +46,7 @@ func newWalletRegistrationFixture(t *testing.T) walletRegistrationFixture {
 	now := time.Now().UTC().Truncate(time.Second)
 	secrets := t.TempDir()
 	writeTestDevelopmentCAs(t, secrets, now)
-	provider := newDevelopmentCAProvider(secrets, "https://issuer.example")
+	provider := newDevelopmentCAProvider(secrets)
 	provider.now = func() time.Time { return now }
 	registration := sourceRegistration{SourceID: "belastingdienst", SourceOIN: "99999999900000000200", Name: "Belastingdienst"}
 	if _, err := provider.Provision(registration); err != nil {
@@ -526,7 +526,7 @@ func testReleaseWithOffers(t *testing.T, secrets string, now time.Time, vcts []s
 		MetadataEndpoint: sourceMetadataEndpoint{Transport: sourceTransportUnsecured, Endpoint: "https://metadata.example"},
 		DataAccess:       sourceDataAccess{Transport: sourceTransportUnsecured},
 	}
-	provider := newDevelopmentCAProvider(secrets, "https://issuer.example")
+	provider := newDevelopmentCAProvider(secrets)
 	provider.now = func() time.Time { return now }
 	artifacts, err := provider.Provision(registration)
 	if err != nil {

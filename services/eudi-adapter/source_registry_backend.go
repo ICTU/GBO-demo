@@ -417,7 +417,6 @@ func publicCertificateSet(id string, artifacts certificateArtifacts) (onboarding
 		pem  bool
 	}{
 		{"issuer", artifacts.IssuerCertReference, false},
-		{"reader", artifacts.ReaderCertReference, false},
 		{"status", artifacts.StatusCertReference, false},
 		{"issuer_ca", artifacts.IssuerCACertReference, true},
 		{"reader_ca", artifacts.ReaderCACertReference, true},

@@ -32,7 +32,7 @@ func newIdentityFixture(t *testing.T) identityFixture {
 	}
 	secrets := t.TempDir()
 	writeTestDevelopmentCAs(t, secrets, start)
-	provider := newDevelopmentCAProvider(secrets, "https://issuer.example")
+	provider := newDevelopmentCAProvider(secrets)
 	provider.now = func() time.Time { return start }
 	certificates, err := provider.Provision(registration)
 	if err != nil {
