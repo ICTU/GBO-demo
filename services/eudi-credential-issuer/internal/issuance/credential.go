@@ -134,7 +134,7 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 		return CredentialResult{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
 	}
 	ev.Configuration = c.ID
-	ev.BatchSize, ev.BatchSizeFrom = s.batchSize(p, c)
+	ev.BatchSize, ev.BatchSizeFrom = s.batchSize(prov, p, c, token.WalletProvider)
 	keys, kas, proofType, err := s.holderKeys(ctx, p, token.WalletProvider, id, req.Proofs, ev.BatchSize)
 	ev.ProofType, ev.KeysOffered = proofType, len(keys)
 	for _, k := range keys {
@@ -162,7 +162,7 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	if deferring {
 		return s.deferCredential(ctx, prov, session, doc, keys, encrypter, now, token.WIAStatus, kas)
 	}
-	return s.issueOnce(ctx, prov, p, c, session, doc, keys, encrypter, now, token.WIAStatus, kas)
+	return s.issueOnce(ctx, prov, p, c, session, doc, token.WalletProvider, keys, encrypter, now, token.WIAStatus, kas)
 }
 
 // noteKAs sets the key storage status of a credential request's event:
@@ -210,7 +210,7 @@ func earliest(kas []*statuslist.Maintained) *statuslist.Maintained {
 // issueOnce issues the credentials of one document to keys, once: the
 // credential is reserved first, and the response carries a notification id
 // on the eudi profile.
-func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c CredentialConfiguration, session Session, doc Document,
+func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c CredentialConfiguration, session Session, doc Document, walletProvider string,
 	keys []jose.JSONWebKey, encrypter jose.Encrypter, now time.Time, wia *statuslist.Maintained, kas []*statuslist.Maintained) (CredentialResult, error) {
 	// The credential is reserved before anything is allocated for it, so a
 	// repeated or concurrent request uses up no status list entries. The
@@ -226,7 +226,7 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "this credential has been issued already or is being issued")
 	}
 	// The NL Wallet refuses a credential without a status reference.
-	if p.Kind == KindNL {
+	if p.nlWallet(walletProvider) {
 		doc.WithoutStatus = false
 	}
 	iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, p.Kind == KindNL)

@@ -18,7 +18,11 @@ and this project adheres to
   (`other_wallet_provider_roots_files`), and is there when either is mounted. A
   key attestation must come from the wallet provider that attested the wallet. A
   wallet that holds an access token from before the update must start again;
-  such a token lives ten minutes.
+  such a token lives ten minutes. A refresh token from before the update is
+  refused with `invalid_grant`; that wallet fetches the card again. The issuer
+  knows the NL Wallet by its provider (`nl_wallet_provider_roots_files`): on
+  `eudi` too its cards always carry a status reference and it gets the
+  provider's batch size, not that of a reuse policy, which it does not read.
 
 - **Wallet provider status in the own credential issuer** (#740). A key
   attestation with `key_storage_status` is checked at every credential request,

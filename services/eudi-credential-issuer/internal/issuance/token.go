@@ -229,10 +229,10 @@ func (s *Service) grantCode(p Profile, req TokenRequest) (string, error) {
 }
 
 // sameWallet reports whether att is of the wallet a grant was given to: the
-// same client_id from the same wallet provider. A grant from before the
-// provider was kept has none, and is bound to the client_id only.
+// same client_id from the same wallet provider. A grant that names no provider,
+// from before the issuer kept it, is of no wallet.
 func sameWallet(clientID, provider string, att clientattest.Verified) bool {
-	return clientID == att.ClientID && (provider == "" || provider == att.Anchor)
+	return clientID == att.ClientID && provider != "" && provider == att.Anchor
 }
 
 // refreshGrant is what the issuer keeps of a refresh token: the session whose

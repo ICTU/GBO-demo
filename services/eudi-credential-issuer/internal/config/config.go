@@ -117,6 +117,9 @@ type ProfileFile struct {
 	// providers the profile trusts, a file per provider, for both its
 	// wallet and its key attestations.
 	OtherWalletProviderRootsFiles []string `json:"other_wallet_provider_roots_files"`
+	// NLWalletProviderRootsFiles are those of the roots files above that are
+	// of the NL Wallet's provider (issuance.Profile.NLWalletProviders).
+	NLWalletProviderRootsFiles []string `json:"nl_wallet_provider_roots_files"`
 	// PIDTrustedAuthorities are base64url KeyIdentifiers for an aki
 	// trusted_authorities query on the PID (HAIP 1.0 section 5).
 	PIDTrustedAuthorities []string `json:"pid_trusted_authorities"`
@@ -328,6 +331,9 @@ func loadProfile(dir string, pf ProfileFile) (issuance.Profile, error) {
 		other := x5c.NewAnchors(providerName(file), roots...)
 		p.WalletProviders = append(p.WalletProviders, other)
 		p.KeyAttestationProviders = append(p.KeyAttestationProviders, other)
+	}
+	for _, file := range pf.NLWalletProviderRootsFiles {
+		p.NLWalletProviders = append(p.NLWalletProviders, providerName(file))
 	}
 	return p, nil
 }

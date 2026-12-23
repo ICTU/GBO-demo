@@ -187,7 +187,10 @@ type issuerProfileFile struct {
 	// OtherWalletProviderRootsFiles, on the eudi profile, holds the NL
 	// Wallet's provider next to those of the EUDI wallets.
 	OtherWalletProviderRootsFiles []string `json:"other_wallet_provider_roots_files,omitempty"`
-	PIDTrustedAuthorities         []string `json:"pid_trusted_authorities,omitempty"`
+	// NLWalletProviderRootsFiles, on the eudi profile, are those of its roots
+	// files that are of the NL Wallet's provider.
+	NLWalletProviderRootsFiles []string `json:"nl_wallet_provider_roots_files,omitempty"`
+	PIDTrustedAuthorities      []string `json:"pid_trusted_authorities,omitempty"`
 }
 
 func runCredentialIssuerConfigCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) (bool, error) {
@@ -446,10 +449,12 @@ func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileF
 				return nil, err
 			}
 			eudi.OtherWalletProviderRootsFiles = []string{nlWalletProvidersFile}
+			eudi.NLWalletProviderRootsFiles = []string{nlWalletProvidersFile}
 		}
 		profiles = append(profiles, eudi)
 	case mounted[nlWalletProvidersFile]:
 		eudi.WalletProviderRootsFile, eudi.KeyAttestationRootsFile = nlWalletProvidersFile, nlWalletProvidersFile
+		eudi.NLWalletProviderRootsFiles = []string{nlWalletProvidersFile}
 		profiles = append(profiles, eudi)
 	}
 	if len(profiles) == 0 {

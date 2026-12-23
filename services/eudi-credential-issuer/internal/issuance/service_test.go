@@ -754,6 +754,9 @@ func TestNewRefusesUnpairedWalletProviders(t *testing.T) {
 		"a wallet provider without a name": {func(c *issuance.Config) {
 			eudi(c).WalletProviders = []x5c.Anchors{{Roots: other.Roots}}
 		}, "needs a name"},
+		"an NL Wallet provider that is not trusted": {func(c *issuance.Config) {
+			eudi(c).NLWalletProviders = []string{"other"}
+		}, `NL wallet provider "other" is not one of`},
 		"the same wallet provider twice": {func(c *issuance.Config) {
 			eudi(c).WalletProviders = append(slices.Clone(eudi(c).WalletProviders), eudi(c).WalletProviders[0])
 		}, "occurs twice"},
