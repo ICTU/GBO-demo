@@ -881,3 +881,45 @@ func TestProjectSourceCARoots(t *testing.T) {
 		})
 	}
 }
+
+// A host may mount the public certificates read-only: publication writes
+// there only what differs.
+func TestProjectSourceCARootsWithReadOnlyPublicCertificates(t *testing.T) {
+	now := time.Now()
+	current := map[string][]byte{"issuer-ca-cert.pem": loteRoot(t, "ca.gbo-eaa", now), "reader-ca-cert.pem": loteRoot(t, "ca.gbo-wrpac", now)}
+	replaced := map[string][]byte{"issuer-ca-cert.pem": loteRoot(t, "ca.gbo-eaa", now), "reader-ca-cert.pem": current["reader-ca-cert.pem"]}
+	for name, tc := range map[string]struct {
+		managed map[string][]byte
+		refused bool
+	}{
+		"the same certificates":        {managed: current},
+		"only the public certificates": {},
+		"a replaced CA":                {managed: replaced, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := trustListOptions{secretsDir: t.TempDir(), publicDir: t.TempDir()}
+			dir := filepath.Join(options.publicDir, "development-ca")
+			for root, certificates := range map[string]map[string][]byte{options.secretsDir: tc.managed, options.publicDir: current} {
+				if err := os.MkdirAll(filepath.Join(root, "development-ca"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for file, der := range certificates {
+					if err := os.WriteFile(filepath.Join(root, "development-ca", file), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o444); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := os.Chmod(dir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+			if probe, err := os.CreateTemp(dir, "probe"); err == nil {
+				_ = probe.Close()
+				t.Skip("this user can write to a read-only directory")
+			}
+			if err := projectSourceCARoots(options); (err != nil) != tc.refused {
+				t.Fatalf("refused = %t, want %t: %v", err != nil, tc.refused, err)
+			}
+		})
+	}
+}

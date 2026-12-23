@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -138,7 +139,8 @@ func gboRootFiles(options trustListOptions) (map[trustlists.Role]string, error) 
 // so too, but on a new checkout the lists come first. A host that has only the
 // public certificates keeps those. Both are checked before either is written,
 // so a damaged or misplaced one leaves the earlier copies, and only the
-// certificate itself is written, not what else the file holds.
+// certificate itself is written, not what else the file holds. One that is
+// there already is not written again: the directory may be read-only.
 func projectSourceCARoots(options trustListOptions) error {
 	caDir, publicDir := filepath.Join(options.secretsDir, "development-ca"), filepath.Join(options.publicDir, "development-ca")
 	certificates := map[string][]byte{}
@@ -147,7 +149,8 @@ func projectSourceCARoots(options trustListOptions) error {
 		_, path := caFiles(caDir, name)
 		file := filepath.Base(path)
 		der, err := lotefiles.ReadCertificate(path)
-		if public := filepath.Join(publicDir, file); errors.Is(err, os.ErrNotExist) && fileExists(public) {
+		public := filepath.Join(publicDir, file)
+		if errors.Is(err, os.ErrNotExist) && fileExists(public) {
 			path = public
 			der, err = lotefiles.ReadCertificate(path)
 		}
@@ -157,7 +160,13 @@ func projectSourceCARoots(options trustListOptions) error {
 		if err != nil {
 			return fmt.Errorf("%s CA certificate %s: %w", name, path, err)
 		}
-		certificates[file] = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+		body := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+		if published, err := os.ReadFile(public); path != public && (err != nil || !bytes.Equal(published, body)) {
+			certificates[file] = body
+		}
+	}
+	if len(certificates) == 0 {
+		return nil
 	}
 	if err := os.MkdirAll(publicDir, 0o755); err != nil {
 		return err
