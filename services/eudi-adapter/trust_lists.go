@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -135,16 +136,35 @@ func gboRootFiles(options trustListOptions) (map[trustlists.Role]string, error) 
 // projectSourceCARoots copies the issuer and reader CA certificates to the
 // public certificates, where the lists read them. Provisioning a source does
 // so too, but on a new checkout the lists come first. A host that has only the
-// public certificates keeps those.
+// public certificates keeps those. Both are checked before either is written,
+// so a damaged or misplaced one leaves the earlier copies, and only the
+// certificate itself is written, not what else the file holds.
 func projectSourceCARoots(options trustListOptions) error {
 	caDir, publicDir := filepath.Join(options.secretsDir, "development-ca"), filepath.Join(options.publicDir, "development-ca")
-	for _, role := range []string{"issuer", "reader"} {
-		err := projectRoot(caDir, role, publicDir)
-		if errors.Is(err, os.ErrNotExist) && fileExists(filepath.Join(publicDir, role+"-ca-cert.pem")) {
-			continue
+	certificates := map[string][]byte{}
+	for _, role := range []trustlists.Role{trustlists.PubEAA, trustlists.WRPAC} {
+		name := map[trustlists.Role]string{trustlists.PubEAA: "issuer", trustlists.WRPAC: "reader"}[role]
+		_, path := caFiles(caDir, name)
+		file := filepath.Base(path)
+		der, err := lotefiles.ReadCertificate(path)
+		if public := filepath.Join(publicDir, file); errors.Is(err, os.ErrNotExist) && fileExists(public) {
+			path = public
+			der, err = lotefiles.ReadCertificate(path)
+		}
+		if err == nil {
+			err = trustlists.CheckGBORoot(role, der)
 		}
 		if err != nil {
-			return fmt.Errorf("public %s CA certificate: %w", role, err)
+			return fmt.Errorf("%s CA certificate %s: %w", name, path, err)
+		}
+		certificates[file] = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	}
+	if err := os.MkdirAll(publicDir, 0o755); err != nil {
+		return err
+	}
+	for file, body := range certificates {
+		if err := writeFileAtomically(publicDir, file, body, 0o644); err != nil {
+			return fmt.Errorf("write public certificate %s: %w", file, err)
 		}
 	}
 	return nil

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -807,54 +808,75 @@ func TestLoTETrustHost(t *testing.T) {
 }
 
 // On a new checkout no source has been provisioned yet, so nothing has put the
-// issuer and reader CA certificates among the public ones.
+// issuer and reader CA certificates among the public ones. What is there stays
+// when either certificate cannot be published.
 func TestProjectSourceCARoots(t *testing.T) {
-	names := []string{"issuer-ca-cert.pem", "reader-ca-cert.pem"}
-	write := func(t *testing.T, root, name, body string) {
-		t.Helper()
-		dir := filepath.Join(root, "development-ca")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	const issuerFile, readerFile = "issuer-ca-cert.pem", "reader-ca-cert.pem"
+	now := time.Now()
+	encode := func(der []byte) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	}
-	for name, tc := range map[string]struct{ managed, public, want string }{
-		"no public certificates yet":   {"managed", "", "managed"},
-		"a replaced CA":                {"managed", "earlier", "managed"},
-		"only the public certificates": {"", "public", "public"},
-		"no certificates at all":       {"", "", ""},
+	root := func(name string) string { return encode(loteRoot(t, name, now)) }
+	type files map[string]string
+	managed := files{issuerFile: root("ca.gbo-eaa"), readerFile: root("ca.gbo-wrpac")}
+	earlier := files{issuerFile: root("ca.gbo-issuer"), readerFile: root("ca.gbo-reader")}
+	with := func(name, body string) files {
+		out := files{issuerFile: managed[issuerFile], readerFile: managed[readerFile]}
+		out[name] = body
+		return out
+	}
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("private")}))
+	withHeader := strings.Replace(managed[issuerFile], "CERTIFICATE-----\n", "CERTIFICATE-----\nNote: internal\n\n", 1)
+	for name, tc := range map[string]struct {
+		managed, public, want files
+		refused               string
+	}{
+		"no public certificates yet":         {managed: managed, want: managed},
+		"a replaced CA":                      {managed: managed, public: earlier, want: managed},
+		"only the public certificates":       {public: earlier, want: earlier},
+		"no certificates at all":             {refused: "issuer CA certificate"},
+		"text around the certificate":        {managed: with(issuerFile, "internal note\n"+withHeader), public: earlier, want: managed},
+		"a damaged issuer certificate":       {managed: with(issuerFile, "damaged"), public: earlier, want: earlier, refused: "issuer CA certificate"},
+		"a damaged reader certificate":       {managed: with(readerFile, "damaged"), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"a private key after a certificate":  {managed: with(readerFile, managed[readerFile]+key), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"a private key before a certificate": {managed: with(readerFile, key+managed[readerFile]), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"the certificate of another role":    {managed: with(readerFile, managed[issuerFile]), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"another role's certificate among the public ones": {managed: files{issuerFile: managed[issuerFile]},
+			public: files{issuerFile: earlier[issuerFile], readerFile: earlier[issuerFile]},
+			want:   files{issuerFile: earlier[issuerFile], readerFile: earlier[issuerFile]}, refused: "reader CA certificate"},
+		"a damaged one on a new checkout": {managed: with(readerFile, "damaged"), refused: "reader CA certificate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			options := trustListOptions{secretsDir: t.TempDir(), publicDir: t.TempDir()}
-			for _, file := range names {
-				if tc.managed != "" {
-					write(t, options.secretsDir, file, tc.managed)
-					write(t, options.secretsDir, strings.Replace(file, "cert", "key", 1), "private")
+			dir := filepath.Join(options.publicDir, "development-ca")
+			for root, content := range map[string]files{options.secretsDir: tc.managed, options.publicDir: tc.public} {
+				if err := os.MkdirAll(filepath.Join(root, "development-ca"), 0o755); err != nil {
+					t.Fatal(err)
 				}
-				if tc.public != "" {
-					write(t, options.publicDir, file, tc.public)
+				for file, body := range content {
+					if err := os.WriteFile(filepath.Join(root, "development-ca", file), []byte(body), 0o600); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			err := projectSourceCARoots(options)
-			if tc.want == "" {
-				if err == nil || !strings.Contains(err.Error(), "issuer CA certificate") {
-					t.Fatalf("no CA certificate: %v", err)
-				}
-				return
+			if tc.refused == "" && err != nil || tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused)) {
+				t.Errorf("%v, want %q", err, tc.refused)
 			}
+			entries, err := os.ReadDir(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			dir := filepath.Join(options.publicDir, "development-ca")
-			if files, err := os.ReadDir(dir); err != nil || len(files) != len(names) {
-				t.Fatalf("only the two certificates belong there: %v, %v", files, err)
-			}
-			for _, file := range names {
-				if body, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(body) != tc.want {
-					t.Errorf("%s = %q, %v", file, body, err)
+			got := files{}
+			for _, entry := range entries {
+				body, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+				if err != nil {
+					t.Fatal(err)
 				}
+				got[entry.Name()] = string(body)
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("public certificates %v, want %v", got, tc.want)
 			}
 		})
 	}
