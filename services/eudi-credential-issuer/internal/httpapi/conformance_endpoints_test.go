@@ -32,7 +32,7 @@ import (
 // metadata of every profile.
 func TestConformanceIssuerMetadata(t *testing.T) {
 	f := newFixture(t)
-	for _, profile := range []string{"nl", "eudi", "wallet"} {
+	for _, profile := range []string{"nl", "eudi"} {
 		md := f.metadata(t, "tax", profile)
 		// 12.2.4-05: credential_endpoint is REQUIRED.
 		if md["credential_endpoint"] != f.id(profile)+"/credential" {
@@ -78,7 +78,7 @@ func TestConformanceIssuerMetadata(t *testing.T) {
 // each carries the holder key in cnf.
 func TestConformanceCredentialsAreKeyBound(t *testing.T) {
 	f := newFixture(t)
-	for _, profile := range []string{"nl", "eudi", "wallet"} {
+	for _, profile := range []string{"nl", "eudi"} {
 		cred, holder := issueOne(t, f, profile)
 		var cnf struct {
 			JWK jose.JSONWebKey `json:"jwk"`
@@ -93,7 +93,7 @@ func TestConformanceCredentialsAreKeyBound(t *testing.T) {
 // OID4VCI-12.2.3-07: signed metadata carries iat (and exp, an hour later).
 func TestConformanceSignedMetadataIssuedAt(t *testing.T) {
 	f := newFixture(t)
-	for _, profile := range []string{"nl", "eudi", "wallet"} {
+	for _, profile := range []string{"nl", "eudi"} {
 		status, body, _ := get(t, f.public.URL+"/.well-known/openid-credential-issuer/tax/"+profile, "application/jwt")
 		if status != http.StatusOK {
 			t.Fatalf("%s: status %d", profile, status)
@@ -127,7 +127,7 @@ func TestConformanceSignedMetadataIssuedAt(t *testing.T) {
 // and the nonce response is uncacheable.
 func TestConformanceNonceEndpoint(t *testing.T) {
 	f := newFixture(t)
-	for _, profile := range []string{"nl", "eudi", "wallet"} {
+	for _, profile := range []string{"nl", "eudi"} {
 		w := f.walletOn(profile, "eudi")
 		seen := map[string]bool{}
 		for range 20 {
@@ -168,7 +168,7 @@ func (w *wallet) conformanceToken(form url.Values) (int, map[string]any) {
 // code, and the token endpoint ignores parameters it does not know.
 func TestConformanceTokenParameters(t *testing.T) {
 	f := newFixture(t)
-	for _, tc := range []struct{ profile, as string }{{"nl", "nl"}, {"eudi", "eudi"}, {"wallet", "nl"}, {"wallet", "eudi"}} {
+	for _, tc := range []struct{ profile, as string }{{"nl", "nl"}, {"eudi", "eudi"}, {"eudi", "nl"}} {
 		w := f.walletOn(tc.profile, tc.as)
 		// 6.1-01: pre-authorized_code is REQUIRED with this grant.
 		for name, form := range map[string]url.Values{
@@ -280,7 +280,7 @@ func TestConformanceNotificationIgnoresUnknownMembers(t *testing.T) {
 }
 
 // issueOne issues one credential on profile and returns it with its holder
-// key; on the combined profile the wallet is an NL Wallet.
+// key.
 func issueOne(t *testing.T, f *fixture, profile string) (string, *ecdsa.PrivateKey) {
 	t.Helper()
 	w := f.wallet(profile)
@@ -293,10 +293,7 @@ func issueFor(t *testing.T, w *wallet, tok oid4vci.TokenResponse) (string, *ecds
 	t.Helper()
 	holder := testpki.NewKey(t)
 	nonce := w.nonce()
-	proofs := &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, holder, w.f.idOf(w.issuer, w.profile), nonce, "")}}
-	if w.attests() {
-		proofs = &oid4vci.Proofs{Attestation: []string{w.provider.KeyAttestation(t, []*ecdsa.PrivateKey{holder}, nonce, time.Now().Add(time.Hour))}}
-	}
+	proofs := &oid4vci.Proofs{Attestation: []string{w.provider.KeyAttestation(t, []*ecdsa.PrivateKey{holder}, nonce, time.Now().Add(time.Hour))}}
 	status, body := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{
 		CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0], Proofs: proofs,
 	})
@@ -349,16 +346,14 @@ func TestConformanceLaterRequestsRevokeNothing(t *testing.T) {
 			t.Fatal("a re-issuance revoked the earlier credential")
 		}
 	})
-	for _, profile := range []string{"nl", "wallet"} {
-		t.Run(profile, func(t *testing.T) {
-			w := f.wallet(profile)
-			earlier, _ := issueOne(t, f, profile)
-			issueFor(t, w, w.token(f.preAuthCode(profile)))
-			if revoked(t, f, earlier) {
-				t.Fatal("a later credential request revoked an earlier credential")
-			}
-		})
-	}
+	t.Run("nl", func(t *testing.T) {
+		w := f.wallet("nl")
+		earlier, _ := issueOne(t, f, "nl")
+		issueFor(t, w, w.token(f.preAuthCode("nl")))
+		if revoked(t, f, earlier) {
+			t.Fatal("a later credential request revoked an earlier credential")
+		}
+	})
 }
 
 // OID4VCI-15.3-02: neither issued credentials nor their claims reach the
@@ -366,7 +361,7 @@ func TestConformanceLaterRequestsRevokeNothing(t *testing.T) {
 func TestConformanceCredentialsAreNotLogged(t *testing.T) {
 	f := newFixture(t)
 	var creds []string
-	for _, profile := range []string{"nl", "eudi", "wallet"} {
+	for _, profile := range []string{"nl", "eudi"} {
 		cred, _ := issueOne(t, f, profile)
 		creds = append(creds, cred)
 	}
@@ -408,7 +403,7 @@ func TestConformanceCredentialsAreNotLogged(t *testing.T) {
 func TestConformanceTimeClaimsAreRounded(t *testing.T) {
 	f := newFixture(t)
 	creds := map[string]string{}
-	for _, profile := range []string{"nl", "eudi", "wallet"} {
+	for _, profile := range []string{"nl", "eudi"} {
 		creds[profile], _ = issueOne(t, f, profile)
 	}
 	w, tok, _, cred := deferredStart(t, f)
@@ -436,8 +431,7 @@ func TestConformanceTimeClaimsAreRounded(t *testing.T) {
 }
 
 // HAIP-5-14: every request object of disclosure-based issuance carries its
-// own ephemeral P-256 encryption key in client_metadata (nl and eudi; the
-// combined profile has no disclosure-based issuance).
+// own ephemeral P-256 encryption key in client_metadata (nl and eudi).
 func TestConformanceEphemeralResponseKeys(t *testing.T) {
 	f := newFixture(t)
 	seen := map[string]string{}

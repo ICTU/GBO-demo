@@ -3,9 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"gbo-demo/eudi-adapter/internal/trustlists"
+	"gbo-demo/oid4vc-kit/lote"
 )
 
 // I1, I7, I8: consume actual publisher output over TLS, including the NL
@@ -32,12 +33,15 @@ func TestInternalPIDLoTEProvisioning(t *testing.T) {
 	http.DefaultTransport = srv.Client().Transport
 	t.Cleanup(func() { http.DefaultTransport = saved })
 	root := filepath.Join(f.options.publicDir, "development-ca", "lote-ca-cert.pem")
-	exported := filepath.Join(t.TempDir(), "anchors.txt")
-	args := []string{"export-pid-trust", "--url", srv.URL + "/lote/PIDProviders.jwt", "--signer-root", root, "--out-file", exported}
-	if handled, err := runExportPIDTrust(context.Background(), args, io.Discard); !handled || err != nil {
-		t.Fatalf("export: %v %v", handled, err)
+	// centralRoots are the roots a consumer reads from the published list.
+	centralRoots := func() ([]*x509.Certificate, error) {
+		client, err := (lote.File{URL: srv.URL + "/lote/PIDProviders.jwt", SignerRootFile: root}).Open(func(p string) string { return p })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return client.Certificates(context.Background())
 	}
-	certs, err := readBase64Certificates(exported)
+	certs, err := centralRoots()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,16 +51,11 @@ func TestInternalPIDLoTEProvisioning(t *testing.T) {
 	}
 	want := map[string]bool{base64.StdEncoding.EncodeToString(f.nlPID): true, base64.StdEncoding.EncodeToString(f.snapshot.GBO[trustlists.PID]): true}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatal("exported roots differ from the central PID role")
+		t.Fatal("the published roots differ from the central PID role")
 	}
-	before, _ := os.ReadFile(exported)
 	files["PIDProviders.jwt"] = files["PubEAAProviders.jwt"]
-	if _, err := runExportPIDTrust(context.Background(), args, io.Discard); err == nil {
-		t.Fatal("wrong role exported")
-	}
-	after, _ := os.ReadFile(exported)
-	if !bytes.Equal(before, after) {
-		t.Fatal("failed export replaced previous snapshot")
+	if _, err := centralRoots(); err == nil {
+		t.Fatal("the list of another role was accepted")
 	}
 
 	issuer := newCredentialIssuerFixture(t)

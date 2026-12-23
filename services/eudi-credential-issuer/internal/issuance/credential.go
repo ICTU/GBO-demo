@@ -134,9 +134,8 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 		return CredentialResult{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
 	}
 	ev.Configuration = c.ID
-	toNLWallet := p.toNLWallet(token.WalletProvider)
-	ev.BatchSize, ev.BatchSizeFrom = s.batchSize(p, c, toNLWallet)
-	keys, kas, proofType, err := s.holderKeys(ctx, p, p.requiresKeyAttestation(token.WalletProvider), id, req.Proofs, ev.BatchSize)
+	ev.BatchSize, ev.BatchSizeFrom = s.batchSize(p, c)
+	keys, kas, proofType, err := s.holderKeys(ctx, p, token.WalletProvider, id, req.Proofs, ev.BatchSize)
 	ev.ProofType, ev.KeysOffered = proofType, len(keys)
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
@@ -163,7 +162,7 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	if deferring {
 		return s.deferCredential(ctx, prov, session, doc, keys, encrypter, now, token.WIAStatus, kas)
 	}
-	return s.issueOnce(ctx, prov, p, c, session, doc, toNLWallet, keys, encrypter, now, token.WIAStatus, kas)
+	return s.issueOnce(ctx, prov, p, c, session, doc, keys, encrypter, now, token.WIAStatus, kas)
 }
 
 // noteKAs sets the key storage status of a credential request's event:
@@ -211,7 +210,7 @@ func earliest(kas []*statuslist.Maintained) *statuslist.Maintained {
 // issueOnce issues the credentials of one document to keys, once: the
 // credential is reserved first, and the response carries a notification id
 // on the eudi profile.
-func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c CredentialConfiguration, session Session, doc Document, toNLWallet bool,
+func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c CredentialConfiguration, session Session, doc Document,
 	keys []jose.JSONWebKey, encrypter jose.Encrypter, now time.Time, wia *statuslist.Maintained, kas []*statuslist.Maintained) (CredentialResult, error) {
 	// The credential is reserved before anything is allocated for it, so a
 	// repeated or concurrent request uses up no status list entries. The
@@ -226,7 +225,7 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 	} else if !reserved {
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "this credential has been issued already or is being issued")
 	}
-	iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, toNLWallet)
+	iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, p.Kind == KindNL)
 	resp, indices, err := s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
 	// The eudi profile tells the wallet where to notify (section 11); the
 	// id is good for one notification about this session.
@@ -333,10 +332,10 @@ const issueReservation = time.Minute
 // nbf and exp, for the NL Wallet's preview and for the signed credential
 // alike: the attributes with the PID metadata, and iss. iss is the
 // credential issuer identifier id when the issuer certificate names it as a
-// SAN URI, and never for the NL Wallet: it reads iss as an attribute, which
+// SAN URI, and never on the nl profile: the NL Wallet reads iss as an attribute, which
 // neither its preview nor the claim metadata has.
-func credentialContent(prov *provider, id string, c CredentialConfiguration, doc Document, toNLWallet bool) (iss string, claims map[string]any) {
-	if !toNLWallet && slices.ContainsFunc(prov.IssuerChain[0].URIs, func(u *url.URL) bool { return u.String() == id }) {
+func credentialContent(prov *provider, id string, c CredentialConfiguration, doc Document, nl bool) (iss string, claims map[string]any) {
+	if !nl && slices.ContainsFunc(prov.IssuerChain[0].URIs, func(u *url.URL) bool { return u.String() == id }) {
 		iss = id
 	}
 	claims = doc.Claims
@@ -428,7 +427,7 @@ func (s *Service) authorize(ctx context.Context, t Target, header, scheme string
 // refused, and returned with the refusal for the timeline. A key
 // attestation whose key storage has been revoked is refused (TS3 section
 // 2.4.3), with the statuses for the timeline.
-func (s *Service) holderKeys(ctx context.Context, p Profile, mustAttest bool, id string, proofs *oid4vci.Proofs, batchSize int) (keys []jose.JSONWebKey, kas []*statuslist.Maintained, pt string, err error) {
+func (s *Service) holderKeys(ctx context.Context, p Profile, walletProvider, id string, proofs *oid4vci.Proofs, batchSize int) (keys []jose.JSONWebKey, kas []*statuslist.Maintained, pt string, err error) {
 	if proofs == nil || (len(proofs.JWT) == 0) == (len(proofs.Attestation) == 0) {
 		return nil, nil, "", refuse(oid4vci.ErrInvalidProof, "proofs must contain jwt or attestation proofs")
 	}
@@ -437,9 +436,9 @@ func (s *Service) holderKeys(ctx context.Context, p Profile, mustAttest bool, id
 	var nonces []string
 	if len(proofs.Attestation) > 0 {
 		pt = ProofTypeAttestation
-		keys, nonces, err = attestationProofKeys(p, proofs.Attestation, now, &storages)
+		keys, nonces, err = attestationProofKeys(p, walletProvider, proofs.Attestation, now, &storages)
 	} else {
-		keys, nonces, pt, err = jwtProofKeys(p, mustAttest, id, proofs.JWT, now, &storages)
+		keys, nonces, pt, err = jwtProofKeys(p, walletProvider, id, proofs.JWT, now, &storages)
 	}
 	if err != nil {
 		return nil, nil, pt, err
@@ -450,9 +449,7 @@ func (s *Service) holderKeys(ctx context.Context, p Profile, mustAttest bool, id
 	if keys, err = distinct(keys); err != nil {
 		return nil, nil, pt, err
 	}
-	if pt != ProofTypeJWT {
-		kas = storages.of(keys)
-	}
+	kas = storages.of(keys)
 	// More keys than the batch size are refused rather than capped; which
 	// of the two is an open question in the technical design.
 	if len(keys) > batchSize {
@@ -479,24 +476,35 @@ func (s *Service) holderKeys(ctx context.Context, p Profile, mustAttest bool, id
 
 // attestationProofKeys verifies one attestation proof (a key attestation)
 // and returns its keys and nonce.
-func attestationProofKeys(p Profile, proofs []string, now time.Time, storages *keyStorages) ([]jose.JSONWebKey, []string, error) {
+func attestationProofKeys(p Profile, walletProvider string, proofs []string, now time.Time, storages *keyStorages) ([]jose.JSONWebKey, []string, error) {
 	if len(proofs) != 1 {
 		return nil, nil, refuse(oid4vci.ErrInvalidProof, "exactly one attestation proof is expected")
 	}
-	ka, err := keyattest.Verify(proofs[0], p.KeyAttestationProviders, now, false)
+	ka, err := verifyKeyAttestation(p, walletProvider, proofs[0], now, false)
 	if err != nil {
-		return nil, nil, refuse(oid4vci.ErrInvalidProof, err.Error())
-	}
-	if err := checkLevels(p, ka); err != nil {
 		return nil, nil, err
 	}
 	storages.add(ka)
 	return ka.Keys, []string{ka.Nonce}, nil
 }
 
+// verifyKeyAttestation checks a key attestation for a wallet that
+// walletProvider attested: signed by that provider, not by another one the
+// profile trusts, and with the levels the profile requires.
+func verifyKeyAttestation(p Profile, walletProvider, attestation string, now time.Time, requireExp bool) (keyattest.Verified, error) {
+	ka, err := keyattest.Verify(attestation, p.KeyAttestationProviders, now, requireExp)
+	if err != nil {
+		return keyattest.Verified{}, refuse(oid4vci.ErrInvalidProof, err.Error())
+	}
+	if ka.Anchor != walletProvider {
+		return keyattest.Verified{}, refuse(oid4vci.ErrInvalidProof, "the key attestation is from another wallet provider than the client attestation")
+	}
+	return ka, checkLevels(p, ka)
+}
+
 // jwtProofKeys verifies jwt proofs and returns their keys, nonces and the
 // proof type: jwt, or jwt with key attestation when the keys are attested.
-func jwtProofKeys(p Profile, mustAttest bool, id string, proofs []string, now time.Time, storages *keyStorages) ([]jose.JSONWebKey, []string, string, error) {
+func jwtProofKeys(p Profile, walletProvider, id string, proofs []string, now time.Time, storages *keyStorages) ([]jose.JSONWebKey, []string, string, error) {
 	pt := ProofTypeJWT
 	var keys []jose.JSONWebKey
 	var nonces []string
@@ -506,27 +514,14 @@ func jwtProofKeys(p Profile, mustAttest bool, id string, proofs []string, now ti
 			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
 		}
 		nonces = append(nonces, jp.Nonce)
-		// A wallet that need not attest its keys may still do so.
-		if !mustAttest && jp.KeyAttestation == "" {
-			// One credential per proof: two proofs with one key would
-			// silently yield fewer credentials than proofs.
-			if containsKey(keys, jp.Key) {
-				return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "two proofs use the same key")
-			}
-			keys = append(keys, jp.Key)
-			continue
-		}
 		// HAIP and the ARF: the proof key must be attested, and every
 		// attested key gets a credential.
 		pt = ProofTypeJWTKeyAttestation
 		if jp.KeyAttestation == "" {
 			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, "a key attestation is required")
 		}
-		ka, err := keyattest.Verify(jp.KeyAttestation, p.KeyAttestationProviders, now, true)
+		ka, err := verifyKeyAttestation(p, walletProvider, jp.KeyAttestation, now, true)
 		if err != nil {
-			return nil, nil, pt, refuse(oid4vci.ErrInvalidProof, err.Error())
-		}
-		if err := checkLevels(p, ka); err != nil {
 			return nil, nil, pt, err
 		}
 		if !containsKey(ka.Keys, jp.Key) {

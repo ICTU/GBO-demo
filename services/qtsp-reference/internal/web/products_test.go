@@ -263,7 +263,7 @@ func TestVerificationExamplesAreNotPrefilled(t *testing.T) {
 		},
 		"standplaatsvergunning": permitExamples,
 	}
-	for _, means := range []string{login.MeansMock, login.MeansWallet, login.MeansEUDIWallet} {
+	for _, means := range []string{login.MeansMock, login.MeansWallet} {
 		t.Run(means, func(t *testing.T) {
 			who := login.Identity{
 				FamilyName: "Andere naam", GivenName: "Eva", Birthdate: "2002-04-04",

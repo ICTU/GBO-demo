@@ -58,10 +58,8 @@ type testAS struct {
 	offset   time.Duration
 	register *fakeRegister
 	ca       *testCA
-	// wallet stands in for the NL Wallet verifier, eudi for
-	// eudi-wallet-verifier; eudi is a means only in tests that ask for it.
+	// wallet stands in for eudi-wallet-verifier.
 	wallet *fakeWallet
-	eudi   *fakeWallet
 	// credentials stands in for the issuers' metadata: issuer identifier
 	// and credential configuration ID to what the consent page shows; a nil
 	// map means the metadata is unreachable.
@@ -84,7 +82,7 @@ func newTestASWithRegister(t *testing.T, resource string, register authorization
 	return newTestASWith(t, resource, register, true)
 }
 
-// newTestASWithoutWallet runs the server without the NL Wallet as means.
+// newTestASWithoutWallet runs the server without a wallet as means.
 func newTestASWithoutWallet(t *testing.T) *testAS {
 	t.Helper()
 	return newTestASWith(t, testResource, nil, false)
@@ -96,19 +94,7 @@ func newTestASWith(t *testing.T, resource string, register authorization.Registe
 
 func newTestASWithIssuer(t *testing.T, resource string, register authorization.Register, withWallet bool, issuer string) *testAS {
 	t.Helper()
-	return newTestASWithWallets(t, resource, register, withWallet, false, issuer)
-}
-
-// newTestASWithEUDI runs the server with the EU-wallet as means, next to
-// the NL Wallet when withNL.
-func newTestASWithEUDI(t *testing.T, withNL bool, issuer string) *testAS {
-	t.Helper()
-	return newTestASWithWallets(t, testResource, nil, withNL, true, issuer)
-}
-
-func newTestASWithWallets(t *testing.T, resource string, register authorization.Register, withWallet, withEUDI bool, issuer string) *testAS {
-	t.Helper()
-	as := &testAS{wallet: newFakeWallet(), eudi: newFakeEUDIWallet(), keys: map[string]*ecdsa.PrivateKey{}, kids: map[string]string{}, dpopKey: newECKey(t), register: newFakeRegister(), ca: newTestCA(t)}
+	as := &testAS{wallet: newFakeWallet(), keys: map[string]*ecdsa.PrivateKey{}, kids: map[string]string{}, dpopKey: newECKey(t), register: newFakeRegister(), ca: newTestCA(t)}
 	var reg authorization.Register = as.register
 	if register != nil {
 		reg = register
@@ -148,9 +134,6 @@ func newTestASWithWallets(t *testing.T, resource string, register authorization.
 	identifiers := map[string]authorization.Identifier{digidmock.Means: digidmock.Identifier{}}
 	if withWallet {
 		identifiers[walletverifier.Means] = as.wallet
-	}
-	if withEUDI {
-		identifiers[walletverifier.EUDIMeans] = as.eudi
 	}
 	as.service = authorization.NewService(authorization.Config{
 		Issuer: issuer,
@@ -513,15 +496,8 @@ type fakeWalletSession struct {
 	returnNonce string
 }
 
-// newFakeWallet is the NL Wallet's verifier: universal links.
+// newFakeWallet is eudi-wallet-verifier: openid4vp:// links.
 func newFakeWallet() *fakeWallet {
-	return &fakeWallet{sessions: map[string]*fakeWalletSession{}, links: func(id string) (string, string) {
-		return "https://app.example/deeplink/cross/" + id, "https://app.example/deeplink/same/" + id
-	}}
-}
-
-// newFakeEUDIWallet is eudi-wallet-verifier: openid4vp:// links.
-func newFakeEUDIWallet() *fakeWallet {
 	return &fakeWallet{sessions: map[string]*fakeWalletSession{}, links: func(id string) (string, string) {
 		link := func(st string) string {
 			return "openid4vp://?" + url.Values{"client_id": {"x509_hash:abc"}, "request_uri": {"https://verifier.test/disclosure/sessions/" + id + "/request?session_type=" + st}}.Encode()

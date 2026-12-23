@@ -241,11 +241,9 @@ func TestAuthorizationCodeMetadata(t *testing.T) { // P1
 		}
 	}
 	// K1: only the eudi profile offers the flow.
-	for _, profile := range []string{"nl", "wallet"} {
-		_, body, _ := get(t, f.public.URL+"/.well-known/oauth-authorization-server/tax/"+profile, "")
-		if strings.Contains(body, "authorization_endpoint") || strings.Contains(body, `"authorization_code"`) {
-			t.Errorf("profile %s offers the authorization code flow: %s", profile, body)
-		}
+	_, body, _ = get(t, f.public.URL+"/.well-known/oauth-authorization-server/tax/nl", "")
+	if strings.Contains(body, "authorization_endpoint") || strings.Contains(body, `"authorization_code"`) {
+		t.Errorf("profile nl offers the authorization code flow: %s", body)
 	}
 }
 
@@ -280,10 +278,8 @@ func TestTheLoginLinkOfAnOffer(t *testing.T) { // P3
 	if _, pre := offer["grants"].(map[string]any)[oid4vci.GrantPreAuthorizedCode]; pre {
 		t.Error("the login link carries a pre-authorized code")
 	}
-	for _, profile := range []string{"nl", "wallet"} {
-		if l := offers[0].Profiles[profile].LoginLink; l != "" {
-			t.Errorf("profile %s has a login link %q", profile, l)
-		}
+	if l := offers[0].Profiles["nl"].LoginLink; l != "" {
+		t.Errorf("profile nl has a login link %q", l)
 	}
 }
 
@@ -654,6 +650,14 @@ func TestTheCodeIsBoundToThePushedRequest(t *testing.T) { // P16, P17
 		other.verifier = w.verifier
 		if status, body := other.tokenForCode(code, nil, nil); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
 			t.Fatalf("token by another wallet = %d %v, want invalid_grant", status, body)
+		}
+	})
+	t.Run("P16: the same client_id from another wallet provider", func(t *testing.T) {
+		code := w.code(nil)
+		other := *w
+		other.wia = f.nlWallet.WIA(t, other.clientID, other.wiaKey, time.Now().Add(time.Hour))
+		if status, body := other.tokenForCode(code, nil, nil); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+			t.Fatalf("token with another provider's attestation = %d %v, want invalid_grant", status, body)
 		}
 	})
 	t.Run("P17: used twice", func(t *testing.T) {

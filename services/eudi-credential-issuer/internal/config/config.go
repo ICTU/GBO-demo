@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
@@ -112,10 +113,10 @@ type ProfileFile struct {
 	// the WIA and key attestations, next to their own providers' roots.
 	WalletStatusRootsFile string `json:"wallet_status_roots_file"`
 	UniversalLinkBase     string `json:"universal_link_base"`
-	// PlainJWTWalletProvidersFile is a second roots file on a combined
-	// profile: wallets attested by these providers (the NL Wallet's) may
-	// skip key attestation.
-	PlainJWTWalletProvidersFile string `json:"plain_jwt_wallet_providers_file"`
+	// OtherWalletProviderRootsFiles hold the PEM roots of other wallet
+	// providers the profile trusts, a file per provider, for both its
+	// wallet and its key attestations.
+	OtherWalletProviderRootsFiles []string `json:"other_wallet_provider_roots_files"`
 	// PIDTrustedAuthorities are base64url KeyIdentifiers for an aki
 	// trusted_authorities query on the PID (HAIP 1.0 section 5).
 	PIDTrustedAuthorities []string `json:"pid_trusted_authorities"`
@@ -284,11 +285,15 @@ func loadProfile(dir string, pf ProfileFile) (issuance.Profile, error) {
 	p := issuance.Profile{Name: pf.Name, Kind: pf.Kind, UniversalLinkBase: pf.UniversalLinkBase, PIDTrustedAuthorities: pf.PIDTrustedAuthorities,
 		KeyStorage: pf.KeyStorage, UserAuthentication: pf.UserAuthentication}
 	var err error
-	if p.WalletProviders, err = loadAnchors(dir, pf.WalletProviderRootsFile, pf.Name+" wallet providers"); err != nil {
+	// The two sets share a name: the issuer pairs them by it. It comes from
+	// the roots file, so a provider keeps it, also in the tokens in the
+	// store, when the profile gets another provider.
+	name := providerName(pf.WalletProviderRootsFile)
+	if p.WalletProviders, err = loadAnchors(dir, pf.WalletProviderRootsFile, name); err != nil {
 		return p, err
 	}
 	if pf.KeyAttestationRootsFile != "" {
-		if p.KeyAttestationProviders, err = loadAnchors(dir, pf.KeyAttestationRootsFile, pf.Name+" key attestation"); err != nil {
+		if p.KeyAttestationProviders, err = loadAnchors(dir, pf.KeyAttestationRootsFile, name); err != nil {
 			return p, err
 		}
 	}
@@ -297,31 +302,39 @@ func loadProfile(dir string, pf ProfileFile) (issuance.Profile, error) {
 			return p, err
 		}
 	}
-	if pf.PlainJWTWalletProvidersFile != "" {
-		name := pf.Name + " plain-jwt wallet providers"
-		plain, err := loadAnchors(dir, pf.PlainJWTWalletProvidersFile, name)
+	// A root in two sets would leave open which provider attested a wallet.
+	var seen []*x509.Certificate
+	for _, file := range []string{pf.WalletProviderRootsFile, pf.KeyAttestationRootsFile} {
+		if file == "" {
+			continue
+		}
+		roots, err := readCertificates(resolve(dir, file))
 		if err != nil {
 			return p, err
 		}
-		// A root in both files would make its wallets attest or not,
-		// depending on which set happens to match first.
-		attesting, err := readCertificates(resolve(dir, pf.WalletProviderRootsFile))
+		seen = append(seen, roots...)
+	}
+	for _, file := range pf.OtherWalletProviderRootsFiles {
+		roots, err := readCertificates(resolve(dir, file))
 		if err != nil {
 			return p, err
 		}
-		plainRoots, err := readCertificates(resolve(dir, pf.PlainJWTWalletProvidersFile))
-		if err != nil {
-			return p, err
-		}
-		for _, root := range plainRoots {
-			if slices.ContainsFunc(attesting, func(c *x509.Certificate) bool { return c.Equal(root) }) {
-				return p, fmt.Errorf("%s: root %q is also a wallet provider that must attest", name, root.Subject)
+		for _, root := range roots {
+			if slices.ContainsFunc(seen, root.Equal) {
+				return p, fmt.Errorf("%s: root %q is already the root of another wallet provider", file, root.Subject)
 			}
 		}
-		p.WalletProviders = append(p.WalletProviders, plain...)
-		p.PlainJWTWalletProviders = []string{name}
+		seen = append(seen, roots...)
+		other := x5c.NewAnchors(providerName(file), roots...)
+		p.WalletProviders = append(p.WalletProviders, other)
+		p.KeyAttestationProviders = append(p.KeyAttestationProviders, other)
 	}
 	return p, nil
+}
+
+// providerName names a wallet provider after its roots file.
+func providerName(file string) string {
+	return strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
 }
 
 func resolve(dir, path string) string {

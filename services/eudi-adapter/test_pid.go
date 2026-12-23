@@ -143,7 +143,7 @@ func testPIDIdentifiers(issuerPublicURL string) ([]*url.URL, error) {
 		return nil, fmt.Errorf("issuer public URL (ISSUER_PUBLIC_URL): %w", err)
 	}
 	var out []*url.URL
-	for _, profile := range []string{"nl", "eudi", combinedProfileName} {
+	for _, profile := range []string{"nl", "eudi"} {
 		out = append(out, root.JoinPath(testPIDID, profile))
 	}
 	return out, nil

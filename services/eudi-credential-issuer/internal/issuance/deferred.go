@@ -308,7 +308,7 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: fetched[0].Attributes,
 		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus}
 	ev.NotBefore, ev.ExpiresAt = &notBefore, &expires
-	out, err := s.issueOnce(ctx, prov, p, c, session, doc, p.toNLWallet(token.WalletProvider), keys, encrypter, now, d.WIA, d.KAs)
+	out, err := s.issueOnce(ctx, prov, p, c, session, doc, keys, encrypter, now, d.WIA, d.KAs)
 	var refusal *Error
 	if err != nil && !errors.As(err, &refusal) {
 		// Nothing was issued (issueOnce releases what it reserved): the

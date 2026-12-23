@@ -10,7 +10,6 @@ services/asi-authorization-server
 services/asi-discovery-stub
 services/asi-mapping
 services/asi-provider
-services/asi-wallet-verifier
 services/bsnk-mock
 services/consent-portal-backend
 services/consent-register

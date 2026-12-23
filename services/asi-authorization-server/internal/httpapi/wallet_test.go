@@ -1,12 +1,13 @@
 package httpapi
 
-// Logging in with the NL Wallet (cases X1-X8), with a fake of the
+// Logging in with a wallet, the NL Wallet or an EUDI wallet (cases X1-X8), with a fake of the
 // verifier behind the core's SessionIdentifier port. X3 and X10 are in the
 // end-to-end tests, X9 is the recorded run with the real wallet.
 
 import (
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,7 +18,7 @@ import (
 
 var frouke = authorization.Identity{BSN: bsnFrouke, FamilyName: "Jansen", GivenName: "Frouke", Birthdate: "2000-03-24", Nationalities: []string{"NL", "BE"}}
 
-// startWallet chooses the NL Wallet on the request page and returns the
+// startWallet chooses the wallet on the request page and returns the
 // wallet page's path and the session the fake verifier opened.
 func (as *testAS) startWallet(t *testing.T, tx pendingTx) (path, session string) {
 	t.Helper()
@@ -61,10 +62,11 @@ func TestWalletShowsTheQRCode(t *testing.T) {
 				t.Fatalf("wallet page = %d:\n%s", resp.StatusCode, page)
 			}
 			if tc.enabled {
-				if !strings.Contains(page, `href="https://app.example/deeplink/same/`+session+`"`) || !strings.Contains(page, `>Open NL Wallet</a>`) {
-					t.Errorf("HTTPS wallet page has no same-device universal link:\n%s", page)
+				_, same := as.wallet.links(session)
+				if !strings.Contains(page, `href="`+html.EscapeString(same)+`"`) || !strings.Contains(page, `>Open wallet</a>`) {
+					t.Errorf("HTTPS wallet page has no openid4vp:// same-device link:\n%s", page)
 				}
-			} else if !strings.Contains(page, `disabled>Open NL Wallet</button>`) || !strings.Contains(page, "Inloggen op hetzelfde apparaat vereist HTTPS") {
+			} else if !strings.Contains(page, `disabled>Open wallet</button>`) || !strings.Contains(page, "Inloggen op hetzelfde apparaat vereist HTTPS") {
 				t.Errorf("local wallet page has no disabled same-device choice and explanation:\n%s", page)
 			}
 			if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' data:") || strings.Contains(csp, "script-src") {
@@ -75,7 +77,7 @@ func TestWalletShowsTheQRCode(t *testing.T) {
 				s.progress.Link = ""
 				s.progress.SameDeviceLink = ""
 			})
-			if _, page := as.get(t, path, tx.cookie); strings.Contains(page, "QR-code voor de NL Wallet") || strings.Contains(page, "Open NL Wallet") || !strings.Contains(page, "Ga verder in de NL Wallet") {
+			if _, page := as.get(t, path, tx.cookie); strings.Contains(page, "QR-code voor de wallet") || strings.Contains(page, "Open wallet") || !strings.Contains(page, "Ga verder in de wallet") {
 				t.Errorf("wallet page while the wallet has the request:\n%s", page)
 			}
 		})
@@ -108,7 +110,7 @@ func TestWalletSameDeviceReturnLogsIn(t *testing.T) {
 	r := as.postToken(t, as.tokenForm(t, q.Get("code"), p), as.proof(t, nil))
 	token, _ := r.body["access_token"].(string)
 	_, claims := verifyAccessToken(t, as, token)
-	for field, want := range map[string]any{authorization.BSNClaim: bsnFrouke, "family_name": "Jansen", "given_name": "Frouke", "birthdate": "2000-03-24", "acr": "nl-wallet"} {
+	for field, want := range map[string]any{authorization.BSNClaim: bsnFrouke, "family_name": "Jansen", "given_name": "Frouke", "birthdate": "2000-03-24", "acr": "wallet"} {
 		if claims[field] != want {
 			t.Errorf("%s = %v, want %v", field, claims[field], want)
 		}
@@ -224,6 +226,30 @@ func TestWalletSameDeviceDeclineReturnsToTheRequest(t *testing.T) {
 	}
 }
 
+// When the same-device session is done, the waiting page in the browser that
+// started it does not log in without the return's nonce; it keeps waiting
+// for the return, which logs in (HAIP 1.0 section 5.1).
+func TestWalletSameDeviceWaitsForTheReturn(t *testing.T) {
+	as := newTestASWithIssuer(t, testResource, nil, true, "https://as.test")
+	tx := as.startAuthorization(t, authorizeParams(newPKCE()))
+	path, session := as.startWallet(t, tx)
+	as.wallet.set(session, func(s *fakeWalletSession) {
+		s.progress = authorization.Progress{State: authorization.SessionDone}
+		s.identity = frouke
+		s.returnNonce = "return-nonce"
+	})
+	resp, page := as.get(t, path, tx.cookie)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Location") != "" || !strings.Contains(page, `http-equiv="refresh"`) ||
+		!strings.Contains(page, "Ga verder in de wallet") || strings.Contains(page, "niet beschikbaar") {
+		t.Fatalf("waiting page of a done same-device session = %d to %q:\n%s", resp.StatusCode, resp.Header.Get("Location"), page)
+	}
+	ret := WalletReturnPath + "?" + url.Values{"transaction": {tx.id}, "session_token": {session}, "nonce": {"return-nonce"}}.Encode()
+	resp, _ = as.get(t, ret, tx.cookie)
+	if q := redirectParams(t, resp); q.Get("code") == "" {
+		t.Fatal("the return does not log in after the waiting page was shown")
+	}
+}
+
 // Y6: manually returning to the waiting page while disclosure is still in
 // progress keeps that page polling; it neither logs in nor starts over.
 func TestWalletWaitingPageRemainsWhileDisclosureIsPending(t *testing.T) {
@@ -234,7 +260,7 @@ func TestWalletWaitingPageRemainsWhileDisclosureIsPending(t *testing.T) {
 		s.progress = authorization.Progress{State: authorization.SessionWaiting}
 	})
 	resp, page := as.get(t, path, tx.cookie)
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Location") != "" || !strings.Contains(page, `http-equiv="refresh"`) || !strings.Contains(page, "Ga verder in de NL Wallet") {
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Location") != "" || !strings.Contains(page, `http-equiv="refresh"`) || !strings.Contains(page, "Ga verder in de wallet") {
 		t.Fatalf("pending waiting page = %d to %q:\n%s", resp.StatusCode, resp.Header.Get("Location"), page)
 	}
 }
@@ -257,7 +283,7 @@ func TestWalletLogin(t *testing.T) {
 	r := as.postToken(t, as.tokenForm(t, q.Get("code"), p), as.proof(t, nil))
 	token, _ := r.body["access_token"].(string)
 	_, claims := verifyAccessToken(t, as, token)
-	for field, want := range map[string]any{authorization.BSNClaim: bsnFrouke, "family_name": "Jansen", "given_name": "Frouke", "birthdate": "2000-03-24", "acr": "nl-wallet"} {
+	for field, want := range map[string]any{authorization.BSNClaim: bsnFrouke, "family_name": "Jansen", "given_name": "Frouke", "birthdate": "2000-03-24", "acr": "wallet"} {
 		if claims[field] != want {
 			t.Errorf("%s = %v, want %v", field, claims[field], want)
 		}
@@ -289,7 +315,7 @@ func TestWalletNotLoggedIn(t *testing.T) {
 			path, session := as.startWallet(t, tx)
 			as.wallet.set(session, edit)
 			resp, page := as.get(t, path, tx.cookie)
-			if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Niet ingelogd met de NL Wallet") || !strings.Contains(page, `value="digid"`) {
+			if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Niet ingelogd: ") || !strings.Contains(page, `value="digid"`) {
 				t.Fatalf("= %d:\n%s", resp.StatusCode, page)
 			}
 			if q := redirectParams(t, as.digidLogin(t, tx.id, tx.cookie, bsnFrouke)); q.Get("code") == "" {
@@ -353,7 +379,7 @@ func TestWalletSessionIsBoundToItsTransaction(t *testing.T) {
 	}
 	// A login that names the victim's session as credential takes only the
 	// attacker's own session.
-	if _, err := as.service.LogIn(t.Context(), authorization.Login{TransactionID: attacker.id, Binding: attacker.cookie.Value, Means: "nl-wallet", Credential: victimSession}); !errors.Is(err, authorization.ErrNotIdentified) {
+	if _, err := as.service.LogIn(t.Context(), authorization.Login{TransactionID: attacker.id, Binding: attacker.cookie.Value, Means: "wallet", Credential: victimSession}); !errors.Is(err, authorization.ErrNotIdentified) {
 		t.Fatalf("LogIn with the victim's session = %v, want not identified", err)
 	}
 }

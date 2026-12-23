@@ -25,7 +25,7 @@ and the details in the README of each service.
 | --------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | ASIP, the Authentic Source Interface Provider       | [`asi-provider`](../services/asi-provider/README.md)                         | `verify` and `retrieve`, per data service                               |
 | AZSP, the authorization server                      | [`asi-authorization-server`](../services/asi-authorization-server/README.md) | registration, identification and approval by the citizen, access tokens |
-| Wallet verifier (part of the AZSP's identification) | [`asi-wallet-verifier`](../services/asi-wallet-verifier/README.md)           | nl-wallet's `verification_server`                                       |
+| Wallet verifier (part of the AZSP's identification) | [`eudi-wallet-verifier`](../services/eudi-wallet-verifier/README.md)         | OpenID4VP, for the NL Wallet and the EUDI wallets                       |
 | DIP, the Discover Interface Provider                | [`asi-discovery-stub`](../services/asi-discovery-stub/README.md)             | an external role, stubbed                                               |
 | TSP, the QTSP that asks                             | [`qtsp-reference`](../services/qtsp-reference/README.md)                     | the reference client; not a real QTSP                                   |
 
@@ -69,9 +69,9 @@ mock.
 | Scopes `verify` and `retrieve`                                                                                                                               | **real**                                                                                                                                                                                                          |
 | Binding of the token to the selected attributes with RFC 9396 `authorization_details`, optional, and required with `AZSP_REQUIRE_AUTHORIZATION_DETAILS=true` | **GBO interpretation**: an extension with a provisional type; ETSI binds per operation only. Whether a member state imposes it is a policy choice under Article 9(5) of Implementing Regulation (EU) 2025/1569    |
 | One request page: the QTSP by its legal name in the register, the operation, the source, the attributes when supplied; log in or deny                        | **real**; the wording is the demo's own                                                                                                                                                                           |
-| Login with the NL Wallet (OpenID4VP PID disclosure), cross-device and on the same device                                                                     | **real**, through nl-wallet's verifier. Run with the real wallet cross-device; on the same device only in tests so far: a run with the real wallet on one phone in the simulation environment is still to be done |
+| Login with the NL Wallet or an EUDI wallet (OpenID4VP PID disclosure), cross-device and on the same device                                                   | **real**, through nl-wallet's verifier. Run with the real wallet cross-device; on the same device only in tests so far: a run with the real wallet on one phone in the simulation environment is still to be done |
 | Login with DigiD (mock)                                                                                                                                      | **stub**: checks nothing and provides the BSN only; not real DigiD                                                                                                                                                |
-| The identification data in the token: with the NL Wallet the BSN, names, birth date and nationalities; with DigiD (mock) the BSN only                        | **GBO interpretation** of what the token carries. The NL PID has no place of birth, one of the mandatory PID attributes                                                                                           |
+| The identification data in the token: with a wallet the BSN, names, birth date and nationalities; with DigiD (mock) the BSN only                             | **GBO interpretation** of what the token carries. The NL PID has no place of birth, one of the mandatory PID attributes                                                                                           |
 | The BSN in plain text in the token                                                                                                                           | **demo shortcut**: the QTSP can read it; slice 9 protects it                                                                                                                                                      |
 | Pages in a government look (coat of arms, Rijksblauw), without script                                                                                        | **real**; no name of an organisation                                                                                                                                                                              |
 | No PAR, no mTLS, no refresh tokens                                                                                                                           | **GBO interpretation**: one mechanism of each pair ETSI offers; see the security considerations                                                                                                                   |
@@ -79,11 +79,11 @@ mock.
 
 ## Wallet verifier
 
-| Part                                                              | Status                                                                            |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| nl-wallet's `verification_server`, built from the vendor checkout | **real** runtime                                                                  |
-| Reader certificates from the development reader CA                | **stub**: not registered access certificates                                      |
-| One verifier for the authorization server and the reference QTSP  | **demo shortcut**: in production each relying party has its own verifier and keys |
+| Part                                                                   | Status                                                                            |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| OpenID4VP 1.0 as HAIP 1.0 profiles it, on the verifier of `oid4vc-kit` | **real**                                                                          |
+| Access and registration certificates from the development CAs          | **stub**: not from a recognised registrar                                         |
+| One verifier for the authorization server and the reference QTSP       | **demo shortcut**: in production each relying party has its own verifier and keys |
 
 ## Discover Interface Provider
 
@@ -96,12 +96,12 @@ mock.
 
 ## Reference QTSP
 
-| Part                                                                                                                  | Status                                                                                    |
-| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Discover, register, authorize, token, verify or retrieve, seal check                                                  | **real** client behaviour, used as the consistency test of records, contract and metadata |
-| The citizen logs in at the QTSP first, with the NL Wallet (name, birth date, nationalities, no BSN) or with test data | **real** with the NL Wallet; the test data are a **stub**                                 |
-| A test statement to the NL Wallet after an accepted result, only to the citizen who logged in                         | **stub** of a qualified attestation: clearly marked as a test, not qualified              |
-| Login and pending statements kept in memory                                                                           | **demo shortcut**                                                                         |
+| Part                                                                                                             | Status                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Discover, register, authorize, token, verify or retrieve, seal check                                             | **real** client behaviour, used as the consistency test of records, contract and metadata |
+| The citizen logs in at the QTSP first, with a wallet (name, birth date, nationalities, no BSN) or with test data | **real** with the NL Wallet; the test data are a **stub**                                 |
+| A test statement to the NL Wallet after an accepted result, only to the citizen who logged in                    | **stub** of a qualified attestation: clearly marked as a test, not qualified              |
+| Login and pending statements kept in memory                                                                      | **demo shortcut**                                                                         |
 
 It is not a real QTSP and holds no qualified status.
 

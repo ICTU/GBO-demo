@@ -63,7 +63,7 @@ func TestQTSPWalletRegistration(t *testing.T) {
 		t.Fatal("the QTSP asks for no PID")
 	}
 	if !fileExists(filepath.Join(dir, requestEncryptionKeyFile)) {
-		t.Fatal("the QTSP needs a request encryption key on the combined profile")
+		t.Fatal("the QTSP needs a request encryption key")
 	}
 }
 
@@ -122,37 +122,6 @@ func TestMaterializeQTSP(t *testing.T) {
 	}
 	if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "partial") {
 		t.Fatalf("a partial certificate set: %v", err)
-	}
-}
-
-// The combined profile comes with the eudi profile; the NL Wallet's
-// providers join it when they are mounted.
-func TestMaterializeCombinedProfile(t *testing.T) {
-	f := newCredentialIssuerFixture(t)
-	copyTestFile(t, filepath.Join(f.options.secretsDir, "development-ca", "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
-	profiles := map[string]issuerProfileFile{}
-	for _, p := range f.materialized(t).Profiles {
-		profiles[p.Name] = p
-	}
-	combined, ok := profiles[combinedProfileName]
-	if !ok || combined.Kind != "combined" || combined.WalletProviderRootsFile != eudiWalletProvidersFile ||
-		combined.PlainJWTWalletProvidersFile != nlWalletProvidersFile || combined.KeyStorage[0] != "iso_18045_high" ||
-		combined.UniversalLinkBase == "" {
-		t.Fatalf("profiles %+v", profiles)
-	}
-	// A root in both files cannot tell whether its wallets must attest.
-	copyTestFile(t, filepath.Join(f.options.rootsDir, nlWalletProvidersFile), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
-	if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "is in both") {
-		t.Fatalf("a root in both files: %v", err)
-	}
-	copyTestFile(t, filepath.Join(f.options.secretsDir, "development-ca", "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
-	if err := os.Remove(filepath.Join(f.options.rootsDir, nlWalletProvidersFile)); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range f.materialized(t).Profiles {
-		if p.Name == combinedProfileName && (p.PlainJWTWalletProvidersFile != "" || p.UniversalLinkBase != "") {
-			t.Fatal("without the NL Wallet's providers the combined profile serves the EUDI wallets only")
-		}
 	}
 }
 

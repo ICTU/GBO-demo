@@ -54,22 +54,17 @@ The QTSP identifies the citizen itself before a request starts (eIDAS Article
 24(1)). It asks the name, the date of birth and the nationalities, never the
 BSN: a QTSP may not process it. Two means:
 
-- **NL Wallet**: a disclosure of the NL PID (`urn:eudi:pid:nl:1`: `family_name`,
-  `given_name`, `birthdate`, `nationalities`) through usecase `qtsp-login` of
-  the wallet verifier (`services/asi-wallet-verifier`), with the QTSP's own
-  reader certificate. `POST /login/wallet` starts the session and keeps it with
-  this browser's login; `GET /login/wallet` shows the QR code and refreshes
-  itself until the wallet has disclosed. Declined or expired, or a disclosure
-  without all four attributes: the login page with the reason. The verifier
-  unreachable: a 503 page, and the mock still works. Without a configured
-  verifier the wallet button is disabled.
-- **EU-wallet** (#639): the same disclosure through usecase `qtsp-login` of
-  `services/eudi-wallet-verifier`, with the QTSP's own access certificate
+- **Wallet** (the NL Wallet or an EUDI wallet): a disclosure of the NL PID
+  (`urn:eudi:pid:nl:1`: `family_name`, `given_name`, `birthdate`,
+  `nationalities`) through usecase `qtsp-login` of the wallet verifier
+  (`services/eudi-wallet-verifier`), with the QTSP's own access certificate
   (WRPAC) and a registration certificate (WRPRC) for these four claims.
-  `POST /login/eudi-wallet` and `GET /login/eudi-wallet`, as for the NL Wallet;
-  the identity names means `eudi-wallet`. Cross-device only. The button shows
-  only when the verifier is configured. A session of one wallet does not log in
-  through the other wallet's page.
+  `POST /login/wallet` starts the session and keeps it with this browser's
+  login; `GET /login/wallet` shows the QR code and refreshes itself until the
+  wallet has disclosed. Declined or expired, or a disclosure without all four
+  attributes: the login page with the reason. The verifier unreachable: a 503
+  page, and the mock still works. Without a configured verifier the wallet
+  button is disabled.
 - **Test data (mock)**: prefilled with test person Frouke Jansen, or with the
   request's `login_hint`. `POST /login/mock` with the four attributes (date of
   birth as YYYY-MM-DD, nationalities as country codes separated by commas). It
@@ -188,17 +183,16 @@ offer under profile `QTSP_ISSUER_PROFILE` with the configuration derived from
 the pending result's VCT. The offer subject is the result's unguessable
 reference (`{"qtsp_request": "<ref>"}`); the page carries the reference in a
 hidden field. The issuer posts that subject to the callback while making the
-offer, which takes the result: once the QR code is shown the static link no
-longer issues it. The page shows the `openid-credential-offer://` link as a QR
-code; it works with the GBO test build of the EUDI reference wallet, not with NL
-Wallet v0.7.2: that attests its keys, and the combined profile checks key
-attestations against the EUDI wallet providers only. If the result is unknown,
-used or expired, the page says to request the check again. If the issuer cannot
-be reached, or is unable to reach the callback (`source_unavailable`): the
-result stays and the page offers to try again. The issuer refusing the request
-(400: unknown profile or configuration): the page says the link with the issuer
-is not set up, without a retry. Any other failure comes after the issuer took
-the result, so the result is gone: the page says to request the check again.
+offer, which takes the result. The page shows the `openid-credential-offer://`
+link as a QR code; it works with the NL Wallet (v0.7.2) and the EUDI wallets.
+The static link of the issuance server is then not shown. If the result is
+unknown, used or expired, the page says to request the check again. If the
+issuer cannot be reached, or is unable to reach the callback
+(`source_unavailable`): the result stays and the page offers to try again. The
+issuer refusing the request (400: unknown profile or configuration): the page
+says the link with the issuer is not set up, without a retry. Any other failure
+comes after the issuer took the result, so the result is gone: the page says to
+request the check again.
 
 Each verification product issues its own SD-JWT VC, valid for 30 days. Both
 address products share the address type. The issued values are those submitted
@@ -293,15 +287,12 @@ Configuration:
   `QTSP_WALLET_VERIFIER_STATUS_URL` (its wallet API, for the session status) and
   `QTSP_WALLET_VERIFIER_API_KEY_FILE`; without the key file only the mock login
   is offered;
-- `QTSP_EUDI_WALLET_VERIFIER_URL`, `QTSP_EUDI_WALLET_VERIFIER_STATUS_URL` and
-  `QTSP_EUDI_WALLET_VERIFIER_API_KEY_FILE` (default
-  `/eudi-wallet-verifier/api-key`), the same for the EU-wallet;
 - `EUDI_PUBLIC_URL` and `EUDI_UL_BASE`, used to construct the static wallet
   issuance link; without it and without `QTSP_ISSUER_OFFERS_URL` no issuance
   action is shown;
 - `QTSP_ISSUER_OFFERS_URL` (the own credential issuer's internal offer endpoint,
   `http://eudi-credential-issuer:8081/offers` in Compose; empty, the default,
-  turns the one-QR offer off) and `QTSP_ISSUER_PROFILE` (default `wallet`);
+  turns the one-QR offer off) and `QTSP_ISSUER_PROFILE` (default `eudi`);
 - `QTSP_ISSUANCE_ADDR` (default `:4443`), `QTSP_ISSUANCE_TLS_KEY_FILE`,
   `QTSP_ISSUANCE_TLS_CERT_FILE` and `QTSP_ISSUANCE_CALLBACK_PATH_FILE`, for the
   internal HTTPS callback;
@@ -322,7 +313,7 @@ the server is unavailable, it tries again.
 | `internal/harness`          | the test harness at the authorization server (request page and DigiD mock)             |
 | `internal/cli`              | the CLI: options, one run, the report                                                  |
 | `internal/login`            | who the citizen is: the identity, the wallet port, the mock's checks                   |
-| `internal/walletlogin`      | the NL Wallet and the EU-wallet as login means, through their verifiers                |
+| `internal/walletlogin`      | a wallet as login means, through its verifier                                          |
 | `internal/issuance`         | transport-independent short-lived identity binding and one-time statement creation     |
 | `internal/issuancecallback` | the issuance-server HTTPS callback adapter                                             |
 | `internal/web`              | the web side, the login and the request API                                            |

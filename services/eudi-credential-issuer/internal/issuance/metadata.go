@@ -73,7 +73,7 @@ func (s *Service) issuerMetadata(t Target, prov *provider, p Profile) map[string
 	if s.offersLogin(t.Provider, p) {
 		md["deferred_credential_endpoint"] = id + "/deferred_credential"
 	}
-	if p.servesNL() {
+	if p.Kind == KindNL {
 		// Not part of OpenID4VCI: the NL Wallet requires a preview of the
 		// credentials before it asks for them.
 		md["credential_preview_endpoint"] = id + "/credential_preview"
@@ -108,21 +108,14 @@ func (s *Service) issuerMetadata(t Target, prov *provider, p Profile) map[string
 }
 
 func (s *Service) configurationMetadata(p Profile, c CredentialConfiguration) map[string]any {
-	proofType := map[string]any{"proof_signing_alg_values_supported": algNames(oid4vci.ProofAlgorithms)}
 	required := map[string]any{"key_storage": p.KeyStorage, "user_authentication": p.UserAuthentication}
-	// On KindCombined the jwt proof type is the NL Wallet's, without key
-	// attestation; whether a wallet must attest follows from its WIA.
-	if p.Kind != KindCombined {
-		proofType["key_attestations_required"] = required
-	}
-	proofs := map[string]any{"jwt": proofType, "attestation": map[string]any{
+	proofType := map[string]any{
 		"proof_signing_alg_values_supported": algNames(oid4vci.ProofAlgorithms),
 		"key_attestations_required":          required,
-	}}
+	}
+	proofs := map[string]any{"jwt": proofType, "attestation": proofType}
 	credentialMetadata := map[string]any{"display": c.Display, "claims": c.Claims}
-	// On a combined profile the EUDI wallets read the policy; the NL Wallet
-	// is held to the provider's batch size.
-	if policy, ok := s.reusePolicy(p, c, false); ok {
+	if policy, ok := s.reusePolicy(p, c); ok {
 		credentialMetadata["credential_reuse_policy"] = policy.metadata()
 	}
 	md := map[string]any{

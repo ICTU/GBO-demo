@@ -107,7 +107,7 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	case req.GrantType == oid4vci.GrantPreAuthorizedCode && b != nil,
 		req.GrantType == GrantAuthorizationCode && b == nil:
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
-	case b != nil && b.ClientID != att.ClientID:
+	case b != nil && !sameWallet(b.ClientID, b.WalletProvider, att):
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code was issued to another client")
 	case b != nil && b.RedirectURI != req.RedirectURI:
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "redirect_uri does not match the authorization request")
@@ -228,6 +228,13 @@ func (s *Service) grantCode(p Profile, req TokenRequest) (string, error) {
 	}
 }
 
+// sameWallet reports whether att is of the wallet a grant was given to: the
+// same client_id from the same wallet provider. A grant from before the
+// provider was kept has none, and is bound to the client_id only.
+func sameWallet(clientID, provider string, att clientattest.Verified) bool {
+	return clientID == att.ClientID && (provider == "" || provider == att.Anchor)
+}
+
 // refreshGrant is what the issuer keeps of a refresh token: the session whose
 // claims it re-issues, the wallet it was issued to and its DPoP key.
 type refreshGrant struct {
@@ -235,7 +242,9 @@ type refreshGrant struct {
 	Provider  string `json:"provider"`
 	Profile   string `json:"profile"`
 	ClientID  string `json:"client_id"`
-	JKT       string `json:"jkt"`
+	// WalletProvider names the anchor set that accepted the wallet's WIA.
+	WalletProvider string `json:"wallet_provider,omitempty"`
+	JKT            string `json:"jkt"`
 }
 
 // PendingRefresh is the kind of pending authorization that holds a refresh
@@ -292,7 +301,7 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 	}
 	until, realUntil := at.Add(r.Lifetime), now.Add(r.Lifetime)
 	if err := s.putPendingUntil(ctx, pendingRefresh, resp.RefreshToken, refreshGrant{
-		SessionID: session.ID, Provider: t.Provider, Profile: p.Name, ClientID: att.ClientID, JKT: jkt,
+		SessionID: session.ID, Provider: t.Provider, Profile: p.Name, ClientID: att.ClientID, WalletProvider: att.Anchor, JKT: jkt,
 	}, until, realUntil); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
@@ -340,7 +349,7 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 		return oid4vci.TokenResponse{}, wiaRevoked
 	case !at.Before(rec.ExpiresAt) || !now.Before(rec.RealExpiresAt):
 		return refused("the refresh token has expired")
-	case g.ClientID != att.ClientID:
+	case !sameWallet(g.ClientID, g.WalletProvider, att):
 		return refused("the refresh token was issued to another wallet")
 	case g.JKT != jkt:
 		return refused("the refresh token is bound to another DPoP key")

@@ -102,11 +102,9 @@ type Handler struct {
 	secure bool
 	// publicURL is where the user reaches the QTSP: the base of start URLs.
 	publicURL string
-	// wallet is the NL Wallet as login means, eudi an EUDI wallet;
-	// each nil when it is not configured. Without either only the mock
-	// login is offered.
+	// wallet is a wallet as login means; nil when it is not configured, and
+	// then only the mock login is offered.
 	wallet   login.Wallet
-	eudi     login.Wallet
 	issuance *issuance.Store
 	// issuanceLink is the static cross-device universal link for the QTSP
 	// usecase. The issuance server creates the actual session when scanned.
@@ -124,7 +122,7 @@ type Handler struct {
 // NewHandler serves the web side. publicURL is where the user reaches it;
 // over https the cookies are Secure. On http it can only be loopback (the
 // authorization server allows no other http redirect URI), where a browser
-// may refuse a Secure cookie. wallet is the NL Wallet as login means, or nil.
+// may refuse a Secure cookie. wallet is a wallet as login means, or nil.
 func NewHandler(client *qtsp.Client, attributes []Attribute, publicURL string, wallet login.Wallet) http.Handler {
 	return newHandler(client, attributes, publicURL, wallet).routes()
 }
@@ -144,11 +142,6 @@ func NewHandlerWithIssuance(client *qtsp.Client, attributes []Attribute, publicU
 
 // Option sets an optional part of the web side.
 type Option func(*Handler)
-
-// WithEUDIWallet offers an EUDI wallet as login means next to the NL Wallet.
-func WithEUDIWallet(w login.Wallet) Option {
-	return func(h *Handler) { h.eudi = w }
-}
 
 // WithProductStates overrides the availability of the named products. Apply
 // after WithVerificationEndpoints so the Enable-U products are present when
@@ -246,10 +239,8 @@ func (h *Handler) routes() http.Handler {
 	mux.HandleFunc("GET /api/requests/{id}", h.getRequest)
 	mux.HandleFunc("GET /requests/{id}/start", h.startRequest)
 	mux.HandleFunc("POST /login/mock", h.mockLogin)
-	for _, wm := range wallets {
-		mux.HandleFunc("POST "+wm.path, h.walletStart(wm))
-		mux.HandleFunc("GET "+wm.path, h.walletPage(wm))
-	}
+	mux.HandleFunc("POST "+walletPath, h.walletStart)
+	mux.HandleFunc("GET "+walletPath, h.walletPage)
 	mux.HandleFunc("POST /logout", h.logout)
 	mux.HandleFunc("POST /wallet-offer", h.walletOffer)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -535,14 +526,6 @@ func (h *Handler) offerIssuance(identity login.Identity, request prepared, out o
 	if out.Status != statusDone || out.Seal == nil || !out.Seal.Valid || !completeEvidence(request.attributes, out.Results) {
 		return "", ""
 	}
-	var image template.URL
-	if h.issuanceLink != "" {
-		code, err := qr.Encode(h.issuanceLink, qr.M)
-		if err != nil {
-			return "", ""
-		}
-		image = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
-	}
 	ref := h.issuance.Add(issuance.Request{
 		Identity: identity, Operation: out.Operation, VCT: request.vct, Source: out.Source,
 		VerifiedAt: h.now().UTC(), Evidence: out.Evidence,
@@ -550,10 +533,14 @@ func (h *Handler) offerIssuance(identity login.Identity, request prepared, out o
 	if ref == "" {
 		return "", ""
 	}
-	if h.issuer == nil {
-		return image, ""
+	if h.issuer != nil {
+		return "", ref
 	}
-	return image, ref
+	code, err := qr.Encode(h.issuanceLink, qr.M)
+	if err != nil {
+		return "", ""
+	}
+	return template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG())), ""
 }
 
 func completeEvidence(requested []qtsp.Attribute, results []row) bool {

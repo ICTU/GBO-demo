@@ -15,7 +15,7 @@ import (
 
 // The reference QTSP as a provider of the own credential issuer: it issues
 // its test statement through a pre-authorized offer it makes itself, under
-// the issuer's combined profile. It is not part of the Source Release; its
+// the issuer's eudi profile. It is not part of the Source Release; its
 // issuer and status certificates and its callback come from
 // provision-qtsp-issuance-certificates.
 const (

@@ -159,18 +159,11 @@ func newFixtureWith(t *testing.T, configure func(f *fixture, cfg *issuance.Confi
 				KeyAttestationProviders: []x5c.Anchors{f.nlWallet.Anchors("nl")},
 				KeyStorage:              []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"},
 				UniversalLinkBase: "https://app.example.test/deeplink"},
-			{Name: "eudi", Kind: issuance.KindEUDI, WalletProviders: []x5c.Anchors{f.eudiWallet.Anchors("eudi")},
-				KeyAttestationProviders: []x5c.Anchors{f.eudiWallet.Anchors("eudi")},
+			{Name: "eudi", Kind: issuance.KindEUDI,
+				WalletProviders:         []x5c.Anchors{f.eudiWallet.Anchors("eudi"), f.nlWallet.Anchors("nl")},
+				KeyAttestationProviders: []x5c.Anchors{f.eudiWallet.Anchors("eudi"), f.nlWallet.Anchors("nl")},
 				KeyStorage:              []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"},
 				WalletRedirectURIs: []string{walletRedirect}},
-			// One identifier for both wallets: NL Wallets may skip key
-			// attestation, EUDI wallets may not.
-			{Name: "wallet", Kind: issuance.KindCombined,
-				WalletProviders:         []x5c.Anchors{f.eudiWallet.Anchors("eudi"), f.nlWallet.Anchors("nl")},
-				PlainJWTWalletProviders: []string{"nl"},
-				KeyAttestationProviders: []x5c.Anchors{f.eudiWallet.Anchors("eudi")},
-				KeyStorage:              []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"},
-				UniversalLinkBase: "https://app.example.test/deeplink"},
 		},
 		Configurations: []issuance.CredentialConfiguration{
 			{
@@ -369,10 +362,6 @@ func (f *fixture) walletOn(profile, as string) *wallet {
 	w.profile = profile
 	return w
 }
-
-// attests reports whether the wallet must attest its keys: every wallet
-// but the NL Wallet on the combined profile.
-func (w *wallet) attests() bool { return w.profile != "wallet" || w.clientID != nlClient }
 
 // attestation is an attestation proof for keys from the wallet's own
 // provider, with a fresh c_nonce.

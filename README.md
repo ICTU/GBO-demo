@@ -143,8 +143,7 @@ route (`make demo-asi`). Set the ones you use in `.env`.
 | `ASI_PROVIDER_PUBLIC_URL`             | 9424       | ASI provider                                                      |
 | `ASI_AUTHORIZATION_SERVER_PUBLIC_URL` | 9425       | ASI login and consent in the browser                              |
 | `QTSP_PUBLIC_URL`                     | 9427       | reference QTSP                                                    |
-| `ASI_WALLET_VERIFIER_PUBLIC_URL`      | 9428       | NL Wallet PID presentation in the ASI route                       |
-| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` | 9432       | EUDI wallet PID presentation in the ASI route                     |
+| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` | 9432       | PID presentation in the ASI route, NL Wallet and EUDI wallets     |
 | `GBO_PUBLIC_HOST`                     | 9000, 9003 | landing page, developer portal                                    |
 
 Never publish port 9431: it is the own issuer's internal offer API, which has no
@@ -184,8 +183,7 @@ with the GBO roots in four role-specific LoTE files. The temporary demo mode
 trusts the fixed official HTTPS source; configuring its public key enables
 mandatory JWT signature verification. Internal PID consumers verify our signed
 list against the independently provisioned LoTE root; the Go services refresh on
-use hourly, and the upstream NL verifier uses a verified provisioning snapshot
-plus restart. See the [trust-host runbook](trust-host/README.md) for host-only
+use hourly. See the [trust-host runbook](trust-host/README.md) for host-only
 signing and publication.
 
 The own credential issuer (`services/eudi-credential-issuer`, Compose profile
@@ -227,7 +225,7 @@ registration); the materializer refuses a source without them. It turns every
 offer of the source's activated types into a disclosure offer under the same id,
 and trusts the PIDs of the NL PID issuer CAs in `PID_TRUST_ANCHORS_FILE`
 (default: the pre-production CA in
-`services/asi-wallet-verifier/pid-issuer-anchors.txt`) and, once provisioned, of
+`services/eudi-adapter/config/pid-issuer-anchors.txt`) and, once provisioned, of
 the test PID.
 
 `make provision-qtsp-wallet-registration` registers the reference QTSP as a
@@ -236,10 +234,9 @@ WRPAC and a WRPRC with the `QEAA_Provider` entitlement for its test statement
 (fictional KvK number `99991300`, not a public body). The materializer then adds
 the QTSP, with its statement valid for 30 days and its internal HTTPS callback
 as bronpoort, trusted through the development issuer CA that signs the
-callback's certificate; without the registration it leaves the QTSP out. Next to
-`nl` and `eudi` the issuer then also has the combined profile `wallet`, under
-which one offer serves both wallets; the NL Wallet joins it once its wallet
-providers are mounted.
+callback's certificate; without the registration it leaves the QTSP out. Its
+offers run on profile `eudi`, where one offer serves the NL Wallet and the EUDI
+wallets, for each once its wallet providers are mounted.
 
 `make provision-test-pid` adds a test PID provider to the own issuer: a PID of
 the NL type (`urn:eudi:pid:nl:1`) for wallets without a real one, such as the

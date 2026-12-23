@@ -10,6 +10,16 @@ and this project adheres to
 
 ### Added
 
+- **The ASI route with NL Wallet v0.7.2 on our own components** (#576). The NL
+  Wallet logs in at the authorization server and the reference QTSP through
+  `eudi-wallet-verifier`, as the EUDI wallets do, and takes the QTSP's
+  attestation from the own credential issuer with the same QR code. The `eudi`
+  profile now trusts the NL Wallet's provider next to those of the EUDI wallets
+  (`other_wallet_provider_roots_files`), and is there when either is mounted. A
+  key attestation must come from the wallet provider that attested the wallet. A
+  wallet that holds an access token from before the update must start again;
+  such a token lives ten minutes.
+
 - **Wallet provider status in the own credential issuer** (#740). A key
   attestation with `key_storage_status` is checked at every credential request,
   and refused with `invalid_proof` when the wallet provider revoked the key
@@ -71,6 +81,23 @@ and this project adheres to
 
 ### Changed
 
+- **One button to log in with a wallet** (#576), at the authorization server of
+  the ASI route and at the reference QTSP: "Inloggen met een wallet", for the NL
+  Wallet and the EUDI wallets. Both used the same verifier, so the choice said
+  nothing about the wallet used. The access token's `acr` and `amr` are now
+  `wallet` instead of `nl-wallet` or `eudi-wallet`; a client that reads them
+  must take the new value. The settings `AZSP_EUDI_WALLET_VERIFIER_*` and
+  `QTSP_EUDI_WALLET_VERIFIER_*` and the paths `/authorize/eudi-wallet` and
+  `/login/eudi-wallet` are gone; `AZSP_WALLET_VERIFIER_*` and
+  `QTSP_WALLET_VERIFIER_*` serve both wallets.
+- **The reference QTSP offers its attestation on profile `eudi`** (#576)
+  (`QTSP_ISSUER_PROFILE`), and shows one QR code for both wallets. With
+  `QTSP_ISSUER_OFFERS_URL` set it no longer shows the static link of
+  `eudi-issuance-server`.
+- **`PID_TRUST_ANCHORS_FILE` defaults to
+  `services/eudi-adapter/config/pid-issuer-anchors.txt`** (#576), with the PID
+  CA of NL Wallet v0.7.2 instead of the earlier one. It is read only when no
+  central PID list is configured.
 - **The landing page and the developer portal show the NL Wallet links of the
   own credential issuer** (#576), once `ISSUER_PUBLIC_URL` is set. They then no
   longer show the QR codes of `eudi-issuance-server`, also not when the issuer
@@ -87,8 +114,8 @@ and this project adheres to
   `GBO_LOTE_NL_CONFIG_URL` or `GBO_LOTE_NL_PID_CA_SHA256`, remove them or take
   over the new values from `.env.example`. The lists take the GBO CAs that this
   wallet trusts (`ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`), and still the
-  earlier ones. The NL Wallet configuration of `eudi-issuance-server` and the
-  ASI wallet verifier is unchanged.
+  earlier ones. The NL Wallet configuration of `eudi-issuance-server` is
+  unchanged.
 - **The own credential issuer's `nl` profile follows the `eudi` profile**
   (#576), for NL Wallet v0.7.2. The wallet must attest its keys, at the same
   levels as on `eudi` and by the NL Wallet's own provider, and the metadata
@@ -98,7 +125,7 @@ and this project adheres to
   first, and its answer when the source has no data. To run it, set
   `ISSUER_EUDI_KEY_STORAGE` and `ISSUER_EUDI_USER_AUTHENTICATION` also when only
   `nl-wallet-providers.pem` is mounted; without them the configuration is
-  refused. The profile for both wallets on one identifier is unchanged.
+  refused. The profile for both wallets on one identifier is removed, see below.
 - **The test PID and revocation blocks of the developer portal take less room**.
   They sit side by side above the credential lifecycle block. The test PID block
   puts the test person and "Maak QR" on one line, with a smaller QR and, as the
@@ -148,6 +175,21 @@ and this project adheres to
   `RETURN_URL_NOT_REGISTERED`) is now `500` instead of `502`, and a refused code
   exchange (`invalid_grant`) is `400` instead of `502`. The demo frontends only
   show that the flow failed, so nothing changes on screen.
+
+### Removed
+
+- **`asi-wallet-verifier`** (#576), nl-wallet's `verification_server`, with its
+  image, port 9428, `make asi-wallet-verifier-image`,
+  `make provision-asi-wallet-verifier` and the command `export-pid-trust`. Both
+  wallets use `eudi-wallet-verifier`: run
+  `make provision-qtsp-wallet-registration` and
+  `make provision-asi-eudi-wallet-verifier` once, then `make demo-asi`. Without
+  the first the verifier refuses logins at the reference QTSP. Without it the
+  ASI route offers DigiD (mock) only.
+- **The issuer's combined profile `wallet`** (#576), and with it key proofs
+  without key attestation. Offers made on it can no longer be redeemed; use
+  `eudi`. A PID issued on it is no longer revoked when the wallet provider
+  revokes the wallet: revoke test PIDs of that profile before you update.
 
 ### Fixed
 

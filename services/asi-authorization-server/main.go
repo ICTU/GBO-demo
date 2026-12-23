@@ -8,7 +8,7 @@
 //
 // User identification: one page shows the request, and the user logs in or
 // denies. Two means: a DigiD mock, which provides the BSN only and is not
-// conformant identity proofing, and the NL Wallet through OpenID4VP PID
+// conformant identity proofing, and a wallet through OpenID4VP PID
 // disclosure, offered when a verification server is configured.
 //
 // This file is the composition root: configuration, construction, lifecycle.
@@ -17,7 +17,6 @@
 //
 //	asi-authorization-server                              serve (configuration from the environment)
 //	asi-authorization-server provision-qtsp-certificate   issue a test QTSP certificate
-//	asi-authorization-server provision-wallet-verifier    configure the NL Wallet verifier
 package main
 
 import (
@@ -57,13 +56,6 @@ const (
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "asi-authorization-server"))
-	if len(os.Args) > 1 && os.Args[1] == "provision-wallet-verifier" {
-		if err := walletverifier.Provision(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
 	if len(os.Args) > 1 && os.Args[1] == "provision-qtsp-certificate" {
 		if err := qtspcert.Provision(os.Args[2:]); err != nil {
 			slog.Error("provisioning QTSP certificate", "err", err)
@@ -117,15 +109,10 @@ func serve() error {
 		return err
 	}
 	identifiers := map[string]authorization.Identifier{digidmock.Means: digidmock.Identifier{}}
-	for _, v := range []struct{ means, prefix, keyFile, name string }{
-		{walletverifier.Means, "AZSP_WALLET_VERIFIER", "/wallet-verifier/api-key", "NL Wallet"},
-		{walletverifier.EUDIMeans, "AZSP_EUDI_WALLET_VERIFIER", "/eudi-wallet-verifier/api-key", "EU-wallet"},
-	} {
-		if wallet, err := walletVerifier(v.prefix, v.keyFile, v.name); err != nil {
-			return err
-		} else if wallet != nil {
-			identifiers[v.means] = wallet
-		}
+	if wallet, err := walletVerifier(); err != nil {
+		return err
+	} else if wallet != nil {
+		identifiers[walletverifier.Means] = wallet
 	}
 	service := authorization.NewService(authorization.Config{
 		Issuer:                      issuer,
@@ -290,27 +277,25 @@ func loadSigningKey(path string) (*ecdsa.PrivateKey, error) {
 	return key, nil
 }
 
-// walletVerifier is a wallet as identification means, when its verifier is
-// configured: <prefix>_URL (its internal API), <prefix>_STATUS_URL (its
-// wallet API, where the session status is) and the API key in
-// <prefix>_API_KEY_FILE. The NL Wallet's prefix is AZSP_WALLET_VERIFIER
-// (asi-wallet-verifier), the EUDI wallets' AZSP_EUDI_WALLET_VERIFIER
-// (eudi-wallet-verifier). Without the key file the wallet is not
-// offered.
-func walletVerifier(prefix, defaultKeyFile, name string) (*walletverifier.Client, error) {
-	internal := os.Getenv(prefix + "_URL")
+// walletVerifier is a wallet as identification means, when
+// eudi-wallet-verifier is configured: AZSP_WALLET_VERIFIER_URL (its internal
+// API), AZSP_WALLET_VERIFIER_STATUS_URL (its wallet API, where the session
+// status is) and the API key in AZSP_WALLET_VERIFIER_API_KEY_FILE. Without
+// the key file logging in with a wallet is not offered.
+func walletVerifier() (*walletverifier.Client, error) {
+	internal := os.Getenv("AZSP_WALLET_VERIFIER_URL")
 	if internal == "" {
 		return nil, nil
 	}
-	keyFile := env(prefix+"_API_KEY_FILE", defaultKeyFile)
+	keyFile := env("AZSP_WALLET_VERIFIER_API_KEY_FILE", "/eudi-wallet-verifier/api-key")
 	key, err := os.ReadFile(keyFile)
 	if errors.Is(err, os.ErrNotExist) {
-		slog.Warn(name+" verifier not configured: no API key; logging in with the "+name+" is not offered", "file", keyFile)
+		slog.Warn("wallet verifier not configured: no API key; logging in with a wallet is not offered", "file", keyFile)
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	status := env(prefix+"_STATUS_URL", internal)
+	status := env("AZSP_WALLET_VERIFIER_STATUS_URL", internal)
 	return walletverifier.New(internal, status, strings.TrimSpace(string(key))), nil
 }

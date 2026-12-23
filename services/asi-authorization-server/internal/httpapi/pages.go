@@ -22,18 +22,11 @@ import (
 // request that cannot be redirected. In Dutch, in a government look of the
 // demo's own (static/azsp.css), served from this server: no external assets.
 
-// WalletPath follows the user's NL Wallet session: the QR code, then the
-// login.
+// WalletPath follows the user's wallet session: the QR code, then the login.
 const WalletPath = authorization.AuthorizePath + "/wallet"
 
 // WalletReturnPath receives the browser after a same-device wallet session.
 const WalletReturnPath = WalletPath + "/return"
-
-// EUDIWalletPath and EUDIWalletReturnPath are the same for an EUDI wallet.
-const (
-	EUDIWalletPath       = authorization.AuthorizePath + "/eudi-wallet"
-	EUDIWalletReturnPath = EUDIWalletPath + "/return"
-)
 
 // DecisionPath receives the user's choice on the request page: deny, or a
 // means to log in with.
@@ -99,11 +92,10 @@ func page(name, title, head, body string) *template.Template {
 
 // requestPage asks the user to log in, which gives the QTSP consent once
 // the login succeeds, or to deny it. It says who asks what at which source,
-// and that the user logs in at this service, not at the QTSP: the NL Wallet
+// and that the user logs in at this service, not at the QTSP: a wallet
 // names the authorization server, not the QTSP. Message says why an earlier
-// login did not succeed. A wallet button works when its verifier is
-// configured; the NL Wallet's shows disabled when it is not, the EU-wallet's
-// not at all.
+// login did not succeed. The wallet button serves the NL Wallet and the EUDI
+// wallets; it shows disabled when the verifier is not configured.
 var requestPage = page("request", "Toestemming geven", "", `{{if .Message}}<div class="as-alert" role="alert"><span aria-hidden="true">!</span><p><strong>{{.Message}}</strong></p></div>
 {{end}}<form method="post" action="{{.Action}}" class="as-card">
 <input type="hidden" name="transaction" value="{{.TransactionID}}">
@@ -128,11 +120,11 @@ var requestPage = page("request", "Toestemming geven", "", `{{if .Message}}<div 
 <h2>Bevestig wie u bent</h2>
 <p>Log in om te bevestigen dat het om uw gegevens gaat. Daarmee geeft u {{.ClientName}} toestemming voor alleen dit verzoek. U logt in bij deze inlogvoorziening, niet bij {{.ClientName}}. Daarna gaat u terug naar {{.ClientName}}.</p>
 <div class="as-choice">
-{{range .Wallets}}{{if .Available}}<button type="submit" class="as-btn" name="decision" value="{{.Decision}}">Inloggen met {{.Label}}</button>{{else}}<button type="submit" class="as-btn" name="decision" value="{{.Decision}}" disabled>Inloggen met {{.Label}}</button>{{end}}
-{{end}}<button type="submit" class="as-btn" name="decision" value="digid"><img src="`+StaticPath+`Logo_of_DigiD.png" alt="">Inloggen met DigiD (mock)</button>
+<button type="submit" class="as-btn" name="decision" value="wallet"{{if not .Wallet}} disabled{{end}}>Inloggen met een wallet</button>
+<button type="submit" class="as-btn" name="decision" value="digid"><img src="`+StaticPath+`Logo_of_DigiD.png" alt="">Inloggen met DigiD (mock)</button>
 </div>
-{{range .Wallets}}{{if not .Available}}<p class="as-hint">De {{.Name}} is nu niet beschikbaar.</p>
-{{end}}{{end}}<button type="submit" class="as-deny" name="decision" value="deny">Geen toestemming geven</button>
+<p class="as-hint">{{if .Wallet}}Een wallet is de NL Wallet of een EU-wallet.{{else}}Inloggen met een wallet is nu niet beschikbaar.{{end}}</p>
+<button type="submit" class="as-deny" name="decision" value="deny">Geen toestemming geven</button>
 <p class="as-hint">Er wordt dan niets bij {{.Source}} gevraagd en u gaat terug naar {{.ClientName}}.</p>
 </div>
 </form>`)
@@ -141,21 +133,21 @@ var requestPage = page("request", "Toestemming geven", "", `{{if .Message}}<div 
 // session by refreshing itself; it needs no script.
 var walletPage = page("wallet", "Inloggen met een wallet", `<meta http-equiv="refresh" content="2">
 `, `<div class="as-card">
-<h1>Inloggen met {{.Name}}</h1>
+<h1>Inloggen met een wallet</h1>
 {{if .QR}}<div class="as-qr">
 <section aria-labelledby="wallet-other-device">
 <h2 id="wallet-other-device">Met een ander apparaat</h2>
-<p>Scan deze code met de {{.Name}} op uw telefoon.</p>
-<div class="as-qr-box"><img src="{{.QR}}" alt="QR-code voor de {{.Name}}" width="280" height="280"></div>
+<p>Scan deze code met de NL Wallet of een EU-wallet op uw telefoon.</p>
+<div class="as-qr-box"><img src="{{.QR}}" alt="QR-code voor de wallet" width="280" height="280"></div>
 </section>
 <section aria-labelledby="wallet-same-device">
 <h2 id="wallet-same-device">Op dit apparaat</h2>
-{{if .SameDeviceEnabled}}<a class="as-btn" href="{{.SameDeviceLink}}">Open {{.Name}}</a>
-{{else}}<button type="button" class="as-btn sec" disabled>Open {{.Name}}</button>
+{{if .SameDeviceEnabled}}<a class="as-btn" href="{{.SameDeviceLink}}">Open wallet</a>
+{{else}}<button type="button" class="as-btn sec" disabled>Open wallet</button>
 <p class="as-hint">Inloggen op hetzelfde apparaat vereist HTTPS.</p>{{end}}
 </section>
 </div>
-{{else}}<p>Ga verder in de {{.Name}} op uw telefoon.</p>{{end}}
+{{else}}<p>Ga verder in de wallet op uw telefoon.</p>{{end}}
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="transaction" value="{{.TransactionID}}">
 <button type="submit" class="as-deny" name="decision" value="deny">Weigeren</button>
@@ -232,7 +224,7 @@ func writePage(w http.ResponseWriter, status int, page *template.Template, data 
 
 // writeRequestPage shows the request, with message when an earlier login
 // did not succeed, and binds the transaction to this browser with a cookie.
-func writeRequestPage(w http.ResponseWriter, tx *authorization.Transaction, secure bool, wallets []walletChoice, message string) {
+func writeRequestPage(w http.ResponseWriter, tx *authorization.Transaction, secure bool, wallet bool, message string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     transactionCookiePrefix + tx.ID,
 		Value:    tx.Binding,
@@ -254,7 +246,7 @@ func writeRequestPage(w http.ResponseWriter, tx *authorization.Transaction, secu
 		"Credentials":   tx.Credentials,
 		"Action":        DecisionPath,
 		"TransactionID": tx.ID,
-		"Wallets":       wallets,
+		"Wallet":        wallet,
 		"Message":       message,
 	})
 }
@@ -263,7 +255,7 @@ func writeRequestPage(w http.ResponseWriter, tx *authorization.Transaction, secu
 // wallet has the request, that the user continues in the wallet. Same-device
 // login needs an HTTPS issuer; local HTTP keeps the choice visible but
 // disabled.
-func writeWalletPage(w http.ResponseWriter, wm walletMeans, tx string, progress authorization.Progress, sameDeviceEnabled bool) {
+func writeWalletPage(w http.ResponseWriter, tx string, progress authorization.Progress, sameDeviceEnabled bool) {
 	var image template.URL
 	if progress.Link != "" {
 		if code, err := qr.Encode(progress.Link, qr.M); err == nil {
@@ -272,7 +264,6 @@ func writeWalletPage(w http.ResponseWriter, wm walletMeans, tx string, progress 
 	}
 	writePage(w, http.StatusOK, walletPage, map[string]any{
 		"QR":                image,
-		"Name":              wm.Name,
 		"SameDeviceLink":    walletLink(progress.SameDeviceLink),
 		"SameDeviceEnabled": sameDeviceEnabled && walletLink(progress.SameDeviceLink) != "",
 		"Action":            DecisionPath,
@@ -280,8 +271,8 @@ func writeWalletPage(w http.ResponseWriter, wm walletMeans, tx string, progress 
 	})
 }
 
-// walletLink is a link that opens a wallet, as the verifier gave it: an
-// https universal link (NL Wallet) or openid4vp:// (EUDI wallets).
+// walletLink is a link that opens a wallet, as the verifier gave it: openid4vp://
+// or an https universal link.
 // html/template would neutralise the custom scheme, so the link is marked
 // safe here, and only for these two schemes.
 func walletLink(link string) template.URL {

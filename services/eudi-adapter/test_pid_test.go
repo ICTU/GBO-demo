@@ -76,7 +76,7 @@ func TestProvisionTestPID(t *testing.T) {
 		for _, u := range f.leaf(t, "issuer").chain[0].URIs {
 			got = append(got, u.String())
 		}
-		want := []string{testIssuerURL + "/test-pid/nl", testIssuerURL + "/test-pid/eudi", testIssuerURL + "/test-pid/wallet"}
+		want := []string{testIssuerURL + "/test-pid/nl", testIssuerURL + "/test-pid/eudi"}
 		if !slices.Equal(got, want) {
 			t.Fatalf("SAN URIs %v, want %v", got, want)
 		}

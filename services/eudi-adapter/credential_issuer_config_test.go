@@ -123,8 +123,8 @@ func TestMaterializeCredentialIssuer(t *testing.T) {
 		}
 	})
 
-	t.Run("only the profile whose wallet providers are mounted", func(t *testing.T) {
-		if len(out.Profiles) != 1 || out.Profiles[0].Name != "nl" || out.Profiles[0].UniversalLinkBase == "" {
+	t.Run("with only the NL Wallet's provider, nl and eudi both trust it", func(t *testing.T) {
+		if len(out.Profiles) != 2 || out.Profiles[0].Name != "nl" || out.Profiles[0].UniversalLinkBase == "" {
 			t.Fatalf("profiles %+v", out.Profiles)
 		}
 		if nl := out.Profiles[0]; nl.KeyAttestationRootsFile != nl.WalletProviderRootsFile ||
@@ -133,6 +133,10 @@ func TestMaterializeCredentialIssuer(t *testing.T) {
 		}
 		if !fileExists(filepath.Join(f.options.outputDir, out.Profiles[0].WalletProviderRootsFile)) {
 			t.Fatal("the wallet provider roots must be next to the configuration")
+		}
+		if eudi := out.Profiles[1]; eudi.Name != "eudi" || eudi.WalletProviderRootsFile != nlWalletProvidersFile ||
+			eudi.KeyAttestationRootsFile != nlWalletProvidersFile || len(eudi.OtherWalletProviderRootsFiles) != 0 || eudi.UniversalLinkBase != "" {
+			t.Fatalf("eudi %+v", eudi)
 		}
 	})
 }
@@ -149,6 +153,31 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 			t.Fatalf("profile %+v", eudi)
 		}
 	})
+	t.Run("eudi trusts the NL Wallet's provider next to the EUDI wallets'", func(t *testing.T) {
+		out := f.materialized(t)
+		if len(out.Profiles) != 2 || out.Profiles[1].WalletProviderRootsFile != eudiWalletProvidersFile ||
+			!slices.Equal(out.Profiles[1].OtherWalletProviderRootsFiles, []string{nlWalletProvidersFile}) || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 {
+			t.Fatalf("profiles %+v", out.Profiles)
+		}
+	})
+	t.Run("a root of both providers is refused", func(t *testing.T) {
+		nl, eudi := filepath.Join(f.options.rootsDir, nlWalletProvidersFile), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile)
+		copyTestFile(t, nl, eudi)
+		defer copyTestFile(t, filepath.Join(caDir, "reader-ca-cert.pem"), eudi)
+		if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "is in both") {
+			t.Fatalf("a root in both files: %v", err)
+		}
+	})
+	t.Run("without the NL Wallet's provider only eudi, for the EUDI wallets", func(t *testing.T) {
+		g := newCredentialIssuerFixture(t)
+		nl := filepath.Join(g.options.rootsDir, nlWalletProvidersFile)
+		if err := os.Rename(nl, filepath.Join(g.options.rootsDir, eudiWalletProvidersFile)); err != nil {
+			t.Fatal(err)
+		}
+		if out := g.materialized(t); len(out.Profiles) != 1 || out.Profiles[0].Name != "eudi" || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 {
+			t.Fatalf("profiles %+v", out.Profiles)
+		}
+	})
 	t.Run("trusted authorities for the PID query on eudi only", func(t *testing.T) {
 		f.options.eudiPIDTrustedAuthorities = []string{"AAEC"}
 		out := f.materialized(t)
@@ -159,7 +188,7 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 		}
 		f.options.eudiPIDTrustedAuthorities = nil
 	})
-	t.Run("wallet status roots: only when mounted, on eudi and the combined profile", func(t *testing.T) {
+	t.Run("wallet status roots: only when mounted, on eudi", func(t *testing.T) {
 		for _, p := range f.materialized(t).Profiles {
 			if p.WalletStatusRootsFile != "" {
 				t.Fatalf("not mounted, profile %+v", p)
