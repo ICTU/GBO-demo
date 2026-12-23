@@ -391,9 +391,9 @@ for the component boundaries and the grant, use and revocation flows.
 A service provider can also query through an integrator: a processor with an FSC
 peer of its own that connects on the provider's behalf over a delegated
 connection. The consent then binds the provider, the FSC delegator, and the
-integrator needs a mandate in the DvTP onboarding register. The demo uses the
-direct path by default; `make demo-integrator` adds the integrator to a running
-demo. See [docs/integrator.md](docs/integrator.md).
+integrator needs a mandate for that provider in the DvTP onboarding register.
+The demo uses the direct path by default; `make demo-integrator` adds the
+integrator to a running demo. See [docs/integrator.md](docs/integrator.md).
 
 A qualified trust service provider (QTSP) can verify attributes of a citizen
 against the BRP through the ASIP mock of the ETSI TS 119 478 route
@@ -454,9 +454,11 @@ carries `response_type=code`, `client_id` (the provider's own Peer ID),
 `service`, `scope` (space-separated data sets), `redirect_uri`, `state` and an
 S256 `code_challenge`; `valid_until`, `client_name` and `purpose` are optional.
 The portal checks it against the provider's registration in the DvTP onboarding
-register and answers `201` with a `request_uri` and `expires_in`
-(`PAR_REQUEST_LIFETIME`, default 10 minutes), or refuses it with an OAuth error
-and the reason code in `reason`.
+register, including the data sets registered for the requested service, and
+answers `201` with a `request_uri` and `expires_in` (`PAR_REQUEST_LIFETIME`,
+default 10 minutes), or refuses it with an OAuth error and the reason code in
+`reason`. A data set that is known but not registered for that service is
+`SCOPE_NOT_REGISTERED`.
 
 The provider then sends the citizen's browser to the portal with only its
 `client_id` and the `request_uri`. Behind the portal login,
@@ -552,6 +554,13 @@ The consumer frontend renders that code and nothing else
 stays technical text for logs and the developer portal. A code the frontend does
 not know falls through to the generic message rather than being shown, so a code
 added to the policy later cannot surface on a citizen's screen by default.
+
+A refused start is a different answer: the consent portal tells the provider
+itself what is wrong with its request. Demo shortcut: both demo providers show
+that `reason` and `error_description` under their own message, in a closed block
+marked "Alleen voor de demo", so the cause is visible without the browser's
+developer tools. A real provider chooses its own message and keeps the reason in
+its own log.
 
 The citizen screen shows the trace-id, which is something to quote to a
 helpdesk, and not the reason code, which is operator detail. The developer
