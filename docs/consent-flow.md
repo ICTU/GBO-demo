@@ -610,11 +610,16 @@ nog een pseudoniem aan.
 De plaatshouder moet meekomen in de variabele `bsn` (`variables.bsn`), niet in
 een andere variabele (`bsn: $x`), niet letterlijk in de querytekst
 (`ingeschrevenPersoon(bsn: "consent:identity")`) en niet als default van de
-variabele in de operatie. De sidecar vervangt alleen de variabelen uit zijn
-`PSEUDONYM_VARS` (bij elke demobron `bsn`); een plaatshouder op een andere plek
-bereikt de bron ongewijzigd en noemt daar niemand. De policy weigert zo'n
-verzoek daarom ook met `CONSTRAINT_MISMATCH`. `lib.subject_variables` in de
-policy moet gelijk blijven aan die configuratie van de sidecars.
+variabele in de operatie. Een plaatshouder op een andere plek bereikt de bron
+ongewijzigd en noemt daar niemand. De policy weigert zo'n verzoek daarom ook met
+`CONSTRAINT_MISMATCH`. `lib.subject_variables` in de policy moet gelijk blijven
+aan de configuratie van de sidecars.
+
+De sidecar start alleen als `PSEUDONYM_VARS` één variabele aanwijst (standaard
+`bsn` bij elke demobron). Krijgt de sidecar in die variabele een lijst, dan
+antwoordt hij met `400` voordat hij iets ontsleutelt of doorstuurt. Dit geldt
+ook zonder consent-token. De controle beperkt zich tot die ene variabele. Andere
+variabelen mogen lijsten bevatten, bijvoorbeeld voor belastingjaren.
 
 Pas na de `ALLOW` zet de sidecar bij de bron het BSN of haar eigen pseudoniem op
 de plek van de plaatshouder. De bron ontsleutelt daarvoor zelf de waarde van die
@@ -623,8 +628,9 @@ gekregen en zonder BSNk aan te roepen. Als pseudoniem gebruikt de sidecar de
 pseudoniemwaarde (`pseudonymValue`): die blijft gelijk als de bron nieuwe
 sleutels krijgt. Een waarde die voor een andere partij is gemaakt, accepteert de
 bron niet. Een bron die niet op de Autorisatielijst BSN staat, heeft alleen een
-pseudoniem: een vraag naar haar identiteit faalt bij de sidecar. Een aanvraag
-zonder consent-token (de EUDI-route) gaat ongewijzigd door.
+pseudoniem: een vraag naar haar identiteit faalt bij de sidecar. Zonder
+consent-token (de EUDI-route) stuurt de sidecar de aanvraag na de controle
+ongewijzigd door.
 
 Dat de vervanging pas na de beslissing komt, hangt eraan dat alleen de Inway de
 sidecar kan bereiken. In de demo luistert de sidecar daarom alleen op zijn adres

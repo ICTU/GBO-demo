@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	ldv "gbo-demo/ldv-client"
 	"gbo-demo/ldv-client/ldvtest"
 )
 
@@ -79,6 +80,37 @@ func consentHeaders(t *testing.T) map[string]string {
 
 const literalQuery = `{"query":"query($bsn: BSN!){ingeschrevenPersoon(bsn:$bsn){bsn}}","variables":{"bsn":"` + demoBSN + `"}}`
 
+func TestSubjectListIsRefusedBeforeProcessing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		values  string
+	}{
+		{"with consent", consentHeaders(t), `["consent:identity","consent:pseudonym"]`},
+		{"without consent", nil, `["123456789","999991772"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logbook := ldvtest.New(t, decryptionActivity, forwardActivity)
+			deliveryLogbook := ldvtest.New(t, deliveryActivity)
+			index := newFakeIndex(t)
+			c := sidecarUnderTest(t, logbook, withDeliveries(index, deliveryLogbook))
+
+			response := postQuery(t, c.url, tc.headers,
+				`{"query":"query($bsn: BSN!){ingeschrevenPersoon(bsn:$bsn){bsn}}","variables":{"bsn":`+tc.values+`}}`)
+			body, _ := io.ReadAll(response.Body)
+			if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "single subject") {
+				t.Errorf("status = %d, body = %s, want 400 explaining the single subject requirement", response.StatusCode, body)
+			}
+			if len(c.decryptionRequests) != 0 || len(c.upstreamBodies) != 0 || index.count() != 0 {
+				t.Errorf("decryptions = %d, forwards = %d, registrations = %d, want none", len(c.decryptionRequests), len(c.upstreamBodies), index.count())
+			}
+			if len(logbook.Written()) != 0 || len(deliveryLogbook.Written()) != 0 {
+				t.Error("recorded a processing for a request rejected before decryption")
+			}
+		})
+	}
+}
+
 // A 200 under a consent leaves one registration and one delivery record in
 // the delivery logbook, under the trace of the forward record. The record
 // names the citizen like the forward record does, and not the consent; the
@@ -125,6 +157,12 @@ func TestADeliveryUnderAConsentIsRegisteredAndRecorded(t *testing.T) {
 	}
 	if subject, _ := delivery.Attributes["dpl.core.data_subject_id"].(string); subject == "" || subject != forwardSubject {
 		t.Errorf("delivery names %q, the forward record %q", subject, forwardSubject)
+	}
+	if len(c.upstreamHeaders) != 1 {
+		t.Fatalf("source calls = %d, want 1", len(c.upstreamHeaders))
+	}
+	if got := c.upstreamHeaders[0].Get(ldv.HeaderSubjectID); got != forwardSubject {
+		t.Errorf("source header names %q, the forward record %q", got, forwardSubject)
 	}
 	encoded, _ := json.Marshal(delivery.Attributes)
 	if strings.Contains(string(encoded), "c-7f3a") {

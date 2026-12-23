@@ -24,6 +24,10 @@ forwarded.
   The `Content-Type` check is the PDP mapper's own `ftvgraphql.IsJSONMediaType`,
   through a `replace` to `../ftv-graphql-mapper`, so a change there rebuilds
   this image.
+- `PSEUDONYM_VARS` takes one GraphQL variable name (default `bsn`). A list of
+  names prevents startup. An array in that variable returns `400` before
+  decryption or forwarding, with or without a token. The check covers only that
+  variable. The sidecar does not inspect the query text.
 - Under a token, a subject variable with a literal value is refused, and so is a
   value made for another OIN. `OWN_PEER_OIN` must be the OIN that the consent
   portal's `CONSENT_SOURCES` names and the key files are for
@@ -32,11 +36,10 @@ forwarded.
 - The placeholders are shared with `dienstverlener-backend`
   (`consumer/token.go`), `policies/gbo/lib.rego` and the developer portal;
   rename them everywhere at once.
-- LDV: two records per request with a subject (decryption, forward), spooled in
-  the outbox; the source gets the sidecar's subject reference in
-  `ldv.HeaderSubjectID`, so both name the Betrokkene alike. The LDV client is
-  nil without `LDV_LOGBOOK_URL`: every use needs a nil guard. Records assume one
-  subject per request (`logForward`).
+- LDV spools a forward record for a request with a subject and a decryption
+  record when the sidecar reads the identity. Derive the local pseudonym for the
+  records and `ldv.HeaderSubjectID` from the same `substitution.Result.Subject`.
+  The LDV client is nil without `LDV_LOGBOOK_URL`. Guard every use.
 - Deliveries: `DATA_USAGE_INDEX_URL`, `DATA_USAGE_LOGBOOK_ID`,
   `DELIVERY_LOGBOOK_URL` and `DELIVERY_ACTIVITY` all or none. After a `200`
   under a token it registers the trace at the index, then writes the delivery

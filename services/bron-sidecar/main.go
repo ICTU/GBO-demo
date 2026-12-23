@@ -10,7 +10,8 @@
 //
 //  0. Refuse every request outside the FTV GraphQL profile's transport
 //     subset: POST with a JSON body on the one GraphQL path (transport.go).
-//  1. Look at the evidence the request carries:
+//  1. Refuse a list in the configured subject variable. For a single
+//     subject, look at the evidence the request carries:
 //     - a consent token → the query names its subject with a placeholder.
 //     Take the value of the form it asks for, made for this source, out of
 //     the token, have the source's own decryption component read it, and put
@@ -37,7 +38,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"gbo-demo/bron-sidecar/decryption"
 	"gbo-demo/bron-sidecar/substitution"
@@ -48,6 +48,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -92,8 +93,7 @@ type config struct {
 	// OwnPeerOIN is this source's OIN: the party an encrypted identity must
 	// be made for.
 	OwnPeerOIN string
-	// PseudonymVars are the comma-separated names of the GraphQL variables
-	// that name the subject (default: "bsn").
+	// PseudonymVars names the one GraphQL subject variable (default "bsn").
 	PseudonymVars string
 	// DecryptionURL is the source's own decryption component.
 	DecryptionURL string
@@ -248,18 +248,6 @@ func (d *deliveries) record(ctx context.Context, forward ldvOperation, consentID
 	})
 }
 
-// subjectNamed is what the first subject of the request stands for: the BSN
-// or this source's pseudonym. Empty when the request names none.
-func subjectNamed(subjects, filled map[string]string) string {
-	for _, subject := range subjects {
-		if value := filled[subject]; value != "" {
-			return value
-		}
-		return subject
-	}
-	return ""
-}
-
 func getEnv(k, fallback string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -271,46 +259,9 @@ func getEnv(k, fallback string) string {
 // puts a request under the consent regime, here as in the PDP.
 const consentTokenHeader = "X-GBO-Consent-Token"
 
-// subjectVariables splits the configured list of subject variable names.
-func subjectVariables(list string) []string {
-	var names []string
-	for _, name := range strings.Split(list, ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			names = append(names, name)
-		}
-	}
-	return names
-}
-
-// subjectFromBody reads the subject-carrying GraphQL variables out of the
-// request body without changing it. LDV needs them because a record is per
-// Betrokkene and the sidecar has to know who that is before it can log the
-// forward.
-//
-// A body that is not a GraphQL request, or that names no subject variable,
-// yields nothing. That is not a gap: a request that identifies no Betrokkene
-// is not a Dataverwerking of personal data, so there is no record to write.
-func subjectFromBody(body []byte, subjectVars []string) map[string]string {
-	var gql struct {
-		Variables map[string]any `json:"variables"`
-	}
-	if err := json.Unmarshal(body, &gql); err != nil {
-		return nil
-	}
-	subjects := map[string]string{}
-	for _, name := range subjectVars {
-		if value, ok := gql.Variables[name].(string); ok && value != "" {
-			subjects[name] = value
-		}
-	}
-	return subjects
-}
-
 // forwardHandler puts the citizen of the consent in the placeholder's place
 // when the request carries a consent token, and forwards to the upstream.
-// GraphQL body shape: {"query": "...", "variables": {...}}. Only the variables
-// listed in cfg.PseudonymVars are rewritten; the query itself stays unchanged
-// (source schema unaffected).
+// Only the configured subject variable is rewritten. The query stays unchanged.
 //
 // It is also where two of this Verantwoordelijke's Dataverwerkingen are
 // logged to its Logboek Dataverwerkingen: the decryption of the identity and
@@ -363,57 +314,34 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 			forward.processor = logbook.ForeignProcessor(r)
 		}
 
-		// Who the request is about, as it arrived: a placeholder under a
-		// consent, a BSN otherwise. Neither goes into a record. The sidecar
-		// names the Betrokkene in its own Verantwoordelijke's pseudonym space —
-		// a logbook-local pseudonym derived, with this source's key, from the
-		// BSN or from this source's BSNk pseudonym of the citizen — so a record
-		// here shares no identifier with the caller's logbook, and logbooks
-		// join on the trace id alone.
-		subjects := subjectFromBody(body, substitute.Variables)
-		// filled maps a subject as it arrived onto what it stands for: the
-		// BSN, or this source's pseudonym of the citizen.
-		filled := map[string]string{}
-		// The consent the token is for, once it has been read.
-		consentID := ""
-		if !underConsent {
-			for _, subject := range subjects {
-				filled[subject] = subject
-			}
+		// Resolve the subject once for the source and all LDV records.
+		decryptionStart := time.Now().UTC()
+		result, substituteErr := substitute.Apply(r.Context(), body, consentToken)
+		if errors.Is(substituteErr, substitution.ErrSubjectList) {
+			http.Error(w, substitution.ErrSubjectList.Error(), http.StatusBadRequest)
+			return
 		}
 
-		if underConsent {
-			decryptionStart := time.Now().UTC()
-			result, substituteErr := substitute.Apply(r.Context(), body, consentToken)
-
-			// Reading the identity is itself a Dataverwerking, and it is
-			// logged whether or not it succeeded. A request that named no
-			// subject decrypted nothing, so there is nothing to log for it.
-			if result.BSN != "" || result.Pseudonym != "" || (substituteErr != nil && result.ConsentID != "") {
-				if err := logDecryption(r.Context(), logbook, cfg, forward, result, substituteErr, decryptionStart); err != nil {
-					ldv.LogFailure("dataverwerking.identiteit-ontsleuteling", err)
-					http.Error(w, "the decryption could not be logged; refusing the request", http.StatusInternalServerError)
-					return
-				}
-			}
-			consentID = result.ConsentID
-			if substituteErr != nil {
-				slog.Error("subject substitution failed", "err", substituteErr.Error())
-				http.Error(w, "the subject of the consent could not be filled in", http.StatusBadRequest)
+		// Reading the identity is itself a Dataverwerking, including when
+		// it fails. A request without a subject decrypted nothing.
+		if underConsent && (result.Subject != "" || (substituteErr != nil && result.ConsentID != "")) {
+			if err := logDecryption(r.Context(), logbook, cfg, forward, result, substituteErr, decryptionStart); err != nil {
+				ldv.LogFailure("dataverwerking.identiteit-ontsleuteling", err)
+				http.Error(w, "the decryption could not be logged; refusing the request", http.StatusInternalServerError)
 				return
 			}
-			if result.BSN != "" {
-				filled[substitution.IdentityPlaceholder] = result.BSN
-			}
-			if result.Pseudonym != "" {
-				filled[substitution.PseudonymPlaceholder] = result.Pseudonym
-			}
-			span.SetAttributes(attribute.Bool("gbo.sidecar.subject_substituted", result.BSN != "" || result.Pseudonym != ""))
-			body = result.Body
+		}
+		if substituteErr != nil {
+			slog.Error("subject substitution failed", "err", substituteErr.Error())
+			http.Error(w, "the subject of the consent could not be filled in", http.StatusBadRequest)
+			return
+		}
+		if underConsent {
+			span.SetAttributes(attribute.Bool("gbo.sidecar.subject_substituted", result.Subject != ""))
 		}
 
 		// Forward to upstream with original headers (except Host).
-		req, err := http.NewRequestWithContext(r.Context(), r.Method, cfg.UpstreamURL+r.URL.Path, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, cfg.UpstreamURL+r.URL.Path, bytes.NewReader(result.Body))
 		if err != nil {
 			http.Error(w, "build upstream request: "+err.Error(), http.StatusInternalServerError)
 			return
@@ -437,7 +365,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 			ldv.InjectTraceparent(req.Header, ldv.TraceContext{
 				TraceID: forward.traceID, SpanID: forward.spanID, Sampled: true,
 			})
-			passSubject(req.Header, logbook, subjects, filled)
+			passSubject(req.Header, logbook, result.Subject)
 		}
 
 		resp, err := client.Do(req)
@@ -451,7 +379,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 		// process. The record goes to the local outbox, which delivers it to
 		// the logbook later; the caller gets an error instead of data only
 		// when that outbox write fails, not when a logbook does not confirm.
-		if err := logForward(r.Context(), logbook, cfg, forward, subjects, filled, resp.StatusCode); err != nil {
+		if err := logForward(r.Context(), logbook, cfg, forward, result.Subject, resp.StatusCode); err != nil {
 			ldv.LogFailure("dataverwerking.bronquery-doorgifte", err)
 			http.Error(w, "the forward could not be logged; withholding the response", http.StatusInternalServerError)
 			return
@@ -461,7 +389,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 		// that carried a consent token. Anything else delivered nothing
 		// under the consent and leaves no registration and no record.
 		if delivered != nil && underConsent && resp.StatusCode == http.StatusOK {
-			if err := delivered.record(r.Context(), forward, consentID, subjectNamed(subjects, filled)); err != nil {
+			if err := delivered.record(r.Context(), forward, result.ConsentID, result.Subject); err != nil {
 				slog.Error("the delivery could not be recorded; withholding the response", "err", err.Error())
 				span.SetAttributes(attribute.Bool("gbo.sidecar.delivery_recorded", false))
 				http.Error(w, "the delivery could not be recorded; withholding the response", http.StatusInternalServerError)
@@ -493,10 +421,7 @@ func logDecryption(ctx context.Context, logbook *ldv.Client, cfg config, forward
 	if logbook == nil {
 		return nil
 	}
-	named := result.BSN
-	if named == "" {
-		named = result.Pseudonym
-	}
+	named := result.Subject
 	if named == "" {
 		named = "consent:" + result.ConsentID
 	}
@@ -520,51 +445,36 @@ func logDecryption(ctx context.Context, logbook *ldv.Client, cfg config, forward
 // source receives a BSN or its own pseudonym and would otherwise derive a
 // reference of its own; passing this one on keeps both components naming the
 // Betrokkene alike.
-func passSubject(header http.Header, logbook *ldv.Client, subjects, filled map[string]string) {
-	for _, subject := range subjects {
-		if named := filled[subject]; named != "" {
-			if pseudonym, err := logbook.LocalPseudonym(named); err == nil {
-				header.Set(ldv.HeaderSubjectID, pseudonym)
-				header.Set(ldv.HeaderSubjectIDType, ldv.SubjectTypePseudonym)
-			}
-		}
+func passSubject(header http.Header, logbook *ldv.Client, subject string) {
+	if subject == "" {
 		return
+	}
+	if pseudonym, err := logbook.LocalPseudonym(subject); err == nil {
+		header.Set(ldv.HeaderSubjectID, pseudonym)
+		header.Set(ldv.HeaderSubjectIDType, ldv.SubjectTypePseudonym)
 	}
 }
 
-// logForward records the forward once it has happened, before the response
-// leaves this process. If the logbook does not confirm, the caller gets an
-// error instead of data — the strongest ordering available without a
-// two-phase commit, and the reason this is fail-closed rather than
-// best-effort.
-//
-// One forward, one Betrokkene: the demo's queries are single-subject, and a
-// multi-subject body would need child records rather than a reused span id.
-func logForward(ctx context.Context, logbook *ldv.Client, cfg config, forward ldvOperation, subjects, filled map[string]string, statusCode int) error {
-	if logbook == nil {
+// logForward spools the forward record before the response leaves. A
+// request without a subject has no Betrokkene to record.
+func logForward(ctx context.Context, logbook *ldv.Client, cfg config, forward ldvOperation, subject string, statusCode int) error {
+	if logbook == nil || subject == "" {
 		return nil
 	}
-	for _, subject := range subjects {
-		named := subject
-		if value := filled[subject]; value != "" {
-			named = value
-		}
-		subjectID, err := logbook.LocalPseudonym(named)
-		if err != nil {
-			return err
-		}
-		return logbook.Write(ctx, ldv.Record{
-			TraceID:      forward.traceID,
-			SpanID:       forward.spanID,
-			ParentSpanID: forward.parentSpanID,
-			Name:         "dataverwerking.bronquery-doorgifte",
-			Status:       ldv.StatusFromHTTP(statusCode),
-			StartTime:    forward.startTime,
-			EndTime:      time.Now().UTC(),
-			Attributes:   ldv.Attributes(cfg.LDVForwardActivity, subjectID, ldv.SubjectTypePseudonym, forward.processor, map[string]any{}),
-		})
+	subjectID, err := logbook.LocalPseudonym(subject)
+	if err != nil {
+		return err
 	}
-	return nil
+	return logbook.Write(ctx, ldv.Record{
+		TraceID:      forward.traceID,
+		SpanID:       forward.spanID,
+		ParentSpanID: forward.parentSpanID,
+		Name:         "dataverwerking.bronquery-doorgifte",
+		Status:       ldv.StatusFromHTTP(statusCode),
+		StartTime:    forward.startTime,
+		EndTime:      time.Now().UTC(),
+		Attributes:   ldv.Attributes(cfg.LDVForwardActivity, subjectID, ldv.SubjectTypePseudonym, forward.processor, map[string]any{}),
+	})
 }
 
 // ldvOperation is the identity and timing of one Dataverwerking while it is
@@ -603,10 +513,17 @@ func initTracer(ctx context.Context) (func(context.Context) error, error) {
 	return tp.Shutdown, nil
 }
 
+var graphQLVariableName = regexp.MustCompile(`^[_A-Za-z][_0-9A-Za-z]*$`)
+
 // newSubstituter wires the substitution to the source's decryption component
 // and keys. A source without keys gets a component that refuses, so that a
 // consent-based request fails instead of reaching the source unsubstituted.
 func newSubstituter(cfg config, client *http.Client) (substitution.Substituter, error) {
+	variable := strings.TrimSpace(cfg.PseudonymVars)
+	if !graphQLVariableName.MatchString(variable) {
+		return substitution.Substituter{}, errors.New("PSEUDONYM_VARS must contain exactly one GraphQL variable name")
+	}
+
 	component := decryption.Component{URL: cfg.DecryptionURL, Client: client}
 	if cfg.SubjectKeysDir != "" {
 		keys, schemeKeys, err := decryption.LoadKeys(cfg.SubjectKeysDir)
@@ -617,7 +534,7 @@ func newSubstituter(cfg config, client *http.Client) (substitution.Substituter, 
 	}
 	return substitution.Substituter{
 		OwnOIN:    cfg.OwnPeerOIN,
-		Variables: subjectVariables(cfg.PseudonymVars),
+		Variable:  variable,
 		Decrypter: component,
 	}, nil
 }

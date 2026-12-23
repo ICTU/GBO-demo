@@ -164,6 +164,11 @@ and this project adheres to
 
 ### Fixed
 
+- **One subject per source sidecar request** (#732). The sidecar now requires
+  one GraphQL variable name in `PSEUDONYM_VARS` (default `bsn`). It refuses to
+  start with a list of names and returns `400` for an array in that variable,
+  even without a consent token. The source header and the logbook records use
+  the same local pseudonym.
 - **A credential request with an expired access token is in the timeline**
   (#742). The own credential issuer refused it (`invalid_token`) without an
   event, so the timeline showed nothing while a wallet tried to re-issue with a
