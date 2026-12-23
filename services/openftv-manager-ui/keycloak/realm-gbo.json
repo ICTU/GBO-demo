@@ -60,7 +60,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "openftv-manager-api",
+            "included.custom.audience": "openftv-manager-api",
             "access.token.claim": "true"
           }
         }
