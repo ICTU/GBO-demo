@@ -148,6 +148,15 @@ func TestForwardOverFSCWithoutALogbook(t *testing.T) {
 	}
 }
 
+func TestSidecarRequiresOneSubjectVariable(t *testing.T) {
+	for _, value := range []string{"bsn,partnerBsn", "bsn, bsn", "  ", ",", "$bsn", "1bsn"} {
+		t.Setenv("PSEUDONYM_VARS", value)
+		if _, err := newMux(loadConfig(), http.DefaultClient, nil); err == nil || !strings.Contains(err.Error(), "PSEUDONYM_VARS") {
+			t.Errorf("PSEUDONYM_VARS=%q: got %v, want a startup error naming the setting", value, err)
+		}
+	}
+}
+
 // A source that is told where its keys are does not start without them: it
 // would otherwise pass the placeholder on to the source.
 func TestASourceDoesNotStartWithoutTheKeysItWasPointedAt(t *testing.T) {

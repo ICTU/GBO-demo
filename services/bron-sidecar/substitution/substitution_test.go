@@ -68,7 +68,7 @@ func pseudonymOnlyFor(recipient string) map[string]any {
 }
 
 func substituter(d Decrypter) Substituter {
-	return Substituter{OwnOIN: ownOIN, Variables: []string{"bsn"}, Decrypter: d}
+	return Substituter{OwnOIN: ownOIN, Variable: "bsn", Decrypter: d}
 }
 
 const query = `{"query":"query($bsn: BSN!, $vboId: String!) { vbo(bsn: $bsn, vboId: $vboId) { vboId } }","variables":{"bsn":"consent:identity","vboId":"0632010000099412"},"operationName":"Eigendom"}`
@@ -81,7 +81,7 @@ func TestThePlaceholderBecomesTheBSNOfTheConsent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if result.BSN != bsn || result.ConsentID != "c-1" {
+	if result.Subject != bsn || result.ConsentID != "c-1" {
 		t.Errorf("result = %+v, want the BSN and the consent id", result)
 	}
 	// The source's own value was read, and no other party's.
@@ -130,7 +130,7 @@ func TestAValueForAnotherPartyIsNotAccepted(t *testing.T) {
 		if !errors.Is(err, ErrRecipient) {
 			t.Fatalf("err = %v, want ErrRecipient", err)
 		}
-		if result.BSN != "" || strings.Contains(string(result.Body), bsn) {
+		if result.Subject != "" || strings.Contains(string(result.Body), bsn) {
 			t.Errorf("a BSN from another party's value was used: %+v", result)
 		}
 	})
@@ -171,8 +171,8 @@ func TestARequestWithoutASubjectIsLeftAlone(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", body, err)
 		}
-		if string(result.Body) != body || result.BSN != "" {
-			t.Errorf("%s: result = %s, BSN %q; want the request as it came", body, result.Body, result.BSN)
+		if string(result.Body) != body || result.Subject != "" {
+			t.Errorf("%s: result = %s, subject %q; want the request as it came", body, result.Body, result.Subject)
 		}
 	}
 	if len(decrypter.got) != 0 {
@@ -211,7 +211,7 @@ func TestThePseudonymPlaceholderBecomesTheSourcesPseudonym(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: Apply: %v", name, err)
 		}
-		if result.Pseudonym != pseudonym || result.BSN != "" {
+		if result.Subject != pseudonym {
 			t.Errorf("%s: result = %+v, want the pseudonym and no BSN", name, result)
 		}
 		if len(decrypter.got) != 1 || decrypter.got[0] != "pseudonym for:"+ownOIN {
@@ -252,7 +252,7 @@ func TestAFailedDecryptionLeavesThePlaceholder(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error when the value cannot be read")
 	}
-	if string(result.Body) != query || result.BSN != "" {
+	if string(result.Body) != query || result.Subject != "" {
 		t.Errorf("result = %+v, want the request untouched", result)
 	}
 	// The consent is known even so, which is what a record of the failure

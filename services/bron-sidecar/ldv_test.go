@@ -461,12 +461,19 @@ func TestACallersTraceparentIsTakenOver(t *testing.T) {
 // that BSN.
 func TestWithoutAConsentTokenTheForwardIsLoggedUnderALocalPseudonym(t *testing.T) {
 	logbook := ldvtest.New(t, decryptionActivity, forwardActivity)
-	c := sidecarUnderTest(t, logbook)
+	c := sidecarUnderTest(t, logbook, func(cfg *config) {
+		cfg.PseudonymVars = " citizen "
+	})
 
-	response := postQuery(t, c.url, nil,
-		`{"query":"query($bsn: BSN!){ingeschrevenPersoon(bsn:$bsn){bsn}}","variables":{"bsn":"`+demoBSN+`"}}`)
+	// Only the configured variable names the subject. Lists in other
+	// variables, such as a filter on tax years, must still pass through.
+	const body = `{"query":"query($citizen: BSN!, $years: [Int!]){ingeschrevenPersoon(bsn:$citizen){heeftBelastingjaarAangifte(belastingjaren:$years){belastingjaar}}}","variables":{"citizen":"` + demoBSN + `","years":[2024,2025]}}`
+	response := postQuery(t, c.url, nil, body)
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", response.StatusCode)
+	}
+	if len(c.upstreamBodies) != 1 || c.upstreamBodies[0] != body {
+		t.Fatalf("source received %v, want the unchanged request", c.upstreamBodies)
 	}
 
 	records := logbook.Written()
@@ -476,9 +483,12 @@ func TestWithoutAConsentTokenTheForwardIsLoggedUnderALocalPseudonym(t *testing.T
 	if got := records[0].Attributes[ldv.AttrDataSubjectIDType]; got != ldv.SubjectTypePseudonym {
 		t.Errorf("data_subject_id_type = %v, want %s", got, ldv.SubjectTypePseudonym)
 	}
-	subject, _ := records[0].Attributes[ldv.AttrDataSubjectID].(string)
-	if !strings.HasPrefix(subject, "LP-") {
-		t.Errorf("data_subject_id = %q, want a logbook-local pseudonym", subject)
+	want, err := logbook.Client(t, "bron-sidecar").LocalPseudonym(demoBSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if subject := records[0].Attributes[ldv.AttrDataSubjectID]; subject != want || c.upstreamHeaders[0].Get(ldv.HeaderSubjectID) != want {
+		t.Errorf("forward names %v, source header names %q, want %q", subject, c.upstreamHeaders[0].Get(ldv.HeaderSubjectID), want)
 	}
 	ldvtest.AssertNoBSN(t, records, demoBSN)
 }
