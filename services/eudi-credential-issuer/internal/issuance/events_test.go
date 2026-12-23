@@ -254,7 +254,7 @@ func TestRefreshEventsContinueTheSession(t *testing.T) {
 }
 
 // The batch size from the provider, for a configuration without a policy,
-// and jwt proofs on the nl profile.
+// on the nl profile.
 func TestCredentialEventWithTheProvidersBatchSize(t *testing.T) {
 	e, settings, events := eventsEnv(t)
 	settings.setBatch("tax", 5)
@@ -263,12 +263,12 @@ func TestCredentialEventWithTheProvidersBatchSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := credentialAt(t, e, tax("nl"), tok, dpopKey, jwtProofs(t, e, tax("nl"), 2)); err != nil {
+	if _, err := credentialAt(t, e, tax("nl"), tok, dpopKey, attestedKeys(t, e, tax("nl"), 2)); err != nil {
 		t.Fatal(err)
 	}
 	issued := events.ofKind(issuance.EventCredentialIssued)
 	if len(issued) != 1 || issued[0].BatchSize != 5 || issued[0].BatchSizeFrom != issuance.BatchSizeFromProvider ||
-		issued[0].ProofType != issuance.ProofTypeJWT || issued[0].Credentials != 2 || len(issued[0].KeyFingerprints) != 2 {
+		issued[0].ProofType != issuance.ProofTypeAttestation || issued[0].Credentials != 2 || len(issued[0].KeyFingerprints) != 2 {
 		t.Errorf("credential_issued = %+v", issued)
 	}
 }

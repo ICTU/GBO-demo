@@ -212,8 +212,10 @@ has data for all three offers. Also verify that the wallet trusts the issuer and
 reader CA certificates installed under `.local/secrets/development-ca`.
 
 **`make publish-trust-lists` fails with `requires its own GBO root`**: the
-issuer or reader CA files are not the GBO CAs (CN `ca.gbo-issuer` and
-`ca.gbo-reader`). Put the four CA files under `.local/secrets/development-ca/`
+issuer, reader or registrar CA files are not the GBO CAs (CN `ca.gbo-eaa`,
+`ca.gbo-wrpac` and `ca.gbo-wrprc`, or the earlier `ca.gbo-issuer`,
+`ca.gbo-reader` and `GBO development registrar root`). NL Wallet v0.7.2 trusts
+only the first three. Put the CA files under `.local/secrets/development-ca/`
 (or `ONBOARDING_SECRETS_DIR`), then run the provisioning again. Published wallet
 builds trust only the managed CAs; a CA of your own works only with a wallet you
 build yourself.

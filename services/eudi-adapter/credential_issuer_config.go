@@ -59,9 +59,9 @@ type credentialIssuerOptions struct {
 	// rootsDir holds the trusted wallet providers per profile; a profile is
 	// configured only when its file is there.
 	rootsDir, universalLinkBase string
-	// eudiKeyStorage and eudiUserAuthentication are the key attestation
-	// levels the eudi profile requires (ARF ISSU_27d).
-	eudiKeyStorage, eudiUserAuthentication []string
+	// keyStorage and userAuthentication are the key attestation
+	// levels every wallet profile requires (ARF ISSU_27d).
+	keyStorage, userAuthentication []string
 	// eudiPIDTrustedAuthorities are base64url KeyIdentifiers for an aki
 	// trusted_authorities query on the PID of the eudi profile (HAIP 1.0
 	// section 5); empty, the query names none.
@@ -214,8 +214,8 @@ func runCredentialIssuerConfigCommand(ctx context.Context, arguments []string, s
 	set.StringVar(&options.testPIDSourceURL, "test-pid-source-url", getEnv("TEST_PID_SOURCE_URL", "http://test-pid-source:8080/attestations"), "bronpoort of the test PID, used when the test PID is provisioned")
 	set.StringVar(&options.universalLinkBase, "universal-link-base", getEnv("ISSUER_NL_UNIVERSAL_LINK_BASE", "walletdebuginteraction://wallet.edi.rijksoverheid.nl/"), "base of the NL Wallet universal link")
 	owner := set.String("owner", os.Getenv("ISSUER_RUNTIME_OWNER"), "uid or uid:gid that becomes the owner of the output, for an issuer running as another user")
-	keyStorage := set.String("eudi-key-storage", os.Getenv("ISSUER_EUDI_KEY_STORAGE"), "comma-separated key storage levels the eudi profile requires")
-	userAuthentication := set.String("eudi-user-authentication", os.Getenv("ISSUER_EUDI_USER_AUTHENTICATION"), "comma-separated user authentication levels the eudi profile requires")
+	keyStorage := set.String("eudi-key-storage", os.Getenv("ISSUER_EUDI_KEY_STORAGE"), "comma-separated key storage levels every wallet profile requires")
+	userAuthentication := set.String("eudi-user-authentication", os.Getenv("ISSUER_EUDI_USER_AUTHENTICATION"), "comma-separated user authentication levels every wallet profile requires")
 	pidTrustedAuthorities := set.String("eudi-pid-trusted-authorities", os.Getenv("ISSUER_EUDI_PID_TRUSTED_AUTHORITIES"), "comma-separated base64url KeyIdentifiers the eudi profile's PID query names as aki trusted authorities")
 	if err := set.Parse(arguments[1:]); err != nil {
 		return true, err
@@ -223,7 +223,7 @@ func runCredentialIssuerConfigCommand(ctx context.Context, arguments []string, s
 	if set.NArg() != 0 {
 		return true, fmt.Errorf("unexpected positional arguments: %s", strings.Join(set.Args(), " "))
 	}
-	options.eudiKeyStorage, options.eudiUserAuthentication = splitList(*keyStorage), splitList(*userAuthentication)
+	options.keyStorage, options.userAuthentication = splitList(*keyStorage), splitList(*userAuthentication)
 	options.eudiPIDTrustedAuthorities = splitList(*pidTrustedAuthorities)
 	options.now = time.Now
 	var err error
@@ -407,17 +407,20 @@ func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileF
 		}
 		mounted[name] = ok
 	}
+	if (mounted[nlWalletProvidersFile] || mounted[eudiWalletProvidersFile]) && (len(options.keyStorage) == 0 || len(options.userAuthentication) == 0) {
+		return nil, errors.New("the wallet profiles need the key storage and user authentication levels a key attestation must assert (ARF ISSU_27d): set ISSUER_EUDI_KEY_STORAGE and ISSUER_EUDI_USER_AUTHENTICATION")
+	}
 	if mounted[nlWalletProvidersFile] {
 		roots, err := copyRoots(options, nlWalletProvidersFile)
 		if err != nil {
 			return nil, err
 		}
-		profiles = append(profiles, issuerProfileFile{Name: "nl", Kind: "nl", WalletProviderRootsFile: roots, UniversalLinkBase: options.universalLinkBase})
+		// The NL Wallet's provider signs its wallet and key attestations
+		// under one CA.
+		profiles = append(profiles, issuerProfileFile{Name: "nl", Kind: "nl", WalletProviderRootsFile: roots, KeyAttestationRootsFile: roots,
+			KeyStorage: options.keyStorage, UserAuthentication: options.userAuthentication, UniversalLinkBase: options.universalLinkBase})
 	}
 	if mounted[eudiWalletProvidersFile] {
-		if len(options.eudiKeyStorage) == 0 || len(options.eudiUserAuthentication) == 0 {
-			return nil, errors.New("the eudi profile needs the key storage and user authentication levels a key attestation must assert (ARF ISSU_27d)")
-		}
 		roots, err := copyRoots(options, eudiWalletProvidersFile)
 		if err != nil {
 			return nil, err
@@ -437,14 +440,14 @@ func credentialIssuerProfiles(options credentialIssuerOptions) ([]issuerProfileF
 			}
 		}
 		profiles = append(profiles, issuerProfileFile{Name: "eudi", Kind: "eudi", WalletProviderRootsFile: roots,
-			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.eudiKeyStorage,
-			UserAuthentication: options.eudiUserAuthentication, PIDTrustedAuthorities: options.eudiPIDTrustedAuthorities})
+			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.keyStorage,
+			UserAuthentication: options.userAuthentication, PIDTrustedAuthorities: options.eudiPIDTrustedAuthorities})
 		// One identifier for both wallets, for an offer behind one QR code
 		// (the reference QTSP's). The NL Wallet joins once its providers
 		// are mounted.
 		combined := issuerProfileFile{Name: combinedProfileName, Kind: "combined", WalletProviderRootsFile: roots,
-			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.eudiKeyStorage,
-			UserAuthentication: options.eudiUserAuthentication}
+			KeyAttestationRootsFile: attestationRoots, WalletStatusRootsFile: statusRoots, KeyStorage: options.keyStorage,
+			UserAuthentication: options.userAuthentication}
 		if mounted[nlWalletProvidersFile] {
 			if err := disjointRoots(options, nlWalletProvidersFile, eudiWalletProvidersFile); err != nil {
 				return nil, err

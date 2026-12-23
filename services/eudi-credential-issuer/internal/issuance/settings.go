@@ -372,7 +372,7 @@ func (s *Service) refreshOf(configurationIDs []string) Refresh {
 // only the profiles that serve the EUDI wallets publish it, and on a
 // combined profile the NL Wallet does not read it.
 func (s *Service) reusePolicy(p Profile, c CredentialConfiguration, toNLWallet bool) (ReusePolicy, bool) {
-	if !p.servesEUDI() || toNLWallet {
+	if p.Kind == KindNL || toNLWallet {
 		return ReusePolicy{}, false
 	}
 	return s.cfg.Settings.ReusePolicy(c.ID)

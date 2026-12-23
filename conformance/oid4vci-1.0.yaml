@@ -1,7 +1,7 @@
 # The conformance claim of the own credential issuer (services/eudi-credential-issuer, #614) against
 # OpenID for Verifiable Credential Issuance 1.0: a status per normative statement (see README.md).
 # The issuer is Credential Issuer and its own Authorization Server. The default status is the eudi
-# profile's; nl (NL Wallet v0.6.0) and wallet (both wallets on one identifier, QTSP route) differ
+# profile's; nl (NL Wallet v0.7.2) and wallet (both wallets on one identifier, QTSP route) differ
 # where they say so. Requirements on wallets, ecosystems and other parties are outside the claim.
 spec: OpenID for Verifiable Credential Issuance 1.0
 ids: oid4vci-1.0-ids.txt
@@ -44,7 +44,7 @@ requirements:
           - "services/eudi-credential-issuer/internal/httpapi:TestOffers/O3 tx_code refused for nl"
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T2 expired code"
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/W2 unknown wallet provider"
-        reason: "No transaction code: the NL Wallet (v0.6.0) refuses an offer with one. Offers live 5 minutes, are used once and are redeemed only by a wallet of a trusted provider with DPoP; a leaked offer can still be redeemed by another trusted wallet."
+        reason: "No transaction code: the NL Wallet (v0.7.2) refuses an offer with one. Offers live 5 minutes, are used once and are redeemed only by a wallet of a trusted provider with DPoP; a leaked offer can still be redeemed by another trusted wallet."
       wallet:
         status: deviation
         tests:
@@ -93,7 +93,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No transaction code on this profile: the NL Wallet (v0.6.0) refuses an offer with a tx_code."
+        reason: "No transaction code on this profile: the NL Wallet (v0.7.2) refuses an offer with a tx_code."
       wallet:
         status: not-applicable
         reason: "No transaction code on this profile: the NL Wallet (v0.6.0), which the combined profile serves, refuses an offer with a tx_code."
@@ -127,7 +127,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -141,7 +141,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -153,7 +153,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -164,7 +164,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -175,7 +175,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -187,7 +187,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -200,7 +200,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -212,7 +212,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -224,7 +224,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -235,7 +235,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -246,7 +246,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -257,7 +257,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -269,7 +269,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -280,7 +280,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -293,7 +293,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -305,7 +305,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -319,7 +319,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No authorization code flow on this profile: the NL Wallet (v0.6.0) supports the pre-authorized code flow only."
+        reason: "No authorization code flow on this profile: the issuer offers the NL Wallet the pre-authorized code flow only (see HAIP-4-01)."
       wallet:
         status: not-applicable
         reason: "No authorization code flow on this profile: it carries pre-authorized offers only (QTSP route)."
@@ -344,7 +344,7 @@ requirements:
     profiles:
       nl:
         status: not-applicable
-        reason: "No transaction code on this profile: the NL Wallet (v0.6.0) refuses an offer with a tx_code."
+        reason: "No transaction code on this profile: the NL Wallet (v0.7.2) refuses an offer with a tx_code."
       wallet:
         status: not-applicable
         reason: "No transaction code on this profile: the NL Wallet (v0.6.0), which the combined profile serves, refuses an offer with a tx_code."
@@ -449,29 +449,17 @@ requirements:
     tests:
       - "services/oid4vc-kit/oid4vci:TestResponseEncryption"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionRefusals/E6 unsupported response parameters"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-8.2-09:
     status: passed
     tests:
       - "services/oid4vc-kit/oid4vci:TestResponseEncryption"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionRefusals/E6 unsupported response parameters"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-8.2-10:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedResponseIsNotCompressed/eudi"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedResponseIsNotCompressed/wallet as nl"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedResponseIsNotCompressed/wallet as eudi"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-8.2-11:
     status: passed
     tests:
@@ -494,18 +482,10 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionRefusals/E7 undecryptable request"
       - "services/oid4vc-kit/oid4vci:TestDecryptRequest"
       - "services/eudi-credential-issuer/internal/httpapi:TestCombinedEncryption"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-8.2-18:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionRefusals/E5 response key in a plain request"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-8.3-01:
     status: passed
     tests:
@@ -539,10 +519,6 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance/E2 wallet key without kid, media type with parameter"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-8.3-05:
     status: passed
     tests:
@@ -790,39 +766,23 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionRefusals/E7 undecryptable request"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedDeferredRequest"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-10-02:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance/E2 wallet key without kid, media type with parameter"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedDeferredRequest"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-10-03:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 metadata"
       - "services/oid4vc-kit/oid4vci:TestResponseEncryption"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-10-04:
     status: passed
     tests:
       - "services/oid4vc-kit/oid4vci:TestResponseEncryption"
       - "services/oid4vc-kit/oid4vci:TestDecryptRequest"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-10-05:
     status: passed
     tests:
@@ -830,19 +790,11 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance/E2 wallet key without kid, media type with parameter"
       - "services/oid4vc-kit/oid4vci:TestResponseEncryption"
       - "services/oid4vc-kit/oid4vci:TestDecryptRequest"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-10-06:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionRefusals/E5 response key in a plain request"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedDeferredRequest"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No encryption on this profile: the metadata publishes neither credential_request_encryption nor credential_response_encryption, and an encrypted request or a credential_response_encryption parameter is refused (NL Wallet v0.6.0)."
   OID4VCI-11-01:
     status: passed
     tests:
@@ -1077,59 +1029,31 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 signed metadata"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptedIssuance"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No credential_request_encryption on this profile: the NL Wallet (v0.6.0) does not encrypt credential requests."
   OID4VCI-12.2.4-11:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 metadata"
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 signed metadata"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No credential_request_encryption on this profile: the NL Wallet (v0.6.0) does not encrypt credential requests."
   OID4VCI-12.2.4-12:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 metadata"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No credential_request_encryption on this profile: the NL Wallet (v0.6.0) does not encrypt credential requests."
   OID4VCI-12.2.4-13:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 metadata"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No credential_request_encryption on this profile: the NL Wallet (v0.6.0) does not encrypt credential requests."
   OID4VCI-12.2.4-14:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 metadata"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No credential_response_encryption on this profile: the NL Wallet (v0.6.0) does not ask for encrypted responses."
   OID4VCI-12.2.4-15:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 metadata"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No credential_response_encryption on this profile: the NL Wallet (v0.6.0) does not ask for encrypted responses."
   OID4VCI-12.2.4-16:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestEncryptionMetadata/E1 metadata"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "No credential_response_encryption on this profile: the NL Wallet (v0.6.0) does not ask for encrypted responses."
   OID4VCI-12.2.4-18:
     status: passed
     tests:
@@ -1218,7 +1142,7 @@ requirements:
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T3 no DPoP proof"
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
-        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.6.0) calls it without DPoP."
+        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
       wallet:
         status: deviation
         tests:
@@ -1241,7 +1165,7 @@ requirements:
         status: deviation
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken"
-        reason: "This issuer offers the NL Wallet (v0.6.0) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile. At the token endpoint client authentication and DPoP are required."
+        reason: "This issuer offers the NL Wallet (v0.7.2) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile. At the token endpoint client authentication and DPoP are required."
       wallet:
         status: deviation
         tests:
@@ -1268,7 +1192,7 @@ requirements:
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T3 no DPoP proof"
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
-        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.6.0) calls it without DPoP."
+        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
       wallet:
         status: deviation
         tests:
@@ -1297,8 +1221,10 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
     profiles:
       nl:
-        status: deviation
-        reason: "The nl profile does not check how the wallet protects its keys: the NL Wallet (v0.6.0) cannot attest its keys."
+        status: passed
+        tests:
+          - "services/eudi-credential-issuer/internal/httpapi:TestIssueNLRefusals"
+          - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
       wallet:
         status: deviation
         tests:
@@ -1324,7 +1250,7 @@ requirements:
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T3 no DPoP proof"
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
-        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.6.0) calls it without DPoP."
+        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
       wallet:
         status: deviation
         tests:
@@ -1493,8 +1419,10 @@ requirements:
       - "services/oid4vc-kit/oid4vci:TestProofWithKeyAttestation"
     profiles:
       nl:
-        status: deviation
-        reason: "The nl profile ignores a key_attestation header and refuses the attestation proof type: the NL Wallet (v0.6.0) cannot attest its keys, so its metadata asks for no key attestation."
+        status: passed
+        tests:
+          - "services/eudi-credential-issuer/internal/httpapi:TestIssueNLRefusals"
+          - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
       wallet:
         status: passed
         tests:
@@ -1505,9 +1433,6 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestMetadata"
     profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile evaluates no key attestations, and its metadata asks for none."
       wallet:
         status: deviation
         tests:
@@ -1521,73 +1446,41 @@ requirements:
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-02 MAC"
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-02 none"
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-D.1-02:
     status: passed
     tests:
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-02 MAC"
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-02 none"
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-D.1-03:
     status: passed
     tests:
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-03 no typ"
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-D.1-04:
     status: passed
     tests:
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-04 typ jwt"
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-04 typ of a proof"
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-D.1-05:
     status: passed
     tests:
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-05 no iat"
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-D.1-06:
     status: passed
     tests:
       - "services/oid4vc-kit/oid4vci:TestProofWithKeyAttestation"
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI/C1 attestation proof without exp"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-D.1-07:
     status: passed
     tests:
       - "services/oid4vc-kit/keyattest:TestVerify"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-D.1-08:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-E-01:
     status: passed
     tests:
@@ -1614,10 +1507,6 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestCredentialRequestProofs/eudi"
       - "services/eudi-credential-issuer/internal/httpapi:TestCredentialRequestProofs/wallet as eudi"
       - "services/eudi-credential-issuer/internal/httpapi:TestCredentialRequestProofs/wallet as nl"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile offers the jwt proof type only: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-F.1-01:
     status: passed
     tests:
@@ -1668,10 +1557,6 @@ requirements:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-F.1-13:
     status: passed
     tests:
@@ -1707,10 +1592,6 @@ requirements:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI/C1 jwt proof with key attestation"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-F.1-21:
     status: passed
     tests:
@@ -1770,26 +1651,14 @@ requirements:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile offers the jwt proof type only: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-F.3-02:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestCredentialAlgorithmMetadata"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile offers the jwt proof type only: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-F.3-03:
     status: passed
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI/C1 attestation proof"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile offers the jwt proof type only: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-F.3-04:
     status: passed
     tests:
@@ -1797,10 +1666,6 @@ requirements:
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-02 MAC"
       - "services/oid4vc-kit/keyattest:TestKeyAttestationConformance/D.1-02 none"
       - "services/eudi-credential-issuer/internal/httpapi:TestKeyAttestationRefusals"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile offers the jwt proof type only: the NL Wallet (v0.6.0) cannot attest its keys."
   OID4VCI-F.4-01:
     status: passed
     tests:

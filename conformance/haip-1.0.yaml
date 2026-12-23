@@ -1,7 +1,7 @@
 # The conformance claim of the own credential issuer (services/eudi-credential-issuer, #614) against
 # OpenID4VC High Assurance Interoperability Profile 1.0: a status per normative statement (see README.md).
 # The issuer is Credential Issuer, its own Authorization Server, and Verifier for disclosure-based issuance.
-# The default status is the eudi profile's; nl (NL Wallet v0.6.0) and wallet (both wallets on one identifier,
+# The default status is the eudi profile's; nl (NL Wallet v0.7.2) and wallet (both wallets on one identifier,
 # QTSP route) differ where they say so. Requirements on wallets and on ecosystems are outside the claim.
 spec: OpenID4VC High Assurance Interoperability Profile 1.0
 ids: haip-1.0-ids.txt
@@ -36,7 +36,7 @@ requirements:
         status: deviation
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestAuthorizationCodeMetadata"
-        reason: "This issuer offers the NL Wallet (v0.6.0) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile."
+        reason: "This issuer offers the NL Wallet (v0.7.2) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile."
       wallet:
         status: deviation
         tests:
@@ -64,7 +64,7 @@ requirements:
         status: deviation
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken"
-        reason: "This issuer offers the NL Wallet (v0.6.0) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile. At the token endpoint client authentication and DPoP are required."
+        reason: "This issuer offers the NL Wallet (v0.7.2) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile. At the token endpoint client authentication and DPoP are required."
       wallet:
         status: deviation
         tests:
@@ -84,7 +84,7 @@ requirements:
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestToken/T3 no DPoP proof"
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
-        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.6.0) calls it without DPoP."
+        reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
       wallet:
         status: deviation
         tests:
@@ -149,7 +149,7 @@ requirements:
     profiles:
       nl:
         status: deviation
-        reason: "This issuer offers the NL Wallet (v0.6.0) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile."
+        reason: "This issuer offers the NL Wallet (v0.7.2) the pre-authorized code flow only; whether the NL Wallet completes the authorization code flow at an external issuer is not tested. The authorization code flow is offered on the eudi profile."
       wallet:
         status: deviation
         reason: "The combined profile carries pre-authorized offers that both wallets can read (QTSP route); this issuer offers the NL Wallet (v0.6.0) the pre-authorized code flow only, so EUDI wallets use the eudi profile for the authorization code flow."
@@ -217,7 +217,7 @@ requirements:
         status: deviation
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestRefreshTokenRefusals/F-6: no refresh token on nl"
-        reason: "No refresh tokens on this profile: the NL Wallet (v0.6.0) does not re-issue credentials with a refresh token; its token request knows only the authorization code and pre-authorized code grants."
+        reason: "No refresh tokens on this profile: the NL Wallet (v0.7.2) does not re-issue credentials with a refresh token; its token request knows only the authorization code and pre-authorized code grants."
       wallet:
         status: deviation
         reason: "No refresh tokens on this profile: the combined profile serves one-off pre-authorized offers (QTSP route) to both wallets, and the NL Wallet (v0.6.0) does not use refresh tokens; re-issuance is offered on the eudi profile."
@@ -275,9 +275,6 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI/C1 attestation proof"
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueEUDI/C1 jwt proof with key attestation"
     profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
       wallet:
         status: passed
         tests:
@@ -288,10 +285,6 @@ requirements:
     tests:
       - "services/oid4vc-kit/x5c:TestVerify"
       - "services/oid4vc-kit/keyattest:TestVerify"
-    profiles:
-      nl:
-        status: not-applicable
-        reason: "The nl profile takes no key attestations: the NL Wallet (v0.6.0) cannot attest its keys."
   HAIP-5-01:
     status: passed
     tests:
@@ -437,7 +430,7 @@ requirements:
         status: deviation
         tests:
           - "services/eudi-credential-issuer/internal/httpapi:TestDisclosureRefusals/D4 no data"
-        reason: "When the source has no data the response is 404 no_issuable_attestations without redirect_uri, which the NL Wallet (v0.6.0) shows as nothing to add."
+        reason: "When the source has no data the response is 404 no_issuable_attestations without redirect_uri, which the NL Wallet (v0.7.2) shows as nothing to add."
       wallet:
         status: not-applicable
         reason: "No disclosure-based issuance on the combined profile: the issuer acts as Verifier on the nl and eudi profiles only."

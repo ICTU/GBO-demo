@@ -405,19 +405,26 @@ func TestWalletStatusAtIssuanceOfOtherTypes(t *testing.T) {
 		_, err = credentialWith(t, w, civil("eudi"), tok, dpopKey, one(t, maintained(kaRef, farAway)))
 		refusedWith(t, err, issuance.ErrTemporarilyUnavailable)
 	})
-	t.Run("V14 the nl profile, without key attestation: issued as before", func(t *testing.T) {
-		w := newWalletEnv(t)
-		dpopKey := testpki.NewKey(t)
-		tok, err := tokenWith(t, w, tax("nl"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("nl"), "ref"), nil, dpopKey)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := credentialAt(t, w.env, tax("nl"), tok, dpopKey, jwtProofAt(t, w.env, tax("nl"), tax("nl"))); err != nil {
-			t.Fatal(err)
-		}
-		ev := lastOf(t, w.events, issuance.EventCredentialIssued)
-		if ev.KAStatus != "" || ev.ExpiresCappedBy != "" {
-			t.Fatalf("credential event %+v", ev)
+	t.Run("V14 the nl profile checks the key storage too", func(t *testing.T) {
+		for _, revoked := range []bool{true, false} {
+			w := newWalletEnv(t)
+			w.status.set(kaRef, revoked)
+			dpopKey := testpki.NewKey(t)
+			tok, err := tokenWith(t, w, tax("nl"), oid4vci.GrantPreAuthorizedCode, offerAt(t, w, tax("nl"), "ref"), nil, dpopKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = credentialWith(t, w, tax("nl"), tok, dpopKey, one(t, maintained(kaRef, farAway)))
+			if revoked {
+				refusedWith(t, err, oid4vci.ErrInvalidProof)
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ev := lastOf(t, w.events, issuance.EventCredentialIssued); ev.KAStatus != issuance.WalletStatusValid {
+				t.Fatalf("credential event %+v", ev)
+			}
 		}
 	})
 }
@@ -707,7 +714,7 @@ func TestWalletStatusReviewFindingsAtIssue(t *testing.T) {
 		if err != nil || len(preview.CredentialPreviews) != 1 {
 			t.Fatalf("preview %+v %v", preview, err)
 		}
-		if _, err := credentialAt(t, w.env, tax("nl"), tok, dpopKey, jwtProofAt(t, w.env, tax("nl"), tax("nl"))); err != nil {
+		if _, err := credentialAt(t, w.env, tax("nl"), tok, dpopKey, attestedKey(t, w.env)); err != nil {
 			t.Fatal(err)
 		}
 		issued := lastOf(t, w.events, issuance.EventCredentialIssued)

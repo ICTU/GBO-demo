@@ -51,6 +51,19 @@ type loteFixture struct {
 	config   map[string]any
 }
 
+func loteRoot(t *testing.T, name string, now time.Time) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	if err := createDevelopmentRoot(dir, "fixture", pkix.Name{CommonName: name}, now, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := lotefiles.ReadCertificate(filepath.Join(dir, "fixture-ca-cert.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
 func newLoTEFixture(t *testing.T) *loteFixture {
 	t.Helper()
 	f := newWalletRegistrationFixture(t)
@@ -62,17 +75,7 @@ func newLoTEFixture(t *testing.T) *loteFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := func(name string) []byte {
-		dir := t.TempDir()
-		if err := createDevelopmentRoot(dir, "fixture", pkix.Name{CommonName: name}, f.now, rand.Reader); err != nil {
-			t.Fatal(err)
-		}
-		cert, err := lotefiles.ReadCertificate(filepath.Join(dir, "fixture-ca-cert.pem"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return cert
-	}
+	root := func(name string) []byte { return loteRoot(t, name, f.now) }
 	gbo := map[trustlists.Role][]byte{trustlists.PID: root("GBO test-PID root"), trustlists.PubEAA: root("ca.gbo-issuer"),
 		trustlists.WRPAC: f.caCert(t, "reader").Raw, trustlists.WRPRC: f.caCert(t, "registrar").Raw}
 	for role, name := range map[trustlists.Role]string{trustlists.PID: "test-pid", trustlists.PubEAA: "issuer", trustlists.WRPAC: "reader", trustlists.WRPRC: "registrar"} {
@@ -89,7 +92,7 @@ func newLoTEFixture(t *testing.T) *loteFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nlPID, nlIssuer, nlReader := root("issuance-ca.nonprod.wallet.edi.bzk.nl"), root("NL attestation test CA"), root("NL reader test CA")
+	nlPID, nlIssuer, nlReader := root("ca.issuance"), root("NL attestation test CA"), root("NL reader test CA")
 	b64 := base64.StdEncoding.EncodeToString
 	config := map[string]any{"version": 49, "environment": "preproductie", "issuer_trust_anchors": []string{b64(nlPID), b64(nlIssuer), b64(gbo[trustlists.PubEAA])},
 		"disclosure": map[string]any{"rp_trust_anchors": []string{b64(nlReader), b64(gbo[trustlists.WRPAC])}}}
@@ -389,6 +392,59 @@ func TestLoTENLSignatureAndV06Anchors(t *testing.T) {
 	s.PIDFingerprints = []string{strings.Repeat("0", 64)}
 	if _, err := s.Verify(f.signed(t, f.nlKey)); err == nil {
 		t.Fatal("unreviewed PID CA accepted")
+	}
+}
+
+// A second PID CA next to the pinned one is a replacement that nobody
+// reviewed: it must stop the publication, not end up among the PubEAA anchors.
+func TestLoTENLPIDCAReplacement(t *testing.T) {
+	f := newLoTEFixture(t)
+	replacement := loteRoot(t, "ca.issuance", f.now)
+	f.config["issuer_trust_anchors"] = append(f.config["issuer_trust_anchors"].([]string), base64.StdEncoding.EncodeToString(replacement))
+	if _, err := f.nlSource().Verify(f.signed(t, f.nlKey)); err == nil || !strings.Contains(err.Error(), "review its fingerprint") {
+		t.Fatalf("unreviewed replacement: %v", err)
+	}
+	s := f.nlSource()
+	s.PIDFingerprints = append(s.PIDFingerprints, trustlists.Fingerprint(replacement))
+	got, err := s.Verify(f.signed(t, f.nlKey))
+	if err != nil || len(got.NL[trustlists.PID]) != 2 {
+		t.Fatalf("reviewed replacement: %d PID anchors, %v", len(got.NL[trustlists.PID]), err)
+	}
+}
+
+// The PID CA of NL Wallet versions before v0.7 has another name. While both
+// are in the configuration, the one that is not pinned stops the publication
+// too, and the lists published before stay as they are.
+func TestLoTENLEarlierPIDCANextToThePinnedOne(t *testing.T) {
+	f := newLoTEFixture(t)
+	if _, err := f.publish(nil, false, f.now); err != nil {
+		t.Fatal(err)
+	}
+	before := f.files(t)
+	earlier := loteRoot(t, "issuance-ca.nonprod.wallet.edi.bzk.nl", f.now)
+	f.config["issuer_trust_anchors"] = append(f.config["issuer_trust_anchors"].([]string), base64.StdEncoding.EncodeToString(earlier))
+	source := loteSourceFunc(func(context.Context) (trustlists.Snapshot, error) {
+		snapshot, err := f.nlSource().Verify(f.signed(t, f.nlKey))
+		snapshot.GBO = f.snapshot.GBO
+		return snapshot, err
+	})
+	if _, err := f.publish(source, false, f.now); err == nil || !strings.Contains(err.Error(), "review its fingerprint") {
+		t.Fatalf("earlier PID CA, not pinned: %v", err)
+	}
+	if !reflect.DeepEqual(before, f.files(t)) {
+		t.Fatal("refusal changed publication")
+	}
+}
+
+func TestLoTENLConfigurationExpiry(t *testing.T) {
+	f := newLoTEFixture(t)
+	f.config["exp"] = time.Now().Add(time.Hour).Unix()
+	if _, err := f.nlSource().Verify(f.signed(t, f.nlKey)); err != nil {
+		t.Fatalf("configuration still valid: %v", err)
+	}
+	f.config["exp"] = time.Now().Add(-time.Minute).Unix()
+	if _, err := f.nlSource().Verify(f.signed(t, f.nlKey)); err == nil {
+		t.Fatal("expired configuration accepted")
 	}
 }
 

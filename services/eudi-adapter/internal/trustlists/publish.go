@@ -171,10 +171,19 @@ func Publish(ctx context.Context, options Options, source Source, signer Signer,
 func Fingerprint(der []byte) string { sum := sha256.Sum256(der); return hex.EncodeToString(sum[:]) }
 
 func merge(snapshot Snapshot, publicURL string) (map[Role][]Anchor, error) {
-	expected := map[Role]string{PID: "GBO test-PID root", PubEAA: "ca.gbo-issuer", WRPAC: "ca.gbo-reader", WRPRC: "GBO development registrar root"}
+	// The names of the CAs that NL Wallet v0.7.2 trusts come first; a
+	// deployment that has not replaced its CAs yet has the earlier ones.
+	expected := map[Role][]string{
+		PID:    {"GBO test-PID root"},
+		PubEAA: {"ca.gbo-eaa", "ca.gbo-issuer"},
+		WRPAC:  {"ca.gbo-wrpac", "ca.gbo-reader"},
+		WRPRC:  {"ca.gbo-wrprc", "GBO development registrar root"},
+	}
 	known := map[string]Role{}
-	for role, name := range expected {
-		known[name] = role
+	for role, names := range expected {
+		for _, name := range names {
+			known[name] = role
+		}
 	}
 	if snapshot.NLVersion == 0 || snapshot.NLSource == "" || (snapshot.NLAuthentication != NLJWTVerified && snapshot.NLAuthentication != NLHTTPSDemo) {
 		return nil, errors.New("NL configuration, explicit authentication mode and provenance are required")
@@ -188,8 +197,8 @@ func merge(snapshot Snapshot, publicURL string) (map[Role][]Anchor, error) {
 	}
 	for _, role := range Roles {
 		gbo, err := x509.ParseCertificate(snapshot.GBO[role])
-		if err != nil || gbo.Subject.CommonName != expected[role] {
-			return nil, fmt.Errorf("%s requires its own GBO root %q", role, expected[role])
+		if err != nil || !slices.Contains(expected[role], gbo.Subject.CommonName) {
+			return nil, fmt.Errorf("%s requires its own GBO root, one of %q", role, expected[role])
 		}
 		entries := append([]Anchor{{DER: gbo.Raw, Origins: []string{publicURL + "/certificate-policy#GBO"}}}, snapshot.NL[role]...)
 		byHash := map[string]Anchor{}

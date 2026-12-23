@@ -78,20 +78,18 @@ func (s *Service) issuerMetadata(t Target, prov *provider, p Profile) map[string
 		// credentials before it asks for them.
 		md["credential_preview_endpoint"] = id + "/credential_preview"
 	}
-	if p.servesEUDI() {
-		// Supported, not required (section 12.2.4). A wallet that asks for
-		// an encrypted response must encrypt its request (section 8.2).
-		methods := encNames(oid4vci.EncryptionMethods)
-		md["credential_request_encryption"] = map[string]any{
-			"jwks":                 map[string]any{"keys": []jose.JSONWebKey{prov.requestKey.PublicJWK()}},
-			"enc_values_supported": methods,
-			"encryption_required":  false,
-		}
-		md["credential_response_encryption"] = map[string]any{
-			"alg_values_supported": []string{string(oid4vci.EncryptionAlgorithm)},
-			"enc_values_supported": methods,
-			"encryption_required":  false,
-		}
+	// Supported, not required (section 12.2.4). A wallet that asks for an
+	// encrypted response must encrypt its request (section 8.2).
+	methods := encNames(oid4vci.EncryptionMethods)
+	md["credential_request_encryption"] = map[string]any{
+		"jwks":                 map[string]any{"keys": []jose.JSONWebKey{prov.requestKey.PublicJWK()}},
+		"enc_values_supported": methods,
+		"encryption_required":  false,
+	}
+	md["credential_response_encryption"] = map[string]any{
+		"alg_values_supported": []string{string(oid4vci.EncryptionAlgorithm)},
+		"enc_values_supported": methods,
+		"encryption_required":  false,
 	}
 	if len(prov.RegistrationCertificate) > 0 {
 		md["issuer_info"] = []map[string]string{{
@@ -111,19 +109,16 @@ func (s *Service) issuerMetadata(t Target, prov *provider, p Profile) map[string
 
 func (s *Service) configurationMetadata(p Profile, c CredentialConfiguration) map[string]any {
 	proofType := map[string]any{"proof_signing_alg_values_supported": algNames(oid4vci.ProofAlgorithms)}
-	proofs := map[string]any{"jwt": proofType}
-	if p.servesEUDI() {
-		required := map[string]any{"key_storage": p.KeyStorage, "user_authentication": p.UserAuthentication}
-		// On KindCombined the jwt proof type is the NL Wallet's, without key
-		// attestation; whether a wallet must attest follows from its WIA.
-		if p.Kind == KindEUDI {
-			proofType["key_attestations_required"] = required
-		}
-		proofs["attestation"] = map[string]any{
-			"proof_signing_alg_values_supported": algNames(oid4vci.ProofAlgorithms),
-			"key_attestations_required":          required,
-		}
+	required := map[string]any{"key_storage": p.KeyStorage, "user_authentication": p.UserAuthentication}
+	// On KindCombined the jwt proof type is the NL Wallet's, without key
+	// attestation; whether a wallet must attest follows from its WIA.
+	if p.Kind != KindCombined {
+		proofType["key_attestations_required"] = required
 	}
+	proofs := map[string]any{"jwt": proofType, "attestation": map[string]any{
+		"proof_signing_alg_values_supported": algNames(oid4vci.ProofAlgorithms),
+		"key_attestations_required":          required,
+	}}
 	credentialMetadata := map[string]any{"display": c.Display, "claims": c.Claims}
 	// On a combined profile the EUDI wallets read the policy; the NL Wallet
 	// is held to the provider's batch size.

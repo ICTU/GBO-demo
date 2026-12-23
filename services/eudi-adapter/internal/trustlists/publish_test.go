@@ -114,6 +114,57 @@ func TestPublishRolePolicies(t *testing.T) {
 	})
 }
 
+func TestPublishGBORootNames(t *testing.T) {
+	options := Options{PublicURL: "https://trust.example", Validity: 30 * 24 * time.Hour, Now: time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC)}
+	publish := func(t *testing.T, change func(*Snapshot)) (*Publication, error) {
+		t.Helper()
+		source, store := fixtureSource(t), &memoryPublications{}
+		change(&source.snapshot)
+		_, err := Publish(context.Background(), options, source, &memorySigner{}, store)
+		return store.current, err
+	}
+	for name, test := range map[string]struct {
+		role     Role
+		root     string
+		accepted bool
+	}{
+		"issuer":                      {PubEAA, "ca.gbo-eaa", true},
+		"issuer, earlier name":        {PubEAA, "ca.gbo-issuer", true},
+		"reader":                      {WRPAC, "ca.gbo-wrpac", true},
+		"reader, earlier name":        {WRPAC, "ca.gbo-reader", true},
+		"registrar":                   {WRPRC, "ca.gbo-wrprc", true},
+		"registrar, earlier name":     {WRPRC, "GBO development registrar root", true},
+		"unknown issuer":              {PubEAA, "ca.example", false},
+		"unknown reader":              {WRPAC, "ca.example", false},
+		"unknown registrar":           {WRPRC, "ca.example", false},
+		"reader as issuer":            {PubEAA, "ca.gbo-wrpac", false},
+		"earlier reader as issuer":    {PubEAA, "ca.gbo-reader", false},
+		"issuer as reader":            {WRPAC, "ca.gbo-eaa", false},
+		"registrar as reader":         {WRPAC, "ca.gbo-wrprc", false},
+		"reader as registrar":         {WRPRC, "ca.gbo-wrpac", false},
+		"issuer as test PID provider": {PID, "ca.gbo-eaa", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			publication, err := publish(t, func(s *Snapshot) { s.GBO[test.role] = fixtureRoot(t, test.root) })
+			if accepted := err == nil && publication != nil; accepted != test.accepted {
+				t.Fatalf("accepted = %v, want %v (err: %v)", accepted, test.accepted, err)
+			}
+		})
+	}
+	// The NL configuration lists the GBO CAs too: it must not move one to
+	// another role.
+	for _, root := range []string{"ca.gbo-wrpac", "ca.gbo-reader"} {
+		t.Run("NL configuration lists "+root+" as issuer", func(t *testing.T) {
+			publication, err := publish(t, func(s *Snapshot) {
+				s.NL[PubEAA] = append(s.NL[PubEAA], Anchor{DER: fixtureRoot(t, root), Origins: []string{"https://nl.example/config#version=49"}})
+			})
+			if err == nil || publication != nil {
+				t.Fatal("reader CA accepted as issuer")
+			}
+		})
+	}
+}
+
 func TestPublishSequenceAndRenewal(t *testing.T) {
 	source := fixtureSource(t)
 	signer, store := &memorySigner{}, &memoryPublications{}

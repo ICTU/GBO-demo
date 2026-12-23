@@ -1838,6 +1838,9 @@ services:
       # de pagina uit waarom.
       - VITE_EUDI_PUBLIC_URL=${EUDI_PUBLIC_URL:-}
       - VITE_EUDI_UL_BASE=${EUDI_UL_BASE:-https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance}
+      # Met een eigen uitgever (profile credential-issuer) toont de pagina
+      # alleen zijn NL Wallet-links, niet die van de issuance-server.
+      - VITE_OWN_ISSUER_PUBLIC_URL=${ISSUER_PUBLIC_URL:-}
       - EUDI_API_TARGET=http://eudi-adapter:4009
       - VITE_JAEGER_PUBLIC_URL=${JAEGER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_JAEGER:-9686}}
       - VITE_GRAFANA_PUBLIC_URL=${GRAFANA_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_GRAFANA:-9300}}
@@ -2098,8 +2101,8 @@ services:
       - BD_GRAPHQL_TARGET=http://graphql-server:4000
       - BRP_GRAPHQL_TARGET=http://brp-graphql-server:4001
       - LVG_GRAPHQL_TARGET=http://lvg-graphql-server:4008
-      # The own credential issuer (profile credential-issuer): the EU-wallet
-      # links of its disclosure offers. Without it the wallet choice is hidden.
+      # The own credential issuer (profile credential-issuer): the links of its
+      # disclosure offers for both wallets. Set, the portal shows only these.
       - VITE_OWN_ISSUER_PUBLIC_URL=${ISSUER_PUBLIC_URL:-}
       - VITE_JAEGER_PUBLIC_URL=${JAEGER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_JAEGER:-9686}}
       - VITE_GRAFANA_PUBLIC_URL=${GRAFANA_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_GRAFANA:-9300}}
@@ -2289,8 +2292,8 @@ services:
   #   - make provision-wallet-registration SOURCE_ID=<id> KVK_NUMBER=<n>
   #     for every source in the active release
   #   - the trusted wallet providers in WALLET_ROOTS_DIR
-  #     (nl-wallet-providers.pem and/or eudi-wallet-providers.pem; eudi also
-  #     needs ISSUER_EUDI_KEY_STORAGE and ISSUER_EUDI_USER_AUTHENTICATION;
+  #     (nl-wallet-providers.pem and/or eudi-wallet-providers.pem), with
+  #     ISSUER_EUDI_KEY_STORAGE and ISSUER_EUDI_USER_AUTHENTICATION;
   #     optionally eudi-wallet-status-roots.pem for the provider's status
   #     lists)
   #   - ISSUER_PUBLIC_URL and EUDI_TRUST_PUBLIC_URL: the public hosts of the
@@ -2354,6 +2357,8 @@ services:
       ISSUER_EUDI_KEY_STORAGE: ${ISSUER_EUDI_KEY_STORAGE:-}
       ISSUER_EUDI_USER_AUTHENTICATION: ${ISSUER_EUDI_USER_AUTHENTICATION:-}
       ISSUER_EUDI_PID_TRUSTED_AUTHORITIES: ${ISSUER_EUDI_PID_TRUSTED_AUTHORITIES:-}
+      # The NL Wallet's universal link on the nl profile, without a path per flow.
+      ISSUER_NL_UNIVERSAL_LINK_BASE: ${ISSUER_NL_UNIVERSAL_LINK_BASE:-https://app.preproductie.wallet.edi.bzk.nl/deeplink}
       TEST_PID_SOURCE_URL: ${TEST_PID_SOURCE_URL:-http://test-pid-source:8080/attestations}
       EUDI_TRUST_PUBLIC_URL: ${EUDI_TRUST_PUBLIC_URL:-}
       GBO_PID_TRUST_LIST_URL: ${GBO_PID_TRUST_LIST_URL:-}

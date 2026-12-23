@@ -328,12 +328,9 @@ func offerLinks(p Profile, offer oid4vci.CredentialOffer) (map[string]string, er
 		return nil, err
 	}
 	query := url.Values{"credential_offer": {string(raw)}}.Encode()
-	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?" + query}
+	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?" + query, "haip-vci": "haip-vci://?" + query}
 	if p.servesNL() && p.UniversalLinkBase != "" {
 		links["universal_link"] = strings.TrimRight(p.UniversalLinkBase, "/") + "/credential-offer?" + query
-	}
-	if p.servesEUDI() {
-		links["haip-vci"] = "haip-vci://?" + query
 	}
 	return links, nil
 }

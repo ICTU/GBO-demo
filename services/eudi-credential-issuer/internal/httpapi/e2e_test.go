@@ -35,7 +35,7 @@ func TestOffers(t *testing.T) {
 		}
 		links := body["links"].(map[string]any)
 		if !strings.HasPrefix(links["universal_link"].(string), "https://app.example.test/deeplink/credential-offer?credential_offer=") ||
-			!strings.HasPrefix(links["openid-credential-offer"].(string), "openid-credential-offer://?credential_offer=") || links["haip-vci"] != nil {
+			!strings.HasPrefix(links["openid-credential-offer"].(string), "openid-credential-offer://?credential_offer=") || links["haip-vci"] == nil {
 			t.Fatalf("unexpected nl links %v", links)
 		}
 		if got := f.lastSourceCall().Get("jaar"); got != "2025" {
@@ -144,12 +144,11 @@ func TestMetadata(t *testing.T) {
 			_, requiresKA := jwtProof["key_attestations_required"]
 			_, preview := md["credential_preview_endpoint"]
 			_, info := md["issuer_info"]
-			if profile == "nl" && (requiresKA || !preview || !info) {
-				t.Fatalf("M3/P1: nl must not require key attestation and must have a preview endpoint and issuer_info: %v", md)
+			if !requiresKA || jwtProof["key_attestations_required"].(map[string]any)["key_storage"].([]any)[0] != "iso_18045_high" {
+				t.Fatalf("M3: both profiles must require key attestation: %v", md)
 			}
-			if profile == "eudi" && (!requiresKA || preview ||
-				jwtProof["key_attestations_required"].(map[string]any)["key_storage"].([]any)[0] != "iso_18045_high") {
-				t.Fatalf("M3/P2: eudi must require key attestation and have no preview endpoint: %v", md)
+			if preview != (profile == "nl") || !info {
+				t.Fatalf("P1/P2: only nl has a preview endpoint, and issuer_info is published: %v", md)
 			}
 
 			// M2 (changed after review): OpenID4VCI section 12.2.2 requires the
@@ -265,8 +264,8 @@ func TestToken(t *testing.T) {
 	})
 }
 
-// C1, S1, S2 and P1 for the nl profile: jwt proofs without key
-// attestation, the preview, the credential and its status.
+// C1, S1, S2 and P1 for the nl profile: key attestation, the preview, the
+// credential and its status.
 func TestIssueNL(t *testing.T) {
 	f := newFixture(t)
 	nl := f.wallet("nl")
@@ -274,31 +273,18 @@ func TestIssueNL(t *testing.T) {
 	credID := tok.AuthorizationDetails[0].CredentialIdentifiers[0]
 
 	payload := checkPreview(t, nl, tok.AccessToken, credID)
-	// Two proofs with one key are refused: one credential per proof.
-	dup := testpki.NewKey(t)
-	dupNonce := nl.nonce()
-	if status, body := nl.credentialRequest(tok.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{
-		CredentialIdentifier: credID,
-		Proofs:               &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, dup, f.id("nl"), dupNonce, ""), testwallet.JWTProof(t, dup, f.id("nl"), dupNonce, "")}},
-	}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidProof {
-		t.Fatalf("duplicate proof keys: %d %v", status, body)
-	}
-
 	keys := []*ecdsa.PrivateKey{testpki.NewKey(t), testpki.NewKey(t)}
 	nonce := nl.nonce()
-	status, body := nl.credentialRequest(tok.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{
-		CredentialIdentifier: credID,
-		Proofs: &oid4vci.Proofs{JWT: []string{
-			testwallet.JWTProof(t, keys[0], f.id("nl"), nonce, ""),
-			testwallet.JWTProof(t, keys[1], f.id("nl"), nonce, ""),
-		}},
-	})
+	attested := func(keys ...*ecdsa.PrivateKey) *oid4vci.Proofs {
+		return &oid4vci.Proofs{Attestation: []string{f.nlWallet.KeyAttestation(t, keys, nonce, time.Now().Add(time.Hour))}}
+	}
+	status, body := nl.credentialRequest(tok.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{CredentialIdentifier: credID, Proofs: attested(keys...)})
 	if status != http.StatusOK {
 		t.Fatalf("C1: %d %v", status, body)
 	}
 	creds := body["credentials"].([]any)
 	if len(creds) != 2 {
-		t.Fatalf("C1: want one credential per proof, got %d", len(creds))
+		t.Fatalf("C1: want one credential per attested key, got %d", len(creds))
 	}
 	anchors := []x5c.Anchors{x5c.NewAnchors("issuer", f.issuerRoot.Cert)}
 	for i, c := range creds {
@@ -322,20 +308,19 @@ func TestIssueNL(t *testing.T) {
 		if claims["nbf"] != payload["nbf"] || claims["exp"] != payload["exp"] {
 			t.Fatalf("P1: preview nbf/exp %v/%v, credential %v/%v", payload["nbf"], payload["exp"], claims["nbf"], claims["exp"])
 		}
-		// C1: bound to the key of the proof at the same position.
+		// C1: bound to the attested key at the same position.
 		var cnf struct {
 			JWK jose.JSONWebKey `json:"jwk"`
 		}
 		remarshal(t, claims["cnf"], &cnf)
 		if !cnf.JWK.Key.(*ecdsa.PublicKey).Equal(&keys[i].PublicKey) {
-			t.Fatalf("C1: credential %d is not bound to the key of proof %d", i, i)
+			t.Fatalf("C1: credential %d is not bound to attested key %d", i, i)
 		}
 	}
 
 	// C2: the credential identifier is used up.
 	status, body = nl.credentialRequest(tok.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{
-		CredentialIdentifier: credID,
-		Proofs:               &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, keys[0], f.id("nl"), nl.nonce(), "")}},
+		CredentialIdentifier: credID, Proofs: nl.attestation(keys[0]),
 	})
 	if status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidCredentialRequest {
 		t.Fatalf("C2: %d %v", status, body)
@@ -345,7 +330,7 @@ func TestIssueNL(t *testing.T) {
 	tok2 := nl.token(f.preAuthCode("nl"))
 	status, body = nl.credentialRequest(tok2.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{
 		CredentialIdentifier: tok2.AuthorizationDetails[0].CredentialIdentifiers[0],
-		Proofs:               &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), f.id("nl"), nonce, "")}},
+		Proofs:               attested(testpki.NewKey(t)),
 	})
 	if status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidNonce {
 		t.Fatalf("C2 nonce: %d %v", status, body)
@@ -366,6 +351,40 @@ func TestIssueNL(t *testing.T) {
 	}
 	if bits := fetchStatus(t, f, uri); !statuslist.Revoked(bits, idx) {
 		t.Fatal("S2: a revoked credential must be listed as revoked")
+	}
+}
+
+// The nl profile holds the NL Wallet to the rules of eudi: no credential
+// without a key attestation of its own provider. A refusal leaves the
+// credential issuable.
+func TestIssueNLRefusals(t *testing.T) {
+	f := newFixture(t)
+	nl := f.wallet("nl")
+	tok := nl.token(f.preAuthCode("nl"))
+	request := func(proofs *oid4vci.Proofs) (int, map[string]any) {
+		return nl.credentialRequest(tok.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{
+			CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0], Proofs: proofs})
+	}
+	for name, tc := range map[string]struct {
+		proofs *oid4vci.Proofs
+		reason string
+	}{
+		"no key attestation": {&oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), f.id("nl"), nl.nonce(), "")}},
+			"a key attestation is required"},
+		"a key attestation of another wallet provider": {&oid4vci.Proofs{Attestation: []string{
+			f.eudiWallet.KeyAttestation(t, []*ecdsa.PrivateKey{testpki.NewKey(t)}, nl.nonce(), time.Now().Add(time.Hour))}}, ""},
+		"a key attestation below the required level": {&oid4vci.Proofs{Attestation: []string{
+			f.nlWallet.KeyAttestationClaims(t, []*ecdsa.PrivateKey{testpki.NewKey(t)}, map[string]any{"nonce": nl.nonce(), "exp": time.Now().Add(time.Hour).Unix(),
+				"key_storage": []string{"iso_18045_moderate"}, "user_authentication": []string{"iso_18045_high"}})}}, "required key storage"},
+	} {
+		status, body := request(tc.proofs)
+		description, _ := body["error_description"].(string)
+		if status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidProof || !strings.Contains(description, tc.reason) {
+			t.Errorf("%s: %d %v, want invalid_proof with %q", name, status, body, tc.reason)
+		}
+	}
+	if status, body := request(nl.attestation(testpki.NewKey(t))); status != http.StatusOK {
+		t.Fatalf("a valid request after the refusals: %d %v", status, body)
 	}
 }
 
@@ -528,12 +547,8 @@ func TestRevocation(t *testing.T) {
 	nl := f.wallet("nl")
 	tok := nl.token(f.preAuthCodeRef("nl", "case-42"))
 	keys := []*ecdsa.PrivateKey{testpki.NewKey(t), testpki.NewKey(t)}
-	nonce := nl.nonce()
 	status, body := nl.credentialRequest(tok.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{
-		CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0],
-		Proofs: &oid4vci.Proofs{JWT: []string{
-			testwallet.JWTProof(t, keys[0], f.id("nl"), nonce, ""), testwallet.JWTProof(t, keys[1], f.id("nl"), nonce, ""),
-		}},
+		CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0], Proofs: nl.attestation(keys...),
 	})
 	if status != http.StatusOK {
 		t.Fatalf("issue: %d %v", status, body)
@@ -640,7 +655,7 @@ func TestProviders(t *testing.T) {
 		t.Helper()
 		status, body := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{
 			CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0],
-			Proofs:               &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), f.idOf(w.issuer, w.profile), w.nonce(), "")}},
+			Proofs:               w.attestation(testpki.NewKey(t)),
 		})
 		if status != http.StatusOK {
 			t.Fatalf("credential: %d %v", status, body)
@@ -685,7 +700,7 @@ func TestProviders(t *testing.T) {
 		w.issuer = "tax"
 		status, body := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{
 			CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0],
-			Proofs:               &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), f.id("nl"), w.nonce(), "")}},
+			Proofs:               w.attestation(testpki.NewKey(t)),
 		})
 		if status != http.StatusUnauthorized || body["error"] != oid4vci.ErrInvalidToken {
 			t.Fatalf("civil token at tax: %d %v", status, body)

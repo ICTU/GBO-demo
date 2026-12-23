@@ -1,12 +1,14 @@
 import { eudi } from './config'
 
-/* De wallet-link wordt volledig client-side samengesteld: bij het scannen
+/* Met een eigen uitgever (eudi-credential-issuer) komt de link van de NL
+   Wallet uit diens lijst GET /disclosure-offers. Anders stelt de pagina hem
+   zelf samen, voor de issuance-server: bij het scannen
    POST de wallet naar request_uri en opent de issuance-server daar zelf
    een sessie. Deze pagina hoeft dus niets voor te bereiden en heeft geen
    backend nodig.
 
    Zelfde constructie als in developer-portal/src/eudi.ts
-   (walletUniversalLinkFor). Bewust gedupliceerd: de frontends in deze repo
+   (walletLinksFor). Bewust gedupliceerd: de frontends in deze repo
    staan los van elkaar, met een eigen package.json en zonder gedeeld
    pakket. Wijzigt het linkformaat, dan moeten beide mee. */
 
@@ -67,7 +69,37 @@ export async function loadWalletUsecases(): Promise<WalletUsecase[]> {
 
 export type SessionType = 'same_device' | 'cross_device'
 
-export function walletUniversalLink(usecase: string, sessionType: SessionType): string {
+/* De NL Wallet-links van de eigen uitgever, per bron en aanbod. */
+export type IssuerLinks = Map<string, string>
+
+/* Een lege lijst als er geen eigen uitgever is, of als hij niet antwoordt:
+   de pagina zegt dan dat er geen QR is, en valt niet terug op de
+   issuance-server. */
+export async function loadIssuerLinks(): Promise<IssuerLinks> {
+  const links: IssuerLinks = new Map()
+  if (!eudi.ownIssuerUrl) return links
+  try {
+    const response = await fetch(`${eudi.ownIssuerUrl}/disclosure-offers`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    })
+    const offers: unknown = response.ok ? await response.json() : []
+    for (const offer of Array.isArray(offers) ? offers : []) {
+      const link = offer.profiles?.nl?.link
+      if (link) links.set(`${offer.provider}/${offer.key}`, link)
+    }
+  } catch {
+    // Geen antwoord: geen links.
+  }
+  return links
+}
+
+export function walletLinkFor(offer: WalletUsecase, links: IssuerLinks, sessionType: SessionType): string {
+  if (eudi.ownIssuerUrl) return links.get(`${offer.source_id}/${offer.key}`) ?? ''
+  return walletUniversalLink(offer.key, sessionType)
+}
+
+function walletUniversalLink(usecase: string, sessionType: SessionType): string {
   if (!eudi.publicUrl) return ''
   const base = eudi.publicUrl.replace(/\/$/, '')
   const params = new URLSearchParams({

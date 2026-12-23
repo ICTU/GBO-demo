@@ -17,8 +17,12 @@ import (
 type Kind string
 
 const (
-	// KindNL serves the NL Wallet: jwt proofs without key attestation, the
-	// NL credential preview endpoint, no tx_code.
+	// KindNL serves the NL Wallet (v0.7.2) under the rules of KindEUDI, key
+	// attestation included, plus what that wallet needs: the credential
+	// preview endpoint, its universal link, whole numbers only and
+	// no_issuable_attestations when the source has no data. What it refuses
+	// (tx_code) or does not use (refresh tokens, notifications, the login,
+	// the reuse policy) is left out.
 	KindNL Kind = "nl"
 	// KindEUDI serves wallets that follow HAIP and the ARF: key attestation
 	// is required, no preview endpoint, encrypted requests and responses
@@ -30,8 +34,8 @@ const (
 	// the attestation proof type with it, which the EUDI wallets prefer. A
 	// wallet whose WIA comes from a provider in PlainJWTWalletProviders may
 	// prove possession without key attestation; any other wallet must
-	// attest its keys, as on KindEUDI. Encryption and the NL preview
-	// endpoint are offered too.
+	// attest its keys, as on the other profiles. The NL preview endpoint is
+	// offered too.
 	KindCombined Kind = "combined"
 )
 
@@ -70,8 +74,7 @@ type Provider struct {
 	// requests; required when it has disclosure offers.
 	VerifierRegistrationCertificate []byte
 	// RequestEncryptionKey is the P-256 key wallets encrypt their credential
-	// requests to (OpenID4VCI 1.0 section 10); required when a KindEUDI
-	// profile exists, and published only there.
+	// requests to (OpenID4VCI 1.0 section 10).
 	RequestEncryptionKey *ecdsa.PrivateKey
 }
 
@@ -84,8 +87,7 @@ type Profile struct {
 	// WalletProviders are the trust anchors for Wallet Instance
 	// Attestations. A WIA from another provider is refused on this profile.
 	WalletProviders []x5c.Anchors
-	// KeyAttestationProviders are the trust anchors for key attestations;
-	// required for KindEUDI.
+	// KeyAttestationProviders are the trust anchors for key attestations.
 	KeyAttestationProviders []x5c.Anchors
 	// WalletStatusProviders are extra trust anchors for the status lists
 	// of WIAs and key attestations, next to the providers' own: a wallet
@@ -94,7 +96,6 @@ type Profile struct {
 	// KeyStorage and UserAuthentication are the attack potential
 	// resistance values (OpenID4VCI Appendix D.2) a key attestation must
 	// assert; published in key_attestations_required (ARF ISSU_27d).
-	// Required for KindEUDI.
 	KeyStorage         []string
 	UserAuthentication []string
 	// PlainJWTWalletProviders names the WalletProviders anchor sets whose
@@ -258,10 +259,6 @@ const (
 // its universal link and its rule of whole numbers.
 func (p Profile) servesNL() bool { return p.Kind == KindNL || p.Kind == KindCombined }
 
-// servesEUDI reports whether the EUDI wallets are served: key attestation,
-// the attestation proof type and encryption.
-func (p Profile) servesEUDI() bool { return p.Kind == KindEUDI || p.Kind == KindCombined }
-
 // toNLWallet reports whether a wallet attested by the wallet provider anchor
 // set walletProvider is the NL Wallet: always on KindNL, and on
 // KindCombined the wallet that does not attest its keys.
@@ -270,14 +267,8 @@ func (p Profile) toNLWallet(walletProvider string) bool {
 }
 
 // requiresKeyAttestation reports whether a wallet attested by the wallet
-// provider anchor set walletProvider must attest its keys.
+// provider anchor set walletProvider must attest its keys: every wallet
+// but those a combined profile exempts.
 func (p Profile) requiresKeyAttestation(walletProvider string) bool {
-	switch p.Kind {
-	case KindEUDI:
-		return true
-	case KindCombined:
-		return !slices.Contains(p.PlainJWTWalletProviders, walletProvider)
-	default:
-		return false
-	}
+	return p.Kind != KindCombined || !slices.Contains(p.PlainJWTWalletProviders, walletProvider)
 }

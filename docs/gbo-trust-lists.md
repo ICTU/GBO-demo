@@ -5,12 +5,17 @@ They combine the NL Wallet **pre-production** configuration with the GBO roots.
 They are simulation fixtures, not EU-notified lists. See
 [the trust-host runbook](../trust-host/README.md) for commands and URLs.
 
-| List            | GBO anchor                     | NL anchors                                                                    |
-| --------------- | ------------------------------ | ----------------------------------------------------------------------------- |
-| PIDProviders    | GBO test-PID root              | Explicitly fingerprinted NL PID issuer CA                                     |
-| PubEAAProviders | ca.gbo-issuer                  | Remaining `issuer_trust_anchors`                                              |
-| WRPACProviders  | ca.gbo-reader                  | Legacy `disclosure.rp_trust_anchors`, plus `wrpac_trust_anchors` when present |
-| WRPRCProviders  | GBO development registrar root | `wrprc_trust_anchors` when present                                            |
+| List            | GBO anchor        | NL anchors                                                                    |
+| --------------- | ----------------- | ----------------------------------------------------------------------------- |
+| PIDProviders    | GBO test-PID root | Explicitly fingerprinted NL PID issuer CA                                     |
+| PubEAAProviders | ca.gbo-eaa        | Remaining `issuer_trust_anchors`                                              |
+| WRPACProviders  | ca.gbo-wrpac      | Legacy `disclosure.rp_trust_anchors`, plus `wrpac_trust_anchors` when present |
+| WRPRCProviders  | ca.gbo-wrprc      | `wrprc_trust_anchors` when present                                            |
+
+NL Wallet v0.7.2 trusts `ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`. A
+deployment that has not replaced its CAs yet can still publish with the earlier
+ones: `ca.gbo-issuer`, `ca.gbo-reader` and `GBO development registrar root`. A
+CA with another name, or in the role of another one, is refused.
 
 Both top-level and disclosure-scoped WRPAC/WRPRC fields are accepted for the
 v0.6 fixtures. The generator does not synthesize missing NL registrar anchors.
@@ -20,12 +25,16 @@ and lists issuance and revocation verification services. The PID, issuer, reader
 and registrar roles must remain distinct.
 
 The reviewed NL PID CA fingerprint is
-`6dace11d226dbedec67eb1792d56f722d93ed0ce9501004aa3fa22d9f38c5b38`, subject
-`CN=issuance-ca.nonprod.wallet.edi.bzk.nl`. It was observed in pre-production
-configuration version 49. This observation alone does not authenticate that
-configuration. The agreed temporary demo mode trusts the fixed official HTTPS
-endpoint; with an independently obtained configuration signing key configured,
-JWT verification becomes mandatory. `GBO_LOTE_NL_PID_CA_SHA256` accepts a
+`e3da41f8c083c5f56ab6bfff9fffe8ac088c94371203b771bb75f0097940a3d2`, subject
+`CN=ca.issuance,C=NL`, observed on 22 December 2026 in the pre-production
+configuration for NL Wallet v0.7.2. This observation alone does not authenticate
+that configuration. That configuration has its own address (`…/config/v1/0`,
+where `0` is the id of its signing key) and an expiry date, after which
+publication is refused. The PID CA of earlier NL Wallets is not in it, so
+relying parties that use our PID list refuse a PID from an NL Wallet before
+v0.7. The agreed temporary demo mode trusts the fixed official HTTPS endpoint;
+with an independently obtained configuration signing key configured, JWT
+verification becomes mandatory. `GBO_LOTE_NL_PID_CA_SHA256` accepts a
 comma-separated, explicitly reviewed replacement or overlap set. A missing pin
 or a changed certificate under the known PID subject refuses publication. The
 remaining NL issuer anchors are classified as PubEAA by the agreed **demo

@@ -156,6 +156,8 @@ func newFixtureWith(t *testing.T, configure func(f *fixture, cfg *issuance.Confi
 		Providers: []issuance.Provider{taxProvider, civilProvider},
 		Profiles: []issuance.Profile{
 			{Name: "nl", Kind: issuance.KindNL, WalletProviders: []x5c.Anchors{f.nlWallet.Anchors("nl")},
+				KeyAttestationProviders: []x5c.Anchors{f.nlWallet.Anchors("nl")},
+				KeyStorage:              []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"},
 				UniversalLinkBase: "https://app.example.test/deeplink"},
 			{Name: "eudi", Kind: issuance.KindEUDI, WalletProviders: []x5c.Anchors{f.eudiWallet.Anchors("eudi")},
 				KeyAttestationProviders: []x5c.Anchors{f.eudiWallet.Anchors("eudi")},
@@ -366,6 +368,18 @@ func (f *fixture) walletOn(profile, as string) *wallet {
 	w := f.wallet(as)
 	w.profile = profile
 	return w
+}
+
+// attests reports whether the wallet must attest its keys: every wallet
+// but the NL Wallet on the combined profile.
+func (w *wallet) attests() bool { return w.profile != "wallet" || w.clientID != nlClient }
+
+// attestation is an attestation proof for keys from the wallet's own
+// provider, with a fresh c_nonce.
+func (w *wallet) attestation(keys ...*ecdsa.PrivateKey) *oid4vci.Proofs {
+	w.f.t.Helper()
+	ka := w.provider.KeyAttestation(w.f.t, keys, w.nonce(), time.Now().Add(time.Hour))
+	return &oid4vci.Proofs{Attestation: []string{ka}}
 }
 
 func (w *wallet) challenge() string {

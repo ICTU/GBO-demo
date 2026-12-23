@@ -7,6 +7,7 @@ import (
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -96,13 +97,12 @@ func TestEncryptionMetadata(t *testing.T) {
 			t.Fatalf("signed metadata: %s %v", payload, err)
 		}
 	})
-	t.Run("E9 nl publishes no encryption", func(t *testing.T) {
-		md := f.metadata(t, "tax", "nl")
-		if _, ok := md["credential_request_encryption"]; ok {
-			t.Fatalf("nl: %v", md)
-		}
-		if _, ok := md["credential_response_encryption"]; ok {
-			t.Fatalf("nl: %v", md)
+	t.Run("E9 nl publishes the same encryption as eudi", func(t *testing.T) {
+		nl, eudi := f.metadata(t, "tax", "nl"), f.metadata(t, "tax", "eudi")
+		for _, name := range []string{"credential_request_encryption", "credential_response_encryption"} {
+			if nl[name] == nil || !reflect.DeepEqual(nl[name], eudi[name]) {
+				t.Errorf("%s: nl %v, eudi %v", name, nl[name], eudi[name])
+			}
 		}
 	})
 }
@@ -227,23 +227,6 @@ func TestEncryptionRefusals(t *testing.T) {
 		})
 		if status != http.StatusBadRequest || ctype != "application/json" || !strings.Contains(body, oid4vci.ErrInvalidProof) {
 			t.Fatalf("%d %s %s", status, ctype, body)
-		}
-	})
-	t.Run("E9 nl refuses encryption", func(t *testing.T) {
-		nl := f.wallet("nl")
-		tok := nl.token(f.preAuthCode("nl"))
-		credID := tok.AuthorizationDetails[0].CredentialIdentifiers[0]
-		raw, _ := json.Marshal(oid4vci.CredentialRequest{CredentialIdentifier: credID})
-		status, _, body := nl.postJWT(t, tok.AccessToken, testwallet.EncryptRequest(t, raw, issuerKey, jose.A256GCM, nil))
-		if status != http.StatusBadRequest || !strings.Contains(body, oid4vci.ErrInvalidCredentialRequest) {
-			t.Fatalf("encrypted request: %d %s", status, body)
-		}
-		_, params := testwallet.ResponseEncryption(t, "A256GCM")
-		status, resp := nl.credentialRequest(tok.AccessToken, nl.dpopKey, oid4vci.CredentialRequest{
-			CredentialIdentifier: credID, ResponseEncryption: &params,
-		})
-		if status != http.StatusBadRequest || resp["error"] != oid4vci.ErrInvalidCredentialRequest {
-			t.Fatalf("response key: %d %v", status, resp)
 		}
 	})
 }

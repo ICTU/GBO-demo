@@ -117,8 +117,8 @@ func validateProcess(cfg Config) error {
 }
 
 // validateProvider checks a provider's signing material, its request
-// encryption key, which a KindEUDI profile requires, and its registration
-// certificate, which a KindNL profile requires.
+// encryption key and its registration certificate, which a KindNL profile
+// requires.
 func validateProvider(p Provider, kinds map[Kind]bool, vcts []string) error {
 	for name, key := range map[string]crypto.Signer{"access": p.AccessKey, "issuer": p.IssuerKey, "status": p.StatusKey} {
 		if err := checkKey(name, key); err != nil {
@@ -136,10 +136,10 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string) error {
 	if p.IssuerChain[0].Subject.String() != p.StatusChain[0].Subject.String() {
 		return errors.New("the status list certificate must have the subject of the issuer certificate")
 	}
-	if (kinds[KindEUDI] || kinds[KindCombined]) && p.RequestEncryptionKey == nil {
-		return errors.New("a request encryption key is required for the eudi profile")
+	if p.RequestEncryptionKey == nil {
+		return errors.New("a request encryption key is required")
 	}
-	if p.RequestEncryptionKey != nil && p.RequestEncryptionKey.Curve != elliptic.P256() {
+	if p.RequestEncryptionKey.Curve != elliptic.P256() {
 		return errors.New("the request encryption key must be a P-256 key (ECDH-ES)")
 	}
 	if (kinds[KindNL] || kinds[KindCombined]) && len(p.RegistrationCertificate) == 0 {
@@ -218,13 +218,11 @@ func validateProfile(p Profile) error {
 			return fmt.Errorf("PID trusted authority %q is not a base64url KeyIdentifier", aki)
 		}
 	}
-	if p.servesEUDI() {
-		if len(p.KeyAttestationProviders) == 0 {
-			return errors.New("key attestation providers are required")
-		}
-		if len(p.KeyStorage) == 0 || len(p.UserAuthentication) == 0 {
-			return errors.New("the required key storage and user authentication levels must be set (ARF ISSU_27d)")
-		}
+	if len(p.KeyAttestationProviders) == 0 {
+		return errors.New("key attestation providers are required")
+	}
+	if len(p.KeyStorage) == 0 || len(p.UserAuthentication) == 0 {
+		return errors.New("the required key storage and user authentication levels must be set (ARF ISSU_27d)")
 	}
 	if len(p.WalletProviders) == 0 {
 		return errors.New("wallet providers are required")
