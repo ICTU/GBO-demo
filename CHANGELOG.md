@@ -220,6 +220,9 @@ and this project adheres to
 
 ### Fixed
 
+- **`make publish-trust-lists` works on a new checkout** (#576). It copies the
+  issuer and reader CA certificates to the public certificates itself. Before,
+  only provisioning a source did so, while that needs the published lists.
 - **A credential request with an expired access token is in the timeline**
   (#742). The own credential issuer refused it (`invalid_token`) without an
   event, so the timeline showed nothing while a wallet tried to re-issue with a

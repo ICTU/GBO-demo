@@ -781,3 +781,57 @@ func TestLoTETrustHost(t *testing.T) {
 		}
 	}
 }
+
+// On a new checkout no source has been provisioned yet, so nothing has put the
+// issuer and reader CA certificates among the public ones.
+func TestProjectSourceCARoots(t *testing.T) {
+	names := []string{"issuer-ca-cert.pem", "reader-ca-cert.pem"}
+	write := func(t *testing.T, root, name, body string) {
+		t.Helper()
+		dir := filepath.Join(root, "development-ca")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct{ managed, public, want string }{
+		"no public certificates yet":   {"managed", "", "managed"},
+		"a replaced CA":                {"managed", "earlier", "managed"},
+		"only the public certificates": {"", "public", "public"},
+		"no certificates at all":       {"", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := trustListOptions{secretsDir: t.TempDir(), publicDir: t.TempDir()}
+			for _, file := range names {
+				if tc.managed != "" {
+					write(t, options.secretsDir, file, tc.managed)
+					write(t, options.secretsDir, strings.Replace(file, "cert", "key", 1), "private")
+				}
+				if tc.public != "" {
+					write(t, options.publicDir, file, tc.public)
+				}
+			}
+			err := projectSourceCARoots(options)
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "issuer CA certificate") {
+					t.Fatalf("no CA certificate: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(options.publicDir, "development-ca")
+			if files, err := os.ReadDir(dir); err != nil || len(files) != len(names) {
+				t.Fatalf("only the two certificates belong there: %v, %v", files, err)
+			}
+			for _, file := range names {
+				if body, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(body) != tc.want {
+					t.Errorf("%s = %q, %v", file, body, err)
+				}
+			}
+		})
+	}
+}

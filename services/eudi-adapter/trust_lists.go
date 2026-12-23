@@ -46,7 +46,7 @@ func runTrustListCommand(ctx context.Context, args []string, stdout, stderr io.W
 	set.StringVar(&options.rootDir, "root-dir", getEnv("GBO_LOTE_SIGNER_DIR", ".local/lote-signer"), "host-only LoTE root and signer directory; never mount in a container")
 	set.StringVar(&options.publicDir, "public-certificates-dir", getEnv("ONBOARDING_PUBLIC_CERTIFICATES_DIR", ".local/public-certificates"), "public-only GBO certificate projection")
 	set.StringVar(&options.publishDir, "publish-dir", getEnv("EUDI_TRUST_PUBLISH_DIR", ".local/public-trust"), "trust host publication directory")
-	set.StringVar(&options.secretsDir, "secrets-dir", getEnv("ONBOARDING_SECRETS_DIR", ".local/secrets"), "container-mounted certificate directory (for key isolation checks only)")
+	set.StringVar(&options.secretsDir, "secrets-dir", getEnv("ONBOARDING_SECRETS_DIR", ".local/secrets"), "container-mounted certificate directory; only the public issuer and reader CA certificates are read")
 	set.StringVar(&options.publicURL, "trust-public-url", os.Getenv("EUDI_TRUST_PUBLIC_URL"), "public HTTPS trust-host URL")
 	set.StringVar(&options.nlURL, "nl-config-url", getEnv("GBO_LOTE_NL_CONFIG_URL", nlconfig.DefaultURL), "NL pre-production wallet configuration URL")
 	set.StringVar(&options.nlKeyFile, "nl-config-key-file", os.Getenv("GBO_LOTE_NL_CONFIG_KEY_FILE"), "trusted pre-production public key PEM, base64 DER or config-server-config.json")
@@ -97,9 +97,9 @@ func runTrustListCommand(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil {
 		return true, err
 	}
-	roots := map[trustlists.Role]string{}
-	for role, name := range map[trustlists.Role]string{trustlists.PID: "test-pid", trustlists.PubEAA: "issuer", trustlists.WRPAC: "reader", trustlists.WRPRC: "registrar"} {
-		roots[role] = filepath.Join(options.publicDir, "development-ca", name+"-ca-cert.pem")
+	roots, err := gboRootFiles(options)
+	if err != nil {
+		return true, err
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || len(via) >= 3 {
@@ -118,6 +118,36 @@ func runTrustListCommand(ctx context.Context, args []string, stdout, stderr io.W
 		_, _ = fmt.Fprintf(stdout, "%s: %d distinct anchors\n", role.Filename(), result.Counts[role])
 	}
 	return true, nil
+}
+
+// gboRootFiles returns the public certificate of the GBO root of each role.
+func gboRootFiles(options trustListOptions) (map[trustlists.Role]string, error) {
+	if err := projectSourceCARoots(options); err != nil {
+		return nil, err
+	}
+	roots := map[trustlists.Role]string{}
+	for role, name := range map[trustlists.Role]string{trustlists.PID: "test-pid", trustlists.PubEAA: "issuer", trustlists.WRPAC: "reader", trustlists.WRPRC: "registrar"} {
+		roots[role] = filepath.Join(options.publicDir, "development-ca", name+"-ca-cert.pem")
+	}
+	return roots, nil
+}
+
+// projectSourceCARoots copies the issuer and reader CA certificates to the
+// public certificates, where the lists read them. Provisioning a source does
+// so too, but on a new checkout the lists come first. A host that has only the
+// public certificates keeps those.
+func projectSourceCARoots(options trustListOptions) error {
+	caDir, publicDir := filepath.Join(options.secretsDir, "development-ca"), filepath.Join(options.publicDir, "development-ca")
+	for _, role := range []string{"issuer", "reader"} {
+		err := projectRoot(caDir, role, publicDir)
+		if errors.Is(err, os.ErrNotExist) && fileExists(filepath.Join(publicDir, role+"-ca-cert.pem")) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("public %s CA certificate: %w", role, err)
+		}
+	}
+	return nil
 }
 
 // publishTrustLists publishes the four lists, and puts the root that signs
