@@ -361,7 +361,6 @@ services:
   # that can write and publish policies.
   keycloak:
     profiles: [manager]
-    # Pinned by digest as well: upstream rebuilds an image under the same tag.
     image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
     # Keycloak's frontend URL (KC_HOSTNAME) is the base URL without the
     # realm path, so it is cut from the authority at start.
