@@ -20,8 +20,11 @@ and this project adheres to
   Outway, txlog-api, certportal and directory UI) moves from v2.4.0 to v2.10.1;
   the next `make demo` or `make demo-full` pulls the images and recreates the
   FSC containers, and their databases need no change. The images now run as uid
-  10001 instead of 1001, so that run also gives the certificates under
-  `fsc-infra` to uid 10001; without that the components cannot read their keys.
+  10001 instead of 1001, so they cannot read the certificates of an existing
+  checkout. Before that run, either start over with `make demo-down` and
+  `make fsc-clean` (new certificates and empty FSC databases), or give the
+  certificates to uid 10001 from the repository root:
+  `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki`.
   A refused request now carries the policy's code to the consumer, so a refused
   field shows the request to consent again instead of the generic message. In
   the access token of a delegated connection `sub` now names the delegator (the
