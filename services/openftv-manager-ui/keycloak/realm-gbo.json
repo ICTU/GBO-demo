@@ -3,6 +3,7 @@
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
+  "resetPasswordAllowed": false,
   "loginTheme": "keycloak",
   "accessTokenLifespan": 1800,
   "roles": {
@@ -60,7 +61,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "openftv-manager-api",
+            "included.custom.audience": "openftv-manager-api",
             "access.token.claim": "true"
           }
         }

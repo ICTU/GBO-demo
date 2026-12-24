@@ -329,6 +329,20 @@ and this project adheres to
   said "Nothing to be done" and provisioned or started nothing; the steps in the
   test relying party's README now run as written.
 
+### Security
+
+- **Keycloak 26.8.4 for the OpenFTV Manager login** (CVE-2026-18963), up from
+  26.0.7. In the old version an attacker without an account could reset any
+  user's password when "Forgot password" is on. The demo has it off, so this
+  should not be exploitable with these settings. Two settings changed with it:
+  the realm file names the audience `openftv-manager-api` as a custom audience,
+  because Keycloak no longer adds a client that does not exist, and the
+  container healthcheck ends its HTTP lines with CRLF. If you use your own copy
+  of the realm file, make the same change (`included.client.audience` becomes
+  `included.custom.audience`), or the Manager answers `403` to every request. To
+  update, run `make demo-manager` again; anyone logged in to the management
+  interface logs in again.
+
 ## [0.11.9] - 2026-12-14
 
 No changelog entries were recorded for this release.

@@ -361,7 +361,7 @@ services:
   # that can write and publish policies.
   keycloak:
     profiles: [manager]
-    image: quay.io/keycloak/keycloak:26.0.7
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
     # Keycloak's frontend URL (KC_HOSTNAME) is the base URL without the
     # realm path, so it is cut from the authority at start.
     entrypoint: ["/bin/bash", "-c", "export KC_HOSTNAME=\"$${OIDC_AUTHORITY%/realms/gbo}\"; exec /opt/keycloak/bin/kc.sh \"$$@\"", "kc.sh"]
@@ -386,7 +386,8 @@ services:
       - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_KEYCLOAK:-9284}:8080"
     networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/gbo HTTP/1.1\\nHost: localhost\\nConnection: close\\n\\n' >&3 && cat <&3 | head -1 | grep -q 200"]
+      # HTTP lines end in CRLF: Keycloak answers 400 to a bare LF.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/gbo HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | head -1 | grep -q 200"]
       interval: 10s
       timeout: 5s
       retries: 30
