@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
 ### Added
 
 - **The ASI route with NL Wallet v0.7.2 on our own components** (#576). The NL
@@ -2909,7 +2911,8 @@ No changelog entries were recorded for this release.
 - Initial import of the GBO reference-architecture demo (consent + wallet flows
   over OpenFSC v2.4.0).
 
-[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...HEAD
+[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...v0.12.0
 [0.11.9]: https://github.com/ICTU/GBO-demo/compare/v0.11.8...v0.11.9
 [0.11.8]: https://github.com/ICTU/GBO-demo/compare/v0.11.7...v0.11.8
 [0.11.7]: https://github.com/ICTU/GBO-demo/compare/v0.11.6...v0.11.7
