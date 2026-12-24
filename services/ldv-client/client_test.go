@@ -152,6 +152,7 @@ func TestStatusReflectsTheOutcome(t *testing.T) {
 		t.Error("StatusFromHTTP does not follow the status code")
 	}
 }
+
 // The foreign processor is the peer whose Outway connected. The claims are
 // those an OpenFSC Manager (v2.9.1 and later) puts in the access token: a
 // direct connection names the caller in `sub`; a delegated one names the
