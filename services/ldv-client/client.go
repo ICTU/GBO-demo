@@ -431,11 +431,10 @@ const DefaultPeerURIBase = "https://fsc.gbo.overheid.nl/peers"
 // it was not this Verantwoordelijke — dpl.core.foreign_operation.processor,
 // which the standard defines as a URL (§3.2.2.9).
 //
-// The FSC peer whose Outway called us is the honest answer: the connecting
-// peer, see connectingPeer. When the token names none, the grant hash is
-// used instead: it is the identity of the countersigned connection the caller
-// acts under, which is the one thing about the caller this side can actually
-// verify. Empty when the request did not come through FSC at all — a locally
+// The connecting FSC peer is the honest answer. When the token names none,
+// the grant hash is used instead: it is the identity of the countersigned
+// connection the caller acts under, which is the one thing about the caller
+// this side can actually verify. Empty when the request did not come through FSC at all — a locally
 // initiated processing has no foreign processor, and the attribute is then
 // omitted rather than sent empty.
 func (c *Client) ForeignProcessor(r *http.Request) string {
@@ -448,15 +447,10 @@ func (c *Client) ForeignProcessor(r *http.Request) string {
 	return ""
 }
 
-// connectingPeer is the FSC peer whose Outway made the call, read from the
-// claims of an FSC access token. FSC Core puts the party the call is made for
-// in `sub`, and under a delegated connection the delegatee that actually
-// connects in `act.sub`, as OpenFSC fills the token. So it is `act.sub` when
-// the token has one, and `sub` otherwise, the same rule the OpenFSC Inway
-// applies. `iss` is never used: it names the peer that issued the token,
-// which is the receiving side itself. Empty when the chosen claim is not a
-// peer ID; an `act.sub` that is not one never falls back to `sub`, which
-// would name the delegator instead.
+// connectingPeer is the peer whose Outway made the call: `act.sub` on a
+// delegated connection (`sub` is then the delegator), else `sub`. `iss` is
+// the receiving side. An `act.sub` that is not a peer ID gives "", never the
+// delegator.
 func connectingPeer(claims map[string]any) string {
 	value, _ := claims["sub"].(string)
 	if actor, ok := claims["act"].(map[string]any); ok {

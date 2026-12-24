@@ -25,8 +25,8 @@
 # Idempotent: each step detects existing state and skips.
 #
 # Grant-links (needed for path-based routing from the outway) are
-# handled at the end of this script — OpenFSC (v2.10.1) has no REST
-# endpoint for grant-links, so we upsert directly into the Controller DB.
+# handled at the end of this script — OpenFSC has no REST endpoint for
+# grant-links, so we upsert directly into the Controller DB.
 
 set -euo pipefail
 
@@ -65,8 +65,7 @@ SERVICE_INWAY_ADDRESS="${SERVICE_INWAY_ADDRESS:-https://bd-inway:443}"
 # follows from the evidence on the request. `subject_id_type` followed: the
 # bron-sidecar takes the subject from the consent token, not from
 # a declared identifier format. The parameter stays for properties to come.
-# Requires OpenFSC >= v2.0.0 on every peer on the contract; the demo pins
-# v2.10.1 (fsc-infra/docker-compose.yml).
+# Requires OpenFSC >= v2.0.0 on every peer on the contract.
 default_grant_properties='{}'
 GRANT_PROPERTIES="${GRANT_PROPERTIES:-$default_grant_properties}"
 if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$GRANT_PROPERTIES"; then
@@ -166,10 +165,9 @@ existing_pub=$(mtls_curl "$PROVIDER_CERT" "$PROVIDER_KEY" "$PROVIDER_CA" \
   "$PROVIDER_MANAGER_URL/v1/contracts?grant_type=GRANT_TYPE_SERVICE_PUBLICATION&service_name=$SERVICE_NAME") ||
   { echo "  ✗ could not list the provider's publication contracts" >&2; exit 1; }
 
-# NOTE: the Manager's ?service_name= filter is not an exact match (it matches
-# a case-insensitive substring), so the service name has to be matched
-# client-side. Without this a second service whose name contains the first's
-# silently reuses the first service's contracts and grant-hash.
+# The Manager's ?service_name= filter is a substring match, so match the
+# service name client-side: otherwise a service whose name contains another's
+# reuses that one's contracts and grant-hash.
 if echo "$existing_pub" | jq -e --arg svc "$SERVICE_NAME" --arg provider "$PROVIDER_PEER_ID" \
    '.contracts[]? | select(.state == "CONTRACT_STATE_VALID") | select(.content.grants[0].service.name == $svc and .content.grants[0].service.peer_id == $provider)' >/dev/null 2>&1; then
   echo "  → publication contract already Valid, skipping"

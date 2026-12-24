@@ -62,11 +62,10 @@ dienstverlener. Een integrator die voor één dienst werkt, kan daardoor ook een
 consent voor een andere dienst van dezelfde dienstverlener gebruiken als de bron
 de aanvraag toestaat.
 
-De Manager van de bron zet de **delegator** in `sub` en de verbindende peer (de
-integrator) in `act.sub`, zoals FSC Core en RFC 8693 dat doen. De policy leest
-de claims niet zelf maar de AuthZEN-velden die de Inway ervan maakt:
-`subject.id` is de verbindende peer en
-`subject.attributes.outway_delegator_peer_id` de delegator.
+De Manager van de bron zet de **delegator** in `sub` en de integrator in
+`act.sub`. De policy leest de AuthZEN-velden die de Inway ervan maakt:
+`subject.id` (integrator) en `subject.attributes.outway_delegator_peer_id`
+(delegator).
 
 Het token is ondertekend door de Manager van de bron zelf, op basis van een
 contract dat alle drie de partijen tekenden. De delegator is daarmee net zo
@@ -151,9 +150,9 @@ dienstverlener hebben elk een eigen actieve entry nodig.
 
 - **LDV bij de bron:** `bron-sidecar` en `graphql-server` leggen de integrator
   vast als `foreignOperation.processor`
-  (`https://fsc.gbo.overheid.nl/peers/…1100`), want `ForeignProcessor` neemt de
-  verbindende peer: `act.sub`, en zonder `act` de `sub`. De dienstverlener staat
-  níet in het record; LDV heeft geen veld voor "namens".
+  (`https://fsc.gbo.overheid.nl/peers/…1100`), want `ForeignProcessor` neemt
+  `act.sub`, en zonder `act` de `sub`. De dienstverlener staat níet in het
+  record; LDV heeft geen veld voor "namens".
 - **LDV bij de afnemer:** `integrator-backend` schrijft in het logboek van
   Hypotheek-BV, met `nextLogbookId` naar de bron. De
   verwerkingsverantwoordelijke is dus Hypotheek-BV; de integrator bewaart zelf
@@ -167,8 +166,7 @@ dienstverlener hebben elk een eigen actieve entry nodig.
 Wie aan de bronkant wil weten namens wie een verwerker vroeg, vindt dat via de
 FSC-transactielog of de trace naar het logboek van de afnemer, niet in het eigen
 LDV-record. Als dat eigen record het moet tonen, is het een aanpassing in
-`ldv-client` (bijvoorbeeld de `sub` van een gedelegeerd token meenemen) en een
-vraag voor de LDV-standaard.
+`ldv-client` en een vraag voor de LDV-standaard.
 
 ## Upstream-bevindingen
 

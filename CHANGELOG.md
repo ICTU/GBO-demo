@@ -16,25 +16,13 @@ and this project adheres to
 
 ### Changed
 
-- **OpenFSC v2.10.1** (#865). Every FSC component (Controller, Manager, Inway,
-  Outway, txlog-api, certportal and directory UI) moves from v2.4.0 to v2.10.1;
-  the next `make demo` or `make demo-full` pulls the images and recreates the
-  FSC containers, and their databases need no change. The images now run as uid
-  10001 instead of 1001, so they cannot read the certificates of an existing
-  checkout. Before that run, either start over with `make demo-down` and
-  `make fsc-clean` (new certificates and empty FSC databases), or give the
-  certificates to uid 10001 from the repository root:
+- **OpenFSC v2.10.1** (#865). The FSC components move from v2.4.0 to v2.10.1.
+  Their images run as uid 10001 instead of 1001, so an existing checkout needs,
+  once, either `make demo-down` and `make fsc-clean`, or this from the
+  repository root:
   `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki`.
-  A refused request now carries the policy's code to the consumer, so a refused
-  field shows the request to consent again instead of the generic message. In
-  the access token of a delegated connection `sub` now names the delegator (the
-  service provider) and `act.sub` the integrator that connects, as FSC Core
-  defines them. The policies read the same AuthZEN fields as before, and
-  `ldv-client` now reads `act.sub` first, so the source's LDV record still names
-  the integrator as the processor. The
-  components now also check revocation on internal connections; the demo CAs
-  publish no revocation list, so no certificate can be revoked (a demo
-  shortcut).
+  `ldv-client` reads `act.sub` first, so the source's LDV record names the
+  integrator of a delegated connection as the processor.
 
 ## [0.12.0] - 2026-12-24
 
