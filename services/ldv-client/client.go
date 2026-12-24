@@ -431,24 +431,43 @@ const DefaultPeerURIBase = "https://fsc.gbo.overheid.nl/peers"
 // it was not this Verantwoordelijke — dpl.core.foreign_operation.processor,
 // which the standard defines as a URL (§3.2.2.9).
 //
-// The FSC peer that called us is the honest answer, and the token's `sub`/`iss`
-// carry it when the Manager sets them. When they do not, the grant hash is
+// The FSC peer whose Outway called us is the honest answer: the connecting
+// peer, see connectingPeer. When the token names none, the grant hash is
 // used instead: it is the identity of the countersigned connection the caller
 // acts under, which is the one thing about the caller this side can actually
 // verify. Empty when the request did not come through FSC at all — a locally
 // initiated processing has no foreign processor, and the attribute is then
 // omitted rather than sent empty.
 func (c *Client) ForeignProcessor(r *http.Request) string {
-	claims := Claims(r.Header.Get("Fsc-Authorization"))
-	for _, name := range []string{"sub", "iss"} {
-		if value, ok := claims[name].(string); ok && peerIDPattern.MatchString(value) {
-			return c.peerURIBase + "/" + value
-		}
+	if peer := connectingPeer(Claims(r.Header.Get("Fsc-Authorization"))); peer != "" {
+		return c.peerURIBase + "/" + peer
 	}
 	if grantHash := strings.TrimSpace(r.Header.Get("Fsc-Grant-Hash")); grantHash != "" {
 		return c.peerURIBase + "/by-grant/" + url.PathEscape(grantHash)
 	}
 	return ""
+}
+
+// connectingPeer is the FSC peer whose Outway made the call, read from the
+// claims of an FSC access token. FSC Core puts the party the call is made
+// for in `sub`, and under a delegated connection the delegatee that actually
+// connects in `act.sub` (OpenFSC follows this since v2.9.1). So it is
+// `act.sub` when the token has one, and `sub` otherwise, the same rule the
+// OpenFSC Inway applies. `iss` is never used: it names the peer that issued
+// the token, which is the receiving side itself. Empty when the chosen claim
+// is not a peer ID; an `act.sub` that is not one never falls back to `sub`,
+// which would name the delegator instead.
+func connectingPeer(claims map[string]any) string {
+	value, _ := claims["sub"].(string)
+	if actor, ok := claims["act"].(map[string]any); ok {
+		if actorSubject, _ := actor["sub"].(string); actorSubject != "" {
+			value = actorSubject
+		}
+	}
+	if !peerIDPattern.MatchString(value) {
+		return ""
+	}
+	return value
 }
 
 // PeerProcessor is ForeignProcessor for a peer the caller names explicitly:

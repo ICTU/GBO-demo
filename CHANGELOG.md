@@ -14,6 +14,21 @@ and this project adheres to
   shows how to create the CAs, publish trust lists for them and build the
   Android and iOS app that trusts them.
 
+### Changed
+
+- **OpenFSC v2.10.1** (#865). Every FSC component (Controller, Manager, Inway,
+  Outway, txlog-api, certportal and directory UI) moves from v2.4.0 to v2.10.1;
+  the next `make demo` or `make demo-full` pulls the images and recreates the
+  FSC containers, and their databases need no change. A refused request now
+  carries the policy's code to the consumer, so a refused field shows the
+  request to consent again instead of the generic message. In the access token
+  of a delegated connection `sub` now names the delegator (the service provider)
+  and `act.sub` the integrator that connects, as FSC Core defines them. The
+  policies read the same AuthZEN fields as before, and the source's LDV record
+  still names the integrator as the processor. The components now also check
+  revocation on internal connections; the demo CAs publish no revocation list,
+  so no certificate can be revoked (a demo shortcut).
+
 ## [0.12.0] - 2026-12-24
 
 ### Added

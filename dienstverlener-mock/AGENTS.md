@@ -48,13 +48,6 @@ address.
   simulation deployment runs both in one namespace, under `deploy/helm/gbo-app`
   with `healthPath: /` (no `/healthz` here).
 
-## Pitfalls
-
-- The FSC Inway drops the PDP's reason, so every refusal shows the generic
-  message until upstream fixes it
-  ([OpenFSC #308](https://gitlab.com/rinis-oss/fsc/open-fsc/-/issues/308),
-  README "What a denial tells the citizen").
-
 ## Verify
 
 `npx tsc --noEmit && npm test` (what CI runs). End to end: `make demo`, start at
