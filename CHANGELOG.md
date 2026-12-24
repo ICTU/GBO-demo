@@ -20,7 +20,7 @@ and this project adheres to
   Their images run as uid 10001 instead of 1001, so an existing checkout needs,
   once, either `make demo-down` and `make fsc-clean`, or this from the
   repository root:
-  `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki`.
+  `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local sh -c 'chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki'`.
   `ldv-client` reads `act.sub` first, so the source's LDV record names the
   integrator of a delegated connection as the processor.
 
