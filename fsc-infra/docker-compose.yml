@@ -55,8 +55,9 @@ x-openfsc-images:
 # names as its distribution point. Demo shortcut: the demo CAs publish no
 # CRL and their certificates name none, so there is nothing to check and no
 # certificate can be revoked. A real deployment's CAs publish a CRL that
-# every certificate points to, and keep it current: a list that cannot be
-# fetched makes the check fail.
+# every certificate points to, and keep it current: a configured list that
+# cannot be fetched or parsed stops the component, and a distribution point
+# that cannot be reached fails the connection.
 x-fsc-env: &fsc-env
   TLS_GROUP_ROOT_CERT: /certs/org/root.pem
   TLS_ROOT_CERT: /certs/internal/intermediate_ca.pem
