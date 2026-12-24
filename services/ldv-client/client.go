@@ -449,14 +449,14 @@ func (c *Client) ForeignProcessor(r *http.Request) string {
 }
 
 // connectingPeer is the FSC peer whose Outway made the call, read from the
-// claims of an FSC access token. FSC Core puts the party the call is made
-// for in `sub`, and under a delegated connection the delegatee that actually
-// connects in `act.sub` (OpenFSC follows this since v2.9.1). So it is
-// `act.sub` when the token has one, and `sub` otherwise, the same rule the
-// OpenFSC Inway applies. `iss` is never used: it names the peer that issued
-// the token, which is the receiving side itself. Empty when the chosen claim
-// is not a peer ID; an `act.sub` that is not one never falls back to `sub`,
-// which would name the delegator instead.
+// claims of an FSC access token. FSC Core puts the party the call is made for
+// in `sub`, and under a delegated connection the delegatee that actually
+// connects in `act.sub`, as OpenFSC fills the token. So it is `act.sub` when
+// the token has one, and `sub` otherwise, the same rule the OpenFSC Inway
+// applies. `iss` is never used: it names the peer that issued the token,
+// which is the receiving side itself. Empty when the chosen claim is not a
+// peer ID; an `act.sub` that is not one never falls back to `sub`, which
+// would name the delegator instead.
 func connectingPeer(claims map[string]any) string {
 	value, _ := claims["sub"].(string)
 	if actor, ok := claims["act"].(map[string]any); ok {

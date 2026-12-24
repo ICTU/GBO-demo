@@ -22,10 +22,9 @@ name: ${FSC_PROJECT_NAME:-fsc-infra}
 #     directory-peer/pki/{org,internal}/* and directory-ui/pki/org/* exist.
 #   - GROUP_ID = fsc-demo (arbitrary; our own group name).
 
-# OpenFSC v2.10.1. Bump every image here together: from v2.9.1 the Manager
-# puts the delegator of a delegated connection in the access token's `sub`
-# and the connecting peer in `act.sub`, and Inways and Outways older than
-# that read the two the other way round.
+# OpenFSC v2.10.1. Bump every image here together: the Manager, Inways and
+# Outways must agree that the access token of a delegated connection names
+# the delegator in `sub` and the connecting peer in `act.sub`.
 x-openfsc-images:
   controller: &controller-image federatedserviceconnectivity/controller:v2.10.1
   manager: &manager-image federatedserviceconnectivity/manager:v2.10.1
