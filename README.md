@@ -571,13 +571,6 @@ The citizen screen shows the trace-id, which is something to quote to a
 helpdesk, and not the reason code, which is operator detail. The developer
 portal is where the full decision, its reason and the policy path are shown.
 
-One caveat while running this demo: the FSC Inway drops the PDP's reason before
-it reaches the consumer
-([OpenFSC #308](https://gitlab.com/rinis-oss/fsc/open-fsc/-/issues/308)), so
-until that fix lands upstream every denial degrades to the generic message. The
-backend handles both cases; the specific messages appear once the Inway forwards
-the reason.
-
 ## Testing
 
 CI runs Go linting and tests, Rego validation and tests, frontend type checks,

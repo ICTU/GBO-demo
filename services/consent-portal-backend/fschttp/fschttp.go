@@ -44,9 +44,9 @@ func NewMux(portal *consent.Portal) *http.ServeMux {
 	return mux
 }
 
-// callingPeer is the peer the FSC access token was issued to: the `sub` of
-// the token the Inway forwarded. Empty when the request did not come
-// through FSC.
+// callingPeer is the `sub` of the FSC access token the Inway forwarded: the
+// peer the call is made for, the delegator on a delegated connection. Empty
+// when the request did not come through FSC.
 func callingPeer(r *http.Request) consent.PeerID {
 	sub, _ := ldv.Claims(r.Header.Get("Fsc-Authorization"))["sub"].(string)
 	if !fscPeerID.MatchString(sub) {

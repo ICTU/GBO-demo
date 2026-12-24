@@ -28,10 +28,10 @@ import (
 // fscPeerIDPattern is the 20-character alphanumeric FSC Peer ID.
 var fscPeerIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{20}$`)
 
-// callingPeer is the peer the FSC access token was issued to: the `sub` of
-// the token the Inway validated and forwarded. Empty when the request did
-// not come through FSC. `iss` is not a fallback: it names the peer that
-// issued the token, which is this register's own side.
+// callingPeer is the `sub` of the FSC access token the Inway forwarded: the
+// peer the call is made for, the delegator on a delegated connection. Empty
+// when the request did not come through FSC. `iss` is not a fallback: it
+// names this register's own side.
 func callingPeer(r *http.Request) string {
 	sub, _ := ldv.Claims(r.Header.Get("Fsc-Authorization"))["sub"].(string)
 	if !fscPeerIDPattern.MatchString(sub) {

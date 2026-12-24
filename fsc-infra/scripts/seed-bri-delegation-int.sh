@@ -12,10 +12,6 @@
 #                 the integrator is registered as acting for HV in the DvTP
 #                 onboarding register.
 #
-# BD's Manager then issues the integrator's access tokens with HV in the
-# `act` claim, and the Inway passes it to the PDP as
-# subject.attributes.outway_delegator_peer_id.
-#
 # The publication contract (BD -> Directory) is the one fsc-seed-bri made.
 #
 # Idempotent: skipped if the delegated connection is Valid; the grant-link
@@ -73,8 +69,8 @@ for f in "$INT_CERT" "$INT_KEY" "$INT_CA" "$INT_ORG_CERT" "$HV_CERT" "$HV_KEY" "
 done
 
 # The delegated connection contracts at the integrator's Manager for this
-# service, delegator and grant properties. As in seed-bri-contract.sh, the
-# Manager ignores ?service_name=, so the match is client-side.
+# service, delegator and grant properties. As in seed-bri-contract.sh,
+# ?service_name= is a substring match, so the match is client-side.
 delegated_contracts() {
   mtls_curl "$INT_CERT" "$INT_KEY" "$INT_CA" \
     "$INT_MANAGER_URL/v1/contracts?grant_type=GRANT_TYPE_DELEGATED_SERVICE_CONNECTION" \

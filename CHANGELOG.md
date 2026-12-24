@@ -14,6 +14,16 @@ and this project adheres to
   shows how to create the CAs, publish trust lists for them and build the
   Android and iOS app that trusts them.
 
+### Changed
+
+- **OpenFSC v2.10.1** (#865). The FSC components move from v2.4.0 to v2.10.1.
+  Their images run as uid 10001 instead of 1001, so an existing checkout needs,
+  once, either `make demo-down` and `make fsc-clean`, or this from the
+  repository root:
+  `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local sh -c 'chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki'`.
+  `ldv-client` reads `act.sub` first, so the source's LDV record names the
+  integrator of a delegated connection as the processor.
+
 ## [0.12.0] - 2026-12-24
 
 ### Added

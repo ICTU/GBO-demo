@@ -31,12 +31,12 @@ description:
       policy (Rego/OPA) and where the source retains control over
       identifier resolution. Two access flows run side-by-side on the
       same authorization pipeline: a citizen-consent flow (DvTP) and an
-      EUDI-wallet flow, both routed through real OpenFSC v2.4.0
+      EUDI-wallet flow, both routed through real OpenFSC v2.10.1
       transport.
     features:
       - Consent-based data access (DvTP)
       - EUDI-wallet-based data access
-      - OpenFSC v2.4.0 transport
+      - OpenFSC v2.10.1 transport
       - OPA policy evaluation
       - Distributed tracing (OpenTelemetry / Jaeger)
 

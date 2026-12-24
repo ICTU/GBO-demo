@@ -64,7 +64,7 @@ existing=$(mtls_curl "$HV_CERT" "$HV_KEY" "$HV_CA" \
   "${HV_MANAGER_URL}/v1/contracts?grant_type=GRANT_TYPE_SERVICE_CONNECTION&service_name=${SERVICE_NAME}") ||
   { echo "  ✗ could not list HV's connection contracts" >&2; exit 1; }
 
-# The Manager's ?service_name= filter is not honoured (see
+# The Manager's ?service_name= filter is a substring match (see
 # seed-bri-contract.sh) — match the service name client-side. Matching the
 # properties too re-seeds automatically when they changed; contracts are
 # immutable, so that is a new contract rather than an update.
@@ -137,7 +137,7 @@ fi
 # ── 2. Grant-link upsert in hv_controller ─────────────────────────────
 
 echo "[2/2] Upsert grant-link '$GRANT_LINK_PATH' → HV connection grant-hash..."
-# No limit= here: the Manager ignores ?service_name=, so the match happens
+# No limit= here: ?service_name= is a substring match, so the match happens
 # client-side and limit=1 would truncate the response to whichever contract
 # happens to come first — another service's, or the one this seed just
 # superseded by changing the grant properties.
