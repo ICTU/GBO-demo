@@ -55,6 +55,15 @@ certificate target manually:
 make fsc-certs
 ```
 
+## An FSC component cannot read its key
+
+An FSC Controller, Manager, Inway, Outway or txlog-api keeps restarting with
+`failed to read private key file` and `permission denied`. The certificates
+under `fsc-infra` belong to another uid than the one the OpenFSC images run as:
+10001 since OpenFSC v2.6.0, 1001 before. This happens when the stack is started
+with `docker compose` right after an upgrade. `make fsc-certs` gives the
+certificates the right owner; every `demo-*` target runs it first.
+
 ## A migration fails
 
 Each FSC migration runs once, after `postgres-init` has created the databases,
