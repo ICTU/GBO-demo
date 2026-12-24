@@ -23,8 +23,10 @@
 #       traffic within the party's own peer (cfssl). Skipped for a party
 #       whose internal_ca is "-".
 #
-# Key files get mode 600 and everything is owned by uid/gid 1001: the OpenFSC
-# containers run as appuser and must be able to read the key material.
+# Key files get mode 600 and everything is owned by uid/gid OPENFSC_UID: the
+# OpenFSC containers run as appuser and must be able to read the key
+# material. A party whose certificates exist gets the same owner again, so a
+# checkout whose certificates were made for an older OpenFSC keeps working.
 #
 # Without --internal-only it needs the root-CA (make fsc-ca) and a running
 # certportal (make fsc-up), and skips a party whose certificates exist; remove
@@ -39,6 +41,9 @@ set -o nounset
 cd "$(dirname "$0")"
 
 IMAGE_TAG="gbo-demo/pki-tools:local"
+# The uid/gid of appuser in the OpenFSC images: 10001 since OpenFSC v2.6.0,
+# 1001 before. Bump it together with the images in fsc-infra/docker-compose.yml.
+OPENFSC_UID=10001
 NETWORK="${FSC_INFRA_NETWORK:-fsc-infra_default}"
 PEERS_FILE="../peers.txt"
 
@@ -93,6 +98,9 @@ if [[ "${INTERNAL_ONLY}" == 0 && ( ! -f ca/root.pem || ! -f ca/intermediate.pem 
     exit 1
 fi
 
+# The pki directories of the parties whose certificates exist.
+EXISTING_PKI=()
+
 for PEER in "$@"; do
     if ! ROW=$(peer_row "${PEER}"); then
         echo "ERROR: no party '${PEER}' in fsc-infra/peers.txt" >&2
@@ -112,6 +120,7 @@ for PEER in "$@"; do
         if [[ -f "../${DIR}/pki/org/${NAME}.pem" \
               && ( "${INTERNAL_CA}" == "-" || -f "../${DIR}/pki/internal/internal-cert.pem" ) ]]; then
             echo "${NAME} certs already exist. Remove them to regenerate."
+            EXISTING_PKI+=("${DIR}/pki")
             continue
         fi
         echo ">>> Generating ${NAME} cert-tuple"
@@ -131,6 +140,7 @@ for PEER in "$@"; do
         -e INTERNAL_CA="${INTERNAL_CA}" \
         -e INTERNAL_ORG="${INTERNAL_ORG}" \
         -e INTERNAL_HOSTS="${INTERNAL_HOSTS}" \
+        -e OPENFSC_UID="${OPENFSC_UID}" \
         "${IMAGE_TAG}" \
         bash pki/bootstrap-peer-container.sh
 
@@ -141,3 +151,17 @@ for PEER in "$@"; do
         if [[ "${INTERNAL_CA}" != "-" ]]; then ls -la "../${DIR}/pki/internal/"; fi
     fi
 done
+
+# Certificates made for another OpenFSC version can belong to its uid, which
+# the containers then cannot read. One container gives every existing pki
+# directory to OPENFSC_UID; it changes a directory only when one of its files
+# has another owner. The check runs in the container: under rootless Docker
+# the host sees other uids.
+if [[ ${#EXISTING_PKI[@]} -gt 0 ]]; then
+    docker run --rm -v "$(pwd)/..:/work" -w /work -e OPENFSC_UID="${OPENFSC_UID}" "${IMAGE_TAG}" \
+        sh -c 'for pki in "$@"; do
+                   if [ -n "$(find "$pki" \( ! -user "$OPENFSC_UID" -o ! -group "$OPENFSC_UID" \) -print | head -n 1)" ]; then
+                       chown -R "$OPENFSC_UID:$OPENFSC_UID" "$pki" && echo "$pki: owner set to uid $OPENFSC_UID"
+                   fi
+               done' sh "${EXISTING_PKI[@]}"
+fi
