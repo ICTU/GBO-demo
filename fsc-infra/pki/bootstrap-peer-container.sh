@@ -3,8 +3,7 @@
 # Run by bootstrap-peer.sh, which mounts fsc-infra on /work and passes the
 # fields of the party's row in peers.txt as environment variables: NAME, DIR,
 # OIN, ORG, HOSTS, INTERNAL_CA, INTERNAL_ORG and INTERNAL_HOSTS, plus DO_GROUP
-# (1: also the group certificate, which needs the certportal) and
-# OPENFSC_UID (the uid of appuser in the OpenFSC images).
+# (1: also the group certificate, which needs the certportal) and OPENFSC_UID.
 
 set -o errexit
 set -o pipefail
@@ -81,7 +80,6 @@ if [[ "${INTERNAL_CA}" != "-" ]]; then
     chmod 600 "${PKI}/internal/"*-key.pem
 fi
 
-# OpenFSC containers run as appuser (uid/gid OPENFSC_UID).
 if [[ "${DO_GROUP}" == 1 ]]; then
     chown -R "${OPENFSC_UID}:${OPENFSC_UID}" "${PKI}"
 elif [[ "${INTERNAL_CA}" != "-" ]]; then

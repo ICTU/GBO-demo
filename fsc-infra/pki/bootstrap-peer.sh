@@ -23,9 +23,6 @@
 #       traffic within the party's own peer (cfssl). Skipped for a party
 #       whose internal_ca is "-".
 #
-# Key files get mode 600 and everything is owned by uid/gid OPENFSC_UID: the
-# OpenFSC containers run as appuser and must be able to read the key material.
-#
 # Without --internal-only it needs the root-CA (make fsc-ca) and a running
 # certportal (make fsc-up), and skips a party whose certificates exist; remove
 # them to regenerate. --internal-only replaces the internal certificates and
@@ -39,8 +36,7 @@ set -o nounset
 cd "$(dirname "$0")"
 
 IMAGE_TAG="gbo-demo/pki-tools:local"
-# The uid/gid of appuser in the OpenFSC images of fsc-infra/docker-compose.yml.
-# The FSC keys and certificates must be owned by it.
+# The uid of appuser in the OpenFSC images, which must own the keys.
 OPENFSC_UID=10001
 NETWORK="${FSC_INFRA_NETWORK:-fsc-infra_default}"
 PEERS_FILE="../peers.txt"

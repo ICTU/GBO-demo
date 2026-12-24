@@ -22,9 +22,7 @@ name: ${FSC_PROJECT_NAME:-fsc-infra}
 #     directory-peer/pki/{org,internal}/* and directory-ui/pki/org/* exist.
 #   - GROUP_ID = fsc-demo (arbitrary; our own group name).
 
-# OpenFSC v2.10.1. Bump every image here together: the Manager, Inways and
-# Outways must agree that the access token of a delegated connection names
-# the delegator in `sub` and the connecting peer in `act.sub`.
+# Bump every image here together.
 x-openfsc-images:
   controller: &controller-image federatedserviceconnectivity/controller:v2.10.1
   manager: &manager-image federatedserviceconnectivity/manager:v2.10.1
@@ -47,16 +45,9 @@ x-openfsc-images:
 
 # Paths in /certs, where a service mounts its peer's pki directory.
 #
-# Revocation: every component checks the certificates it is shown against
-# Certificate Revocation Lists (CRLs), on the group's and on internal
-# connections; that is OpenFSC's default and nothing here turns it off. It
-# checks the lists in CRL_URLS (CRL_URLS_INTERNAL) and those a certificate
-# names as its distribution point. Demo shortcut: the demo CAs publish no
-# CRL and their certificates name none, so there is nothing to check and no
-# certificate can be revoked. A real deployment's CAs publish a CRL that
-# every certificate points to, and keep it current: a configured list that
-# cannot be fetched or parsed stops the component, and a distribution point
-# that cannot be reached fails the connection.
+# Demo shortcut: the demo CAs publish no certificate revocation list, so no
+# certificate can be revoked. A real deployment's CAs publish one that every
+# certificate names as its distribution point.
 x-fsc-env: &fsc-env
   TLS_GROUP_ROOT_CERT: /certs/org/root.pem
   TLS_ROOT_CERT: /certs/internal/intermediate_ca.pem
