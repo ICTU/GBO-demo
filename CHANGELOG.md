@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Build the GBO demo wallet with your own CAs.** `docs/build-gbo-wallet.md`
+  shows how to create the CAs, publish trust lists for them and build the
+  Android and iOS app that trusts them.
+
 ## [0.12.0] - 2026-12-24
 
 ### Added
