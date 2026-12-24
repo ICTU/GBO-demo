@@ -182,12 +182,9 @@ services:
         condition: service_healthy
       dvtp-onboarding-register:
         condition: service_healthy
-    # The policies are loaded before the PDP serves, and it reads the
-    # onboarding register live, so it decides correctly from its first
-    # request: listeners that answer are all there is to wait for. The second
-    # URL asks the HTTPS listener itself: without its certificate the PDP
-    # keeps running, and /healthz still answers 200. -k because that
-    # certificate is self-signed and does not name localhost.
+    # Policies load before the PDP serves, so answering listeners are all
+    # there is to wait for. The HTTPS URL catches a missing certificate,
+    # which /healthz misses; -k because that certificate is self-signed.
     healthcheck:
       test: ["CMD", "curl", "-fsSk", "--fail-early", "http://localhost:8080/healthz", "https://localhost:8443/.well-known/authzen-configuration"]
       <<: *healthcheck-timing
