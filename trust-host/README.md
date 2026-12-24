@@ -38,8 +38,9 @@ curl -s https://gbo-trust-minezk.simulatie.datastelsel.nl/lote-ca-cert.pem | ope
 ```
 
 A local deployment has its own root, created by
-`make provision-trust-list-signer`. When the simulation root is replaced, update
-this table.
+`make provision-trust-list-signer`;
+[your own wallet build](../docs/build-gbo-wallet.md) embeds it. When the
+simulation root is replaced, update this table.
 
 ## Provision and publish on the host
 

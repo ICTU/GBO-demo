@@ -225,8 +225,8 @@ issuer, reader or registrar CA files are not the GBO CAs (CN `ca.gbo-eaa`,
 `ca.gbo-reader` and `GBO development registrar root`). NL Wallet v0.7.2 trusts
 only the first three. Put the CA files under `.local/secrets/development-ca/`
 (or `ONBOARDING_SECRETS_DIR`), then run the provisioning again. Published wallet
-builds trust only the managed CAs; a CA of your own works only with a wallet you
-build yourself.
+builds trust only the managed CAs; a CA of your own works only with
+[a wallet you build yourself](docs/build-gbo-wallet.md).
 
 **`source metadata unavailable`**: reconciliation did not produce a usable
 activation. Rerun the complete idempotent sequence and inspect the reconciler

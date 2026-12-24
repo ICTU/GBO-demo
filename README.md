@@ -166,8 +166,8 @@ reader-ca-cert.pem
 ```
 
 These files are managed material and are not part of the repository. Published
-wallet builds trust only these managed CAs; a CA of your own works only with a
-wallet you build yourself against your own trust lists.
+wallet builds trust only these managed CAs. To work without them, create your
+own and [build the GBO demo wallet with them](docs/build-gbo-wallet.md).
 
 Keep the private keys outside version control. To load the same managed CA
 material from another location, set `ONBOARDING_SECRETS_DIR` to the absolute
@@ -643,6 +643,7 @@ activation, wallet trust and cached QR sessions is in
 - [Source configuration and onboarding](docs/source-onboarding.md)
 - [Source metadata cache and Type Metadata](docs/source-metadata-cache.md)
 - [`gbo-simple-v1` mapping profile](docs/gbo-simple-v1.md)
+- [Build the GBO demo wallet with your own CAs](docs/build-gbo-wallet.md)
 - [Credential lifecycle in the demo: settings, test cards, timeline](docs/credential-lifecycle.md)
 - [How GBO implements the FTV GraphQL profile](docs/ftv-graphql-profile.md)
 - [Logboek Dataverwerkingen](services/ldv-logboek/README.md)

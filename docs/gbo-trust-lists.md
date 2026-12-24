@@ -176,11 +176,13 @@ supplied LoTE signer root, NL PID classification and configurable endpoints.
 They carry no static credential, reader or registrar roots and no pinned access
 certificates.
 
-The wallet test builds, and the patches they need on the EUDI reference wallet
-SDKs, are maintained outside this repository. They use CA path validation
-without the full EU end-certificate profiles or PKIX revocation fetching; this
-is an explicit demo shortcut. Their anchor cache lasts one hour and has weaker
-expiry and rollback semantics than the internal Go adapter.
+The wallet test builds and the forks of the EUDI reference wallet SDKs they need
+are maintained outside this repository;
+[Build the GBO demo wallet](build-gbo-wallet.md) names them and shows how to
+build the app against your own CAs. They use CA path validation without the full
+EU end-certificate profiles or PKIX revocation fetching; this is an explicit
+demo shortcut. Their anchor cache lasts one hour and has weaker expiry and
+rollback semantics than the internal Go adapter.
 
 Manual wallet acceptance tests are not complete, and the renewal timer is an
 example that is not enabled.
