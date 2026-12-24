@@ -39,8 +39,8 @@ set -o nounset
 cd "$(dirname "$0")"
 
 IMAGE_TAG="gbo-demo/pki-tools:local"
-# The uid/gid of appuser in the OpenFSC images: 10001 since OpenFSC v2.6.0,
-# 1001 before. Bump it together with the images in fsc-infra/docker-compose.yml.
+# The uid/gid of appuser in the OpenFSC images of fsc-infra/docker-compose.yml.
+# The FSC keys and certificates must be owned by it.
 OPENFSC_UID=10001
 NETWORK="${FSC_INFRA_NETWORK:-fsc-infra_default}"
 PEERS_FILE="../peers.txt"

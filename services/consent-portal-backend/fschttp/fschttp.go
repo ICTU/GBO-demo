@@ -47,9 +47,8 @@ func NewMux(portal *consent.Portal) *http.ServeMux {
 // callingPeer is the peer the call is made for: the `sub` of the FSC access
 // token the Inway forwarded. On a direct connection that is the peer that
 // connects; on a delegated one it is the delegator, and the connecting
-// delegatee is in `act.sub` (OpenFSC v2.9.1 and later). No delegated
-// connection to this service exists. Empty when the request did not come
-// through FSC.
+// delegatee is in `act.sub`. No delegated connection to this service exists.
+// Empty when the request did not come through FSC.
 func callingPeer(r *http.Request) consent.PeerID {
 	sub, _ := ldv.Claims(r.Header.Get("Fsc-Authorization"))["sub"].(string)
 	if !fscPeerID.MatchString(sub) {

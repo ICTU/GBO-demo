@@ -166,11 +166,10 @@ existing_pub=$(mtls_curl "$PROVIDER_CERT" "$PROVIDER_KEY" "$PROVIDER_CA" \
   "$PROVIDER_MANAGER_URL/v1/contracts?grant_type=GRANT_TYPE_SERVICE_PUBLICATION&service_name=$SERVICE_NAME") ||
   { echo "  ✗ could not list the provider's publication contracts" >&2; exit 1; }
 
-# NOTE: the Manager's ?service_name= filter is not an exact match (v2.10.1
-# matches a case-insensitive substring; v2.4.0 ignored it), so the service
-# name has to be matched client-side. Without this a second service whose
-# name contains the first's silently reuses the first service's contracts
-# and grant-hash.
+# NOTE: the Manager's ?service_name= filter is not an exact match (it matches
+# a case-insensitive substring), so the service name has to be matched
+# client-side. Without this a second service whose name contains the first's
+# silently reuses the first service's contracts and grant-hash.
 if echo "$existing_pub" | jq -e --arg svc "$SERVICE_NAME" --arg provider "$PROVIDER_PEER_ID" \
    '.contracts[]? | select(.state == "CONTRACT_STATE_VALID") | select(.content.grants[0].service.name == $svc and .content.grants[0].service.peer_id == $provider)' >/dev/null 2>&1; then
   echo "  → publication contract already Valid, skipping"

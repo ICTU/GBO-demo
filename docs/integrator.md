@@ -63,11 +63,10 @@ consent voor een andere dienst van dezelfde dienstverlener gebruiken als de bron
 de aanvraag toestaat.
 
 De Manager van de bron zet de **delegator** in `sub` en de verbindende peer (de
-integrator) in `act.sub`, zoals FSC Core en RFC 8693 dat doen. OpenFSC doet dat
-sinds v2.9.1; daarvoor stonden ze andersom. De policy leest de claims niet zelf
-maar de AuthZEN-velden die de Inway ervan maakt: `subject.id` is de verbindende
-peer en `subject.attributes.outway_delegator_peer_id` de delegator. Die velden
-zijn bij de omdraaiing hetzelfde gebleven.
+integrator) in `act.sub`, zoals FSC Core en RFC 8693 dat doen. De policy leest
+de claims niet zelf maar de AuthZEN-velden die de Inway ervan maakt:
+`subject.id` is de verbindende peer en
+`subject.attributes.outway_delegator_peer_id` de delegator.
 
 Het token is ondertekend door de Manager van de bron zelf, op basis van een
 contract dat alle drie de partijen tekenden. De delegator is daarmee net zo

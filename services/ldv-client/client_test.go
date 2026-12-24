@@ -154,9 +154,9 @@ func TestStatusReflectsTheOutcome(t *testing.T) {
 }
 
 // The foreign processor is the peer whose Outway connected. The claims are
-// those an OpenFSC Manager (v2.9.1 and later) puts in the access token: a
-// direct connection names the caller in `sub`; a delegated one names the
-// delegator in `sub` and the connecting delegatee in `act.sub`.
+// those an OpenFSC Manager puts in the access token: a direct connection
+// names the caller in `sub`; a delegated one names the delegator in `sub` and
+// the connecting delegatee in `act.sub`.
 func TestForeignProcessorNamesTheConnectingPeer(t *testing.T) {
 	const (
 		serviceProvider = "99999999900000000300" // the delegator

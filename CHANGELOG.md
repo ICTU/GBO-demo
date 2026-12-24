@@ -29,8 +29,9 @@ and this project adheres to
   field shows the request to consent again instead of the generic message. In
   the access token of a delegated connection `sub` now names the delegator (the
   service provider) and `act.sub` the integrator that connects, as FSC Core
-  defines them. The policies read the same AuthZEN fields as before, and the
-  source's LDV record still names the integrator as the processor. The
+  defines them. The policies read the same AuthZEN fields as before, and
+  `ldv-client` now reads `act.sub` first, so the source's LDV record still names
+  the integrator as the processor. The
   components now also check revocation on internal connections; the demo CAs
   publish no revocation list, so no certificate can be revoked (a demo
   shortcut).
