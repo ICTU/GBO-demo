@@ -21,6 +21,12 @@ if [[ -f "${DEST}/pdp-service.pem" ]]; then
     exit 0
 fi
 
+# Targets without the FSC stack (make demo-manager, make demo-minimal) get
+# here before anything else has built the image.
+echo ">>> Building pki-tools image (${IMAGE_TAG})"
+docker build -f Dockerfile.pki -t "${IMAGE_TAG}" .
+
+echo
 echo ">>> Generating self-signed cert for openftv-pdp"
 
 docker run --rm \
