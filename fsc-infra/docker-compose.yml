@@ -22,15 +22,18 @@ name: ${FSC_PROJECT_NAME:-fsc-infra}
 #     directory-peer/pki/{org,internal}/* and directory-ui/pki/org/* exist.
 #   - GROUP_ID = fsc-demo (arbitrary; our own group name).
 
-# OpenFSC v2.4.0. Bump every image here together.
+# OpenFSC v2.10.1. Bump every image here together: from v2.9.1 the Manager
+# puts the delegator of a delegated connection in the access token's `sub`
+# and the connecting peer in `act.sub`, and Inways and Outways older than
+# that read the two the other way round.
 x-openfsc-images:
-  controller: &controller-image federatedserviceconnectivity/controller:v2.4.0
-  manager: &manager-image federatedserviceconnectivity/manager:v2.4.0
-  inway: &inway-image federatedserviceconnectivity/inway:v2.4.0
-  outway: &outway-image federatedserviceconnectivity/outway:v2.4.0
-  txlog-api: &txlog-api-image federatedserviceconnectivity/txlog-api:v2.4.0
-  ca-certportal: &ca-certportal-image federatedserviceconnectivity/ca-certportal:v2.4.0
-  directory-ui: &directory-ui-image federatedserviceconnectivity/directory-ui:v2.4.0
+  controller: &controller-image federatedserviceconnectivity/controller:v2.10.1
+  manager: &manager-image federatedserviceconnectivity/manager:v2.10.1
+  inway: &inway-image federatedserviceconnectivity/inway:v2.10.1
+  outway: &outway-image federatedserviceconnectivity/outway:v2.10.1
+  txlog-api: &txlog-api-image federatedserviceconnectivity/txlog-api:v2.10.1
+  ca-certportal: &ca-certportal-image federatedserviceconnectivity/ca-certportal:v2.10.1
+  directory-ui: &directory-ui-image federatedserviceconnectivity/directory-ui:v2.10.1
 
 # === FSC peer template =================================================
 # Every peer runs the same OpenFSC components. A template per component
@@ -44,6 +47,16 @@ x-openfsc-images:
 #   *-migrations-* — one-shot: creates or updates a component's database.
 
 # Paths in /certs, where a service mounts its peer's pki directory.
+#
+# Revocation: every component checks the certificates it is shown against
+# Certificate Revocation Lists (CRLs), on the group's and on internal
+# connections; that is OpenFSC's default and nothing here turns it off. It
+# checks the lists in CRL_URLS (CRL_URLS_INTERNAL) and those a certificate
+# names as its distribution point. Demo shortcut: the demo CAs publish no
+# CRL and their certificates name none, so there is nothing to check and no
+# certificate can be revoked. A real deployment's CAs publish a CRL that
+# every certificate points to, and keep it current: a list that cannot be
+# fetched makes the check fail.
 x-fsc-env: &fsc-env
   TLS_GROUP_ROOT_CERT: /certs/org/root.pem
   TLS_ROOT_CERT: /certs/internal/intermediate_ca.pem

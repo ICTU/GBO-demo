@@ -152,20 +152,57 @@ func TestStatusReflectsTheOutcome(t *testing.T) {
 		t.Error("StatusFromHTTP does not follow the status code")
 	}
 }
-func TestForeignProcessorNamesTheCallingPeer(t *testing.T) {
-	payload, err := json.Marshal(map[string]any{"sub": "AAAABBBBCCCCDDDDEEEE"})
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	client, err := New(testConfig("http://logboek:4016"))
-	if err != nil {
-		t.Fatalf("new: %v", err)
-	}
-	request := httptest.NewRequest(http.MethodPost, "/graphql", nil)
-	request.Header.Set("Fsc-Authorization", "Bearer header."+base64.RawURLEncoding.EncodeToString(payload)+".signature")
-	// §3.2.2.9 wants a URL, and an FSC peer id is not one.
-	if got, want := client.ForeignProcessor(request), DefaultPeerURIBase+"/AAAABBBBCCCCDDDDEEEE"; got != want {
-		t.Errorf("ForeignProcessor = %q, want %q", got, want)
+// The foreign processor is the peer whose Outway connected. The claims are
+// those an OpenFSC Manager (v2.9.1 and later) puts in the access token: a
+// direct connection names the caller in `sub`; a delegated one names the
+// delegator in `sub` and the connecting delegatee in `act.sub`.
+func TestForeignProcessorNamesTheConnectingPeer(t *testing.T) {
+	const (
+		serviceProvider = "99999999900000000300" // the delegator
+		integrator      = "99999999900000001100" // the delegatee, which connects
+		source          = "99999999900000000200" // the issuer, the receiving side
+	)
+	for name, test := range map[string]struct {
+		claims map[string]any
+		want   string
+	}{
+		"direct connection": {
+			claims: map[string]any{"sub": serviceProvider, "iss": source},
+			want:   DefaultPeerURIBase + "/" + serviceProvider,
+		},
+		"delegated connection": {
+			claims: map[string]any{"sub": serviceProvider, "act": map[string]any{"sub": integrator}, "iss": source},
+			want:   DefaultPeerURIBase + "/" + integrator,
+		},
+		// An actor that is not a peer must not make the delegator the
+		// processor; the grant hash is used instead.
+		"delegated connection with an unusable actor": {
+			claims: map[string]any{"sub": serviceProvider, "act": map[string]any{"sub": "not a peer"}, "iss": source},
+			want:   DefaultPeerURIBase + "/by-grant/abc123",
+		},
+		// `iss` is the receiving side, never the processor.
+		"only an issuer": {
+			claims: map[string]any{"iss": source},
+			want:   DefaultPeerURIBase + "/by-grant/abc123",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			payload, err := json.Marshal(test.claims)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			client, err := New(testConfig("http://logboek:4016"))
+			if err != nil {
+				t.Fatalf("new: %v", err)
+			}
+			request := httptest.NewRequest(http.MethodPost, "/graphql", nil)
+			request.Header.Set("Fsc-Authorization", "Bearer header."+base64.RawURLEncoding.EncodeToString(payload)+".signature")
+			request.Header.Set("Fsc-Grant-Hash", "abc123")
+			// §3.2.2.9 wants a URL, and an FSC peer id is not one.
+			if got := client.ForeignProcessor(request); got != test.want {
+				t.Errorf("ForeignProcessor = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

@@ -34,10 +34,11 @@ sequenceDiagram
     participant R as toelatingsregister
     I->>O: GraphQL + consent-token van Hypotheek-BV
     O->>M: access token voor de gedelegeerde grant
-    M-->>O: sub=…1100, act.sub=…0300
+    M-->>O: sub=…0300, act.sub=…1100
     O->>N: request + token
     N->>P: AuthZEN: subject.id=…1100, outway_delegator_peer_id=…0300
-    R-->>P: acts_for van …1100 (live gelezen, per beslissing)
+    P->>R: deelnemers (live gelezen, per beslissing)
+    R-->>P: acts_for van …1100
     P->>P: consent.dienstverlener_oin == …0300?<br/>…1100 actief en gemandateerd voor …0300?
     P-->>N: ALLOW / DENY
 ```
@@ -61,13 +62,12 @@ dienstverlener. Een integrator die voor één dienst werkt, kan daardoor ook een
 consent voor een andere dienst van dezelfde dienstverlener gebruiken als de bron
 de aanvraag toestaat.
 
-OpenFSC vult de claims anders dan de FSC-spec doet vermoeden. De Manager van de
-bron (v2.4.0, `get_token_info.sql`) zet de **delegator** in `act.sub` en de
-verbindende peer in `sub`. Dat is het omgekeerde van RFC 8693, waar `act` de
-handelende partij noemt. De policy leest de claim niet zelf maar het
-AuthZEN-veld dat de Inway ervan maakt,
-`subject.attributes.outway_delegator_peer_id`. Die naam zegt wat het is, en
-blijft kloppen als OpenFSC de claim later rechttrekt.
+De Manager van de bron zet de **delegator** in `sub` en de verbindende peer
+(de integrator) in `act.sub`, zoals FSC Core en RFC 8693 dat doen. OpenFSC doet
+dat sinds v2.9.1; daarvoor stonden ze andersom. De policy leest de claims
+niet zelf maar de AuthZEN-velden die de Inway ervan maakt: `subject.id` is de
+verbindende peer en `subject.attributes.outway_delegator_peer_id` de delegator.
+Die velden zijn bij de omdraaiing hetzelfde gebleven.
 
 Het token is ondertekend door de Manager van de bron zelf, op basis van een
 contract dat alle drie de partijen tekenden. De delegator is daarmee net zo
@@ -152,9 +152,9 @@ dienstverlener hebben elk een eigen actieve entry nodig.
 
 - **LDV bij de bron:** `bron-sidecar` en `graphql-server` leggen de integrator
   vast als `foreignOperation.processor`
-  (`https://fsc.gbo.overheid.nl/peers/…1100`), want `ForeignProcessor` leest
-  `sub`. De dienstverlener staat níet in het record; LDV heeft geen veld voor
-  "namens".
+  (`https://fsc.gbo.overheid.nl/peers/…1100`), want `ForeignProcessor` neemt de
+  verbindende peer: `act.sub`, en zonder `act` de `sub`. De dienstverlener staat
+  níet in het record; LDV heeft geen veld voor "namens".
 - **LDV bij de afnemer:** `integrator-backend` schrijft in het logboek van
   Hypotheek-BV, met `nextLogbookId` naar de bron. De
   verwerkingsverantwoordelijke is dus Hypotheek-BV; de integrator bewaart zelf
@@ -168,20 +168,16 @@ dienstverlener hebben elk een eigen actieve entry nodig.
 Wie aan de bronkant wil weten namens wie een verwerker vroeg, vindt dat via de
 FSC-transactielog of de trace naar het logboek van de afnemer, niet in het eigen
 LDV-record. Als dat eigen record het moet tonen, is het een aanpassing in
-`ldv-client` (bijvoorbeeld `act.sub` meenemen) en een vraag voor de
-LDV-standaard.
+`ldv-client` (bijvoorbeeld de `sub` van een gedelegeerd token meenemen) en een
+vraag voor de LDV-standaard.
 
 ## Upstream-bevindingen
 
 - **Autosign zonder grantdata:** de autosign-input heeft geen grantdata, dus
   geen richting van de delegatie en geen dienst.
-- **`act.sub` is de delegator:** OpenFSC wijkt af van RFC 8693. Voor de demo
-  maakt dat niet uit (zie vraag 1), maar het verdient een issue bij OpenFSC.
 - **Delegator tekent handmatig:** de Manager van Hypotheek-BV heeft geen
   autosign. `seed-bri-delegation-int.sh` accepteert het contract namens
   Hypotheek-BV, zoals de beheerder dat in de Controller-UI zou doen.
-- **Reden ontbreekt in de 401:** de Inway geeft de weigeringsreden nog niet
-  door. Zie de ADL of de PDP-console voor de code.
 
 ## Lokaal testen
 

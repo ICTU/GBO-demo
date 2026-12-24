@@ -169,8 +169,11 @@ func health(store Pinger) http.Handler {
 var peerIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{20}$`)
 
 // CallingPeer is the `sub` of the FSC access token the Inway forwards in
-// Fsc-Authorization: the peer the token was issued to. Empty when there is
-// none. The signature is not checked here; the Inway checked it.
+// Fsc-Authorization: the peer the call is made for. On a delegated
+// connection that is the delegator, and the connecting delegatee is in
+// `act.sub` (OpenFSC v2.9.1 and later); no delegated connection to this
+// service exists. Empty when there is none. The signature is not checked
+// here; the Inway checked it.
 func CallingPeer(r *http.Request) string {
 	parts := strings.Split(r.Header.Get("Fsc-Authorization"), ".")
 	if len(parts) != 3 {
