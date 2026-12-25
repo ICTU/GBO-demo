@@ -20,11 +20,13 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // TransactionIDAttribute is the span attribute the developer portal reads
@@ -60,9 +62,20 @@ func Init(ctx context.Context, serviceName string) (func(context.Context) error,
 
 // Middleware mints the request's Fsc-Transaction-Id, ties the trace to it
 // when the caller sent no traceparent, and starts the server span. The span
-// is named after the method and path, which hold no personal data.
+// is named after the method and path, which hold no personal data, and
+// carries the transaction id: with a traceparent of the caller (a QTSP sends
+// one per call) the trace id differs from it, and a trace consumer finds the
+// FSC transaction of the request on its server span.
 func Middleware(next http.Handler, serviceName string) http.Handler {
-	instrumented := otelhttp.NewHandler(next, serviceName,
+	// The server span exists only inside otelhttp: the transaction id goes
+	// on it there, from the context this middleware sets.
+	withTransaction := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := r.Context().Value(transactionKey{}).(string); ok {
+			trace.SpanFromContext(r.Context()).SetAttributes(attribute.String(TransactionIDAttribute, id))
+		}
+		next.ServeHTTP(w, r)
+	})
+	instrumented := otelhttp.NewHandler(withTransaction, serviceName,
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method + " " + r.URL.Path }),
 		otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" }))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

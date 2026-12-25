@@ -238,13 +238,14 @@ decision log and the trace share one value; with one, the request joins the
 QTSP's trace. The ASIP exports spans over OTLP when
 `OTEL_EXPORTER_OTLP_ENDPOINT` is set (`OTEL_SERVICE_NAME`, default
 `asi-provider`): the request, with the data service as `gbo.asi.data_service`,
-and the source query, with the source as `gbo.asi.source`,
-`gbo.fsc.transaction_id` and the attribute identifiers as `gbo.asi.attributes`.
-No span holds the BSN or a value. The developer portal's ASI tab lays a request
-down at the reference QTSP, which starts the verify or retrieve at the ASIP once
-the citizen approves; the tab shows the outcome the QTSP reports and the chain,
-the transaction log of the ASIP's peer (`asip`) and BD, and the PDP decision,
-all found from that transaction id.
+its `gbo.fsc.transaction_id` and its run attributes (below), and the source
+query, with the source as `gbo.asi.source`, `gbo.fsc.transaction_id` and the
+attribute identifiers as `gbo.asi.attributes`. No span holds the BSN or a value.
+The developer portal's ASI tab lays a request down at the reference QTSP, which
+starts the verify or retrieve at the ASIP once the citizen approves; the tab
+shows the outcome the QTSP reports and the chain, the transaction log of the
+ASIP's peer (`asip`) and BD, and the PDP decision, all found from that
+transaction id.
 
 | Attribute     | BRP fields                             | Value                                                                                                                  |
 | ------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -263,6 +264,44 @@ Rule `ASI0001` (`policies/gbo/rules/asi/asi0001.rego`) grants these fields to
 the ASIP's peer, without a consent token, for a BSN that names a citizen, on the
 service `brp` only. Any other BRP field falls to the closed world of the policy
 engine.
+
+## Run attributes on the server span
+
+A `/verify` or `/retrieve` request is a run: a trace consumer, such as the
+demo's developer portal, turns its server span (the span of the request itself)
+into one run without knowing the ASIP. The span carries plain OpenTelemetry
+attributes. Without an exporter they cost nothing.
+
+| Attribute                   | Who sets it                                   | Value                                       |
+| --------------------------- | --------------------------------------------- | ------------------------------------------- |
+| `gbo.run.flow`              | the route, when the request comes in          | `asi.verify` or `asi.retrieve`              |
+| `gbo.run.reason_code`       | `writeProblem`, the writer of every error     | a fixed code, on every exit but the `200`   |
+| `http.response.status_code` | otelhttp (standard HTTP semantic conventions) | the status of the response: the run outcome |
+
+The ASIP sets no outcome of its own: the status says how the run ended, so the
+two cannot disagree. The developer portal reads a status below `400` as allow,
+`4xx` as deny (refused, or no data) and `5xx` as error, the line OpenTelemetry
+draws for a server span; see [OBSERVABILITY.md](../../OBSERVABILITY.md).
+
+| Exit                                    | Status | Reason code                                                                                                             |
+| --------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
+| sealed response                         | `200`  | —                                                                                                                       |
+| no access token (without an error code) | `401`  | `auth.missing_token`                                                                                                    |
+| access token or DPoP proof refused      | `401`  | `auth.<error code>`: `auth.invalid_token`, `auth.invalid_request`, `auth.invalid_dpop_proof`, `auth.insufficient_scope` |
+| no token can be validated               | `503`  | `auth_unavailable`                                                                                                      |
+| not conformant to the contract          | `400`  | `invalid_request`                                                                                                       |
+| mandate                                 | `501`  | `mandate_not_supported`                                                                                                 |
+| attribute the source does not describe  | `404`  | `unknown_attribute`                                                                                                     |
+| attribute the source holds no value for | `404`  | `not_held`                                                                                                              |
+| source unavailable                      | `503`  | `source_unavailable`                                                                                                    |
+| any other failure                       | `500`  | `internal`                                                                                                              |
+
+The error codes of the access token get the prefix `auth.`, so that a request
+without a DPoP proof (`auth.invalid_request`) differs from one that violates the
+contract (`invalid_request`). Like every span of the ASIP, these attributes hold
+no BSN, attribute value or token. The discovery records and the contract are no
+run: they carry no `gbo.run.flow`, although a failed discovery request names its
+reason too.
 
 ## The access token
 
