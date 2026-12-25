@@ -237,7 +237,7 @@ func TestHealthAndEmptyHistory(t *testing.T) {
 		PredefinedDir: t.TempDir(),
 	}
 	hub := newTraceHub(10 * time.Minute)
-	srv := httptest.NewServer(newMux(cfg, hub, nil))
+	srv := httptest.NewServer(newMux(cfg, hub, nil, nil))
 	defer srv.Close()
 
 	// /health
@@ -398,7 +398,7 @@ func TestSlowUpstreamFailsInsteadOfHanging(t *testing.T) {
 	defer func() { upstreamClient = restore }()
 
 	cfg := config{VarDir: t.TempDir(), PredefinedDir: t.TempDir(), LokiURL: slowLoki.URL}
-	srv := httptest.NewServer(newMux(cfg, newTraceHub(10*time.Minute), nil))
+	srv := httptest.NewServer(newMux(cfg, newTraceHub(10*time.Minute), nil, nil))
 	defer srv.Close()
 
 	done := make(chan decisionsResponse, 1)

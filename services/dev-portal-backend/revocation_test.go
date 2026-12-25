@@ -35,7 +35,7 @@ func revocationMux(issuer stubIssuer, revoker stubRevoker) (*http.ServeMux, *rev
 		Now:          func() time.Time { return time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC) },
 		NewReference: func() string { return "devportal-1" },
 	})
-	mux := newMux(config{}, newTraceHub(0), nil)
+	mux := newMux(config{}, newTraceHub(0), nil, nil)
 	registerTestPID(mux, testpid.New(testPersons, issuer), svc)
 	registerRevocation(mux, svc)
 	return mux, svc
