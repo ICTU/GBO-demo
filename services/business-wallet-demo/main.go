@@ -111,22 +111,27 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	return srv.Shutdown(shutdown)
 }
 
-// forwardLocal makes an issuer whose public URL is http://localhost:<port>
-// reachable at that address in this container's network, which the wallet
-// shares, by passing connections on to target. Another URL needs nothing.
+// forwardLocal makes an issuer whose public URL is on the local machine
+// (localhost or a loopback address) reachable at that address in this
+// container's network, which the wallet shares, by passing connections on to
+// target. Another URL needs nothing.
 func forwardLocal(ctx context.Context, public, target string, log *slog.Logger) error {
 	u, err := url.Parse(public)
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("ISSUER_PUBLIC_URL %q is not a URL", public)
 	}
-	if u.Hostname() != "localhost" || target == "" {
+	host := u.Hostname()
+	if host == "localhost" {
+		host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() || target == "" {
 		return nil
 	}
 	port := u.Port()
 	if port == "" {
 		port = "80"
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:"+port)
+	l, err := net.Listen("tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		return err
 	}

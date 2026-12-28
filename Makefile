@@ -34,6 +34,9 @@ ONBOARDING_SECRETS_DIR ?= $(PWD)/.local/secrets
 ONBOARDING_PUBLIC_CERTIFICATES_DIR ?= $(PWD)/.local/public-certificates
 EUDI_TRUST_PUBLISH_DIR ?= $(PWD)/.local/public-trust
 GBO_LOTE_SIGNER_DIR ?= $(PWD)/.local/lote-signer
+# The keys of the test register that issues EBWOIDs. Apart from
+# ONBOARDING_SECRETS_DIR, which the credential issuer's containers mount.
+BUSINESS_WALLET_DIR ?= $(PWD)/.local/business-wallet
 GBO_LOTE_SIGNER_ROOT_FILE ?= $(ONBOARDING_PUBLIC_CERTIFICATES_DIR)/development-ca/lote-ca-cert.pem
 GBO_PID_TRUST_LIST_URL ?= $(if $(EUDI_TRUST_PUBLIC_URL),$(patsubst %/,%,$(EUDI_TRUST_PUBLIC_URL))/lote/PIDProviders.jwt)
 # Agreed temporary demo shortcut: only the fixed official NL HTTPS endpoint.
@@ -335,7 +338,7 @@ provision-test-relying-parties: require-development-cas
 # (docs/build-gbo-wallet.md).
 provision-business-wallet:
 	@cd services/business-wallet-demo && go run . provision \
-		--dir "$(ONBOARDING_SECRETS_DIR)/business-wallet-demo" \
+		--dir "$(BUSINESS_WALLET_DIR)" \
 		--ebwoid-issuers "$(WALLET_ROOTS_DIR)/ebwoid-issuers.pem"
 
 business-wallet-up:

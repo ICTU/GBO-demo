@@ -47,7 +47,11 @@ var claimNames = map[string]string{
 	"legal_name": "Statutaire naam", "legal_identifier": "Europees bedrijfsnummer (EUID)",
 }
 
-// messages is what happened, by the name in the query of the page.
+// outcomeCookie carries what a step did to the next page, once: a page opened
+// again later must not tell of an attestation the wallet no longer has.
+const outcomeCookie = "outcome"
+
+// messages is what happened, by the name in the cookie.
 var messages = map[string]struct {
 	Good bool
 	Text string
@@ -141,8 +145,11 @@ func (h *handler) company(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := view{State: &state}
-	if m, ok := messages[r.URL.Query().Get("done")]; ok {
-		v.Message = m
+	if c, err := r.Cookie(outcomeCookie); err == nil {
+		http.SetCookie(w, &http.Cookie{Name: outcomeCookie, Path: r.URL.Path, MaxAge: -1})
+		if m, ok := messages[c.Value]; ok {
+			v.Message = m
+		}
 	}
 	for _, o := range state.Offers {
 		if o.Key == r.URL.Query().Get("ask") {
@@ -176,7 +183,9 @@ func (h *handler) act(done string, step func(*http.Request, string) error) http.
 			}
 			h.log.Warn("step", "step", done, "outcome", outcome, "error", err)
 		}
-		http.Redirect(w, r, "/companies/"+url.PathEscape(company)+"?done="+outcome, http.StatusSeeOther)
+		page := "/companies/" + url.PathEscape(company)
+		http.SetCookie(w, &http.Cookie{Name: outcomeCookie, Value: outcome, Path: page, MaxAge: 60, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.Redirect(w, r, page, http.StatusSeeOther)
 	}
 }
 

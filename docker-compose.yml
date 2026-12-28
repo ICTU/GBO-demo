@@ -2423,7 +2423,7 @@ services:
       - --to=/runtime
       - --owner=1000
     volumes:
-      - ${ONBOARDING_SECRETS_DIR:-./.local/secrets}/business-wallet-demo:/provisioned:ro
+      - ${BUSINESS_WALLET_DIR:-./.local/business-wallet}:/provisioned:ro
       - business-wallet-runtime:/runtime
     network_mode: none
 

@@ -72,7 +72,12 @@ func TestEachOutcomeHasItsOwnMessage(t *testing.T) {
 			t.Fatalf("%s: %d %v", name, w.Code, f.steps)
 		}
 		f.err = nil
-		page := request(t, f, http.MethodGet, w.Header().Get("Location"), nil).Body.String()
+		cookie := w.Result().Cookies()[0]
+		shown := request(t, f, http.MethodGet, w.Header().Get("Location"), map[string]string{"Cookie": cookie.Name + "=" + cookie.Value})
+		if left := shown.Result().Cookies(); len(left) != 1 || left[0].Name != cookie.Name || left[0].Path != cookie.Path || left[0].MaxAge >= 0 {
+			t.Errorf("%s: the message is not shown once: %v", name, left)
+		}
+		page := shown.Body.String()
 		if !strings.Contains(page, tc.text) || texts[tc.text] {
 			t.Errorf("%s: the page does not say %q", name, tc.text)
 		}
