@@ -447,8 +447,8 @@ type publicIssuanceOffer struct {
 	SourceID        string `json:"source_id"`
 	SourceOIN       string `json:"source_oin"`
 	TypeID          string `json:"type_id"`
-	// Subject is "organisation" for an offer to a company; a page for
-	// citizens leaves it out.
+	// Subject is as in the source document: "organisation" for an offer to a
+	// company, which a page for citizens leaves out.
 	Subject    string         `json:"subject,omitempty"`
 	Parameters map[string]any `json:"parameters"`
 }

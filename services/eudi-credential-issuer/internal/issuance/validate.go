@@ -1,7 +1,6 @@
 package issuance
 
 import (
-	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -161,93 +160,80 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, queries []
 // providerQueries is what the provider asks wallets to disclose. One without
 // disclosure offers has a verifier registration for the PID.
 func providerQueries(cfg Config, provider string) []oid4vp.Query {
-	asks := map[string]bool{}
-	for _, o := range cfg.DisclosureOffers {
-		if o.Provider == provider {
-			asks[o.Subject] = true
+	var out []oid4vp.Query
+	for _, c := range cfg.Configurations {
+		offered := func(o DisclosureOffer) bool { return slices.Contains(o.ConfigurationIDs, c.ID) }
+		if c.Provider == provider && slices.ContainsFunc(cfg.DisclosureOffers, offered) {
+			out = append(out, subjectQuery(Profile{}, c.Subject))
 		}
 	}
-	var out []oid4vp.Query
-	if asks[SubjectOrganisation] {
-		out = append(out, ebwoidQuery())
-	}
-	if asks[""] || asks[SubjectPerson] || len(asks) == 0 {
+	if len(out) == 0 {
 		out = append(out, pidQuery(Profile{}))
 	}
 	return out
 }
 
+var errPIDTrust = errors.New("disclosure offers need PID trust anchors and a status list fetcher")
+
 // validateDisclosure checks the disclosure offers: unique keys, a provider
-// that can ask for the subject, and configurations of that provider.
+// that can ask for the subject, configurations of that provider about one
+// kind of subject, and trust anchors for what the wallet discloses.
 func validateDisclosure(cfg Config) error {
 	providers := map[string]Provider{}
 	for _, p := range cfg.Providers {
 		providers[p.Name] = p
 	}
-	configs := map[string]string{}
+	configs := map[string]CredentialConfiguration{}
 	for _, c := range cfg.Configurations {
-		configs[c.ID] = c.Provider
+		configs[c.ID] = c
 	}
-	var persons, organisations bool
-	keys, subjects := map[string]bool{}, map[string]string{}
+	keys := map[string]bool{}
 	allOffers := append(append([]DisclosureOffer(nil), cfg.DisclosureOffers...), cfg.LoginOffers...)
 	for i, o := range allOffers {
+		login := i >= len(cfg.DisclosureOffers)
 		if !offerKey.MatchString(o.Key) || keys[o.Provider+"/"+o.Key] {
 			return fmt.Errorf("disclosure offer key %q must be unique per provider and only letters, digits, hyphens, underscores and inner dots", o.Key)
 		}
 		keys[o.Provider+"/"+o.Key] = true
-		switch o.Subject {
-		case "", SubjectPerson:
-			persons = persons || i < len(cfg.DisclosureOffers)
-		case SubjectOrganisation:
-			if i >= len(cfg.DisclosureOffers) {
-				return fmt.Errorf("login offer %q: an organisation cannot log in", o.Key)
-			}
-			organisations = true
-		default:
-			return fmt.Errorf("disclosure offer %q: unknown subject %q", o.Key, o.Subject)
-		}
 		p, ok := providers[o.Provider]
-		if !ok || (i < len(cfg.DisclosureOffers) && len(p.VerifierRegistrationCertificate) == 0) {
+		if !ok || (!login && len(p.VerifierRegistrationCertificate) == 0) {
 			return fmt.Errorf("disclosure offer %q: provider %q is unknown or has no verifier registration certificate", o.Key, o.Provider)
 		}
 		if len(o.ConfigurationIDs) == 0 || len(uniq(o.ConfigurationIDs)) != len(o.ConfigurationIDs) {
 			return fmt.Errorf("disclosure offer %q needs credential configurations, each once", o.Key)
 		}
+		organisation := configs[o.ConfigurationIDs[0]].Subject == SubjectOrganisation
 		for _, id := range o.ConfigurationIDs {
-			if configs[id] != o.Provider {
+			if configs[id].Provider != o.Provider {
 				return fmt.Errorf("disclosure offer %q: credential configuration %q is not one of provider %q", o.Key, id, o.Provider)
 			}
-			subject := cmp.Or(o.Subject, SubjectPerson)
-			if other, ok := subjects[id]; ok && other != subject {
-				return fmt.Errorf("disclosure offer %q: credential configuration %q is offered to a person and to an organisation", o.Key, id)
+			if (configs[id].Subject == SubjectOrganisation) != organisation {
+				return fmt.Errorf("disclosure offer %q is about a person and about an organisation", o.Key)
 			}
-			subjects[id] = subject
 		}
-	}
-	// Whoever holds an unbound credential can show it, so no citizen gets one.
-	for _, c := range cfg.Configurations {
-		if c.Unbound && subjects[c.ID] != SubjectOrganisation {
-			return fmt.Errorf("credential configuration %q: only one offered to an organisation can be without a key", c.ID)
+		switch {
+		case organisation && login:
+			return fmt.Errorf("login offer %q: an organisation cannot log in", o.Key)
+		case organisation && len(cfg.EBWOIDAnchors) == 0:
+			return fmt.Errorf("disclosure offer %q: an offer for an organisation needs EBWOID trust anchors", o.Key)
+		case !organisation && !login && len(cfg.PIDAnchors) == 0 && cfg.PIDTrust == nil:
+			return errPIDTrust
 		}
 	}
 	if len(cfg.DisclosureOffers) == 0 {
 		return nil
 	}
-	return validateDisclosureTrust(cfg, persons, organisations)
+	return validateDisclosureTrust(cfg)
 }
 
-// validateDisclosureTrust checks the trust anchors and the status fetcher for
-// the PIDs and EBWOIDs that the disclosure offers ask for.
-func validateDisclosureTrust(cfg Config, persons, organisations bool) error {
+// validateDisclosureTrust checks the status fetcher and the trust anchors for
+// PIDs and EBWOIDs.
+func validateDisclosureTrust(cfg Config) error {
 	if cfg.PIDTrust != nil && len(cfg.PIDAnchors) > 0 {
 		return errors.New("configure either dynamic PID trust or static anchors, never both")
 	}
-	if (persons && len(cfg.PIDAnchors) == 0 && cfg.PIDTrust == nil) || cfg.FetchPIDStatus == nil {
-		return errors.New("disclosure offers need PID trust anchors and a status list fetcher")
-	}
-	if organisations && len(cfg.EBWOIDAnchors) == 0 {
-		return errors.New("disclosure offers for an organisation need EBWOID trust anchors")
+	if cfg.FetchPIDStatus == nil {
+		return errPIDTrust
 	}
 	if err := validateAnchors("PID", cfg.PIDAnchors); err != nil {
 		return err
@@ -332,6 +318,13 @@ func validateProfile(p Profile) error {
 func validateConfiguration(c CredentialConfiguration) error {
 	if c.VCT == "" || c.ValidDays <= 0 {
 		return errors.New("vct and valid days are required")
+	}
+	if !slices.Contains([]string{"", SubjectPerson, SubjectOrganisation}, c.Subject) {
+		return fmt.Errorf("unknown subject %q", c.Subject)
+	}
+	// Whoever holds an unbound credential can show it, so no citizen gets one.
+	if c.Unbound && c.Subject != SubjectOrganisation {
+		return errors.New("only an attestation about an organisation can be without a key")
 	}
 	if !validName(c.StatusList) {
 		return fmt.Errorf("status list name %q is empty or not lower-case letters, digits and hyphens", c.StatusList)

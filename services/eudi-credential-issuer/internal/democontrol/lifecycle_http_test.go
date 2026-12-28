@@ -190,9 +190,8 @@ func TestTestClockSetting(t *testing.T) {
 // one copy, no reuse and no refresh, whatever is asked.
 func TestSettingsOfACompanyAttestationShowWhatTheIssuerDoes(t *testing.T) {
 	cfg := lifecycleConfig()
-	cfg.Configurations[0].Unbound = true
+	cfg.Configurations[0].Subject, cfg.Configurations[0].Unbound = issuance.SubjectOrganisation, true
 	id := cfg.Configurations[0].ID
-	cfg.DisclosureOffers = []issuance.DisclosureOffer{{Subject: issuance.SubjectOrganisation, Provider: "tax", Key: "vat", ConfigurationIDs: []string{id}}}
 	h := handler(democontrol.NewOverrides(cfg, issuance.ConfiguredSettings(cfg)))
 	for path, body := range map[string]string{
 		"/demo/settings/configurations/" + id + "/refresh": `{"enabled":true,"lifetime_seconds":3600}`,

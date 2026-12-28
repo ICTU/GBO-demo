@@ -368,14 +368,15 @@ func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims 
 	issuedAt := now.UTC().Truncate(24 * time.Hour)
 	out := oid4vci.CredentialResponse{}
 	var indices []int
-	holders := make([]*jose.JSONWebKey, 0, len(keys)+1)
-	for i := range keys {
-		holders = append(holders, &keys[i])
-	}
+	copies := len(keys)
 	if c.Unbound {
-		holders = []*jose.JSONWebKey{nil}
+		copies = 1
 	}
-	for _, holder := range holders {
+	for i := range copies {
+		var holder *jose.JSONWebKey
+		if !c.Unbound {
+			holder = &keys[i]
+		}
 		var status *sdjwtvc.StatusReference
 		if !doc.WithoutStatus {
 			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)

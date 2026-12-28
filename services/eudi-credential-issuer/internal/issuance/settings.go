@@ -355,7 +355,7 @@ func (s *Service) validityOf(c CredentialConfiguration) Validity {
 func (s *Service) refreshOf(configurationIDs []string) Refresh {
 	out := Refresh{Enabled: true, Lifetime: s.cfg.RefreshTTL}
 	for i, id := range configurationIDs {
-		if s.organisations[id] {
+		if s.configs[id].Subject == SubjectOrganisation {
 			return Refresh{}
 		}
 		r, ok := s.cfg.Settings.Refresh(id)

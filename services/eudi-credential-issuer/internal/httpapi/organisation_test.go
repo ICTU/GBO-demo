@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/x509/pkix"
@@ -83,12 +84,12 @@ func newCompanyFixtureWith(t *testing.T, adjust func(*issuance.Config)) *company
 		cfg.Providers[0].VerifierRegistrationCertificate = testwallet.VerifierRegistrationCertificateFor(t, registrar, "NTRNL-tax",
 			map[string][][]string{issuance.PIDType: {{"bsn"}}, issuance.EBWOIDType: {{"id"}, {"name"}}})
 		cfg.Configurations = append(cfg.Configurations, issuance.CredentialConfiguration{
-			ID: vatConfig, Provider: "tax", VCT: vatVCT, Scope: "vat", ValidDays: 365, StatusList: "vat", Unbound: true,
+			ID: vatConfig, Provider: "tax", VCT: vatVCT, Scope: "vat", ValidDays: 365, StatusList: "vat", Subject: issuance.SubjectOrganisation, Unbound: true,
 			Display: []issuance.Display{{Name: "VAT number", Locale: "en"}},
 			Claims:  []issuance.Claim{{Path: []string{"vat_id"}, Mandatory: true}, {Path: []string{"euid"}, Mandatory: true}},
 		})
 		cfg.DisclosureOffers = append(cfg.DisclosureOffers, issuance.DisclosureOffer{
-			Subject: issuance.SubjectOrganisation, Key: vatOffer, Provider: "tax", ConfigurationIDs: []string{vatConfig}})
+			Key: vatOffer, Provider: "tax", ConfigurationIDs: []string{vatConfig}})
 		cfg.Events = &c.copies
 		cfg.EBWOIDAnchors = []x5c.Anchors{x5c.NewAnchors("test-kvk", root.Cert)}
 		pidStatus := cfg.FetchPIDStatus
@@ -112,10 +113,6 @@ func newCompanyFixtureWith(t *testing.T, adjust func(*issuance.Config)) *company
 // ebwoid is an EBWOID as the register issues it; change adjusts it.
 func (c *companyFixture) ebwoid(t *testing.T, issuer testpki.Cert, holder *ecdsa.PrivateKey, change func(*sdjwtvc.Credential)) string {
 	t.Helper()
-	s, err := sdjwtvc.NewSigner(issuer.Key, x5c.Header(issuer.Chain))
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now().Truncate(time.Second)
 	cred := sdjwtvc.Credential{
 		VCT: issuance.EBWOIDType, IssuedAt: now, NotBefore: now.Add(-time.Hour), Expires: now.AddDate(1, 0, 0),
@@ -125,19 +122,14 @@ func (c *companyFixture) ebwoid(t *testing.T, issuer testpki.Cert, holder *ecdsa
 	if change != nil {
 		change(&cred)
 	}
-	out, err := s.Issue(cred)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return issueSDJWT(t, issuer, cred)
 }
 
 // present answers r with the EBWOID, disclosing keep.
 func (c *companyFixture) present(t *testing.T, r vpRequest, issuer testpki.Cert, change func(*sdjwtvc.Credential), keep ...string) url.Values {
 	t.Helper()
 	holder := testpki.NewKey(t)
-	pres := testwallet.Present(t, testwallet.Select(t, c.ebwoid(t, issuer, holder, change), keep...), holder, r.str("client_id"), r.str("nonce"), c.clock.Now())
-	return c.encryptResponse(t, r, map[string]any{"vp_token": map[string]any{"ebwoid": []string{pres}}, "state": r.str("state")})
+	return c.answer(t, r, "ebwoid", c.ebwoid(t, issuer, holder, change), holder, keep...)
 }
 
 // request fetches the request object of the VAT offer.
@@ -152,7 +144,6 @@ func (c *companyFixture) request(t *testing.T) vpRequest {
 
 func TestACompanyIsAskedForItsEBWOIDOnly(t *testing.T) {
 	r := newCompanyFixture(t).request(t)
-	raw, _ := json.Marshal(r.claims["dcql_query"])
 	var query struct {
 		Credentials []struct {
 			Meta struct {
@@ -163,13 +154,14 @@ func TestACompanyIsAskedForItsEBWOIDOnly(t *testing.T) {
 			} `json:"claims"`
 		} `json:"credentials"`
 	}
-	if err := json.Unmarshal(raw, &query); err != nil || len(query.Credentials) != 1 {
-		t.Fatalf("query %s: %v", raw, err)
+	remarshal(t, r.claims["dcql_query"], &query)
+	if len(query.Credentials) != 1 {
+		t.Fatalf("query %v", r.claims["dcql_query"])
 	}
 	asked := query.Credentials[0]
 	if len(asked.Meta.VCTValues) != 1 || asked.Meta.VCTValues[0] != "uri:eu.ebw.oid.1" || len(asked.Claims) != 2 ||
 		asked.Claims[0].Path[0] != "id" || asked.Claims[1].Path[0] != "name" {
-		t.Errorf("query %s", raw)
+		t.Errorf("query %v", r.claims["dcql_query"])
 	}
 }
 
@@ -198,7 +190,7 @@ func TestACompanyGetsAnAttestationThatIsNotBoundToAKey(t *testing.T) {
 		t.Errorf("source got %s", c.lastSourceBody())
 	}
 
-	offer := c.disclosedOfferFor(t, body)
+	offer := c.disclosedOffer(t, "eudi", body)
 	grant := offer.Grants[oid4vci.GrantPreAuthorizedCode].(map[string]any)
 	code := grant["pre-authorized_code"].(string)
 	w := c.wallet("eudi")
@@ -221,7 +213,7 @@ func TestACompanyGetsAnAttestationThatIsNotBoundToAKey(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("credential: %d %v", status, body)
 	}
-	credentials := body["credentials"].([]any)
+	credentials := credentialsOf(body)
 	if len(credentials) != 1 {
 		t.Fatalf("%d credentials, want 1", len(credentials))
 	}
@@ -230,13 +222,9 @@ func TestACompanyGetsAnAttestationThatIsNotBoundToAKey(t *testing.T) {
 		t.Errorf("the timeline counts %v credentials, want 1", c.copies.counts)
 	}
 	c.copies.mu.Unlock()
-	parsed, err := sdjwtvc.Parse(credentials[0].(map[string]any)["credential"].(string),
-		[]x5c.Anchors{x5c.NewAnchors("tax", c.issuerRoot.Cert)}, nil, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, bound := parsed.Claims["cnf"]; bound || parsed.Claims["vct"] != vatVCT || parsed.Claims["vat_id"] != "NL900000001B01" || parsed.Claims["status"] == nil {
-		t.Errorf("credential %v", parsed.Claims)
+	claims := parseCredential(t, c.fixture, credentials[0])
+	if _, bound := claims["cnf"]; bound || claims["vct"] != vatVCT || claims["vat_id"] != "NL900000001B01" || claims["status"] == nil {
+		t.Errorf("credential %v", claims)
 	}
 	if status, _ := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{CredentialIdentifier: id}); status == http.StatusOK {
 		t.Error("the attestation was issued twice")
@@ -257,10 +245,8 @@ func TestAnEBWOIDIssuerThatBecomesAPIDIssuerIsRefused(t *testing.T) {
 	if status, body := c.respond(t, r, response); status == http.StatusOK {
 		t.Fatalf("%d %v", status, body)
 	}
-	c.sourceMu.Lock()
-	defer c.sourceMu.Unlock()
-	if len(c.sourceCalls) != 0 {
-		t.Errorf("the source was asked %d times", len(c.sourceCalls))
+	if n := c.sourceCallCount(); n != 0 {
+		t.Errorf("the source was asked %d times", n)
 	}
 }
 
@@ -274,35 +260,21 @@ func TestACallerCannotNameTheCompany(t *testing.T) {
 			t.Errorf("%v: %d %v", ids, status, body)
 		}
 	}
-	c.sourceMu.Lock()
-	defer c.sourceMu.Unlock()
-	if len(c.sourceCalls) != 0 {
-		t.Errorf("the source was asked %d times", len(c.sourceCalls))
+	if n := c.sourceCallCount(); n != 0 {
+		t.Errorf("the source was asked %d times", n)
 	}
-}
-
-// disclosedOfferFor is the offer behind the page the wallet was sent to.
-func (c *companyFixture) disclosedOfferFor(t *testing.T, body map[string]any) oid4vci.CredentialOffer {
-	t.Helper()
-	offer := c.disclosedOffer(t, "eudi", body)
-	if len(offer.CredentialConfigurationIDs) != 1 || offer.CredentialConfigurationIDs[0] != vatConfig {
-		t.Fatalf("offer %+v", offer)
-	}
-	return offer
 }
 
 // Whatever does not establish a Dutch company is refused before the source is
 // asked.
 func TestADisclosureThatEstablishesNoCompanyIsRefused(t *testing.T) {
-	claims := func(changes map[string]any) func(*sdjwtvc.Credential) {
-		return func(c *sdjwtvc.Credential) {
-			for name, value := range changes {
-				c.Claims[name] = value
-			}
-		}
+	withID := func(euid string) func(*sdjwtvc.Credential) {
+		return func(c *sdjwtvc.Credential) { c.Claims["id"] = euid }
 	}
 	for name, tc := range map[string]struct {
-		setup  func(t *testing.T, c *companyFixture)
+		setup func(c *companyFixture)
+		// change adjusts the EBWOID; answer is for another credential.
+		change func(*sdjwtvc.Credential)
 		answer func(t *testing.T, c *companyFixture, r vpRequest) url.Values
 		status int
 	}{
@@ -315,45 +287,32 @@ func TestADisclosureThatEstablishesNoCompanyIsRefused(t *testing.T) {
 				cred.Status = &sdjwtvc.StatusReference{Index: pidIndex, URI: pidStatusURI}
 			}, "id", "name")
 		}},
-		"a revoked EBWOID": {setup: func(_ *testing.T, c *companyFixture) { c.revoked = []int{ebwoidIndex} }},
-		"an EBWOID whose status cannot be read": {
-			setup: func(_ *testing.T, c *companyFixture) { c.statusDown = true }, status: http.StatusInternalServerError},
-		"an EBWOID without a status": {answer: func(t *testing.T, c *companyFixture, r vpRequest) url.Values {
-			return c.present(t, r, c.register, func(cred *sdjwtvc.Credential) { cred.Status = nil }, "id", "name")
-		}},
-		"an expired EBWOID": {answer: func(t *testing.T, c *companyFixture, r vpRequest) url.Values {
-			return c.present(t, r, c.register, func(cred *sdjwtvc.Credential) { cred.Expires = time.Now().Add(-time.Hour) }, "id", "name")
-		}},
 		"a PID": {answer: func(t *testing.T, c *companyFixture, r vpRequest) url.Values {
 			return c.presentation(t, r, c.pidIssuer, "bsn")
-		}},
-		"a PID type from the register": {answer: func(t *testing.T, c *companyFixture, r vpRequest) url.Values {
-			return c.present(t, r, c.register, func(cred *sdjwtvc.Credential) { cred.VCT = issuance.PIDType }, "id", "name")
-		}},
-		"a company of another country": {answer: func(t *testing.T, c *companyFixture, r vpRequest) url.Values {
-			return c.present(t, r, c.register, claims(map[string]any{"id": "SEBOLREG.123456789"}), "id", "name")
-		}},
-		"a malformed KvK number": {answer: func(t *testing.T, c *companyFixture, r vpRequest) url.Values {
-			return c.present(t, r, c.register, claims(map[string]any{"id": "NLNHR.0000001"}), "id", "name")
 		}},
 		"an EBWOID without its name": {answer: func(t *testing.T, c *companyFixture, r vpRequest) url.Values {
 			return c.present(t, r, c.register, nil, "id")
 		}},
+		"a revoked EBWOID": {setup: func(c *companyFixture) { c.revoked = []int{ebwoidIndex} }},
+		"an EBWOID whose status cannot be read": {
+			setup: func(c *companyFixture) { c.statusDown = true }, status: http.StatusInternalServerError},
+		"an EBWOID without a status":   {change: func(cred *sdjwtvc.Credential) { cred.Status = nil }},
+		"an expired EBWOID":            {change: func(cred *sdjwtvc.Credential) { cred.Expires = time.Now().Add(-time.Hour) }},
+		"a PID type from the register": {change: func(cred *sdjwtvc.Credential) { cred.VCT = issuance.PIDType }},
+		"a company of another country": {change: withID("SEBOLREG.123456789")},
+		"a malformed KvK number":       {change: withID("NLNHR.0000001")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCompanyFixture(t)
 			if tc.setup != nil {
-				tc.setup(t, c)
+				tc.setup(c)
 			}
 			r := c.request(t)
-			form := c.present(t, r, c.register, nil, "id", "name")
+			form := c.present(t, r, c.register, tc.change, "id", "name")
 			if tc.answer != nil {
 				form = tc.answer(t, c, r)
 			}
-			want := tc.status
-			if want == 0 {
-				want = http.StatusBadRequest
-			}
+			want := cmp.Or(tc.status, http.StatusBadRequest)
 			status, body := c.respond(t, r, form)
 			if status != want || body["redirect_uri"] != nil {
 				t.Errorf("%d %v, want %d without an offer", status, body, want)
@@ -374,8 +333,7 @@ func TestAnEBWOIDDoesNotOpenACitizensOffer(t *testing.T) {
 		cred.VCT = issuance.PIDType
 		cred.Claims = map[string]any{"bsn": pidBSN}
 	}
-	pres := testwallet.Present(t, c.ebwoid(t, c.register, holder, withBSN), holder, r.str("client_id"), r.str("nonce"), c.clock.Now())
-	status, body := c.respond(t, r, c.encryptResponse(t, r, map[string]any{"vp_token": map[string]any{"pid": []string{pres}}, "state": r.str("state")}))
+	status, body := c.respond(t, r, c.answer(t, r, "pid", c.ebwoid(t, c.register, holder, withBSN), holder, "bsn"))
 	if status != http.StatusBadRequest || c.sourceCallCount() != 0 {
 		t.Errorf("a PID signed by the register: %d %v, source asked %d times", status, body, c.sourceCallCount())
 	}
@@ -450,13 +408,10 @@ func TestAnOrganisationOfferIsOnTheEUDIProfileOnly(t *testing.T) {
 		t.Error("the offer is not listed")
 	}
 	for profile, listed := range map[string]bool{"nl": false, "eudi": true} {
-		_, raw, _ := get(t, c.public.URL+"/.well-known/openid-credential-issuer/tax/"+profile, "")
 		var md struct {
 			Configurations map[string]map[string]any `json:"credential_configurations_supported"`
 		}
-		if err := json.Unmarshal([]byte(raw), &md); err != nil {
-			t.Fatal(err)
-		}
+		remarshal(t, c.metadata(t, "tax", profile), &md)
 		vat, ok := md.Configurations[vatConfig]
 		if ok != listed {
 			t.Errorf("%s: VAT configuration listed %v, want %v", profile, ok, listed)

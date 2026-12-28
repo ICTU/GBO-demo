@@ -33,8 +33,8 @@ func TestACompanyAttestationIsOfferedOnAnEBWOIDWithoutAWalletKey(t *testing.T) {
 	if len(configurations) != 2 || configurations[0].Unbound || !configurations[1].Unbound || configurations[1].VCT != testCompanyType {
 		t.Fatalf("configurations %+v: only the company's is without a wallet key", configurations)
 	}
-	if len(out.DisclosureOffers) != 2 || out.DisclosureOffers[0].Subject != "" || out.DisclosureOffers[1].Subject != subjectOrganisation {
-		t.Fatalf("offers %+v: only the company's asks for an EBWOID", out.DisclosureOffers)
+	if len(out.DisclosureOffers) != 2 || configurations[0].Subject != "" || configurations[1].Subject != subjectOrganisation {
+		t.Fatalf("offers %+v of %+v: only the company's asks for an EBWOID", out.DisclosureOffers, configurations)
 	}
 }
 
@@ -44,7 +44,7 @@ func TestWithoutEBWOIDIssuersOnlyCitizensGetAnOffer(t *testing.T) {
 		t.Fatalf("EBWOID trust anchors %+v", out.EBWOIDTrustAnchors)
 	}
 	configurations := out.Providers[0].CredentialConfigurations
-	if len(configurations) != 1 || configurations[0].VCT != testIncome || len(out.DisclosureOffers) != 1 || out.DisclosureOffers[0].Subject != "" {
+	if len(configurations) != 1 || configurations[0].VCT != testIncome || len(out.DisclosureOffers) != 1 || configurations[0].Subject != "" {
 		t.Fatalf("configurations %+v, offers %+v: want only the citizen's", configurations, out.DisclosureOffers)
 	}
 }

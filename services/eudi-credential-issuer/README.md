@@ -270,10 +270,11 @@ redirects). A session answers one response. The wallet gets:
 
 ### For a company, with the EBWOID
 
-An offer with `"subject": "organisation"` is for a business wallet. It asks for
-the EBWOID (`uri:eu.ebw.oid.1`, claims `id` and `name`) in place of the PID, and
-only on `eudi`: the NL Wallet holds no EBWOID, so `nl` does not list the offer.
-The rest is the disclosure above, with these differences:
+A credential configuration with `"subject": "organisation"` is about a company,
+and an offer of it is for a business wallet. The offer asks for the EBWOID
+(`uri:eu.ebw.oid.1`, claims `id` and `name`) in place of the PID, and only on
+`eudi`: the NL Wallet holds no EBWOID, so `nl` does not list the offer. The rest
+is the disclosure above, with these differences:
 
 - the EBWOID must chain to `ebwoid_trust_anchors`. These and the PID roots are
   apart: an EBWOID signed by a PID issuer is refused, and the reverse. Without

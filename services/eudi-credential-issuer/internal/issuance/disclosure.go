@@ -50,13 +50,10 @@ func pidQuery(p Profile) oid4vp.Query {
 // company's EUID in id and its name in name.
 const EBWOIDType = "uri:eu.ebw.oid.1"
 
-// ebwoidQueryID is the id of the DCQL credential query for the EBWOID.
-const ebwoidQueryID = "ebwoid"
-
 // ebwoidQuery asks for the EUID and the name of the company.
 func ebwoidQuery() oid4vp.Query {
 	return oid4vp.Query{Credentials: []oid4vp.CredentialQuery{{
-		ID: ebwoidQueryID, Format: sdjwtvc.Type,
+		ID: "ebwoid", Format: sdjwtvc.Type,
 		Meta:   oid4vp.Meta{VCTValues: []string{EBWOIDType}},
 		Claims: []oid4vp.ClaimQuery{{Path: []string{"id"}}, {Path: []string{"name"}}},
 	}}}
@@ -66,20 +63,24 @@ func ebwoidQuery() oid4vp.Query {
 // KvK number: the sources behind this issuer know no others.
 var dutchEUID = regexp.MustCompile(`^NLNHR\.[0-9]{8}$`)
 
-// subjectQuery is what the wallet is asked to disclose for o.
-func subjectQuery(p Profile, o DisclosureOffer) oid4vp.Query {
-	if o.Subject == SubjectOrganisation {
+// subjectQuery is what the wallet is asked to disclose for an attestation
+// about subject.
+func subjectQuery(p Profile, subject string) oid4vp.Query {
+	if subject == SubjectOrganisation {
 		return ebwoidQuery()
 	}
 	return pidQuery(p)
 }
 
-// disclosureOffer returns the offer of t's provider with key, if t's profile
-// has it: the NL Wallet belongs to a citizen, so the nl profile has no offer
-// for an organisation.
+// subjectOf is who o is about: its configurations share it.
+func (s *Service) subjectOf(o DisclosureOffer) string {
+	return s.configs[o.ConfigurationIDs[0]].Subject
+}
+
+// disclosureOffer returns the offer of provider with key, if p has it.
 func (s *Service) disclosureOffer(p Profile, provider, key string) (DisclosureOffer, bool) {
 	o, ok := s.disclosureOffers[provider+"/"+key]
-	return o, ok && (p.Kind != KindNL || o.Subject != SubjectOrganisation)
+	return o, ok && p.serves(s.configs[o.ConfigurationIDs[0]])
 }
 
 // ErrUnknownOffer means no disclosure offer has the key.
@@ -101,7 +102,11 @@ func (s *Service) DisclosureRequest(ctx context.Context, t Target, offerKey stri
 	if !ok || prov.requestSigner == nil {
 		return "", ErrUnknownOffer
 	}
-	if _, err := s.subjectVerifier(ctx, o); err != nil {
+	v, err := s.pidVerifier(ctx)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.subjectVerifier(s.subjectOf(o), v); err != nil {
 		return "", err
 	}
 	key, err := oid4vp.NewResponseKey()
@@ -134,7 +139,7 @@ func (s *Service) DisclosureRequest(ctx context.Context, t Target, offerKey stri
 	}
 	return prov.requestSigner.Sign(oid4vp.Request{
 		Session: oid4vp.Session{
-			ClientID: prov.requestSigner.ClientID(), Nonce: nonce, State: state, Query: subjectQuery(p, o), Key: key,
+			ClientID: prov.requestSigner.ClientID(), Nonce: nonce, State: state, Query: subjectQuery(p, s.subjectOf(o)), Key: key,
 		},
 		ResponseURI:             s.Identifier(t) + DisclosureResponsePath + id,
 		RegistrationCertificate: string(prov.VerifierRegistrationCertificate),
@@ -168,6 +173,13 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 	if err != nil {
 		return "", err
 	}
+	v := s.verifier
+	if f.Error == "" {
+		v, err = s.pidVerifier(ctx)
+		if err != nil {
+			return "", err
+		}
+	}
 	now := s.now()
 	d, err := s.sessions.TakeDisclosure(ctx, sessionID, now)
 	if errors.Is(err, ErrNotFound) || (err == nil && (d.Provider != t.Provider || d.Profile != p.Name)) {
@@ -189,17 +201,9 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 		}
 		return "", nil
 	}
-	v, err := s.subjectVerifier(ctx, o)
-	if err != nil {
-		// Nothing was checked yet, so the wallet may answer again. That must
-		// outlive a wallet that drops the connection.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keepTimeout)
-		defer cancel()
-		return "", errors.Join(err, s.sessions.CreateDisclosure(ctx, d))
-	}
-	// Loading the trust may take a while; the session counts to its end.
-	if now = s.now(); !now.Before(d.ExpiresAt) {
-		return "", refuse(oid4vci.ErrInvalidRequest, "unknown, expired or used session")
+	subject := s.subjectOf(o)
+	if v, err = s.subjectVerifier(subject, v); err != nil {
+		return "", err
 	}
 	key, err := x509.ParsePKCS8PrivateKey(d.ResponseKey)
 	if err != nil {
@@ -209,8 +213,9 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 	if !ok {
 		return "", errors.New("the session's response key is not an EC key")
 	}
+	query := subjectQuery(p, subject)
 	disclosure, err := v.VerifyResponse(ctx, f.Response, oid4vp.Session{
-		ClientID: prov.requestSigner.ClientID(), Nonce: d.Nonce, State: d.State, Query: subjectQuery(p, o),
+		ClientID: prov.requestSigner.ClientID(), Nonce: d.Nonce, State: d.State, Query: query,
 		Key: oid4vp.ResponseKey{KeyID: d.ResponseKeyID, Key: ecKey},
 	}, now)
 	if errors.Is(err, oid4vp.ErrStatusUnavailable) {
@@ -219,12 +224,12 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 	if err != nil {
 		return "", refuse(oid4vci.ErrInvalidRequest, err.Error())
 	}
-	queryID, attestationType, attributes, err := disclosedSubject(o, disclosure.Claims)
+	attributes, err := disclosedSubject(subject, disclosure.Claims)
 	if err != nil {
 		return "", err
 	}
 	disclosed := DisclosedAttestation{
-		QueryID: queryID, AttestationType: attestationType, Attributes: attributes,
+		QueryID: query.Credentials[0].ID, AttestationType: query.Credentials[0].Meta.VCTValues[0], Attributes: attributes,
 		CA: disclosure.Issuer.Issuer.CommonName, Signed: claimTime(disclosure.Claims, "iat"),
 		ValidFrom: claimTime(disclosure.Claims, "nbf"), ValidUntil: claimTime(disclosure.Claims, "exp"),
 	}
@@ -246,37 +251,30 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 // disclosedSubject reads who the wallet belongs to from the verified claims
 // of what subjectQuery asked for. The source is not asked about a company
 // outside the Dutch business register, nor about one without a name.
-func disclosedSubject(o DisclosureOffer, claims map[string]any) (queryID, attestationType string, attributes map[string]any, err error) {
-	if o.Subject == SubjectOrganisation {
+func disclosedSubject(subject string, claims map[string]any) (map[string]any, error) {
+	if subject == SubjectOrganisation {
 		euid, _ := claims["id"].(string)
 		name, _ := claims["name"].(string)
 		if !dutchEUID.MatchString(euid) || name == "" {
-			return "", "", nil, refuse(oid4vci.ErrInvalidRequest, "the EBWOID does not name a company in the Dutch business register")
+			return nil, refuse(oid4vci.ErrInvalidRequest, "the EBWOID does not name a company in the Dutch business register")
 		}
-		return ebwoidQueryID, EBWOIDType, map[string]any{"id": euid, "name": name}, nil
+		return map[string]any{"id": euid, "name": name}, nil
 	}
 	bsn, _ := claims["bsn"].(string)
 	if bsn == "" {
-		return "", "", nil, refuse(oid4vci.ErrInvalidRequest, "the PID has no BSN")
+		return nil, refuse(oid4vci.ErrInvalidRequest, "the PID has no BSN")
 	}
-	return pidQueryID, PIDType, map[string]any{"bsn": bsn}, nil
+	return map[string]any{"bsn": bsn}, nil
 }
 
-// subjectVerifier checks what a wallet discloses for o: a PID against the
-// PID issuers, an EBWOID against its own. The PID issuers of a trust list may
-// change, so an EBWOID needs that list too: no issuer may be on both sides.
-func (s *Service) subjectVerifier(ctx context.Context, o DisclosureOffer) (oid4vp.Verifier, error) {
-	if o.Subject == SubjectOrganisation {
-		pid, err := s.pidVerifier(ctx)
-		if err != nil {
-			return pid, err
-		}
-		if err := apart(pid.Anchors, s.cfg.EBWOIDAnchors); err != nil {
-			return pid, err
-		}
-		return oid4vp.Verifier{Anchors: s.cfg.EBWOIDAnchors, FetchStatus: s.cfg.FetchPIDStatus}, nil
+// subjectVerifier checks what a wallet discloses about subject: a PID with
+// pid, an EBWOID against its own issuers. The PID issuers of a trust list may
+// change, so an EBWOID needs pid too: no issuer may be on both sides.
+func (s *Service) subjectVerifier(subject string, pid oid4vp.Verifier) (oid4vp.Verifier, error) {
+	if subject != SubjectOrganisation {
+		return pid, nil
 	}
-	return s.pidVerifier(ctx)
+	return oid4vp.Verifier{Anchors: s.cfg.EBWOIDAnchors, FetchStatus: s.cfg.FetchPIDStatus}, apart(pid.Anchors, s.cfg.EBWOIDAnchors)
 }
 
 func (s *Service) pidVerifier(ctx context.Context) (oid4vp.Verifier, error) {

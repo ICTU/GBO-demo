@@ -46,10 +46,9 @@ type File struct {
 	DisclosureTTL      Duration      `json:"disclosure_ttl"`
 }
 
-// DisclosureOfferFile is an offer reached by a fixed link, started with a
-// PID disclosure, or with an EBWOID when its subject is "organisation".
+// DisclosureOfferFile is an offer reached by a fixed link, started with the
+// disclosure of a PID, or of an EBWOID for what is about an organisation.
 type DisclosureOfferFile struct {
-	Subject                    string            `json:"subject,omitempty"`
 	Key                        string            `json:"key"`
 	Provider                   string            `json:"provider"`
 	CredentialConfigurationIDs []string          `json:"credential_configuration_ids"`
@@ -95,6 +94,9 @@ type CredentialConfigurationFile struct {
 	Claims     []issuance.Claim   `json:"claims"`
 	ValidDays  int                `json:"valid_days"`
 	StatusList string             `json:"status_list"`
+	// Subject is who it is about: "person", also when empty, or
+	// "organisation".
+	Subject string `json:"subject,omitempty"`
 	// Unbound issues it without a key of the wallet.
 	Unbound   bool   `json:"unbound,omitempty"`
 	SourceURL string `json:"source_url"`
@@ -198,7 +200,7 @@ func Load(path, publicURL string) (Loaded, error) {
 			}
 			out.Issuer.Configurations = append(out.Issuer.Configurations, issuance.CredentialConfiguration{
 				ID: c.ID, Provider: pf.Name, VCT: c.VCT, Scope: c.Scope, Display: c.Display, Claims: c.Claims,
-				ValidDays: c.ValidDays, StatusList: c.StatusList, PIDMetadata: c.PIDMetadata, Unbound: c.Unbound,
+				ValidDays: c.ValidDays, StatusList: c.StatusList, PIDMetadata: c.PIDMetadata, Subject: c.Subject, Unbound: c.Unbound,
 			})
 			out.SourceEndpoints[c.ID] = c.SourceURL
 			if c.SourceCAFile != "" {
@@ -223,11 +225,11 @@ func Load(path, publicURL string) (Loaded, error) {
 	}
 	for _, o := range f.DisclosureOffers {
 		out.Issuer.DisclosureOffers = append(out.Issuer.DisclosureOffers, issuance.DisclosureOffer{
-			Subject: o.Subject, Key: o.Key, Provider: o.Provider, ConfigurationIDs: o.CredentialConfigurationIDs, Parameters: o.Parameters,
+			Key: o.Key, Provider: o.Provider, ConfigurationIDs: o.CredentialConfigurationIDs, Parameters: o.Parameters,
 		})
 	}
 	for _, o := range f.LoginOffers {
-		out.Issuer.LoginOffers = append(out.Issuer.LoginOffers, issuance.DisclosureOffer{Subject: o.Subject, Key: o.Key, Provider: o.Provider, ConfigurationIDs: o.CredentialConfigurationIDs, Parameters: o.Parameters})
+		out.Issuer.LoginOffers = append(out.Issuer.LoginOffers, issuance.DisclosureOffer{Key: o.Key, Provider: o.Provider, ConfigurationIDs: o.CredentialConfigurationIDs, Parameters: o.Parameters})
 	}
 	if f.PIDTrustList != nil {
 		if len(f.PIDTrustAnchors) > 0 {
