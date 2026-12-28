@@ -19,9 +19,9 @@ or playground here; the developer portal's playground reads the introspection.
   (`YEAR_NOT_COVERED`, `policies/gbo/rules/dvtp/dvt0001.rego`), so the year must
   travel inside the query.
 - `btwRegistratie` is a demo extension too (gbo-semantiek v0.3 has no VAT data).
-  It answers only a registration that is valid today and `null` otherwise, so no
-  caller judges dates. Policy `EUD0003` grants its fields. The companies and
-  their numbers are made up.
+  It answers only a registration that is valid today and an empty list
+  otherwise, so no caller judges dates. Policy `EUD0003` grants its fields. The
+  companies and their numbers are made up.
 - The documents in `config/` are what onboarding fetches, read once at startup
   (a change needs a restart). A changed document needs a higher `version`: the
   reconciler refuses other bytes under the same version, and a lower one. Change

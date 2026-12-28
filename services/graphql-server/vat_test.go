@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,8 +79,8 @@ func TestBtwRegistratieAnswersOnlyACurrentRegistration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			response := queryYear(t, vatSource(t, nil, "", tc.day), nil, vatQuery(tc.kvkNummer))
 			var out struct {
-				Data   map[string]map[string]any `json:"data"`
-				Errors []any                     `json:"errors"`
+				Data   map[string][]map[string]any `json:"data"`
+				Errors []any                       `json:"errors"`
 			}
 			if err := json.NewDecoder(response.Body).Decode(&out); err != nil {
 				t.Fatal(err)
@@ -87,10 +88,17 @@ func TestBtwRegistratieAnswersOnlyACurrentRegistration(t *testing.T) {
 			if len(out.Errors) != 0 {
 				t.Fatalf("errors = %v", out.Errors)
 			}
-			got := out.Data["btwRegistratie"]
-			if len(got) != len(tc.want) {
-				t.Fatalf("btwRegistratie = %v, want %v", got, tc.want)
+			registrations := out.Data["btwRegistratie"]
+			if tc.want == nil {
+				if registrations == nil || len(registrations) != 0 {
+					t.Fatalf("btwRegistratie = %v, want an empty list", registrations)
+				}
+				return
 			}
+			if len(registrations) != 1 || len(registrations[0]) != len(tc.want) {
+				t.Fatalf("btwRegistratie = %v, want one: %v", registrations, tc.want)
+			}
+			got := registrations[0]
 			for field, want := range tc.want {
 				if got[field] != want {
 					t.Errorf("%s = %v, want %v", field, got[field], want)
@@ -155,20 +163,31 @@ func TestABtwRegistratieQueryLogsTheCompany(t *testing.T) {
 	}
 }
 
-// One request about a citizen and a company is two Betrokkenen.
+// One request about a citizen and a company is two Betrokkenen, and the
+// reference the sidecar passed on may be the company's.
 func TestAQueryAboutACitizenAndACompanyLogsBoth(t *testing.T) {
 	logbook := ldvtest.New(t, vatActivity, activity2025)
 	url := vatSource(t, logbook, vatActivity, "2026-12-28")
 	body := `{"query":"{ingeschrevenPersoon(bsn:\"` + demoBSN + `\"){heeftBelastingjaarAangifte(belastingjaren:[2025]){belastingjaar}} btwRegistratie(kvkNummer:\"` + companyWithVAT + `\"){naam}}"}`
-	if response := queryYear(t, url, nil, body); response.StatusCode != http.StatusOK {
+	sidecar := logbook.Client(t, "sidecar")
+	want := map[any]any{}
+	for activity, number := range map[string]string{vatActivity: companyWithVAT, activity2025: demoBSN} {
+		pseudonym, err := sidecar.LocalPseudonym(number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[activity] = pseudonym
+	}
+	passedOn := map[string]string{ldv.HeaderSubjectID: want[vatActivity].(string), ldv.HeaderSubjectIDType: ldv.SubjectTypePseudonym}
+	if response := queryYear(t, url, passedOn, body); response.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", response.StatusCode)
 	}
 	subjects := map[any]any{}
 	for _, record := range logbook.Written() {
 		subjects[record.Attributes[ldv.AttrProcessingActivityID]] = record.Attributes[ldv.AttrDataSubjectID]
 	}
-	if len(subjects) != 2 || subjects[vatActivity] == nil || subjects[activity2025] == nil || subjects[vatActivity] == subjects[activity2025] {
-		t.Fatalf("subjects per activity = %v, want the citizen and the company", subjects)
+	if !maps.Equal(subjects, want) {
+		t.Fatalf("subjects per activity = %v, want %v", subjects, want)
 	}
 }
 

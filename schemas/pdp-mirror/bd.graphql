@@ -57,7 +57,8 @@ type Bedrag {
 }
 
 # Not in the upstream schema: the current VAT registration of a company, for
-# the VAT number attestation of a business wallet.
+# the VAT number attestation of a business wallet. A list of none or one, as
+# the mapping profile gbo-simple-v1 takes it.
 type BtwRegistratie {
   btwIdentificatienummer: String!
   naam: String!
@@ -69,5 +70,5 @@ type BtwRegistratie {
 
 type Query {
   ingeschrevenPersoon(bsn: BSN!): IngeschrevenPersoon
-  btwRegistratie(kvkNummer: KvkNummer!): BtwRegistratie
+  btwRegistratie(kvkNummer: KvkNummer!): [BtwRegistratie!]
 }
