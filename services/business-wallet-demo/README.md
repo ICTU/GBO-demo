@@ -33,8 +33,11 @@ Instance Attestation from the EU test service `wallet-provider.eudiw.dev`, so:
   default): the wallet refuses issuer metadata without an authorization code
   flow, though it does not use one here.
 
-The wallet needs a few seconds after the start. `make demo-down` stops it. The
-wallets and the revocations are gone after a restart.
+The wallet needs a few seconds after the start. `make demo-down` stops it, and
+the wallets and the revocations are gone after a restart. The credential issuer
+keeps trusting the test register, as it does the test PID: to end that, take the
+register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and run
+`make credential-issuer-up`.
 
 ## What to show
 
@@ -55,19 +58,20 @@ wallets and the revocations are gone after a restart.
   service follows that page itself.
 - The attestation comes straight over OpenID4VCI, not over a qualified
   electronic registered delivery service.
-- There is no login on the page: run it on your own machine only.
+- There is no login on the page: whoever reaches port 9434 acts for the made-up
+  companies.
 
 ## Configuration
 
-| Variable            | Default                 |                                                                                                      |
-| ------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ISSUER_PUBLIC_URL` |                         | the credential issuer, as the wallet reaches it                                                      |
-| `EBW_ISSUER_ADDR`   |                         | `host:port` to pass connections on to when `ISSUER_PUBLIC_URL` is on `localhost`                     |
-| `EBW_ADAPTER_URL`   |                         | the eudi-adapter, for `/eudi-offers.json`                                                            |
-| `EBW_WALLET_URL`    | `http://localhost:7006` | the Wallet API; it has no login, so only this service may reach it                                   |
-| `EBW_STATUS_URL`    | `https://kvk.test`      | base URL of the register's status list in an EBWOID; the issuer maps it with `ISSUER_STATUS_URL_MAP` |
-| `EBW_REGISTER_DIR`  | `/register`             | what `provision` wrote                                                                               |
-| `EBW_LISTEN_ADDR`   | `:8080`                 |                                                                                                      |
+| Variable            | Default                 |                                                                                                        |
+| ------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `ISSUER_PUBLIC_URL` |                         | the credential issuer, as the wallet reaches it                                                        |
+| `EBW_ISSUER_ADDR`   |                         | `host:port` to pass connections on to when `ISSUER_PUBLIC_URL` is on `localhost` or a loopback address |
+| `EBW_ADAPTER_URL`   |                         | the eudi-adapter, for `/eudi-offers.json`                                                              |
+| `EBW_WALLET_URL`    | `http://localhost:7006` | the Wallet API; it has no login, so only this service may reach it                                     |
+| `EBW_STATUS_URL`    | `https://kvk.test`      | base URL of the register's status list in an EBWOID; the issuer maps it with `ISSUER_STATUS_URL_MAP`   |
+| `EBW_REGISTER_DIR`  | `/register`             | what `provision` wrote                                                                                 |
+| `EBW_LISTEN_ADDR`   | `:8080`                 |                                                                                                        |
 
 Two more commands prepare a run: `provision` makes the register's certificates
 and adds its root to `ebwoid-issuers.pem`, and `wallet-config` writes the
