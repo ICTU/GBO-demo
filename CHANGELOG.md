@@ -8,6 +8,17 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **The mock Belastingdienst knows VAT registrations.** `btwRegistratie` answers
+  the current VAT registration of a company by KvK number, for the VAT number
+  attestation of a business wallet that follows. Policy `EUD0003` grants it to
+  the designated issuers, only with a KvK number and without a consent token;
+  otherwise it refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of
+  a company is recorded under the new activity `bd-btw-registratie`. A
+  deployment with a logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`; without
+  it a query about a company returns no data.
+
 ## [0.12.1] - 2026-12-28
 
 ### Added

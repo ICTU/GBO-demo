@@ -1,7 +1,8 @@
 package gbo.rules.eudi.helper
 
 # ═══════════════════════════════════════════════════════════════════════════
-# What the EUDI rules share: who may issue, and the PID regime.
+# What the EUDI rules share: who may issue, the PID regime, and how a
+# question names a company.
 #
 # PID regime: no consent token, and the citizen named by the BSN the EUDI
 # adapter took from the wallet's PID disclosure. The PID itself is not
@@ -42,4 +43,12 @@ names_a_citizen(f, name) if {
 	is_string(value)
 	value != ""
 	not value in lib.subject_placeholders
+}
+
+# The argument names a company: a KvK number, eight digits. A BSN has nine,
+# so a citizen's number never passes for a company's.
+names_a_company(f, name) if {
+	value := lib.argument(f, name)
+	is_string(value)
+	regex.match(`^[0-9]{8}$`, value)
 }

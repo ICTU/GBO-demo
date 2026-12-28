@@ -686,6 +686,7 @@ services:
       - LDV_WRITE_TOKEN=${LDV_WRITE_TOKEN:-local-demo-logboek-token}
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY:-local-demo-pseudonym-key}
       - LDV_YEAR_ACTIVITY_TEMPLATE=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-%d/v1
+      - LDV_VAT_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-btw-registratie/v1
       # The FSC service gbo-metadata-bd: a listener that serves only the
       # source-metadata document, bound to this container's address on the
       # network it shares with bd-inway (#700). The source's own API (4000)

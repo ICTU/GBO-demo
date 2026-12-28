@@ -222,6 +222,7 @@ record carries, `<base_uri>/<activiteitcode>/<versie>`. The Belastingdienst's:
 | `bd-bronquery-doorgifte/v1`        | receiving and forwarding a bronbevraging              | `bron-sidecar`   |
 | `bd-ib-2025/v1`                    | verstrekking inkomensgegevens IB 2025                 | `graphql-server` |
 | `bd-ib-2024/v1`                    | verstrekking inkomensgegevens IB 2024                 | `graphql-server` |
+| `bd-btw-registratie/v1`            | verstrekking of the VAT registration of a company     | `graphql-server` |
 | `bd-levering-onder-toestemming/v1` | a delivery under a consent, in `logboek-levering-bd`  | `bron-sidecar`   |
 
 RvIG's:
@@ -418,6 +419,7 @@ Producer configuration:
 | `LDV_SUBJECT_PSEUDONYM_KEY`                       | key for `logboek-pseudoniem` derivation                                                                                                                                                                                                                                                                                                                          |
 | `LDV_DECRYPTION_ACTIVITY`, `LDV_FORWARD_ACTIVITY` | the sidecars only (`bron-`, `brp-` and `lvg-sidecar`) — the same image runs in front of every bron, and each bron's register names its activities in its own terms                                                                                                                                                                                               |
 | `LDV_YEAR_ACTIVITY_TEMPLATE`                      | `graphql-server` only, the full activity URI with the year as `%d`, e.g. `https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-%d/v1`                                                                                                                                                                                                      |
+| `LDV_VAT_ACTIVITY`                                | `graphql-server` only, the full URI of the activity for the VAT registration of a company. Without it a query about a company is withheld                                                                                                                                                                                                                        |
 | `LDV_ACTIVITY_BASE`                               | `lvg-graphql-server` only; the source appends its fixed `lvg-vbo-eigendom/v1` activity. `LDV_SCOPE_ACTIVITY_BASE` remains a fallback for existing deployments                                                                                                                                                                                                    |
 | `LDV_BSNK_NEXT_LOGBOOK_ID`                        | `consent-portal-backend` only — where BSNk's side of a consent intake can be looked up, set as `dpl.read.nextLogbookId` on that record. Deriving the portal's own reference and a source reading its value call nobody, so their records point nowhere. BSNk has no read API in the demo, so it is a page about the mock, the fallback the read extension allows |
 
@@ -535,7 +537,7 @@ because what it did was GBO's processing, not BD's.
 | `dienstverlener-backend` | afnemer      | `hbv-inkomensgegevens-opvragen`                                                                                       | `consent-id`                           |
 | `bron-sidecar`           | bd           | `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte`                                                               | `logboek-pseudoniem`                   |
 | `bron-sidecar`           | levering-bd  | `bd-levering-onder-toestemming`                                                                                       | `logboek-pseudoniem`                   |
-| `graphql-server`         | bd           | `bd-ib-2024`, `bd-ib-2025`                                                                                            | `logboek-pseudoniem`                   |
+| `graphql-server`         | bd           | `bd-ib-2024`, `bd-ib-2025`, `bd-btw-registratie`                                                                      | `logboek-pseudoniem`                   |
 | `brp-sidecar`            | brp          | `brp-identiteit-ontsleuteling`, `brp-bronquery-doorgifte`                                                             | `logboek-pseudoniem`                   |
 | `brp-sidecar`            | levering-brp | `brp-levering-onder-toestemming`                                                                                      | `logboek-pseudoniem`                   |
 | `brp-graphql-server`     | brp          | `brp-akte-overlijden`, `brp-persoonsgegevens-verstrekking`                                                            | `logboek-pseudoniem`, `brp-persoon-id` |

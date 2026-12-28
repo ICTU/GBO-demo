@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 )
@@ -27,7 +28,7 @@ func sourceUnderTest(t *testing.T, logbook *ldvtest.Logbook) string {
 		t.Fatalf("loadMockData: %v", err)
 	}
 	tracer := otel.Tracer("graphql-server-test")
-	schema, err := buildSchema(tracer, store)
+	schema, err := buildSchema(tracer, store, nil, time.Now)
 	if err != nil {
 		t.Fatalf("buildSchema: %v", err)
 	}

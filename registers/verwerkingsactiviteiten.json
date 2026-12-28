@@ -92,6 +92,30 @@
     },
     {
       "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-btw-registratie",
+      "versie": "v1",
+      "naam": "Verstrekken van de btw-registratie van een onderneming",
+      "doel": "Het verstrekken van de actuele btw-registratie van een rechtspersoon voor een attestatie in haar eigen business wallet.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Verstrekking op verzoek van de onderneming zelf, die zich met haar business wallet identificeert (EUDI)."
+      },
+      "categorieen_betrokkenen": [
+        "Rechtspersonen met een btw-registratie"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Btw-identificatienummer",
+        "Naam en statutaire naam van de onderneming",
+        "KvK-nummer en EUID",
+        "Begindatum van de btw-registratie",
+        "Registratie voor intracommunautaire transacties"
+      ],
+      "ontvangers": [
+        "De attestatie-uitgifte van GBO, voor de onderneming zelf"
+      ]
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
       "activiteitcode": "bd-levering-onder-toestemming",
       "versie": "v1",
       "naam": "Verstrekken van gegevens onder toestemming",

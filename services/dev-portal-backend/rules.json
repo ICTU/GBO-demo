@@ -112,5 +112,23 @@
     "services": [
       "brp"
     ]
+  },
+  "gbo.rules.eudi.eud0003": {
+    "covers_fields": [
+      "BtwRegistratie.begindatum",
+      "BtwRegistratie.btwIdentificatienummer",
+      "BtwRegistratie.euid",
+      "BtwRegistratie.intracommunautaireTransacties",
+      "BtwRegistratie.naam",
+      "BtwRegistratie.statutaireNaam",
+      "Query.btwRegistratie"
+    ],
+    "covers_types": [],
+    "package": "gbo.rules.eudi.eud0003",
+    "regime": "pid",
+    "rule_id": "EUD0003",
+    "services": [
+      "bri"
+    ]
   }
 }

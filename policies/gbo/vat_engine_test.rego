@@ -1,0 +1,42 @@
+package gbo.vat_engine_test
+
+import data.gbo
+import data.gbo.fixtures_test as fx
+
+# ═══════════════════════════════════════════════════════════════════════════
+# The VAT registration of a company (EUD0003) through the engine: which rule
+# decides, and what is refused although the rule itself has no reason for it.
+# ═══════════════════════════════════════════════════════════════════════════
+
+_vat(service, fields) := fx.request(fx.eudi_issuer, service, fields, fx.headers)
+
+_company := "00000001"
+
+test_vat_registration_is_granted_by_its_own_rule if {
+	result := gbo.response with input as _vat("bri", fx.vat_fields(_company))
+	result.decision == true
+	{g.rule | some g in result.context.granted} == {"EUD0003"}
+}
+
+test_missing_company_is_reported_as_such if {
+	result := gbo.response with input as _vat("bri", fx.vat_fields(""))
+	fx.refused_for(result, "ORG_ID_NOT_PRESENT")
+}
+
+test_field_outside_the_vat_registration_is_refused if {
+	extra := {"path": ["btwRegistratie", "omzet"], "parentType": "BtwRegistratie", "field": "omzet", "leaf": true}
+	result := gbo.response with input as _vat("bri", array.concat(fx.vat_fields(_company), [extra]))
+	result.decision == false
+	fx.request_code(result) == {"code": "FIELD_NOT_PERMITTED"}
+	{d.key | some d in fx.denied(result)} == {"BtwRegistratie.omzet"}
+}
+
+test_vat_registration_is_refused_under_a_consent_token if {
+	result := gbo.response with input as _vat("bri", fx.vat_fields(_company)) with data.gbo.consent.resolved as {"valid": false}
+	result.decision == false
+}
+
+test_vat_registration_is_refused_on_another_service if {
+	result := gbo.response with input as _vat("brp", fx.vat_fields(_company))
+	result.decision == false
+}

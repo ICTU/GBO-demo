@@ -17,6 +17,7 @@
 scalar BSN
 scalar CodelijstISO4217
 scalar Datum
+scalar KvkNummer
 
 interface BelastingjaarAangifte {
   aangifteIdentificatie: String!
@@ -55,6 +56,18 @@ type Bedrag {
   valuta: CodelijstISO4217
 }
 
+# Not in the upstream schema: the current VAT registration of a company, for
+# the VAT number attestation of a business wallet.
+type BtwRegistratie {
+  btwIdentificatienummer: String!
+  naam: String!
+  begindatum: Datum!
+  intracommunautaireTransacties: Boolean!
+  statutaireNaam: String!
+  euid: String!
+}
+
 type Query {
   ingeschrevenPersoon(bsn: BSN!): IngeschrevenPersoon
+  btwRegistratie(kvkNummer: KvkNummer!): BtwRegistratie
 }
