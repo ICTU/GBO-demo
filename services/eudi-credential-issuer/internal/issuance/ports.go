@@ -97,6 +97,9 @@ type Sessions interface {
 	// one, a code sent returns ErrTxCodeUnexpected and leaves the code as
 	// it was.
 	RedeemCode(ctx context.Context, provider, profile, codeHash, txCodeHash string, now time.Time) (Session, error)
+	// UnusedCode returns the session RedeemCode would find for the code, or
+	// ErrNotFound, and leaves the code as it is.
+	UnusedCode(ctx context.Context, provider, profile, codeHash string, now time.Time) (Session, error)
 	SaveToken(ctx context.Context, t AccessToken) error
 	// Session returns a session by id, or ErrNotFound.
 	Session(ctx context.Context, id string) (Session, error)

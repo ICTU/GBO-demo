@@ -135,16 +135,20 @@ func (s *Service) createOffer(ctx context.Context, t Target, p Profile, ids []st
 	if txCode != "" {
 		grant.TxCode = &oid4vci.TxCode{InputMode: "numeric", Length: txCodeLength, Description: txCodeDescription}
 	}
-	offer := oid4vci.CredentialOffer{
-		CredentialIssuer:           s.Identifier(t),
-		CredentialConfigurationIDs: ids,
-		Grants:                     map[string]any{oid4vci.GrantPreAuthorizedCode: grant},
-	}
+	offer := s.preAuthorizedOffer(t, ids, grant)
 	links, err := offerLinks(p, offer)
 	if err != nil {
 		return Offer{}, err
 	}
 	return Offer{CredentialOffer: offer, Links: links, TxCodeValue: txCode}, nil
+}
+
+func (s *Service) preAuthorizedOffer(t Target, ids []string, grant oid4vci.PreAuthorizedCodeGrant) oid4vci.CredentialOffer {
+	return oid4vci.CredentialOffer{
+		CredentialIssuer:           s.Identifier(t),
+		CredentialConfigurationIDs: ids,
+		Grants:                     map[string]any{oid4vci.GrantPreAuthorizedCode: grant},
+	}
 }
 
 // sessionOptions are what a session holds besides its documents: the
