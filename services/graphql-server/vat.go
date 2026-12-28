@@ -126,5 +126,5 @@ func btwRegistratieField(tracer trace.Tracer, companies map[string]Company, now 
 }
 
 // euidPrefix makes a European Unique Identifier of a KvK number: country,
-// register and number (Implementing Regulation (EU) 2021/1042).
+// register and number. Directive (EU) 2017/1132 establishes the EUID.
 const euidPrefix = "NLNHR."
