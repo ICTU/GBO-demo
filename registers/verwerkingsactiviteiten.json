@@ -32,11 +32,13 @@
         "toelichting": "Toestemming van de betrokkene (DvTP) dan wel de attestatie-uitgifte waarvoor de betrokkene zelf de opdracht geeft (EUDI)."
       },
       "categorieen_betrokkenen": [
-        "Belastingplichtigen met een aangifte inkomstenbelasting"
+        "Belastingplichtigen met een aangifte inkomstenbelasting",
+        "Rechtspersonen waarvan de btw-registratie wordt opgevraagd"
       ],
       "categorieen_persoonsgegevens": [
         "Versleutelde identiteit uit het toestemmingsbewijs",
-        "Gevraagde belastingjaren"
+        "Gevraagde belastingjaren",
+        "KVK-nummer"
       ],
       "ontvangers": [
         "Bronservice Belastingdienst (bri)"
@@ -106,7 +108,7 @@
       "categorieen_persoonsgegevens": [
         "Btw-identificatienummer",
         "Naam en statutaire naam van de onderneming",
-        "KvK-nummer en EUID",
+        "KVK-nummer en EUID",
         "Begindatum van de btw-registratie",
         "Registratie voor intracommunautaire transacties"
       ],

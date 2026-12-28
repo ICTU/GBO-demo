@@ -90,10 +90,11 @@ var btwRegistratieType = graphql.NewObject(graphql.ObjectConfig{
 
 // btwRegistratieField answers with the current registration only. The
 // selection is made here, as in akteVanOverlijden of the BRP: the caller
-// gets a registration to attest or nothing, and need not judge dates.
+// gets a registration to attest or nothing, and need not judge dates. It is
+// a list of none or one: what the mapping profile gbo-simple-v1 takes.
 func btwRegistratieField(tracer trace.Tracer, companies map[string]Company, now func() time.Time) *graphql.Field {
 	return &graphql.Field{
-		Type: btwRegistratieType,
+		Type: graphql.NewList(graphql.NewNonNull(btwRegistratieType)),
 		Args: graphql.FieldConfigArgument{
 			"kvkNummer": {Type: graphql.NewNonNull(kvkNummerScalar)},
 		},
@@ -102,25 +103,30 @@ func btwRegistratieField(tracer trace.Tracer, companies map[string]Company, now 
 			defer span.End()
 
 			kvkNummer, _ := p.Args["kvkNummer"].(string)
+			facts := queryFactsFrom(p.Context)
+			facts.noteCompanyAsked()
 			company, exists := companies[kvkNummer]
 			if !exists {
-				return nil, nil
+				return []map[string]interface{}{}, nil
 			}
 			// Looking the company up is the processing, whether or not it
 			// has a current registration.
-			queryFactsFrom(p.Context).noteCompany(kvkNummer)
+			facts.noteCompany(kvkNummer)
 			registration, err := company.currentRegistration(now())
-			if err != nil || registration == nil {
+			if err != nil {
 				return nil, err
 			}
-			return map[string]interface{}{
+			if registration == nil {
+				return []map[string]interface{}{}, nil
+			}
+			return []map[string]interface{}{{
 				"btwIdentificatienummer":        registration.BtwIdentificatienummer,
 				"naam":                          registration.Naam,
 				"begindatum":                    registration.Begindatum,
 				"intracommunautaireTransacties": registration.IntracommunautaireTransacties,
 				"statutaireNaam":                company.StatutaireNaam,
 				"euid":                          euidPrefix + company.KvkNummer,
-			}, nil
+			}}, nil
 		},
 	}
 }

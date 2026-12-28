@@ -29,6 +29,8 @@ type queryFacts struct {
 	years map[int]bool
 	// companies are the KvK numbers of the companies the query looked up.
 	companies map[string]bool
+	// companyAsked: the query asked about a company, known or not.
+	companyAsked bool
 }
 
 type queryFactsKey struct{}
@@ -76,6 +78,27 @@ func (f *queryFacts) noteCompany(kvkNummer string) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
 	f.companies[kvkNummer] = true
+}
+
+// noteCompanyAsked records that the query asked about a company. Nil-safe, as
+// noteSubject is.
+func (f *queryFacts) noteCompanyAsked() {
+	if f == nil {
+		return
+	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.companyAsked = true
+}
+
+// askedAboutACompany says whether the query asked about a company.
+func (f *queryFacts) askedAboutACompany() bool {
+	if f == nil {
+		return false
+	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	return f.companyAsked
 }
 
 // sortedCompanies returns the companies the query looked up, in order.
@@ -199,12 +222,18 @@ func (b *bufferedResponse) flushTo(w http.ResponseWriter) {
 type processing struct{ activity, subjectID, subjectType string }
 
 // processings lists what the query did: per belastingjaar for the citizen,
-// and one per company. The companies come second and are named apart from
-// the citizen: the subject the sidecar passes on is the citizen's.
+// and one per company.
 func (l *sourceLogbook) processings(r *http.Request, facts *queryFacts) ([]processing, error) {
 	var out []processing
 	if bsn := facts.subject(); bsn != "" {
-		subjectID, subjectType, err := l.Subject(r.Header, bsn)
+		// The sidecar passes on whom the request is about. In a query that
+		// also asks about a company that may be the company, so the citizen's
+		// reference is derived here.
+		passedOn := r.Header
+		if facts.askedAboutACompany() {
+			passedOn = nil
+		}
+		subjectID, subjectType, err := l.Subject(passedOn, bsn)
 		if err != nil {
 			return nil, err
 		}
