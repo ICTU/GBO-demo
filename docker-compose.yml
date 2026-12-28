@@ -982,7 +982,8 @@ services:
       # sources' OIN are in the image; a deployment mounts its own.
       - SUBJECT_KEYS_DIR=/app/config/demo-keys
       - OWN_PEER_OIN=99999999900000000200
-      - PSEUDONYM_VARS=bsn
+      # kvkNummer: the VAT registration of a company, only without a token.
+      - PSEUDONYM_VARS=bsn,kvkNummer
       # LDV: the sidecar's two Dataverwerkingen — reading the encrypted
       # identity and the forward — go to the Belastingdienst's logboek.
       - LDV_LOGBOOK_URL=http://logboek-bd:4016

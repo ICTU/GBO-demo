@@ -32,6 +32,8 @@ forwarded.
 - The placeholders are shared with `dienstverlener-backend`
   (`consumer/token.go`), `policies/gbo/lib.rego` and the developer portal;
   rename them everywhere at once.
+- `PSEUDONYM_VARS` at the BD also names `kvkNummer`, only so that a query about
+  a company is logged; a consent never covers it.
 - LDV: two records per request with a subject (decryption, forward), spooled in
   the outbox; the source gets the sidecar's subject reference in
   `ldv.HeaderSubjectID`, so both name the Betrokkene alike. The LDV client is

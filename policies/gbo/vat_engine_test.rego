@@ -31,9 +31,12 @@ test_field_outside_the_vat_registration_is_refused if {
 	{d.key | some d in fx.denied(result)} == {"BtwRegistratie.omzet"}
 }
 
+# Only the consent rules judge a request with a consent token, and none covers
+# these fields. EUD0003 would refuse it too (ORG_ID_NOT_PRESENT), but is not asked.
 test_vat_registration_is_refused_under_a_consent_token if {
 	result := gbo.response with input as _vat("bri", fx.vat_fields(_company)) with data.gbo.consent.resolved as {"valid": false}
 	result.decision == false
+	{d.code | some d in fx.denied(result)} == {"NO_APPLICABLE_RULE"}
 }
 
 test_vat_registration_is_refused_on_another_service if {

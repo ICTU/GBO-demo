@@ -101,7 +101,7 @@
         "toelichting": "Verstrekking op verzoek van de onderneming zelf, die zich met haar business wallet identificeert (EUDI)."
       },
       "categorieen_betrokkenen": [
-        "Rechtspersonen met een btw-registratie"
+        "Rechtspersonen die de Belastingdienst kent, ook zonder actuele btw-registratie"
       ],
       "categorieen_persoonsgegevens": [
         "Btw-identificatienummer",

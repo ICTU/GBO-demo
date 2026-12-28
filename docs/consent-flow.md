@@ -614,7 +614,10 @@ variabele in de operatie. De sidecar vervangt alleen de variabelen uit zijn
 `PSEUDONYM_VARS` (bij elke demobron `bsn`); een plaatshouder op een andere plek
 bereikt de bron ongewijzigd en noemt daar niemand. De policy weigert zo'n
 verzoek daarom ook met `CONSTRAINT_MISMATCH`. `lib.subject_variables` in de
-policy moet gelijk blijven aan die configuratie van de sidecars.
+policy moet gelijk blijven aan die configuratie van de sidecars. Een
+uitzondering is `kvkNummer` bij de Belastingdienst: die staat er alleen in om
+een bevraging over een bedrijf te loggen, en geen toestemmingsregel staat die
+vraag toe.
 
 Pas na de `ALLOW` zet de sidecar bij de bron het BSN of haar eigen pseudoniem op
 de plek van de plaatshouder. De bron ontsleutelt daarvoor zelf de waarde van die
