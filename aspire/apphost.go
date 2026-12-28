@@ -131,11 +131,13 @@ func (m *model) build() {
 		if len(missingCas) == 1 {
 			verb = "is"
 		}
-		eudiNotices = append(eudiNotices, fmt.Sprintf(
-			"Left out: %s. These need the pre-provisioned development CAs that the test wallet trusts, "+
-				"and %s %s missing from %s. Put them there (or set Gbo:SecretsDir to their directory) and start the AppHost again. "+
-				"They are never generated: a wallet only trusts CAs on its trust list. See \"The complete demo, with EUDI\" in README.md.",
-			strings.Join(skipped, ", "), strings.Join(missingCas, ", "), verb, developmentCaDir))
+		if len(skipped) > 0 {
+			eudiNotices = append(eudiNotices, fmt.Sprintf(
+				"Left out: %s. These need the pre-provisioned development CAs that the test wallet trusts, "+
+					"and %s %s missing from %s. Put them there (or set Gbo:SecretsDir to their directory) and start the AppHost again. "+
+					"They are never generated: a wallet only trusts CAs on its trust list. See \"The complete demo, with EUDI\" in README.md.",
+				strings.Join(skipped, ", "), strings.Join(missingCas, ", "), verb, developmentCaDir))
+		}
 	}
 	// Everything the credential issuer cannot start without and the AppHost
 	// cannot create, named at once (make require-credential-issuer was).
@@ -1422,9 +1424,11 @@ func (m *model) build() {
 			mkdirAll(filepath.Join(secretsDir, dir))
 		}
 
-		// The issuer's own identifiers, so under its public URL.
+		// The issuer's own identifiers, so under its public URL, also when the
+		// issuer runs elsewhere (asi without eudi).
 		const issuanceResources = "%v/belastingdienst/eudi=NTRNL-99990200=Belastingdienst,%v/rvig/eudi=NTRNL-99990300=RvIG,%v/demo-unsecured/eudi=NTRNL-99990900=Demo unsecured source"
-		var asiIssuanceResources any = strings.ReplaceAll(issuanceResources, "%v", "http://localhost:9429")
+		var asiIssuanceResources any = strings.ReplaceAll(issuanceResources, "%v",
+			m.configOr("Parameters:issuer-public-url", "http://localhost:9429"))
 		if issuerPublicURL != nil {
 			asiIssuanceResources = aspire.RefExpr(issuanceResources, issuerPublicURL, issuerPublicURL, issuerPublicURL)
 		}
