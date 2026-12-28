@@ -520,7 +520,13 @@ func logDecryption(ctx context.Context, logbook *ldv.Client, cfg config, forward
 // source receives a BSN or its own pseudonym and would otherwise derive a
 // reference of its own; passing this one on keeps both components naming the
 // Betrokkene alike.
+//
+// A request that names a citizen and a company passes nothing on: the source
+// could not tell whose reference it is, and derives the same ones itself.
 func passSubject(header http.Header, logbook *ldv.Client, subjects, filled map[string]string) {
+	if len(subjects) != 1 {
+		return
+	}
 	for _, subject := range subjects {
 		if named := filled[subject]; named != "" {
 			if pseudonym, err := logbook.LocalPseudonym(named); err == nil {

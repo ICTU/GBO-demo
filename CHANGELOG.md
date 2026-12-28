@@ -16,8 +16,10 @@ and this project adheres to
   the designated issuers, only with a KvK number and without a consent token;
   otherwise it refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of
   a company is recorded under the new activity `bd-btw-registratie`. A
-  deployment with a logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`; without
-  it a query about a company returns no data.
+  deployment with a logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`, without
+  which a query about a company returns no data, and
+  `PSEUDONYM_VARS=bsn,kvkNummer` on its `bron-sidecar`, without which the
+  forward is not recorded.
 
 ## [0.12.1] - 2026-12-28
 

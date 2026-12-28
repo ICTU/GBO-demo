@@ -568,3 +568,39 @@ func TestARequestWithoutASubjectWritesNoRecord(t *testing.T) {
 		t.Fatalf("wrote %d records for a subject-less query: %+v", len(records), records)
 	}
 }
+
+// A query about a company is a forward about a legal person, which LDV counts
+// as a Betrokkene: it is recorded, and the source gets the same reference.
+func TestAForwardAboutACompanyIsLogged(t *testing.T) {
+	const kvkNummer = "00000001"
+	logbook := ldvtest.New(t, decryptionActivity, forwardActivity)
+	c := sidecarUnderTest(t, logbook, func(cfg *config) { cfg.PseudonymVars = "bsn,kvkNummer" })
+	response := postQuery(t, c.url, nil, `{"query":"query($kvkNummer: KvkNummer!){btwRegistratie(kvkNummer:$kvkNummer){naam}}","variables":{"kvkNummer":"`+kvkNummer+`"}}`)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	records := logbook.Written()
+	if len(records) != 1 || records[0].Name != "dataverwerking.bronquery-doorgifte" {
+		t.Fatalf("want one record of the forward, got %+v", records)
+	}
+	subject, _ := records[0].Attributes[ldv.AttrDataSubjectID].(string)
+	if subject == "" || strings.Contains(subject, kvkNummer) {
+		t.Errorf("data_subject_id = %q, want a pseudonym", subject)
+	}
+	if got := c.upstreamHeaders[0].Get(ldv.HeaderSubjectID); got != subject {
+		t.Errorf("the source got subject %q, the record names %q", got, subject)
+	}
+}
+
+// The source could not tell whose reference it is, so it gets none.
+func TestARequestAboutACitizenAndACompanyPassesNoSubjectOn(t *testing.T) {
+	logbook := ldvtest.New(t, decryptionActivity, forwardActivity)
+	c := sidecarUnderTest(t, logbook, func(cfg *config) { cfg.PseudonymVars = "bsn,kvkNummer" })
+	response := postQuery(t, c.url, nil, `{"query":"query($bsn: BSN!, $kvkNummer: KvkNummer!){a}","variables":{"bsn":"`+demoBSN+`","kvkNummer":"00000001"}}`)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	if got := c.upstreamHeaders[0].Get(ldv.HeaderSubjectID); got != "" {
+		t.Errorf("the source got subject %q, want none", got)
+	}
+}

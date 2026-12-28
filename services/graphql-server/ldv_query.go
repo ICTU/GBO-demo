@@ -222,8 +222,9 @@ func (l *sourceLogbook) processings(r *http.Request, facts *queryFacts) ([]proce
 		if l.cfg.VATActivity == "" {
 			return nil, errors.New("no verwerkingsactiviteit is configured for VAT registrations")
 		}
-		// The EUID keeps a company's pseudonym apart from that of a citizen.
-		pseudonym, err := l.LocalPseudonym(euidPrefix + kvkNummer)
+		// Derived like the sidecar's, from the KvK number, so both name the
+		// company alike. A BSN has nine digits, so the two never collide.
+		pseudonym, err := l.LocalPseudonym(kvkNummer)
 		if err != nil {
 			return nil, err
 		}

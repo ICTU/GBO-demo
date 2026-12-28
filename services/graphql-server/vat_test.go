@@ -141,9 +141,14 @@ func TestABtwRegistratieQueryLogsTheCompany(t *testing.T) {
 				if got := record.Attributes[ldv.AttrDataSubjectIDType]; got != ldv.SubjectTypePseudonym {
 					t.Errorf("data_subject_id_type = %v, want %s", got, ldv.SubjectTypePseudonym)
 				}
-				subject, _ := record.Attributes[ldv.AttrDataSubjectID].(string)
-				if subject == "" || strings.Contains(subject, tc.kvkNummer) {
-					t.Errorf("data_subject_id = %q, want a pseudonym", subject)
+				// The sidecar names the company by the pseudonym of its KvK
+				// number; the source has to name it alike.
+				want, err := logbook.Client(t, "sidecar").LocalPseudonym(tc.kvkNummer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := record.Attributes[ldv.AttrDataSubjectID]; got != want || strings.Contains(want, tc.kvkNummer) {
+					t.Errorf("data_subject_id = %v, want the pseudonym %s", got, want)
 				}
 			}
 		})

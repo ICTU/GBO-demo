@@ -41,7 +41,8 @@ argument(f, name) := entry.value if {
 argument_values(f, name) := {v | some v in argument(f, name)}
 
 # The variables the source's sidecar fills in with the citizen (its
-# PSEUDONYM_VARS; bsn for every demo source). It replaces no other variable,
+# PSEUDONYM_VARS; bsn for every demo source, next to a kvkNummer that no
+# consent rule covers). It replaces no other variable,
 # so a placeholder anywhere else reaches the source as it is. Keep in step
 # with the sidecars' configuration.
 subject_variables := {"bsn"}
