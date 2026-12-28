@@ -2304,6 +2304,9 @@ services:
       # reaches at its public address and this container on the eudi
       # network. Empty ISSUER_LOGIN_SERVER turns the flow off.
       ISSUER_LOGIN_SERVER: ${ISSUER_LOGIN_SERVER-${ASI_AUTHORIZATION_SERVER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_ASI_AUTHORIZATION_SERVER:-9425}}}
+      # The status list of the test register of the business wallet demo
+      # (profile business-wallet). .test names never resolve.
+      ISSUER_STATUS_URL_MAP: ${ISSUER_STATUS_URL_MAP-https://kvk.test=http://business-wallet-demo:8080}
       ISSUER_LOGIN_URL_MAP: ${ASI_AUTHORIZATION_SERVER_PUBLIC_URL:-${GBO_PUBLIC_SCHEME:-http}://${GBO_PUBLIC_HOST:-localhost}:${GBO_PORT_ASI_AUTHORIZATION_SERVER:-9425}}=http://asi-authorization-server:4021
     volumes:
       - credential-issuer-runtime:/config:ro
@@ -2403,6 +2406,85 @@ services:
       timeout: 3s
       retries: 5
     networks: [eudi]
+
+  # The business wallet demo: a page where a test company gets its VAT number
+  # as an attestation, with a test register that issues the EBWOIDs
+  # (make provision-business-wallet). Its files are private to who made them;
+  # the one-shot service copies them for the service's user (1000).
+  business-wallet-runtime:
+    build:
+      context: .
+      dockerfile: services/eudi-adapter/Dockerfile
+    profiles: [business-wallet]
+    command:
+      - ./eudi-adapter
+      - project-runtime
+      - --from=/provisioned
+      - --to=/runtime
+      - --owner=1000
+    volumes:
+      - ${ONBOARDING_SECRETS_DIR:-./.local/secrets}/business-wallet-demo:/provisioned:ro
+      - business-wallet-runtime:/runtime
+    network_mode: none
+
+  business-wallet-config:
+    build:
+      context: .
+      dockerfile: services/business-wallet-demo/Dockerfile
+    profiles: [business-wallet]
+    user: "0"
+    command:
+      - ./business-wallet-demo
+      - wallet-config
+      - --dir=/config
+      - --reader-roots=/development-ca/reader-ca-cert.pem
+    volumes:
+      # Public roots only.
+      - ${ONBOARDING_PUBLIC_CERTIFICATES_DIR:-./.local/public-certificates}/development-ca:/development-ca:ro
+      - business-wallet-config:/config
+    network_mode: none
+
+  business-wallet-demo:
+    build:
+      context: .
+      dockerfile: services/business-wallet-demo/Dockerfile
+    profiles: [business-wallet]
+    ports:
+      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_BUSINESS_WALLET:-9434}:8080"
+    environment:
+      ISSUER_PUBLIC_URL: ${ISSUER_PUBLIC_URL:-}
+      # Where a localhost ISSUER_PUBLIC_URL is, for this service and the
+      # wallet in its network.
+      EBW_ISSUER_ADDR: eudi-credential-issuer:8080
+      EBW_ADAPTER_URL: http://eudi-adapter:4009
+      EBW_REGISTER_DIR: /register
+    volumes:
+      - business-wallet-runtime:/register:ro
+    depends_on:
+      business-wallet-runtime:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/healthz"]
+      <<: *healthcheck-timing
+      timeout: 3s
+      retries: 5
+    networks: [eudi]
+
+  # walt.id's wallet, without login or storage: it is in the network of
+  # business-wallet-demo and publishes no port. It gets its Wallet Instance
+  # Attestation from the EU test service (wallet-provider.eudiw.dev), to which
+  # it sends a public key.
+  business-wallet:
+    image: waltid/wallet-api2:1.3.3@sha256:9217ef72a68a03d47220da8aca64f7306fad24b5df8c99b1fe3592f23305f879
+    profiles: [business-wallet]
+    volumes:
+      - business-wallet-config:/waltid-wallet-api2/config:ro
+    depends_on:
+      business-wallet-config:
+        condition: service_completed_successfully
+      business-wallet-demo:
+        condition: service_started
+    network_mode: service:business-wallet-demo
 
   # The Cloudflare named tunnel lives in docker-compose.cloudflare-tunnel.yml:
   # a separate file, so the CLOUDFLARE_TUNNEL_TOKEN guard only evaluates when
@@ -2547,6 +2629,8 @@ networks:
     external: true
 
 volumes:
+  business-wallet-runtime:
+  business-wallet-config:
   eudi-wallet-verifier-runtime:
   jaeger-badger:
   ldv-outbox-bron-sidecar:

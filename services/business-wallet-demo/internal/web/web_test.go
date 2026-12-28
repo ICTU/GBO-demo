@@ -1,0 +1,132 @@
+package web_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"gbo-demo/business-wallet-demo/internal/demo"
+	"gbo-demo/business-wallet-demo/internal/web"
+)
+
+type fake struct {
+	state demo.State
+	err   error
+	steps []string
+}
+
+func (f *fake) State(_ context.Context, company string) (demo.State, error) {
+	c, ok := demo.Find(company)
+	if !ok {
+		return demo.State{}, demo.ErrUnknown
+	}
+	f.state.Company = c
+	return f.state, f.err
+}
+func (f *fake) do(step string) error { f.steps = append(f.steps, step); return f.err }
+func (f *fake) Open(_ context.Context, company string) error {
+	return f.do("open " + company)
+}
+func (f *fake) Get(_ context.Context, company, offer string) error {
+	return f.do("get " + company + " " + offer)
+}
+func (f *fake) Decline(_ context.Context, company, offer string) error {
+	return f.do("decline " + company + " " + offer)
+}
+func (f *fake) RevokeEBWOID(company string) error { return f.do("revoke " + company) }
+
+func request(t *testing.T, f *fake, method, path string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	h := web.New(f, func() (string, error) { return "list", nil }, slog.New(slog.DiscardHandler))
+	r := httptest.NewRequest(method, path, nil)
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestEachOutcomeHasItsOwnMessage(t *testing.T) {
+	const share = "/companies/installatie/offers/vat/share"
+	texts := map[string]bool{}
+	for name, tc := range map[string]struct {
+		path string
+		err  error
+		text string
+	}{
+		"received":      {share, nil, "staat in de business wallet"},
+		"no data":       {share, fmt.Errorf("x: %w", demo.ErrNoData), "geen gegevens"},
+		"refused":       {share, fmt.Errorf("x: %w", demo.ErrRefused), "geweigerd. Er is niets bij de bron opgevraagd"},
+		"source is out": {share, errors.New("bad gateway"), "Probeer het later opnieuw"},
+		"declined":      {"/companies/installatie/offers/vat/decline", nil, "heeft geweigerd de EBWOID te delen"},
+	} {
+		f := &fake{err: tc.err}
+		w := request(t, f, http.MethodPost, tc.path, nil)
+		if w.Code != http.StatusSeeOther || len(f.steps) != 1 {
+			t.Fatalf("%s: %d %v", name, w.Code, f.steps)
+		}
+		f.err = nil
+		page := request(t, f, http.MethodGet, w.Header().Get("Location"), nil).Body.String()
+		if !strings.Contains(page, tc.text) || texts[tc.text] {
+			t.Errorf("%s: the page does not say %q", name, tc.text)
+		}
+		texts[tc.text] = true
+	}
+}
+
+// Nothing is shared before the company says so: the first button only asks.
+func TestSharingIsAskedFirst(t *testing.T) {
+	f := &fake{state: demo.State{Open: true, Offers: []demo.Offer{{Key: "vat", Label: "Btw-nummer"}}}}
+	before := request(t, f, http.MethodGet, "/companies/installatie", nil).Body.String()
+	if strings.Contains(before, "/share") || !strings.Contains(before, "?ask=vat") {
+		t.Error("the page offers to share before it says what")
+	}
+	asked := request(t, f, http.MethodGet, "/companies/installatie?ask=vat", nil).Body.String()
+	if !strings.Contains(asked, "EUID") || !strings.Contains(asked, "/offers/vat/share") || !strings.Contains(asked, "/offers/vat/decline") {
+		t.Error("the page does not ask to share the EBWOID")
+	}
+	if len(f.steps) != 0 {
+		t.Errorf("steps %v", f.steps)
+	}
+}
+
+func TestAnUnboundAttestationIsShownAsSuch(t *testing.T) {
+	const note = "Niet gebonden aan een sleutel"
+	for bound, want := range map[bool]bool{true: false, false: true} {
+		f := &fake{state: demo.State{Open: true, Cards: []demo.Card{{Type: "x", Bound: bound, Claims: []demo.Claim{{Name: "vat_id", Value: "NL<1"}}}}}}
+		page := request(t, f, http.MethodGet, "/companies/installatie", nil).Body.String()
+		if strings.Contains(page, note) != want || !strings.Contains(page, "NL&lt;1") {
+			t.Errorf("bound %v: note %v", bound, !want)
+		}
+	}
+}
+
+func TestAnotherSiteCannotActForACompany(t *testing.T) {
+	f := &fake{}
+	w := request(t, f, http.MethodPost, "/companies/installatie/offers/vat/share", map[string]string{"Sec-Fetch-Site": "cross-site"})
+	if w.Code != http.StatusForbidden || len(f.steps) != 0 {
+		t.Errorf("%d %v", w.Code, f.steps)
+	}
+}
+
+func TestUnknownCompaniesAreNotFound(t *testing.T) {
+	if w := request(t, &fake{}, http.MethodGet, "/companies/x", nil); w.Code != http.StatusNotFound {
+		t.Errorf("page: %d", w.Code)
+	}
+	if w := request(t, &fake{err: demo.ErrUnknown}, http.MethodPost, "/companies/x/wallet", nil); w.Code != http.StatusNotFound {
+		t.Errorf("step: %d", w.Code)
+	}
+}
+
+func TestTheStatusListIsServedAsAStatusListToken(t *testing.T) {
+	w := request(t, &fake{}, http.MethodGet, web.StatusPath, nil)
+	if w.Code != http.StatusOK || w.Body.String() != "list" || w.Header().Get("Content-Type") != "application/statuslist+jwt" {
+		t.Errorf("%d %q %q", w.Code, w.Body, w.Header().Get("Content-Type"))
+	}
+}

@@ -647,6 +647,7 @@ activation, wallet trust and cached QR sessions is in
 - [`gbo-simple-v1` mapping profile](docs/gbo-simple-v1.md)
 - [Build the GBO demo wallet with your own CAs](docs/build-gbo-wallet.md)
 - [Credential lifecycle in the demo: settings, test cards, timeline](docs/credential-lifecycle.md)
+- [A company gets its VAT number in a business wallet](services/business-wallet-demo/README.md)
 - [How GBO implements the FTV GraphQL profile](docs/ftv-graphql-profile.md)
 - [Logboek Dataverwerkingen](services/ldv-logboek/README.md)
 - [Following an LDV chain across logbooks](docs/ldv/README.md)

@@ -104,6 +104,7 @@ PORT_JAEGER := $(or $(GBO_PORT_JAEGER),9686)
 PORT_PDP := $(or $(GBO_PORT_OPA),9181)
 PORT_EUDI_ADAPTER := $(or $(GBO_PORT_EUDI_ADAPTER),9409)
 PORT_CREDENTIAL_ISSUER := $(or $(GBO_PORT_CREDENTIAL_ISSUER),9429)
+PORT_BUSINESS_WALLET := $(or $(GBO_PORT_BUSINESS_WALLET),9434)
 PORT_DVTP_ONBOARDING_REGISTER := $(or $(GBO_PORT_DVTP_ONBOARDING_REGISTER),9415)
 
 PUBLIC_HOST := $(or $(GBO_PUBLIC_HOST),localhost)
@@ -325,6 +326,30 @@ provision-test-relying-parties: require-development-cas
 		--issuer-ca "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)/development-ca/issuer-ca-cert.pem" \
 		--test-pid-ca "$(ONBOARDING_PUBLIC_CERTIFICATES_DIR)/development-ca/test-pid-ca-cert.pem"
 
+# The business wallet demo (services/business-wallet-demo), after make
+# demo-eudi or demo-full: a page where a test company gets its VAT number in a
+# business wallet. provision-business-wallet makes the test register that
+# issues the EBWOIDs and adds its root to the EBWOID issuers the credential
+# issuer trusts. The wallet's attestation comes from the EU test service, so
+# eudi-wallet-providers.pem must hold that provider's CA
+# (docs/build-gbo-wallet.md).
+provision-business-wallet:
+	@cd services/business-wallet-demo && go run . provision \
+		--dir "$(ONBOARDING_SECRETS_DIR)/business-wallet-demo" \
+		--ebwoid-issuers "$(WALLET_ROOTS_DIR)/ebwoid-issuers.pem"
+
+business-wallet-up:
+	docker compose --profile business-wallet up -d --build --force-recreate \
+		business-wallet-runtime business-wallet-config business-wallet-demo business-wallet
+
+demo-business-wallet: require-credential-issuer
+	@test -f "$(WALLET_ROOTS_DIR)/eudi-wallet-providers.pem" || { echo "ERROR: no $(WALLET_ROOTS_DIR)/eudi-wallet-providers.pem: the business wallet needs its wallet provider there"; exit 1; }
+	$(MAKE) provision-business-wallet
+	$(MAKE) provision-wallet-registration SOURCE_ID=belastingdienst
+	$(MAKE) credential-issuer-up
+	$(MAKE) business-wallet-up
+	$(call banner,Business wallet:,$(PORT_BUSINESS_WALLET))
+
 test-relying-party-up:
 	docker compose --profile test-relying-party up -d --build --force-recreate test-relying-party-runtime test-relying-party
 
@@ -545,7 +570,7 @@ demo-asi: fsc-certs
 	$(call banner,ASI wallet verifier:,$(PORT_ASI_EUDI_WALLET_VERIFIER))
 
 demo-down:
-	docker compose --profile full --profile manager --profile integrator --profile asi --profile test-relying-party down
+	docker compose --profile full --profile manager --profile integrator --profile asi --profile test-relying-party --profile business-wallet down
 	$(FSC_COMPOSE) --profile integrator --profile asi down
 
 logs:

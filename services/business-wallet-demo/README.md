@@ -1,0 +1,74 @@
+# business-wallet-demo
+
+A page where a made-up company gets its VAT number as an attestation in a
+business wallet. The company opens a wallet that holds its EBWOID (the owner
+identification data of a European Business Wallet), chooses to share it with
+GBO, and gets the attestation from the mock Belastingdienst.
+
+| Part            | What it is here                                                                                                                                              |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Business wallet | walt.id's [Wallet API 2](https://github.com/walt-id/waltid-identity) (Apache-2.0), one wallet per company, in memory                                         |
+| EBWOID provider | a test register in this service, with a certificate chain of its own. It is not the KVK                                                                      |
+| Issuer          | `eudi-credential-issuer`, over OpenID4VP and OpenID4VCI: [For a company, with the EBWOID](../eudi-credential-issuer/README.md#for-a-company-with-the-ebwoid) |
+| Source          | the mock Belastingdienst, over FSC and with the decision of the PDP, like every other attestation                                                            |
+
+## Run
+
+After `make demo-eudi` or `make demo-full`:
+
+```bash
+make demo-business-wallet
+```
+
+It makes the test register, renews the source's registration (which now names
+the EBWOID), restarts the credential issuer with the register's root among its
+EBWOID issuers and starts the page on port 9434. The wallet gets its Wallet
+Instance Attestation from the EU test service `wallet-provider.eudiw.dev`, so:
+
+- the wallet container needs the internet, and sends that service a public key
+  of the wallet;
+- `eudi-wallet-providers.pem` in `WALLET_ROOTS_DIR` holds that provider's CA
+  ([where to get it](../../docs/build-gbo-wallet.md#2-set-up-the-demo-and-publish-the-lists));
+- the login of the credential issuer stays on (`ISSUER_LOGIN_SERVER`, the
+  default): the wallet refuses issuer metadata without an authorization code
+  flow, though it does not use one here.
+
+The wallet needs a few seconds after the start. `make demo-down` stops it. The
+wallets and the revocations are gone after a restart.
+
+## What to show
+
+| Company                                  | What happens                                                      |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| Voorbeeld Installatietechniek B.V.       | the VAT number comes into the wallet                              |
+| Voorbeeld Handelshuis B.V.               | its VAT registration has ended: the source has no data            |
+| Voorbeeld Beheer B.V.                    | it never had a VAT number: the source has no data                 |
+| Beispiel Handel GmbH                     | registered in another country: refused, the source is not asked   |
+| any company, after **Weigeren**          | nothing is shared and the source is not asked                     |
+| any company, after **Trek de EBWOID in** | the register revoked the EBWOID: refused, the source is not asked |
+
+## Not like a real business wallet
+
+- The page acts for the company at once. Who may act for a company, and with
+  which mandate, is not part of this demo.
+- A person would open the issuer's page after sharing and press its button; the
+  service follows that page itself.
+- The attestation comes straight over OpenID4VCI, not over a qualified
+  electronic registered delivery service.
+- There is no login on the page: run it on your own machine only.
+
+## Configuration
+
+| Variable            | Default                 |                                                                                                      |
+| ------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `ISSUER_PUBLIC_URL` |                         | the credential issuer, as the wallet reaches it                                                      |
+| `EBW_ISSUER_ADDR`   |                         | `host:port` to pass connections on to when `ISSUER_PUBLIC_URL` is on `localhost`                     |
+| `EBW_ADAPTER_URL`   |                         | the eudi-adapter, for `/eudi-offers.json`                                                            |
+| `EBW_WALLET_URL`    | `http://localhost:7006` | the Wallet API; it has no login, so only this service may reach it                                   |
+| `EBW_STATUS_URL`    | `https://kvk.test`      | base URL of the register's status list in an EBWOID; the issuer maps it with `ISSUER_STATUS_URL_MAP` |
+| `EBW_REGISTER_DIR`  | `/register`             | what `provision` wrote                                                                               |
+| `EBW_LISTEN_ADDR`   | `:8080`                 |                                                                                                      |
+
+Two more commands prepare a run: `provision` makes the register's certificates
+and adds its root to `ebwoid-issuers.pem`, and `wallet-config` writes the
+wallet's configuration (`EBW_ATTESTER_URL` names another attestation service).
