@@ -14,6 +14,15 @@ and this project adheres to
   shows how to create the CAs, publish trust lists for them and build the
   Android and iOS app that trusts them.
 
+### Fixed
+
+- **EUDI wallets get their card after sharing the PID.** The reference wallet
+  now opens only https links after a presentation and dropped our
+  `openid-credential-offer://` link without a message. On the `eudi` profile the
+  issuer therefore sends the wallet to a page in the browser with a button that
+  opens the wallet with the offer. The app needs no new build. The NL Wallet is
+  unchanged.
+
 ## [0.12.0] - 2026-12-24
 
 ### Added

@@ -6,8 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -197,15 +199,10 @@ func TestDisclosureIssuance(t *testing.T) {
 		t.Run(profile, func(t *testing.T) {
 			f := newFixture(t)
 			status, body := f.disclose(t, profile, "bsn")
-			redirect, _ := body["redirect_uri"].(string)
-			if status != http.StatusOK || !strings.HasPrefix(redirect, "openid-credential-offer://?credential_offer=") {
+			if status != http.StatusOK {
 				t.Fatalf("D3: %d %v", status, body)
 			}
-			u, _ := url.Parse(redirect)
-			var offer oid4vci.CredentialOffer
-			if err := json.Unmarshal([]byte(u.Query().Get("credential_offer")), &offer); err != nil {
-				t.Fatal(err)
-			}
+			offer := f.disclosedOffer(t, profile, body)
 			if offer.CredentialIssuer != f.id(profile) || len(offer.CredentialConfigurationIDs) != 1 || offer.CredentialConfigurationIDs[0] != incomeConfig {
 				t.Fatalf("offer %+v", offer)
 			}
@@ -242,6 +239,143 @@ func TestDisclosureIssuance(t *testing.T) {
 		code := offer.Grants[oid4vci.GrantPreAuthorizedCode].(map[string]any)["pre-authorized_code"].(string)
 		if status, body := f.wallet("nl").tokenRequest(code, nil); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidGrant {
 			t.Fatalf("%d %v", status, body)
+		}
+	})
+}
+
+// testClock is a TimerClock a test sets between requests.
+type testClock struct{ offset time.Duration }
+
+func (c *testClock) Offset() time.Duration { return c.offset }
+
+var offerLink = regexp.MustCompile(`href="(openid-credential-offer:[^"]*)"`)
+
+// disclosedOffer returns the offer a disclosure led to, as the wallet of the
+// profile gets it: the NL Wallet from the redirect_uri itself, an EUDI wallet
+// through the page the redirect_uri opens in the browser.
+func (f *fixture) disclosedOffer(t *testing.T, profile string, body map[string]any) oid4vci.CredentialOffer {
+	t.Helper()
+	link, _ := body["redirect_uri"].(string)
+	if profile == "eudi" {
+		status, page, _ := get(t, link, "")
+		m := offerLink.FindStringSubmatch(page)
+		if status != http.StatusOK || m == nil {
+			t.Fatalf("offer page %s: %d %s", link, status, page)
+		}
+		link = html.UnescapeString(m[1])
+	}
+	if !strings.HasPrefix(link, "openid-credential-offer://?credential_offer=") {
+		t.Fatalf("offer link %q", link)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var offer oid4vci.CredentialOffer
+	if err := json.Unmarshal([]byte(u.Query().Get("credential_offer")), &offer); err != nil {
+		t.Fatal(err)
+	}
+	return offer
+}
+
+// The EUDI wallets open a redirect_uri only as an https link in the browser,
+// so the eudi profile sends the citizen to a page whose button opens the
+// wallet with the offer.
+func TestDisclosureOfferPage(t *testing.T) {
+	const gone = "Dit aanbod is niet meer geldig"
+	disclosed := func(t *testing.T, f *fixture) (string, oid4vci.CredentialOffer) {
+		t.Helper()
+		_, body := f.disclose(t, "eudi", "bsn")
+		return body["redirect_uri"].(string), f.disclosedOffer(t, "eudi", body)
+	}
+	code := func(o oid4vci.CredentialOffer) string {
+		return o.Grants[oid4vci.GrantPreAuthorizedCode].(map[string]any)["pre-authorized_code"].(string)
+	}
+	wantGone := func(t *testing.T, page string) {
+		t.Helper()
+		status, body, _ := get(t, page, "")
+		if status != http.StatusGone || !strings.Contains(body, gone) || strings.Contains(body, "openid-credential-offer") {
+			t.Errorf("%d %s, want 410 without a link", status, body)
+		}
+	}
+	t.Run("the page names the card, not the citizen, and may be reloaded", func(t *testing.T) {
+		f := newFixture(t)
+		page, first := disclosed(t, f)
+		if !strings.HasPrefix(page, f.id("eudi")+"/vp/"+incomeOffer+"/") {
+			t.Errorf("redirect_uri %s is not a page of this issuer", page)
+		}
+		status, body, header := get(t, page, "")
+		if status != http.StatusOK || header.Get("Cache-Control") != "no-store" || header.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("page: %d %v", status, header)
+		}
+		// Without the link, which names the provider as well.
+		visible := offerLink.ReplaceAllString(body, "")
+		for _, text := range []string{"tax", "Income statement"} {
+			if !strings.Contains(visible, text) {
+				t.Errorf("page does not show %q", text)
+			}
+		}
+		if strings.Contains(body, pidBSN) {
+			t.Error("the page must not show the BSN")
+		}
+		if again := f.disclosedOffer(t, "eudi", map[string]any{"redirect_uri": page}); code(again) != code(first) {
+			t.Error("a reload must show the same offer")
+		}
+	})
+	t.Run("a used offer", func(t *testing.T) {
+		f := newFixture(t)
+		page, offer := disclosed(t, f)
+		f.wallet("eudi").token(code(offer))
+		wantGone(t, page)
+	})
+	t.Run("an expired offer", func(t *testing.T) {
+		f := newFixture(t)
+		page, _ := disclosed(t, f)
+		f.clock.Advance(disclosureTTL + time.Second)
+		wantGone(t, page)
+	})
+	t.Run("an offer expired in real time after a reset of the test clock", func(t *testing.T) {
+		ahead := &testClock{}
+		f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) { cfg.TimerClock = ahead })
+		ahead.offset = 2 * time.Hour
+		page, _ := disclosed(t, f)
+		ahead.offset = 0
+		f.clock.Advance(disclosureTTL + time.Second)
+		wantGone(t, page)
+	})
+	t.Run("an open offer whose credentials have expired", func(t *testing.T) {
+		// Disclosure gives credentials of 24 hours.
+		f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) { cfg.DisclosureTTL = 48 * time.Hour })
+		page, _ := disclosed(t, f)
+		f.clock.Advance(25 * time.Hour)
+		wantGone(t, page)
+	})
+	t.Run("the code of another offer", func(t *testing.T) {
+		f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) {
+			other := cfg.Configurations[0]
+			other.ID, other.Scope = "income-2024", "income-2024"
+			cfg.Configurations = append(cfg.Configurations, other)
+			cfg.DisclosureOffers = append(cfg.DisclosureOffers, issuance.DisclosureOffer{
+				Key: "income-2024", Provider: "tax", ConfigurationIDs: []string{other.ID}, Parameters: map[string]string{"jaar": "2024"}})
+		})
+		page, _ := disclosed(t, f)
+		wantGone(t, strings.Replace(page, "/"+incomeOffer+"/", "/income-2024/", 1))
+	})
+	t.Run("an unknown code", func(t *testing.T) {
+		f := newFixture(t)
+		wantGone(t, f.id("eudi")+"/vp/"+incomeOffer+"/card/unknown")
+	})
+	t.Run("no page for another profile, provider or offer", func(t *testing.T) {
+		f := newFixture(t)
+		page, _ := disclosed(t, f)
+		for name, url := range map[string]string{
+			"nl profile":     strings.Replace(page, "/eudi/", "/nl/", 1),
+			"other provider": strings.Replace(page, "/tax/", "/civil/", 1),
+			"unknown offer":  strings.Replace(page, "/"+incomeOffer+"/", "/other/", 1),
+		} {
+			if status, _, _ := get(t, url, ""); status != http.StatusNotFound {
+				t.Errorf("%s: %d, want 404", name, status)
+			}
 		}
 	})
 }
