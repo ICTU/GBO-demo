@@ -273,11 +273,16 @@ xcrun devicectl device install app --device "$IPHONE_ID" \
    test person with BSN `999991772`. The app refuses a PID whose issuer it does
    not trust, so this shows that the trust list root, the PID list and the
    wallet provider are right.
-2. Open the landing page of your demo on a computer, choose an income statement
-   and scan the QR code. Share the BSN from the test PID; the app refuses a
-   verifier that is not under a reader CA in the lists.
-3. Accept the income statement. For anything but a PID the app only warns when
-   it does not trust the issuer, so check that there is no such warning.
+2. Open the developer portal of your demo on a computer, choose an income
+   statement and select "EU-wallet" above the QR code. Scan the upper QR code
+   from the home screen of the app, under "Authenticate"; the scanner under "Add
+   document" only takes offers, such as the test PID. The QR codes on the
+   landing page are for the NL Wallet only. Share the BSN from the test PID; the
+   app refuses a verifier that is not under a reader CA in the lists.
+3. The app opens a page of the issuer in the browser. Press "Kaart ophalen"
+   there to return to the app, and accept the income statement. For anything but
+   a PID the app only warns when it does not trust the issuer, so check that
+   there is no such warning.
 
 An income statement that you add from the list in the app logs in at the
 authorization server of the ASI route. That needs the `asi` profile on top of
@@ -311,10 +316,11 @@ authorization server of the ASI route. That needs the `asi` profile on top of
   environment**, among them the managed GBO CAs.
   `aspire/scripts/provision.sh publish-trust-lists` always adds them, so your
   wallet trusts those as well.
-- The app lists the issuers `rvig`, `belastingdienst`, `demo-unsecured` and
-  `test-pid`. A source you onboard yourself works through an offer, for example
-  a QR code. To list it in the app, add it to `issuerUrls` in `GboTrust.kt`
-  (Android) or `GboTrust.swift` (iOS).
+- The app accepts cards only from the issuers built into it: `rvig`,
+  `belastingdienst`, `demo-unsecured` and `test-pid`. It refuses an offer or QR
+  code of any other source. For a source you onboard yourself, add it to
+  `issuerUrls` in `GboTrust.kt` (Android) or `GboTrust.swift` (iOS) and build
+  the app again.
 - The app accepts only lists of the scheme operator `GBO Demo` in the territory
   `NL`, which is what the demo publishes.
 - The wallet provider is run by the EUDI reference implementation, not by you or

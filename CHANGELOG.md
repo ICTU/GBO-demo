@@ -10,9 +10,6 @@ and this project adheres to
 
 ### Added
 
-- **Build the GBO demo wallet with your own CAs.** `docs/build-gbo-wallet.md`
-  shows how to create the CAs, publish trust lists for them and build the
-  Android and iOS app that trusts them.
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
   take the caller's `traceparent` over.
 - **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
@@ -92,6 +89,23 @@ and this project adheres to
 - The local Jaeger, Loki, Grafana and Promtail containers and `observability/`.
   `otel/collector-config.yaml` stays for the simulation deployment.
 - The developer portal's `/jaeger-api` proxy (Vite and nginx).
+
+## [0.12.1] - 2026-12-28
+
+### Added
+
+- **Build the GBO demo wallet with your own CAs.** `docs/build-gbo-wallet.md`
+  shows how to create the CAs, publish trust lists for them and build the
+  Android and iOS app that trusts them.
+
+### Fixed
+
+- **EUDI wallets get their card after sharing the PID.** The reference wallet
+  now opens only https links after a presentation and dropped our
+  `openid-credential-offer://` link without a message. On the `eudi` profile the
+  issuer therefore sends the wallet to a page in the browser with a button that
+  opens the wallet with the offer. The app needs no new build. The NL Wallet is
+  unchanged.
 
 ## [0.12.0] - 2026-12-24
 
@@ -2996,7 +3010,8 @@ No changelog entries were recorded for this release.
 - Initial import of the GBO reference-architecture demo (consent + wallet flows
   over OpenFSC v2.4.0).
 
-[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/ICTU/GBO-demo/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...v0.12.0
 [0.11.9]: https://github.com/ICTU/GBO-demo/compare/v0.11.8...v0.11.9
 [0.11.8]: https://github.com/ICTU/GBO-demo/compare/v0.11.7...v0.11.8
