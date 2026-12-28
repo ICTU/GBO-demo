@@ -29,9 +29,6 @@ type Overrides struct {
 	base      issuance.Settings
 	providers []string
 	configs   []issuance.CredentialConfiguration
-	// organisations are the ids of the configurations offered to an
-	// organisation: the issuer gives no refresh token for those.
-	organisations map[string]bool
 	// refreshTTL is the configured refresh lifetime, for the view.
 	refreshTTL time.Duration
 
@@ -46,7 +43,7 @@ type Overrides struct {
 // NewOverrides returns overrides over base for the providers and
 // credential configurations of cfg, with none set.
 func NewOverrides(cfg issuance.Config, base issuance.Settings) *Overrides {
-	o := &Overrides{base: base, organisations: map[string]bool{}, batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{},
+	o := &Overrides{base: base, batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{},
 		validity: map[string]issuance.Validity{}, refresh: map[string]issuance.Refresh{}, refreshTTL: cfg.RefreshTTL}
 	if o.refreshTTL == 0 {
 		o.refreshTTL = issuance.DefaultRefreshTTL
@@ -56,11 +53,6 @@ func NewOverrides(cfg issuance.Config, base issuance.Settings) *Overrides {
 	}
 	sort.Strings(o.providers)
 	o.configs = append(o.configs, cfg.Configurations...)
-	for _, d := range cfg.DisclosureOffers {
-		for _, id := range d.ConfigurationIDs {
-			o.organisations[id] = d.Subject == issuance.SubjectOrganisation
-		}
-	}
 	sort.Slice(o.configs, func(i, j int) bool { return o.configs[i].ID < o.configs[j].ID })
 	return o
 }
@@ -154,13 +146,14 @@ func (o *Overrides) ResetValidity(configurationID string) error {
 // SetRefresh sets the refresh of a credential configuration; the issuer
 // decides what is valid.
 func (o *Overrides) SetRefresh(configurationID string, r issuance.Refresh) error {
-	if _, ok := o.config(configurationID); !ok {
+	c, ok := o.config(configurationID)
+	if !ok {
 		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
 	}
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	if o.organisations[configurationID] && r.Enabled {
+	if c.Subject == issuance.SubjectOrganisation && r.Enabled {
 		return errors.New("an organisation shows its EBWOID again instead of refreshing")
 	}
 	o.mu.Lock()
@@ -409,7 +402,7 @@ func (o *Overrides) View() View {
 				r = issuance.Refresh{Enabled: true, Lifetime: o.refreshTTL}
 			}
 		}
-		if o.organisations[c.ID] {
+		if c.Subject == issuance.SubjectOrganisation {
 			r = issuance.Refresh{}
 		}
 		cs.Refresh = fromRefresh(r)

@@ -120,9 +120,9 @@ type issuerFile struct {
 }
 
 // issuerDisclosureOffer is a source offer the wallet starts by disclosing
-// the BSN from its PID, or with subject organisation the EBWOID.
+// the BSN from its PID, or for an attestation about an organisation the
+// EBWOID.
 type issuerDisclosureOffer struct {
-	Subject                    string            `json:"subject,omitempty"`
 	Key                        string            `json:"key"`
 	Provider                   string            `json:"provider"`
 	CredentialConfigurationIDs []string          `json:"credential_configuration_ids"`
@@ -172,6 +172,8 @@ type issuerConfigurationFile struct {
 	Claims     []issuerClaim   `json:"claims"`
 	ValidDays  int             `json:"valid_days"`
 	StatusList string          `json:"status_list"`
+	// Subject is who the attestation is about, as in the source document.
+	Subject string `json:"subject,omitempty"`
 	// Unbound issues the credential without a key of the wallet.
 	Unbound   bool   `json:"unbound,omitempty"`
 	SourceURL string `json:"source_url"`
@@ -631,6 +633,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 			provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
 				ID: offerID, VCT: t.VCT, Scope: offerID, Display: []issuerDisplay{{Name: o.Label, Locale: "nl"}},
 				Claims: issuerClaims(t.Definition.Claims), ValidDays: credentialValidDays, StatusList: t.TypeID, SourceURL: endpoint.String(),
+				Subject: t.Definition.Subject,
 				// Not bound to a key, as the WE BUILD rulebook has the VAT
 				// attestation (rb-vat-id); one about a citizen always is.
 				Unbound: t.Definition.Subject == subjectOrganisation,
@@ -638,9 +641,6 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 			offer, err := disclosureOffer(source.SourceID, offerID, o)
 			if err != nil {
 				return provider, nil, fmt.Errorf("type %s: %w", t.TypeID, err)
-			}
-			if t.Definition.Subject == subjectOrganisation {
-				offer.Subject = subjectOrganisation
 			}
 			offers = append(offers, offer)
 		}

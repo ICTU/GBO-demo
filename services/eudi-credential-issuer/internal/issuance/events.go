@@ -159,10 +159,8 @@ func (s *Service) recordCredential(ctx context.Context, e Event, res CredentialR
 		e.Kind = EventCredentialDeferred
 	case err == nil:
 		e.Kind = EventCredentialIssued
-		e.Credentials = len(e.KeyFingerprints)
-		if s.configs[e.Configuration].Unbound {
-			e.Credentials = 1
-		}
+		// One per key, or one without a key.
+		e.Credentials = max(1, len(e.KeyFingerprints))
 	case errors.As(err, &refusal):
 		e.Kind, e.Error, e.ErrorDescription = EventCredentialRefused, refusal.Code, refusal.Description
 		e.Credentials, e.KeyFingerprints, e.NotBefore, e.ExpiresAt = 0, nil, nil, nil

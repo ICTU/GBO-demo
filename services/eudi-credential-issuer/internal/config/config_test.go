@@ -133,8 +133,7 @@ func TestLoad(t *testing.T) {
 
 	t.Run("an offer for an organisation is loaded", func(t *testing.T) {
 		with := strings.NewReplacer(
-			`"status_list": "income",`, `"status_list": "income", "unbound": true,`,
-			`{"key": "income-2025",`, `{"subject": "organisation", "key": "income-2025",`,
+			`"status_list": "income",`, `"status_list": "income", "subject": "organisation", "unbound": true,`,
 			`"disclosure_ttl"`, `"ebwoid_trust_anchors": [{"name": "test-kvk", "roots_file": "roots.pem"}], "disclosure_ttl"`,
 		).Replace(file)
 		company := filepath.Join(filepath.Dir(path), "company.json")
@@ -146,8 +145,8 @@ func TestLoad(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := loaded.Issuer
-		if !cfg.Configurations[0].Unbound || cfg.DisclosureOffers[0].Subject != issuance.SubjectOrganisation {
-			t.Errorf("configuration %+v, offer %+v", cfg.Configurations[0], cfg.DisclosureOffers[0])
+		if c := cfg.Configurations[0]; !c.Unbound || c.Subject != issuance.SubjectOrganisation {
+			t.Errorf("configuration %+v", c)
 		}
 		if len(cfg.EBWOIDAnchors) != 1 || cfg.EBWOIDAnchors[0].Name != "test-kvk" || len(cfg.PIDAnchors) != 1 || cfg.PIDAnchors[0].Name != "test-pid" {
 			t.Errorf("EBWOID anchors %+v, PID anchors %+v", cfg.EBWOIDAnchors, cfg.PIDAnchors)

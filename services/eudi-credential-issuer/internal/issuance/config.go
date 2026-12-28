@@ -115,11 +115,20 @@ func (p Profile) nlWallet(walletProvider string) bool {
 	return p.Kind == KindNL || slices.Contains(p.NLWalletProviders, walletProvider)
 }
 
-// serves reports whether c is issued on p: the NL Wallet asks for every
-// credential with a key.
+// serves reports whether c is issued on p: the NL Wallet belongs to a
+// citizen, so the nl profile has no attestation about an organisation.
 func (p Profile) serves(c CredentialConfiguration) bool {
-	return p.Kind != KindNL || !c.Unbound
+	return p.Kind != KindNL || c.Subject != SubjectOrganisation
 }
+
+// Who an attestation is about.
+const (
+	// SubjectPerson: a citizen, established by the BSN of the PID.
+	SubjectPerson = "person"
+	// SubjectOrganisation: a company, established by the EUID of the EBWOID
+	// in its business wallet.
+	SubjectOrganisation = "organisation"
+)
 
 // CredentialConfiguration is one credential a provider offers.
 type CredentialConfiguration struct {
@@ -136,10 +145,14 @@ type CredentialConfiguration struct {
 	ValidDays int
 	// StatusList names the status list its credentials are listed in.
 	StatusList string
+	// Subject is SubjectPerson, also when empty, or SubjectOrganisation. One
+	// about an organisation is only given for its EBWOID: not for a login or
+	// a subject that a caller names, and without a refresh token.
+	Subject string
 	// Unbound issues it without a key of the wallet: one credential without
 	// cnf, for which the wallet sends no key proof. The wallet itself still
-	// authenticates with its WIA, and its access token stays DPoP-bound. The
-	// nl profile does not have it.
+	// authenticates with its WIA, and its access token stays DPoP-bound. Only
+	// for an attestation about an organisation.
 	Unbound bool
 	// PIDMetadata, when set, makes the issuer add PID metadata to every
 	// credential (CIR 2024/2977 annex as amended, SD-JWT VC encoding): the
@@ -178,21 +191,10 @@ type Claim struct {
 	Display   []Display `json:"display,omitempty"`
 }
 
-// The kinds of subject a disclosure offer is for.
-const (
-	// SubjectPerson: a citizen, established by the BSN of the PID.
-	SubjectPerson = "person"
-	// SubjectOrganisation: a company, established by the EUID of the EBWOID
-	// in its business wallet.
-	SubjectOrganisation = "organisation"
-)
-
 // DisclosureOffer is an offer a wallet starts by disclosing who it belongs
-// to (disclosure-based issuance), reached by a fixed link per offer.
+// to (disclosure-based issuance), reached by a fixed link per offer. Its
+// configurations are all about a person or all about an organisation.
 type DisclosureOffer struct {
-	// Subject is SubjectPerson, also when empty, or SubjectOrganisation. An
-	// offer for an organisation is not on the nl profile and has no login.
-	Subject string
 	// Key is the last path segment of its request_uri, unique per
 	// provider: the offer id of the source.
 	Key              string

@@ -27,15 +27,12 @@ type Service struct {
 	// responses to their requests.
 	disclosureOffers map[string]DisclosureOffer
 	loginOffers      map[string]DisclosureOffer
-	// organisations are the ids of the configurations that only the EBWOID of
-	// an organisation gives.
-	organisations map[string]bool
-	verifier      oid4vp.Verifier
-	source        Source
-	sessions      Sessions
-	onetime       OneTime
-	status        StatusLists
-	now           func() time.Time
+	verifier         oid4vp.Verifier
+	source           Source
+	sessions         Sessions
+	onetime          OneTime
+	status           StatusLists
+	now              func() time.Time
 }
 
 // New validates cfg and returns the service. A configuration the wallets of
@@ -47,9 +44,8 @@ func New(cfg Config, source Source, sessions Sessions, onetime OneTime, status S
 	setDefaults(&cfg)
 	s := &Service{cfg: cfg, providers: map[string]*provider{}, profiles: map[string]Profile{},
 		configs: map[string]CredentialConfiguration{}, disclosureOffers: map[string]DisclosureOffer{}, loginOffers: map[string]DisclosureOffer{},
-		organisations: map[string]bool{},
-		verifier:      oid4vp.Verifier{Anchors: cfg.PIDAnchors, FetchStatus: cfg.FetchPIDStatus},
-		source:        source, sessions: sessions, onetime: onetime, status: status, now: now}
+		verifier: oid4vp.Verifier{Anchors: cfg.PIDAnchors, FetchStatus: cfg.FetchPIDStatus},
+		source:   source, sessions: sessions, onetime: onetime, status: status, now: now}
 	for _, p := range cfg.Providers {
 		signer, err := sdjwtvc.NewSigner(p.IssuerKey, x5c.Header(p.IssuerChain))
 		if err != nil {
@@ -81,11 +77,8 @@ func New(cfg Config, source Source, sessions Sessions, onetime OneTime, status S
 	}
 	for _, o := range cfg.DisclosureOffers {
 		s.disclosureOffers[o.Provider+"/"+o.Key] = o
-		for _, id := range o.ConfigurationIDs {
-			s.organisations[id] = o.Subject == SubjectOrganisation
-		}
 		// A citizen's login says nothing about a company.
-		if o.Subject != SubjectOrganisation {
+		if s.subjectOf(o) != SubjectOrganisation {
 			s.loginOffers[o.Provider+"/"+o.Key] = o
 		}
 	}

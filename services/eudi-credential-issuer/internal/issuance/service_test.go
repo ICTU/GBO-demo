@@ -652,10 +652,10 @@ func companyConfig(t *testing.T) issuance.Config {
 	cfg.Providers[0].VerifierRegistrationCertificate = testwallet.VerifierRegistrationCertificateFor(t, registrar(t), orgID("tax"),
 		map[string][][]string{issuance.PIDType: {{"bsn"}}, issuance.EBWOIDType: {{"id"}, {"name"}}})
 	cfg.Configurations = append(cfg.Configurations, issuance.CredentialConfiguration{
-		ID: "vat", Provider: "tax", VCT: vct + "/vat", Scope: "vat", ValidDays: 365, StatusList: "vat", Unbound: true,
+		ID: "vat", Provider: "tax", VCT: vct + "/vat", Scope: "vat", ValidDays: 365, StatusList: "vat", Subject: issuance.SubjectOrganisation, Unbound: true,
 		Display: []issuance.Display{{Name: "VAT", Locale: "en"}}, Claims: []issuance.Claim{{Path: []string{"vat_id"}, Mandatory: true}}})
 	cfg.DisclosureOffers = append(cfg.DisclosureOffers,
-		issuance.DisclosureOffer{Subject: issuance.SubjectOrganisation, Key: "vat", Provider: "tax", ConfigurationIDs: []string{"vat"}})
+		issuance.DisclosureOffer{Key: "vat", Provider: "tax", ConfigurationIDs: []string{"vat"}})
 	cfg.EBWOIDAnchors = []x5c.Anchors{x5c.NewAnchors("test-kvk", testpki.NewRoot(t, "kvk root").Cert)}
 	return cfg
 }
@@ -677,10 +677,10 @@ func TestNewRefusesOrganisationOffers(t *testing.T) {
 	}{
 		"next to an offer for a citizen":        {func(*issuance.Config) {}, ""},
 		"alone, without anything about the PID": {onlyCompany, ""},
-		"without EBWOID anchors":                {func(c *issuance.Config) { c.EBWOIDAnchors = nil }, "need EBWOID trust anchors"},
+		"without EBWOID anchors":                {func(c *issuance.Config) { c.EBWOIDAnchors = nil }, "needs EBWOID trust anchors"},
 		"with a root that signs PIDs too":       {func(c *issuance.Config) { c.EBWOIDAnchors = c.PIDAnchors[:1] }, "both for PIDs and for EBWOIDs"},
 		"with an anchor name twice":             {func(c *issuance.Config) { c.EBWOIDAnchors = append(c.EBWOIDAnchors, c.EBWOIDAnchors[0]) }, "must have a unique name"},
-		"for an unknown subject":                {func(c *issuance.Config) { c.DisclosureOffers[1].Subject = "company" }, "unknown subject"},
+		"for an unknown subject":                {func(c *issuance.Config) { c.Configurations[2].Subject = "company" }, "unknown subject"},
 		"as a login offer": {func(c *issuance.Config) {
 			c.LoginOffers, c.DisclosureOffers = c.DisclosureOffers[1:], c.DisclosureOffers[:1]
 		}, "cannot log in"},
@@ -690,10 +690,10 @@ func TestNewRefusesOrganisationOffers(t *testing.T) {
 		"with a PID that is not bound to a key": {func(c *issuance.Config) {
 			c.Configurations[2].PIDMetadata = &issuance.PIDMetadata{IssuingAuthority: "GBO", IssuingCountry: "NL"}
 		}, "must be bound to a key"},
-		"for what a citizen is offered too": {func(c *issuance.Config) {
-			c.DisclosureOffers[1].ConfigurationIDs = c.DisclosureOffers[0].ConfigurationIDs
-		}, "to a person and to an organisation"},
-		"next to a citizen's without a key": {func(c *issuance.Config) { c.Configurations[0].Unbound = true }, "only one offered to an organisation"},
+		"with what a citizen gets in the same offer": {func(c *issuance.Config) {
+			c.DisclosureOffers[1].ConfigurationIDs = append(c.DisclosureOffers[0].ConfigurationIDs, "vat")
+		}, "about a person and about an organisation"},
+		"next to a citizen's without a key": {func(c *issuance.Config) { c.Configurations[0].Unbound = true }, "only an attestation about an organisation"},
 	} {
 		cfg := companyConfig(t)
 		tc.mutate(&cfg)

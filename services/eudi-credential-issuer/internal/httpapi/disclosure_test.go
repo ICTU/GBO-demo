@@ -55,20 +55,25 @@ func (f *fixture) fetchPIDStatus(_ context.Context, uri string) (string, error) 
 // pid issues a test PID bound to holder, all disclosures included.
 func (f *fixture) pid(t *testing.T, issuer testpki.Cert, holder *ecdsa.PrivateKey) string {
 	t.Helper()
-	s, err := sdjwtvc.NewSigner(issuer.Key, x5c.Header(issuer.Chain))
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now().Truncate(time.Second)
-	cred, err := s.Issue(sdjwtvc.Credential{
+	return issueSDJWT(t, issuer, sdjwtvc.Credential{
 		VCT: issuance.PIDType, IssuedAt: now, NotBefore: now.Add(-time.Hour), Expires: now.AddDate(1, 0, 0),
 		HolderKey: &jose.JSONWebKey{Key: &holder.PublicKey}, Status: &sdjwtvc.StatusReference{Index: pidIndex, URI: pidStatusURI},
 		Claims: map[string]any{"bsn": pidBSN, "given_name": "Frouke"},
 	})
+}
+
+func issueSDJWT(t *testing.T, issuer testpki.Cert, cred sdjwtvc.Credential) string {
+	t.Helper()
+	s, err := sdjwtvc.NewSigner(issuer.Key, x5c.Header(issuer.Chain))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cred
+	out, err := s.Issue(cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // vpRequest is a fetched, verified request object.
@@ -108,8 +113,14 @@ func (f *fixture) fetchRequest(t *testing.T, provider, profile, offer string) (i
 func (f *fixture) presentation(t *testing.T, r vpRequest, issuer testpki.Cert, keep ...string) url.Values {
 	t.Helper()
 	holder := testpki.NewKey(t)
-	pres := testwallet.Present(t, testwallet.Select(t, f.pid(t, issuer, holder), keep...), holder, r.str("client_id"), r.str("nonce"), f.clock.Now())
-	return f.encryptResponse(t, r, map[string]any{"vp_token": map[string]any{"pid": []string{pres}}, "state": r.str("state")})
+	return f.answer(t, r, "pid", f.pid(t, issuer, holder), holder, keep...)
+}
+
+// answer answers the query queryID of r with credential, disclosing keep.
+func (f *fixture) answer(t *testing.T, r vpRequest, queryID, credential string, holder *ecdsa.PrivateKey, keep ...string) url.Values {
+	t.Helper()
+	pres := testwallet.Present(t, testwallet.Select(t, credential, keep...), holder, r.str("client_id"), r.str("nonce"), f.clock.Now())
+	return f.encryptResponse(t, r, map[string]any{"vp_token": map[string]any{queryID: []string{pres}}, "state": r.str("state")})
 }
 
 func (f *fixture) encryptResponse(t *testing.T, r vpRequest, body any) url.Values {
