@@ -338,8 +338,8 @@ provision-test-relying-parties: require-development-cas
 # (docs/build-gbo-wallet.md).
 provision-business-wallet:
 	@cd services/business-wallet-demo && go run . provision \
-		--dir "$(BUSINESS_WALLET_DIR)" \
-		--ebwoid-issuers "$(WALLET_ROOTS_DIR)/ebwoid-issuers.pem"
+		--dir "$(abspath $(BUSINESS_WALLET_DIR))" \
+		--ebwoid-issuers "$(abspath $(WALLET_ROOTS_DIR))/ebwoid-issuers.pem"
 
 business-wallet-up:
 	docker compose --profile business-wallet up -d --build --force-recreate \

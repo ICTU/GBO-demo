@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -53,13 +54,16 @@ type fake struct {
 	steps      []string
 	presentErr error
 	cardErr    error
+	wallets    int
+	receiving  func()
 }
 
 func (f *fake) step(s string) { f.steps = append(f.steps, s) }
 
 func (f *fake) Create(context.Context) (string, jose.JSONWebKey, error) {
 	f.step("create")
-	return "w1", jose.JSONWebKey{}, nil
+	f.wallets++
+	return fmt.Sprintf("w%d", f.wallets), jose.JSONWebKey{}, nil
 }
 func (f *fake) Import(_ context.Context, id, credential string) error {
 	f.step("import " + id + " " + credential)
@@ -75,6 +79,9 @@ func (f *fake) Decline(_ context.Context, id, link string) error {
 }
 func (f *fake) Receive(_ context.Context, id, offer string) error {
 	f.step("receive " + id + " " + offer)
+	if f.receiving != nil {
+		f.receiving()
+	}
 	return nil
 }
 func (f *fake) Cards(context.Context, string) ([]demo.Card, error) { return nil, nil }
@@ -126,6 +133,16 @@ func TestNothingIsReceivedWhenTheIssuerGivesNothing(t *testing.T) {
 		if slices.ContainsFunc(f.steps, func(s string) bool { return strings.HasPrefix(s, "receive") }) {
 			t.Errorf("%s: %v", name, f.steps)
 		}
+	}
+}
+
+// The attestation then is in the wallet that the page no longer shows.
+func TestAWalletReplacedWhileReceivingIsNotASuccess(t *testing.T) {
+	f := &fake{}
+	d := opened(t, f)
+	f.receiving = func() { _ = d.Open(t.Context(), "installatie") }
+	if err := d.Get(t.Context(), "installatie", "vat"); err == nil {
+		t.Error("the page would say that the new wallet has the attestation")
 	}
 }
 

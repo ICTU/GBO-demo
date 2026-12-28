@@ -58,6 +58,8 @@ register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and run
   service follows that page itself.
 - The attestation comes straight over OpenID4VCI, not over a qualified
   electronic registered delivery service.
+- A local issuer cannot be on port 8080 or 7006: this service and the wallet use
+  those in their own container.
 - There is no login on the page: whoever reaches port 9434 acts for the made-up
   companies.
 

@@ -135,3 +135,17 @@ func TestTheStatusListIsServedAsAStatusListToken(t *testing.T) {
 		t.Errorf("%d %q %q", w.Code, w.Body, w.Header().Get("Content-Type"))
 	}
 }
+
+func TestAnOutageIsNotAnEmptyWallet(t *testing.T) {
+	const wallet, offers = "De wallet is leeg", "geen aanbod voor bedrijven"
+	for _, down := range []bool{false, true} {
+		f := &fake{state: demo.State{Open: true}}
+		if down {
+			f.err = errors.New("unreachable")
+		}
+		page := request(t, f, http.MethodGet, "/companies/installatie", nil).Body.String()
+		if strings.Contains(page, wallet) == down || strings.Contains(page, offers) == down || strings.Contains(page, "niet bereikbaar") != down {
+			t.Errorf("down %v: the page mixes up an outage and an empty wallet", down)
+		}
+	}
+}

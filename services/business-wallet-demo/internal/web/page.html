@@ -54,7 +54,7 @@ form { display: inline-block; margin: 8px 8px 0 0; }
 <h3>{{title . $state.Offers}}{{if $revoked}} (ingetrokken){{end}}</h3>
 <dl>{{range .Claims}}<dt>{{claim .Name}}</dt><dd>{{value .Value}}</dd>{{end}}</dl>
 {{if not .Bound}}<small>Niet gebonden aan een sleutel van de wallet: toon hem samen met de EBWOID.</small>{{end}}
-</div>{{else}}<p>De wallet is leeg.</p>{{end}}
+</div>{{else}}{{if not $.Down}}<p>De wallet is leeg.</p>{{end}}{{end}}
 {{end}}
 <form method="post" action="{{$url}}/wallet"><button{{if .Open}} class="tweede"{{end}}>{{if .Open}}Nieuwe wallet{{else}}Maak een wallet met EBWOID{{end}}</button></form>
 {{if and .Open (not .Revoked)}}<form method="post" action="{{$url}}/revoke"><button class="tweede">Trek de EBWOID in</button></form>{{end}}
@@ -68,7 +68,7 @@ form { display: inline-block; margin: 8px 8px 0 0; }
 <form method="post" action="{{$url}}/offers/{{$.Asked.Key}}/decline"><button class="tweede">Weigeren</button></form>
 {{else}}{{range .Offers}}<p><strong>{{.Label}}</strong><br>{{.Description}}</p>
 <a class="knop" href="{{$url}}?ask={{.Key}}">{{.Label}} ophalen</a>
-{{else}}<p>Er is nu geen aanbod voor bedrijven.</p>{{end}}{{end}}
+{{else}}{{if not $.Down}}<p>Er is nu geen aanbod voor bedrijven.</p>{{end}}{{end}}{{end}}
 </section>{{end}}
 </div>{{end}}
 </main>

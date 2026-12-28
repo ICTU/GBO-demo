@@ -219,6 +219,9 @@ func (d *Demo) Get(ctx context.Context, company, offer string) error {
 	if err := d.wallet.Receive(ctx, h.wallet, link); err != nil {
 		return fmt.Errorf("receive the attestation: %w", err)
 	}
+	if now, err := d.holding(company); err != nil || now.wallet != h.wallet {
+		return errors.New("the company got a new wallet in the meantime")
+	}
 	return nil
 }
 
