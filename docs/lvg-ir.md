@@ -77,15 +77,18 @@ sequenceDiagram
 `ir-backend` bewaart het consent-token in zijn sessie; de browser kent alleen
 het consent-id. Bij elke opvraging door de installateur stelt IR dezelfde vraag
 opnieuw. Trekt de burger de toestemming in MijnOverheid in, dan weigert de PDP
-die herhaalde vraag en geeft IR niets vrij.
+die herhaalde vraag. Moet `ir-backend` het token eerst vernieuwen, dan weigert
+het portaal dat en stelt IR de vraag niet. In beide gevallen geeft IR niets
+vrij.
 
-De drie uitkomsten:
+De vier uitkomsten:
 
-| Antwoord              | Betekenis voor IR                                 |
-| --------------------- | ------------------------------------------------- |
-| het gevraagde VBO-id  | eigendom bevestigd                                |
-| `null`                | burger is geen eigenaar van dit pand              |
-| weigering door de PDP | geen geldige toestemming; eigendom niet bevestigd |
+| Antwoord                         | Betekenis voor IR                                 |
+| -------------------------------- | ------------------------------------------------- |
+| het gevraagde VBO-id             | eigendom bevestigd                                |
+| `null`                           | burger is geen eigenaar van dit pand              |
+| weigering door de PDP            | geen geldige toestemming; eigendom niet bevestigd |
+| `consent_ended` van `ir-backend` | toestemming beëindigd; de vraag is niet gesteld   |
 
 ## Logboek Dataverwerkingen
 

@@ -53,8 +53,9 @@ Decisions already taken:
 - [x] Seeds and migrations as run-once resources with `WaitForCompletion`.
 - [x] policy-check as a gate the PDP waits for.
 - [x] Compose profiles as parameters: dvtp, eudi, asi, integrator, manager,
-      onboarding, credential-issuer, wallet-registration.
-- [x] nl-wallet Rust images through `AddDockerfile`.
+      onboarding, credential-issuer, wallet-registration (credential-issuer
+      merged into eudi with main's #576).
+- [x] nl-wallet Rust images through `AddDockerfile` (gone with main's #576).
 - [x] cloudflared tunnel behind a parameter.
 - [x] The remaining frontends through `AddViteApp`.
 - [x] Fixed ports where public URLs, certificates or the DV mock + 1 rule need

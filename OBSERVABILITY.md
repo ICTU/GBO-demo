@@ -54,9 +54,9 @@ which exists nowhere: the PDP exports no spans and
 [`policies/gbo/consent.rego`](policies/gbo/consent.rego) sends a fixed, made-up
 span id in its `traceparent`.
 
-The eudi-adapter records the activated `gbo.source_oin` and `gbo.type_id` on its
-request span. These values come from the onboarded source record, not from an
-adapter catalog. The bron services themselves are recognised by their
+The eudi-adapter records the activated `gbo.source_oin` and `dpl.gbo.typeId` on
+its request span. These values come from the onboarded source record, not from
+an adapter catalog. The bron services themselves are recognised by their
 `OTEL_SERVICE_NAME` (`bron-sidecar`/`graphql-server` versus
 `brp-sidecar`/`brp-graphql-server`).
 
@@ -68,8 +68,7 @@ The production developer-portal image accepts these runtime variables:
 | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `JAEGER_PUBLIC_URL`     | Public trace UI used by trace links: a Jaeger base URL, or a template with `{traceId}` (the Aspire dashboard) |
 | `GRAFANA_PUBLIC_URL`    | Public Grafana UI used by log links; empty hides them                                                         |
-| `EUDI_PUBLIC_URL`       | Public issuance-server URL                                                                                    |
-| `OWN_ISSUER_PUBLIC_URL` | Public URL of the own credential issuer, whose disclosure offers give the EU-wallet links                     |
+| `OWN_ISSUER_PUBLIC_URL` | Public URL of the credential issuer, whose disclosure offers give the wallet links                            |
 
 `dev-portal-backend` accepts:
 

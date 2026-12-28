@@ -237,7 +237,7 @@ func checkSourceDocument(p Profile, c CredentialConfiguration, d SourceDocument)
 			return fmt.Errorf("%w: attribute %q is PID metadata, which the issuer sets", ErrBadSourceData, name)
 		}
 	}
-	if p.servesNL() {
+	if p.Kind == KindNL {
 		if err := wholeNumbers(d.Attributes); err != nil {
 			return fmt.Errorf("%w: %v", ErrBadSourceData, err)
 		}
@@ -328,12 +328,9 @@ func offerLinks(p Profile, offer oid4vci.CredentialOffer) (map[string]string, er
 		return nil, err
 	}
 	query := url.Values{"credential_offer": {string(raw)}}.Encode()
-	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?" + query}
-	if p.servesNL() && p.UniversalLinkBase != "" {
+	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?" + query, "haip-vci": "haip-vci://?" + query}
+	if p.Kind == KindNL && p.UniversalLinkBase != "" {
 		links["universal_link"] = strings.TrimRight(p.UniversalLinkBase, "/") + "/credential-offer?" + query
-	}
-	if p.servesEUDI() {
-		links["haip-vci"] = "haip-vci://?" + query
 	}
 	return links, nil
 }

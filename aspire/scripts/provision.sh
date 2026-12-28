@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-off provisioning on the host, for the EUDI, ASI and credential-issuer
-# setups. These were Makefile targets; the steps that every run needs (the
+# One-off provisioning on the host, for the EUDI and ASI setups. These were
+# Makefile targets; the steps that every run needs (the
 # development certificates of the demo sources, the QTSP issuance
 # certificates, the ASIP seal and QTSP certificates) run from the AppHost.
 #
@@ -11,22 +11,23 @@
 #   publish-trust-lists                sign and publish the four LoTE lists      (EUDI_TRUST_PUBLIC_URL)
 #   development-registrar-root         registrar root for WRPRCs, created once
 #   wallet-registration                WRPAC + WRPRC of one source               (SOURCE_ID, KVK_NUMBER the first time)
-#   test-pid                           test PID provider of the own issuer        (ISSUER_PUBLIC_URL)
-#   qtsp-wallet-registration           the reference QTSP as provider of the own issuer
+#   demo-wallet-registrations          wallet-registration of the three demo sources
+#   test-pid                           test PID provider of the issuer            (ISSUER_PUBLIC_URL)
+#   qtsp-wallet-registration           the reference QTSP as provider of the issuer
 #   test-relying-parties               the two parties of the test relying party  (EUDI_TRUST_PUBLIC_URL)
-#   asi-wallet-verifier                NL Wallet verifier configuration for the ASI route
-#   asi-eudi-wallet-verifier           EUDI wallet verifier configuration         (EUDI_TRUST_PUBLIC_URL)
+#   asi-eudi-wallet-verifier           wallet verifier of the ASI route           (EUDI_TRUST_PUBLIC_URL)
 #
 # Signing runs here, with go run, so no CA or signer key ever enters a
 # container. Settings come from NAME=value arguments or the environment;
-# the defaults match apphost.go (Gbo:SecretsDir and friends).
+# the defaults match apphost.go (Gbo:SecretsDir and friends), and the public
+# URLs default to the AppHost's parameters (aspire secret get).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 repo="$PWD"
 
 step="${1:-}"
-[ -n "$step" ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ -n "$step" ] || { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 for assignment in "$@"; do
   case "$assignment" in
@@ -34,6 +35,15 @@ for assignment in "$@"; do
     *) echo "ERROR: expected NAME=value, got $assignment" >&2; exit 2 ;;
   esac
 done
+
+# A parameter of the AppHost (aspire secret get), empty when it has none.
+apphost_parameter() {
+  (cd "$repo/aspire" && aspire secret get "Parameters:$1" --non-interactive 2>/dev/null | tail -1) || true
+}
+# The Go commands read them from the environment too.
+if [ -z "${EUDI_TRUST_PUBLIC_URL:-}" ]; then EUDI_TRUST_PUBLIC_URL=$(apphost_parameter eudi-trust-public-url); fi
+if [ -z "${ISSUER_PUBLIC_URL:-}" ]; then ISSUER_PUBLIC_URL=$(apphost_parameter issuer-public-url); fi
+export EUDI_TRUST_PUBLIC_URL ISSUER_PUBLIC_URL
 
 SECRETS_DIR="${ONBOARDING_SECRETS_DIR:-$repo/.local/secrets}"
 PUBLIC_CERTIFICATES_DIR="${ONBOARDING_PUBLIC_CERTIFICATES_DIR:-$repo/.local/public-certificates}"
@@ -108,6 +118,16 @@ case "$step" in
       | eudi_adapter provision-wallet-registration --source-file - \
           --secrets-dir "$SECRETS_DIR" --publish-dir "$TRUST_PUBLISH_DIR" --kvk-number "${KVK_NUMBER:-}"
     ;;
+  demo-wallet-registrations)
+    # The three demo sources, with their fictional KvK numbers. A source that
+    # is registered keeps its number; these are only for the first time.
+    record="$DEVELOPMENT_CA_DIR/wallet-registration.json"
+    for source in belastingdienst:99990200 rvig:99990300 demo-unsecured:99990900; do
+      id="${source%%:*}" number="${source#*:}"
+      if [ -f "$record" ] && jq -e --arg id "$id" '.kvk_numbers[$id]' "$record" >/dev/null; then number=; fi
+      "$0" wallet-registration SOURCE_ID="$id" KVK_NUMBER="$number"
+    done
+    ;;
   test-pid)
     require_development_cas
     require ISSUER_PUBLIC_URL
@@ -125,8 +145,8 @@ case "$step" in
     ;;
   test-relying-parties)
     # The two fictional relying parties of services/test-relying-party, for
-    # every attestation type of the running own issuer. Run it with the
-    # credential-issuer profile up, then start the AppHost again:
+    # every attestation type of the running issuer. Run it with the eudi
+    # profile up, then start the AppHost again:
     # test-relying-party starts once its configuration exists.
     require_development_cas
     require EUDI_TRUST_PUBLIC_URL
@@ -137,31 +157,11 @@ case "$step" in
       --issuer-ca "$PUBLIC_CERTIFICATES_DIR/development-ca/issuer-ca-cert.pem" \
       --test-pid-ca "$PUBLIC_CERTIFICATES_DIR/development-ca/test-pid-ca-cert.pem"
     ;;
-  asi-wallet-verifier)
-    # Reader certificates of the asi-login and qtsp-login usecases, PID roots
-    # from the verified central LoTE, and the API key of the verifier's
-    # internal API. Publish the central HTTPS list first. Rerun when
-    # ASI_WALLET_VERIFIER_PUBLIC_URL changes, then restart the ASI resources.
-    require_development_cas
-    require PID_TRUST_LIST_URL
-    dir="$SECRETS_DIR/asi-wallet-verifier"
-    eudi_adapter export-pid-trust \
-      --url "$PID_TRUST_LIST_URL" --signer-root "$LOTE_SIGNER_ROOT_FILE" \
-      --out-file "$dir/pid-issuer-anchors.txt"
-    (cd "$repo/services/asi-authorization-server" && go run . provision-wallet-verifier \
-      --ca-key "$DEVELOPMENT_CA_DIR/reader-ca-key.pem" \
-      --ca-cert "$DEVELOPMENT_CA_DIR/reader-ca-cert.pem" \
-      --pid-issuer-anchors "$dir/pid-issuer-anchors.txt" \
-      --public-url "${ASI_WALLET_VERIFIER_PUBLIC_URL:-http://localhost:9428}" \
-      --universal-link-base "${ASI_WALLET_UL_BASE:-https://app.preproductie.wallet.edi.bzk.nl/deeplink/}" \
-      --request-origin "${ASI_AUTHORIZATION_SERVER_PUBLIC_URL:-$PUBLIC_SCHEME://$PUBLIC_HOST:9425}" \
-      --qtsp-request-origin "${QTSP_PUBLIC_URL:-$PUBLIC_SCHEME://$PUBLIC_HOST:9427}" \
-      --out-dir "$dir" \
-      --api-key-file "$SECRETS_DIR/asi-authorization-server-wallet/api-key")
-    ;;
   asi-eudi-wallet-verifier)
-    # The authorization server registered as relying party like a source,
-    # the PID issuers it trusts, and the API key it uses. Rerun when
+    # The wallet verifier of the authorization server and the reference QTSP,
+    # for the NL Wallet and the EUDI wallets: the authorization server
+    # registered as relying party like a source, the PID issuers it trusts,
+    # and the API key it uses. Rerun when
     # ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL or ASI_AUTHORIZATION_SERVER_PUBLIC_URL
     # changes, then restart the ASI resources.
     require_development_cas

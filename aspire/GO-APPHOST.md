@@ -157,7 +157,7 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
 
 ## Not checked at run time
 
-The same as on the C# branch: the EUDI, ASI, credential-issuer and manager parts
+The same as on the C# branch: the EUDI, ASI, credential issuer and manager parts
 need the development CAs and public URLs this machine does not have, so they
 were checked through `aspire publish` only (identical compose output), not with
 `aspire run`. `core` was started once; `full` was not.

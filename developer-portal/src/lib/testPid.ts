@@ -1,4 +1,4 @@
-/* The test PID block: the portal backend asks the own credential issuer for
+/* The test PID block: the portal backend asks the credential issuer for
    a pre-authorized offer of the test PID for a BRP mock person, and the
    portal shows its link as a QR code for the EUDI reference wallet. The
    backend has no test PID routes unless the deployment turns them on; then

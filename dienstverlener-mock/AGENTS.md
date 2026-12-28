@@ -20,9 +20,9 @@ address.
   referrer, so the code never reaches a `Referer`.
 - `/return` must equal the backend's `CONSENT_REDIRECT_URI` and the return
   location registered in `services/dvtp-onboarding-register/config/demo.json`.
-- `CONSENT_REQUEST` in `pages/Start.tsx` must name a service registered for
-  Hypotheek-BV; the name and purpose the citizen sees come from that
-  registration.
+- `hypotheekConsentRequest` in `src/lib/consentRequest.ts` must name a service
+  registered for Hypotheek-BV; the name and purpose the citizen sees come from
+  that registration.
 - `src/lib/consentFlow.ts` is a copy of the keyper-mock's; change both.
 - The citizen sees only what `denialMessage` names by `denial_code`; any other
   code gets the generic text, which never mentions consent. What passes is

@@ -106,6 +106,19 @@ func (m *model) configOr(key, fallback string) string {
 	return fallback
 }
 
+// configUnsetOr is configOr for a setting whose empty value means off: only
+// an unset key gets the fallback, as ${VAR-default} did in compose.
+func (m *model) configUnsetOr(key, fallback string) string {
+	v, err := m.b.GetConfiguration().GetConfigValue(key)
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if v == nil {
+		return fallback
+	}
+	return *v
+}
+
 // generated is a password made on first run and kept in the user secrets.
 func (m *model) generated(name string) aspire.ParameterResource {
 	return m.b.AddParameterWithGeneratedValue(name,

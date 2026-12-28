@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -82,6 +83,27 @@ func TestGraphQLEndpointMustMatchOnboardedTransport(t *testing.T) {
 			}
 			if !test.valid && err == nil {
 				t.Fatal("invalid endpoint was accepted")
+			}
+		})
+	}
+}
+
+func TestReaderPublicURLOptionIsRemoved(t *testing.T) {
+	const removed = "--reader-public-url=https://issuer.example"
+	for name, run := range map[string]func(io.Writer) error{
+		"provisioning": func(output io.Writer) error {
+			_, err := parseOnboardingOptions("provision-development-certificates",
+				[]string{"--source-id=belastingdienst", "--source-oin=99999999900000000200", removed}, output)
+			return err
+		},
+		"reconciling": func(output io.Writer) error {
+			_, err := parseReconcileOptions([]string{"--once", removed}, output)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := run(io.Discard); err == nil || !strings.Contains(err.Error(), "not defined: -reader-public-url") {
+				t.Fatalf("got %v, want the unknown option named", err)
 			}
 		})
 	}

@@ -40,15 +40,15 @@ AppHost's user secrets (`aspire secret list` in `aspire/`).
 
 The complete EUDI flow additionally requires:
 
-- the pinned nl-wallet v0.5.0 submodule;
 - Go 1.26 or newer on the host (the AppHost needs it anyway): the AppHost's
   provisioning steps and `aspire/scripts/provision.sh` sign with `go run` on the
   host, so the CA keys never enter a container;
-- two public HTTPS URLs: one for the issuance server and one for the EUDI
-  adapter (the own credential issuer and the ASI route need more; see
+- three public HTTPS URLs: for the credential issuer, the trust host and the
+  EUDI adapter (the ASI route needs more; see
   [the port table](#public-urls-and-ports));
-- a compatible test wallet with a valid `urn:eudi:pid:nl:1` credential;
-- issuer and reader trust anchors already trusted by that wallet.
+- a wallet with a valid `urn:eudi:pid:nl:1` credential: the NL Wallet v0.7.2 or
+  an EUDI wallet, and the certificate roots of its wallet provider;
+- issuer, reader and registrar trust anchors already trusted by that wallet.
 
 The test persona that works with all included wallet offers has mock BSN
 `999991772`. The repository configures the issuance side; it does not install
@@ -56,10 +56,10 @@ the wallet app or issue its PID.
 
 ## Quick start
 
-Clone the repository with its nl-wallet submodule:
+Clone the repository:
 
 ```bash
-git clone --recurse-submodules https://github.com/ICTU/GBO-demo.git
+git clone https://github.com/ICTU/GBO-demo.git
 cd GBO-demo
 ```
 
@@ -121,46 +121,51 @@ containers.
 
 ### The complete demo, with EUDI
 
-The `full` profile adds the EUDI wallet flow to DvTP. It additionally needs two
-public URLs, which the AppHost asks for as parameters. Set them once:
+The `full` profile adds the EUDI wallet flow to DvTP. It additionally needs
+three public URLs, which the AppHost asks for as parameters. Set them once, in
+`aspire/`:
 
 ```bash
-aspire secret set Parameters:eudi-public-url https://eudi-is.example.org/
+aspire secret set Parameters:issuer-public-url https://eudi-issuer.example.org
+aspire secret set Parameters:eudi-trust-public-url https://eudi-trust.example.org
 aspire secret set Parameters:eudi-bri-url https://eudi-bri.example.org/
 ```
+
+The key attestation levels a wallet must assert are `iso_18045_high` by default;
+set others with `Gbo:IssuerEudiKeyStorage` and
+`Gbo:IssuerEudiUserAuthentication`. The passwords of the local EUDI database are
+generated on the first run.
 
 #### Public URLs and ports
 
 Each public URL routes to one published host port. The `full` profile needs the
-first two; the others serve the
-[own credential issuer](#own-credential-issuer-for-eudi-wallets) and the ASI
-route (`Gbo__Profiles=full,asi`). Set the ones you use: parameters with
+first three; the others serve the ASI route (`Gbo__Profiles=full,asi`) and the
+test relying party. Set the ones you use: parameters with
 `aspire secret set Parameters:<name> <url>`, settings with
 `aspire secret set Gbo:<name> <url>` (or after `--`), and the `provision.sh`
 variables as `NAME=value` arguments of that script.
 
-| Setting                                                                         | Host port  | Needed for                                                        |
-| ------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- |
-| `Parameters:eudi-public-url`                                                    | 18001      | NL Wallet issuance (issuance server)                              |
-| `Parameters:eudi-bri-url`                                                       | 9409       | EUDI adapter: the issuance server's data source and type metadata |
-| `Parameters:issuer-public-url` (and `Gbo:IssuerPublicUrl` for the portal)       | 9429       | own credential issuer                                             |
-| `Parameters:eudi-trust-public-url`                                              | 9430       | trust host: LoTE lists, CRL, status lists                         |
-| `Gbo:AsiProviderPublicUrl`                                                      | 9424       | ASI provider                                                      |
-| `Gbo:AsiAuthorizationServerPublicUrl`                                           | 9425       | ASI login and consent in the browser                              |
-| `Gbo:QtspPublicUrl`                                                             | 9427       | reference QTSP                                                    |
-| `ASI_WALLET_VERIFIER_PUBLIC_URL` (`provision.sh asi-wallet-verifier`)           | 9428       | NL Wallet PID presentation in the ASI route                       |
-| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` (`provision.sh asi-eudi-wallet-verifier`) | 9432       | EUDI wallet PID presentation in the ASI route                     |
-| `TEST_RP_PUBLIC_URL` (`provision.sh test-relying-parties`)                      | 9433       | test relying party of the developer portal                        |
-| `Gbo:PublicHost`                                                                | 9000, 9003 | landing page, developer portal                                    |
+| Setting                                                                         | Host port  | Needed for                                                    |
+| ------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------- |
+| `Parameters:issuer-public-url`                                                  | 9429       | credential issuer                                             |
+| `Parameters:eudi-trust-public-url`                                              | 9430       | trust host: LoTE lists, CRL, status lists                     |
+| `Parameters:eudi-bri-url`                                                       | 9409       | EUDI adapter: the issuer's data source and type metadata      |
+| `Gbo:AsiProviderPublicUrl`                                                      | 9424       | ASI provider                                                  |
+| `Gbo:AsiAuthorizationServerPublicUrl`                                           | 9425       | ASI login and consent in the browser                          |
+| `Gbo:QtspPublicUrl`                                                             | 9427       | reference QTSP                                                |
+| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` (`provision.sh asi-eudi-wallet-verifier`) | 9432       | PID presentation in the ASI route, NL Wallet and EUDI wallets |
+| `TEST_RP_PUBLIC_URL` (`provision.sh test-relying-parties`)                      | 9433       | test relying party of the developer portal                    |
+| `Gbo:PublicHost`                                                                | 9000, 9003 | landing page, developer portal                                |
 
-Never publish port 9431: it is the own issuer's internal offer API, which has no
-authentication. Keep it out of the proxy.
+Never publish port 9431: it is the issuer's internal offer API, which has no
+authentication. The AppHost binds it to `127.0.0.1`; keep it out of the proxy
+too.
 
 Before starting an EUDI demo, provide the issuer and reader CA material that the
 test wallet already trusts. The setup deliberately never generates trust
-anchors, apart from the registrar root described below, which it creates only on
-request. By default it loads these four files from
-`.local/secrets/development-ca/`:
+anchors, apart from the registrar root, the test PID root and the trust list
+root described below, which it creates only on request. By default it loads
+these four files from `.local/secrets/development-ca/`:
 
 ```text
 issuer-ca-key.pem
@@ -170,8 +175,8 @@ reader-ca-cert.pem
 ```
 
 These files are managed material and are not part of the repository. Published
-wallet builds trust only these managed CAs; a CA of your own works only with a
-wallet you build yourself against your own trust lists.
+wallet builds trust only these managed CAs. To work without them, create your
+own and [build the GBO demo wallet with them](docs/build-gbo-wallet.md).
 
 Keep the private keys outside version control. To load the same managed CA
 material from another location, set `Gbo:SecretsDir` to the absolute path of
@@ -179,32 +184,30 @@ that secrets root (`aspire run -- --Gbo:SecretsDir=/path`); the AppHost and
 `aspire/scripts/provision.sh` (`ONBOARDING_SECRETS_DIR`) both use it. When a
 required CA file is absent, the AppHost leaves the EUDI parts out and starts
 everything else; the `eudi-not-configured` step in the dashboard names the
-missing files. The same holds for the `credential-issuer` profile without a
-wallet registration.
+missing files. The same holds for the credential issuer while a wallet
+registration, the trust lists or the wallet providers are missing.
 
 Those CA private keys are provisioning input, not application runtime input.
-After the issuer, reader and status leaf certificates have been provisioned, the
-source reconciler receives only their public certificates and the two public CA
-certificates. Leaf private keys are mounted exclusively into the issuance
-materializer. A Kubernetes runtime Secret must not contain `issuer-ca-key.pem`
-or `reader-ca-key.pem`.
+After the issuer and status leaf certificates have been provisioned, the source
+reconciler receives only their public certificates and the two public CA
+certificates. Leaf private keys are mounted exclusively into the step that
+writes the issuer's configuration. A Kubernetes runtime Secret must not contain
+`issuer-ca-key.pem` or `reader-ca-key.pem`.
 
 The [GBO trust lists](docs/gbo-trust-lists.md) combine NL pre-production anchors
 with the GBO roots in four role-specific LoTE files. The temporary demo mode
 trusts the fixed official HTTPS source; configuring its public key enables
 mandatory JWT signature verification. Internal PID consumers verify our signed
 list against the independently provisioned LoTE root; the Go services refresh on
-use hourly, and the upstream NL verifier uses a verified provisioning snapshot
-plus restart. See the [trust-host runbook](trust-host/README.md) for host-only
+use hourly. See the [trust-host runbook](trust-host/README.md) for host-only
 signing and publication.
 
-The own credential issuer (`services/eudi-credential-issuer`, profile
-`credential-issuer`; see [below](#own-credential-issuer-for-eudi-wallets)) also
-needs per source an access certificate (WRPAC) and a registration certificate
-(WRPRC). `aspire/scripts/provision.sh development-registrar-root` creates the
-registrar root that signs the registration certificates, once, in
-`development-ca/` (`registrar-ca-key.pem`, `registrar-ca-cert.pem`); it is a
-trust anchor of its own and is never replaced. Its certificate is copied to
+The credential issuer (`services/eudi-credential-issuer`) also needs per source
+an access certificate (WRPAC) and a registration certificate (WRPRC).
+`aspire/scripts/provision.sh development-registrar-root` creates the registrar
+root that signs the registration certificates, once, in `development-ca/`
+(`registrar-ca-key.pem`, `registrar-ca-cert.pem`); it is a trust anchor of its
+own and is never replaced. Its certificate is copied to
 `.local/public-certificates/development-ca/` for the wallets' trust lists.
 `aspire/scripts/provision.sh wallet-registration SOURCE_ID=<source_id>` then
 issues the WRPAC under the reader root and the WRPRC for the types of the active
@@ -220,11 +223,12 @@ which goes into the certificates) and, the first time for a source,
 identity type for an OIN. The number is recorded per source; a different one for
 a registered source is refused. The demo sources use fictional numbers:
 `99990200` for `belastingdienst`, `99990300` for `rvig` and `99990900` for
-`demo-unsecured`. The CRL and the status list are valid for a year at most and
-never outlive the reader root (the pre-provisioned one expires on 2027-04-30);
-nothing renews them, and revocation is not supported: every run publishes both
-afresh. The trust URL is recorded in `development-ca/wallet-registration.json`;
-to change it, remove that file and provision every source again.
+`demo-unsecured`; `aspire/scripts/provision.sh demo-wallet-registrations`
+registers all three. The CRL and the status list are valid for a year at most
+and never outlive the reader root; nothing renews them, and revocation is not
+supported: every run publishes both afresh. The trust URL is recorded in
+`development-ca/wallet-registration.json`; to change it, remove that file and
+provision every source again.
 
 For disclosure-based issuance (the wallet discloses the BSN from its PID, then
 gets the offer), the same command also issues a WRPRC for the source as a
@@ -235,36 +239,63 @@ and a status entry of its own. Run it again for sources provisioned before, and
 next to its registration); the materializer refuses a source without them. It
 turns every offer of the source's activated types into a disclosure offer under
 the same id, and trusts the PIDs of the NL PID issuer CAs in
-`PID_TRUST_ANCHORS_FILE` (default: the pre-production CA in
-`services/asi-wallet-verifier/pid-issuer-anchors.txt`) and, once provisioned, of
-the test PID.
+`PID_TRUST_ANCHORS_FILE` (`Gbo:PidTrustAnchorsFile`; default: the pre-production
+CA in `services/eudi-adapter/config/pid-issuer-anchors.txt`) and, once
+provisioned, of the test PID.
 
 `aspire/scripts/provision.sh qtsp-wallet-registration` registers the reference
-QTSP as a provider of the own issuer, after the AppHost's
+QTSP as a provider of the issuer, after the AppHost's
 `provision-qtsp-issuance-certificates` step has run: a WRPAC and a WRPRC with
 the `QEAA_Provider` entitlement for its test statement (fictional KvK number
 `99991300`, not a public body). The materializer then adds the QTSP, with its
 statement valid for 30 days and its internal HTTPS callback as bronpoort,
 trusted through the development issuer CA that signs the callback's certificate;
-without the registration it leaves the QTSP out. Next to `nl` and `eudi` the
-issuer then also has the combined profile `wallet`, under which one offer serves
-both wallets; the NL Wallet joins it once its wallet providers are mounted.
+without the registration it leaves the QTSP out. Its offers run on profile
+`eudi`, where one offer serves the NL Wallet and the EUDI wallets, for each once
+its wallet providers are mounted.
 
-`aspire/scripts/provision.sh test-pid` adds a test PID provider to the own
-issuer: a PID of the NL type (`urn:eudi:pid:nl:1`) for wallets without a real
-one, such as the EUDI reference wallet, so the disclosure-based route can be
-shown with them. Its credentials chain to a development root of its own
-(`.local/test-pid-root/`, outside every container mount, created once, its
-certificate copied to `.local/public-certificates/development-ca/`), which only
-the demo's wallet builds and verifier trust. It is registered like a source,
-with the `PID_Provider` entitlement and the fictional KvK number `99990100`, and
-fed by `test-pid-source` from the BRP mock persons. It is a test fixture, not a
-PID Provider.
+`aspire/scripts/provision.sh test-pid` adds a test PID provider to the issuer: a
+PID of the NL type (`urn:eudi:pid:nl:1`) for wallets without a real one, such as
+the EUDI reference wallet, so the disclosure-based route can be shown with them.
+Its credentials chain to a development root of its own (`.local/test-pid-root/`,
+outside every container mount, created once, its certificate copied to
+`.local/public-certificates/development-ca/`), which only the demo's wallet
+builds and verifier trust. It is registered like a source, with the
+`PID_Provider` entitlement and the fictional KvK number `99990100`, and fed by
+`test-pid-source` from the BRP mock persons. It is a test fixture, not a PID
+Provider.
 
-`EUDI_PUBLIC_URL` must route to the issuance server and its hostname must be in
-the reader-certificate DNS SAN. `EUDI_BRI_URL` must route to the EUDI adapter.
-See [source onboarding](docs/source-onboarding.md) for the local certificate and
+`EUDI_BRI_URL` must route to the EUDI adapter: the issuer asks it for the data,
+and it is the base of the attestation types, which the wallets resolve. See
+[source onboarding](docs/source-onboarding.md) for the local certificate and
 activation model.
+
+#### Once per checkout
+
+These steps create the roots that the AppHost does not create by itself. They
+need the CA files above and the public URLs set as parameters (the script reads
+them from the AppHost secrets), not a running stack. From the repository root:
+
+```bash
+aspire/scripts/provision.sh development-registrar-root   # refuses to replace an existing one
+aspire/scripts/provision.sh test-pid
+aspire/scripts/provision.sh trust-list-signer
+aspire/scripts/provision.sh publish-trust-lists
+```
+
+The trust list signer keys stay in `.local/lote-signer/`
+(`GBO_LOTE_SIGNER_DIR`); losing them invalidates every wallet build that embeds
+their root. A published list is valid for at most 30 days; run
+`aspire/scripts/provision.sh publish-trust-lists` again before it ends. See the
+[trust-host runbook](trust-host/README.md).
+
+Put the certificate roots of the wallet providers you trust in
+`.local/wallet-roots/` (`Gbo:WalletRootsDir`): `nl-wallet-providers.pem` for the
+NL Wallet and `eudi-wallet-providers.pem` for the EUDI wallets. One of the two
+is enough; the files are described in
+[the issuer's README](services/eudi-credential-issuer/README.md#run).
+
+#### Start
 
 With an existing reverse proxy or externally managed tunnel, start everything
 with:
@@ -273,8 +304,10 @@ with:
 Gbo__Profiles=full aspire run
 ```
 
-To use the bundled Cloudflare connector, set its token once and start with the
-tunnel on:
+Without the registrar root, the trust lists, the wallet providers or the wallet
+registrations, the AppHost leaves the credential issuer out, starts everything
+else, and the `eudi-not-configured` step names all that is missing. To use the
+bundled Cloudflare connector, set its token once and start with the tunnel on:
 
 ```bash
 aspire secret set Parameters:cloudflare-tunnel-token <token>
@@ -283,52 +316,43 @@ Gbo__Profiles=full aspire run -- --Gbo:CloudflareTunnel=true
 
 Configure these Cloudflare Public Hostnames:
 
-| Public hostname             | Tunnel service                      |
-| --------------------------- | ----------------------------------- |
-| Host from `EUDI_PUBLIC_URL` | `http://eudi-issuance-server:18001` |
-| Host from `EUDI_BRI_URL`    | `http://eudi-adapter:4009`          |
+| Public hostname                   | Tunnel service                       |
+| --------------------------------- | ------------------------------------ |
+| Host from `ISSUER_PUBLIC_URL`     | `http://eudi-credential-issuer:8080` |
+| Host from `EUDI_TRUST_PUBLIC_URL` | `http://trust-host:8080`             |
+| Host from `EUDI_BRI_URL`          | `http://eudi-adapter:4009`           |
 
-Add a final hostname-wide **Bypass cache** rule for `EUDI_PUBLIC_URL` and purge
-that hostname once. Issuer metadata and QR sessions must not be cached.
+Add a final hostname-wide **Bypass cache** rule for `ISSUER_PUBLIC_URL` and
+purge that hostname once. Issuer metadata and QR sessions must not be cached.
 
-The first EUDI build can take several minutes: the issuance server is built from
-the nl-wallet sources. The AppHost performs the complete idempotent bootstrap:
-FSC setup, contracts, source onboarding, development certificates, EUDI
-configuration and application startup.
-
-### Own credential issuer for EUDI wallets
-
-The own credential issuer runs beside the issuance server, under the profile
-`credential-issuer`. It needs the parameters `issuer-public-url` and
-`eudi-trust-public-url` (its database password is generated), and the trusted
-wallet providers in `.local/wallet-roots` (`Gbo:WalletRootsDir`). The AppHost
-leaves it out until the trust lists are published, so with `full` running
-(`Gbo__Profiles=full aspire run`), run in this order from the repository root:
+The first build takes several minutes. The AppHost performs the complete
+idempotent bootstrap: FSC setup, contracts, source onboarding, development
+certificates, the issuer's configuration and application startup. The wallet
+registrations of the demo sources and the reference QTSP need the running Source
+Registry and the QTSP's certificates, so on a first run, with
+`Gbo__Profiles=full aspire run` up, run once from the repository root:
 
 ```bash
-# The registrar root is created once and never replaced; skip it on a rerun.
-test -f .local/secrets/development-ca/registrar-ca-key.pem \
-  || aspire/scripts/provision.sh development-registrar-root
-aspire/scripts/provision.sh wallet-registration SOURCE_ID=belastingdienst KVK_NUMBER=99990200
-aspire/scripts/provision.sh wallet-registration SOURCE_ID=rvig KVK_NUMBER=99990300
-aspire/scripts/provision.sh wallet-registration SOURCE_ID=demo-unsecured KVK_NUMBER=99990900
-aspire/scripts/provision.sh test-pid ISSUER_PUBLIC_URL=https://eudi-issuer.example.org
+aspire/scripts/provision.sh demo-wallet-registrations
 aspire/scripts/provision.sh qtsp-wallet-registration
-aspire/scripts/provision.sh trust-list-signer
-aspire/scripts/provision.sh publish-trust-lists EUDI_TRUST_PUBLIC_URL=https://eudi-trust.example.org
-aspire/scripts/provision.sh asi-eudi-wallet-verifier EUDI_TRUST_PUBLIC_URL=https://eudi-trust.example.org
 ```
 
-Then restart with the issuer, the trust host and the ASI route
-(`Gbo__Profiles=full,credential-issuer,asi aspire run` in `aspire/`). The trust
-host must serve the lists before the issuer's materializer and the EUDI wallet
-verifier fetch the PID list from it; the AppHost starts the trust host alongside
-the issuer without waiting for it, so if `credential-issuer-materialize` fails
-on the PID list, check that the four `<eudi-trust-public-url>/lote/*.jwt` return
-200 and restart it from the dashboard. The LoTE signer keys stay in
-`.local/lote-signer/` (`GBO_LOTE_SIGNER_DIR`); losing them invalidates every
-wallet build that embeds their root. See the
-[trust-host runbook](trust-host/README.md) for the publication details.
+and start the AppHost again. The trust host must serve the lists before the
+issuer's materializer fetches the PID list from it; the AppHost starts the trust
+host alongside the issuer without waiting for it, so if
+`credential-issuer-materialize` fails on the PID list, check that the four
+`<eudi-trust-public-url>/lote/*.jwt` return 200 and restart it from the
+dashboard.
+
+The issuer reads its configuration only at start. After a change of the active
+source release, a wallet registration, the wallet providers or the issuer's
+settings, restart `credential-issuer-materialize` and then
+`eudi-credential-issuer` from the dashboard. The ASI route comes on top:
+
+```bash
+aspire/scripts/provision.sh asi-eudi-wallet-verifier
+(cd aspire && Gbo__Profiles=full,asi aspire run)
+```
 
 ## Other modes
 
@@ -424,9 +448,9 @@ and a reference QTSP (`services/qtsp-reference`, http://localhost:9427) is where
 a user starts. The developer portal's ASI tab lays a request down at that QTSP,
 with scenarios for each verification result, and shows the outcome next to the
 chain. After a successful result, the QTSP offers a clearly marked,
-non-qualified test statement to the same citizen's NL Wallet. The existing
-central issuance server uses a separate QTSP usecase and certificate set and
-fetches the pending statement over internal HTTPS. See
+non-qualified test statement to the same citizen's wallet. The credential issuer
+issues it with the QTSP's own certificate set and fetches the pending statement
+over internal HTTPS. See
 [services/asi-provider/README.md](services/asi-provider/README.md), and
 [docs/asi-route.md](docs/asi-route.md) for what in this route is real, stubbed
 or a GBO interpretation.
@@ -521,13 +545,13 @@ and the demo shortcuts of this flow in the consent-flow document.
 2. Select income 2024, income 2025, the BRP/RvIG death certificate or the
    explicitly labelled unsecured demo credential.
 3. Scan the newly generated QR code with the compatible test wallet.
-4. Share the PID for mock BSN `999991772`, review the credential preview and
-   accept issuance.
+4. Share the BSN from the PID for mock BSN `999991772` and accept issuance. The
+   NL Wallet shows a preview of the card first.
 5. Inspect the resulting policy decision and trace in the
    [developer portal](http://localhost:9003).
 
-QR sessions are stateful. Generate and scan a new QR after restarting the
-issuance server or changing activated source metadata.
+A QR code holds a fixed link, and each scan starts a session of its own. Scan
+again after restarting the issuer or changing activated source metadata.
 
 ## How the demo works
 
@@ -536,7 +560,7 @@ identifier resolution and source access. Belastingdienst and BRP/RvIG are
 separate logical sources with their own metadata, data services, policies and
 certificate sets; this demo publishes both through one FSC participant. The EUDI
 adapter contains no hard-coded source or offer catalog: active source metadata
-generates the issuance-server products and the frontend offer list.
+generates the issuer's products and the frontend offer list.
 
 The demo combines production-grade components with deliberate test doubles:
 
@@ -638,10 +662,11 @@ Common fixes:
 - start the demo with a profile rather than individual containers: the AppHost
   orders certificates, contracts and configuration;
 - after changing source metadata, restart `source-reconciler` from the
-  dashboard; the adapter observes the promoted release live. Restart
-  `eudi-issuance-materialize` and then `eudi-issuance-server` to rematerialize
-  the issuance server's configuration;
-- scan a fresh QR after a restart or metadata change;
+  dashboard; the adapter observes the promoted release live. Run
+  `aspire/scripts/provision.sh demo-wallet-registrations` when an attestation
+  type or claim changed, and restart `credential-issuer-materialize` and then
+  `eudi-credential-issuer` to bring the release to the credential issuer;
+- scan again after a restart or metadata change;
 - if Cloudflare reports `HIT` or an increasing `Age` for issuer metadata,
   correct the cache-bypass rule and purge the issuance hostname;
 - stop with Ctrl+C; run `aspire/scripts/fsc-clean.sh` only when you
@@ -658,6 +683,7 @@ activation, wallet trust and cached QR sessions is in
 - [Source configuration and onboarding](docs/source-onboarding.md)
 - [Source metadata cache and Type Metadata](docs/source-metadata-cache.md)
 - [`gbo-simple-v1` mapping profile](docs/gbo-simple-v1.md)
+- [Build the GBO demo wallet with your own CAs](docs/build-gbo-wallet.md)
 - [Credential lifecycle in the demo: settings, test cards, timeline](docs/credential-lifecycle.md)
 - [How GBO implements the FTV GraphQL profile](docs/ftv-graphql-profile.md)
 - [Logboek Dataverwerkingen](services/ldv-logboek/README.md)

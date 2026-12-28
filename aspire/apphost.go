@@ -63,13 +63,13 @@ func (m *model) build() {
 	// demo profile comes from Gbo__Profiles only.
 	//   core        sources, PDP, logbooks, developer portal and landing page
 	//   dvtp        consent flow over FSC: consumer, consent portal, IR, LVG
-	//   eudi        EUDI wallet issuance over FSC (needs public URLs and CAs)
+	//   eudi        EUDI wallet issuance over FSC: the credential issuer, its
+	//               trust host and test PID source (needs public URLs and CAs)
 	//   full        dvtp + eudi
 	//   onboarding  source registry and reconciler only
 	//   integrator  the integrator peer and backend (with dvtp or full)
 	//   asi         the ASI route: ASIP, authorization server, QTSP (with eudi or full)
 	//   manager     the OpenFTV Manager owning policy distribution
-	//   credential-issuer   the own credential issuer, trust host and test PID source
 	// One-off host provisioning (wallet registration, trust lists, test PID,
 	// wallet verifiers) is aspire/scripts/provision.sh.
 	profileList := m.config("Gbo:Profiles")
@@ -85,7 +85,7 @@ func (m *model) build() {
 	if profiles["full"] {
 		profiles["dvtp"], profiles["eudi"] = true, true
 	}
-	if profiles["eudi"] || profiles["credential-issuer"] || profiles["asi"] {
+	if profiles["eudi"] || profiles["asi"] {
 		profiles["onboarding"] = true
 	}
 
@@ -97,12 +97,14 @@ func (m *model) build() {
 	publicCertificatesDir := m.configOr("Gbo:PublicCertificatesDir", m.repo(".local/public-certificates"))
 	developmentCaDir := filepath.Join(secretsDir, "development-ca")
 	trustPublishDir := m.configOr("Gbo:TrustPublishDir", m.repo(".local/public-trust"))
+	walletRootsDir := m.configOr("Gbo:WalletRootsDir", m.repo(".local/wallet-roots"))
 
 	// The EUDI parts need material a clone does not have: the development CAs
-	// the test wallet trusts (never generated, see README), and for the own
-	// credential issuer a wallet registration. Without it the AppHost leaves
-	// those parts out and starts everything else, and the eudi-not-configured
-	// step in the dashboard says what is missing and how to add it.
+	// the test wallet trusts (never generated, see README), and for the
+	// credential issuer the wallet registrations, the trust lists and the
+	// wallet providers. Without it the AppHost leaves those parts out and
+	// starts everything else, and the eudi-not-configured step in the
+	// dashboard says what is missing and how to add it.
 	var eudiNotices []string
 	var missingCas []string
 	for _, f := range []string{"issuer-ca-key.pem", "issuer-ca-cert.pem", "reader-ca-key.pem", "reader-ca-cert.pem"} {
@@ -112,7 +114,7 @@ func (m *model) build() {
 	}
 	if profiles["onboarding"] && len(missingCas) > 0 {
 		var skipped []string
-		for _, p := range []string{"onboarding", "eudi", "asi", "credential-issuer"} {
+		for _, p := range []string{"onboarding", "eudi", "asi"} {
 			if profiles[p] {
 				skipped = append(skipped, p)
 				delete(profiles, p)
@@ -128,18 +130,37 @@ func (m *model) build() {
 				"They are never generated: a wallet only trusts CAs on its trust list. See \"The complete demo, with EUDI\" in README.md.",
 			strings.Join(skipped, ", "), strings.Join(missingCas, ", "), verb, developmentCaDir))
 	}
-	if profiles["credential-issuer"] && !fileExists(filepath.Join(trustPublishDir, "reader-root.crl")) {
-		eudiNotices = append(eudiNotices,
-			"Left out: credential-issuer. It needs a wallet registration first: run "+
-				"aspire/scripts/provision.sh development-registrar-root once, then aspire/scripts/provision.sh wallet-registration SOURCE_ID=<id> "+
-				"with the eudi profile running, and start the AppHost again. See README.md.")
-		delete(profiles, "credential-issuer")
+	// Everything the credential issuer cannot start without and the AppHost
+	// cannot create, named at once (make require-credential-issuer was).
+	issuerOn := false
+	if profiles["eudi"] {
+		var missing []string
+		if !fileExists(filepath.Join(developmentCaDir, "registrar-ca-key.pem")) {
+			missing = append(missing, "the registrar root (aspire/scripts/provision.sh development-registrar-root, once)")
+		}
+		if !fileExists(filepath.Join(publicCertificatesDir, "development-ca/lote-ca-cert.pem")) {
+			missing = append(missing, "the trust list signer (aspire/scripts/provision.sh trust-list-signer, once, then publish-trust-lists)")
+		} else if !fileExists(filepath.Join(trustPublishDir, "lote/PIDProviders.jwt")) {
+			missing = append(missing, "the trust lists (aspire/scripts/provision.sh publish-trust-lists)")
+		}
+		if !fileExists(filepath.Join(walletRootsDir, "nl-wallet-providers.pem")) && !fileExists(filepath.Join(walletRootsDir, "eudi-wallet-providers.pem")) {
+			missing = append(missing, "the trusted wallet providers: nl-wallet-providers.pem and/or eudi-wallet-providers.pem in "+walletRootsDir+" (Gbo:WalletRootsDir)")
+		}
+		if !fileExists(filepath.Join(trustPublishDir, "reader-root.crl")) {
+			missing = append(missing, "the wallet registrations of the demo sources (aspire/scripts/provision.sh demo-wallet-registrations, "+
+				"with the eudi profile running)")
+		}
+		if len(missing) == 0 {
+			issuerOn = true
+		} else {
+			eudiNotices = append(eudiNotices, "Left out: the credential issuer, its trust host and test PID source. They need "+
+				strings.Join(missing, "; ")+". Add them and start the AppHost again. See \"The complete demo, with EUDI\" in README.md.")
+		}
 	}
 	on := func(p string) bool { return profiles[p] }
 	fscOn := on("dvtp") || on("eudi") || on("onboarding") || on("integrator") || on("asi")
 	// The EDI issuer (its FSC peer, and what only the EUDI flows use) runs
-	// with the EUDI profiles only; eudi, asi and credential-issuer all turn
-	// onboarding on.
+	// with the EUDI profiles only; eudi and asi both turn onboarding on.
 	ediOn := on("onboarding")
 
 	// ── Settings ─────────────────────────────────────────────────────────
@@ -1111,8 +1132,6 @@ func (m *model) build() {
 	}
 
 	// ── EUDI: source registry, onboarding, issuance (onboarding, eudi) ───
-	eudiUlBase := m.configOr("Gbo:EudiUlBase", "https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance")
-
 	// Says in the dashboard which EUDI parts were left out, and why.
 	if len(eudiNotices) > 0 {
 		m.executable("eudi-not-configured", "bash", m.repoRoot, "-c", `printf '%s\n' "$NOTICE" >&2; exit 1`).
@@ -1128,24 +1147,20 @@ func (m *model) build() {
 	}
 
 	var sourceRegistryMigrations, eudiAdapter aspire.ContainerResource
-	var eudiPublicURL aspire.ParameterResource
+	var issuerPublicURL aspire.ParameterResource
 	var sourceRegistryReaderURL *aspire.ReferenceExpression
+	var qtspIssuanceCertificates aspire.ExecutableResource
 
 	if on("onboarding") {
 		eudiPostgresPassword := m.generated("eudi-postgres-password")
 		sourceRegistryPassword := m.generated("source-registry-password")
 		sourceRegistryReaderPassword := m.generated("source-registry-reader-password")
-		// Public HTTPS URLs: where the wallet reaches the issuance server, and
-		// where the issuance server reaches the EUDI adapter. The issuance
-		// server's host is the OpenID4VP client_id and a DNS SAN of every
-		// reader certificate.
-		eudiPublicURL = b.AddParameter("eudi-public-url").
-			WithDescription("Public HTTPS URL where the wallet reaches the issuance server, e.g. https://eudi-is.example.org/")
+		// Public HTTPS URL where the credential issuer reaches the EUDI adapter;
+		// also the base of the attestation types, which the wallets resolve.
 		eudiBriURL := b.AddParameter("eudi-bri-url").
-			WithDescription("Public HTTPS URL where the issuance server reaches the EUDI adapter, e.g. https://eudi-bri.example.org/")
+			WithDescription("Public HTTPS URL where the credential issuer reaches the EUDI adapter, e.g. https://eudi-bri.example.org/")
 
 		postgresEudi := m.postgres("postgres-eudi", "wallet", eudiPostgresPassword, "16-alpine", "gbo-postgres-eudi-data")
-		issuanceServerDb := m.database(postgresEudi, "issuance-server-db", "issuance_server")
 		sourceRegistryDb := m.database(postgresEudi, "source-registry-db", "source_registry")
 
 		// The Source Registry's owner and reader roles, and the database's
@@ -1192,7 +1207,6 @@ func (m *model) build() {
 				"provision-development-certificates",
 				"--source-id="+id, "--source-oin="+oin, "--source-name="+sourceName,
 				"--source-description=", "--source-logo="+m.repo(logo),
-				aspire.RefExpr("--reader-public-url=%v", eudiPublicURL),
 				"--secrets-dir="+secretsDir, "--public-certificates-dir="+publicCertificatesDir))
 		}
 
@@ -1212,11 +1226,9 @@ func (m *model) build() {
 			"--certificate-store=public-filesystem",
 			"--database-schema=source_registry",
 			"--secrets-dir=/public-certificates",
-			aspire.RefExpr("--reader-public-url=%v", eudiPublicURL),
 			"--sources-dir=/config/sources",
 			"--metadata-dir=/config/source-metadata",
 			"--auto-promote").
-			WithEnvironment("EUDI_PUBLIC_URL", eudiPublicURL).
 			WithEnvironment("SOURCE_REGISTRY_DATABASE_URL", sourceRegistryURL).
 			WithBindMount(m.repo("schemas"), "/config/schemas", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(m.repo("sources"), "/config/sources", aspire.BindMountIsReadOnly(true)).
@@ -1231,65 +1243,16 @@ func (m *model) build() {
 			sourceReconciler.WaitForCompletion(step)
 		}
 
-		if on("eudi") {
-			// Reader, issuer, status-list and internal callback TLS
-			// certificates of the reference QTSP.
-			qtspIssuanceCertificates := hostGoStep("provision-qtsp-issuance-certificates", "eudi-adapter", "",
+		// Issuer, status-list and internal callback TLS certificates of the
+		// reference QTSP, for the credential issuer and the QTSP itself.
+		if on("eudi") || on("asi") {
+			qtspIssuanceCertificates = hostGoStep("provision-qtsp-issuance-certificates", "eudi-adapter", "",
 				"provision-qtsp-issuance-certificates",
 				"--qtsp-oin=99999999900000001300", "--qtsp-name=GBO demo test QTSP",
-				aspire.RefExpr("--reader-public-url=%v", eudiPublicURL),
 				"--secrets-dir="+secretsDir, "--tls-host=qtsp-reference")
+		}
 
-			// No published image: built from the pinned nl-wallet submodule.
-			issuanceServerImage := m.executable("eudi-issuance-server-image", "bash", m.repoRoot,
-				"aspire/scripts/nlwallet-image.sh", "gbo/eudi-issuance-server:dev", "services/eudi-issuance-server/Dockerfile")
-
-			issuanceDatabaseURL := databaseURL("postgres", "wallet", eudiPostgresPassword, "postgres-eudi:5432/issuance_server")
-			eudiMigrations := m.container("eudi-migrations", "gbo/eudi-issuance-server", "dev").
-				WithImagePullPolicy(aspire.ImagePullPolicyNever).
-				WithEntrypoint("/issuance_server_migrations").
-				WithArgs([]string{"up"}).
-				WithEnvironment("DATABASE_URL", issuanceDatabaseURL).
-				WaitForCompletion(issuanceServerImage).
-				WaitFor(issuanceServerDb)
-
-			// Renders the issuance server's configuration from the active
-			// Source Release, into a host directory the server then mounts.
-			issuanceRuntime := m.repo(".aspire-data/eudi-issuance-runtime")
-			mkdirAll(issuanceRuntime)
-			eudiIssuanceMaterialize := eudiAdapterCli("eudi-issuance-materialize",
-				"./eudi-adapter", "materialize-issuance-release",
-				"--database-schema=source_registry",
-				"--secrets-dir=/source-certificates",
-				"--template=/app/issuance_server.toml.example",
-				aspire.RefExpr("--adapter-base-url=%v", eudiBriURL),
-				"--qtsp-attestation-url=https://qtsp-reference:4443/attestations",
-				"--qtsp-type-metadata-dir=/app/qtsp-types",
-				"--output=/runtime/issuance_server.toml").
-				WithEnvironment("SOURCE_REGISTRY_DATABASE_URL", sourceRegistryReaderURL).
-				WithEnvironment("EUDI_PUBLIC_URL", eudiPublicURL).
-				WithBindMount(secretsDir, "/source-certificates", aspire.BindMountIsReadOnly(true)).
-				WithBindMount(issuanceRuntime, "/runtime").
-				WaitForCompletion(sourceReconciler).
-				WaitForCompletion(qtspIssuanceCertificates)
-
-			m.container("eudi-issuance-server", "gbo/eudi-issuance-server", "dev").
-				WithImagePullPolicy(aspire.ImagePullPolicyNever).
-				WithContainerRuntimeArgs([]string{"--user", "0"}).
-				WithHttpEndpoint(aspire.HttpEndpointPort(18001), aspire.HttpEndpointTargetPort(18001), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
-				WithEnvironment("ISSUANCE_SERVER__STORAGE__URL", issuanceDatabaseURL).
-				WithEnvironment("ISSUANCE_SERVER__UNIVERSAL_LINK_BASE_URL", "walletdebuginteraction://wallet.edi.rijksoverheid.nl/").
-				WithEnvironment("ISSUANCE_SERVER__WALLET_SERVER__IP", "0.0.0.0").
-				WithEnvironment("ISSUANCE_SERVER__WALLET_SERVER__PORT", "18001").
-				WithEnvironment("ISSUANCE_SERVER__INTERNAL_SERVER__IP", "0.0.0.0").
-				WithEnvironment("ISSUANCE_SERVER__INTERNAL_SERVER__PORT", "18002").
-				WithEnvironment("ISSUANCE_SERVER__PUBLIC_URL", eudiPublicURL).
-				WithBindMount(filepath.Join(issuanceRuntime, "issuance_server.toml"), "/issuance_server.toml", aspire.BindMountIsReadOnly(true)).
-				WithBindMount(issuanceRuntime, "/config", aspire.BindMountIsReadOnly(true)).
-				WithVolume("/tsl-publish", aspire.VolumeName("gbo-eudi-tsl-publish")).
-				WaitForCompletion(eudiMigrations).
-				WaitForCompletion(eudiIssuanceMaterialize)
-
+		if on("eudi") {
 			eudiAdapter = goService("eudi-adapter", "services/eudi-adapter/Dockerfile", 4009, "", 9409).
 				WithEnvironment("FSC_OUTWAY_URL", "http://edi-outway:8080").
 				WithEnvironment("SOURCE_REGISTRY_DATABASE_URL", sourceRegistryReaderURL).
@@ -1304,12 +1267,13 @@ func (m *model) build() {
 				WaitFor(logboeken["logboek-eudi-adapter"])
 		}
 
-		if on("credential-issuer") {
-			// Own credential issuer beside the issuance server.
-			issuerPublicURL := b.AddParameter("issuer-public-url").
-				WithDescription("Public URL of the own credential issuer, e.g. https://eudi-issuer.example.org")
+		if issuerOn {
+			// The credential issuer of every wallet, its trust host and the
+			// test PID source.
+			issuerPublicURL = b.AddParameter("issuer-public-url").
+				WithDescription("Public HTTPS URL of the credential issuer, which the wallet reaches, e.g. https://eudi-issuer.example.org")
 			trustPublicURL := b.AddParameter("eudi-trust-public-url").
-				WithDescription("Public URL of the trust host, e.g. https://eudi-trust.example.org")
+				WithDescription("Public HTTPS URL of the trust host: registration certificates, status and trust lists, e.g. https://eudi-trust.example.org")
 			credentialIssuerDbPassword := m.generated("credential-issuer-db-password")
 			credentialIssuerDb := m.database(postgresEudi, "credential-issuer-db", "credential_issuer")
 
@@ -1335,19 +1299,23 @@ func (m *model) build() {
 				"--wallet-roots-dir=/wallet-roots", "--output-dir=/runtime-issuer", "--owner=1000").
 				WithEnvironment("SOURCE_REGISTRY_DATABASE_URL", sourceRegistryReaderURL).
 				WithEnvironment("EUDI_BRI_URL", eudiBriURL).
-				WithEnvironment("ISSUER_EUDI_KEY_STORAGE", m.config("Gbo:IssuerEudiKeyStorage")).
-				WithEnvironment("ISSUER_EUDI_USER_AUTHENTICATION", m.config("Gbo:IssuerEudiUserAuthentication")).
+				// The key attestation levels every wallet must assert.
+				WithEnvironment("ISSUER_EUDI_KEY_STORAGE", m.configOr("Gbo:IssuerEudiKeyStorage", "iso_18045_high")).
+				WithEnvironment("ISSUER_EUDI_USER_AUTHENTICATION", m.configOr("Gbo:IssuerEudiUserAuthentication", "iso_18045_high")).
 				WithEnvironment("ISSUER_EUDI_PID_TRUSTED_AUTHORITIES", m.config("Gbo:IssuerEudiPidTrustedAuthorities")).
+				// The NL Wallet's universal link on the nl profile, without a path per flow.
+				WithEnvironment("ISSUER_NL_UNIVERSAL_LINK_BASE", m.configOr("Gbo:IssuerNlUniversalLinkBase", "https://app.preproductie.wallet.edi.bzk.nl/deeplink")).
 				WithEnvironment("TEST_PID_SOURCE_URL", "http://test-pid-source:8080/attestations").
 				WithEnvironment("EUDI_TRUST_PUBLIC_URL", trustPublicURL).
 				WithEnvironment("GBO_PID_TRUST_LIST_URL", m.config("Gbo:PidTrustListUrl")).
 				WithEnvironment("GBO_LOTE_SIGNER_ROOT_FILE", "/lote-root/lote-ca-cert.pem").
 				WithBindMount(secretsDir, "/source-certificates", aspire.BindMountIsReadOnly(true)).
-				WithBindMount(m.configOr("Gbo:WalletRootsDir", m.repo(".local/wallet-roots")), "/wallet-roots", aspire.BindMountIsReadOnly(true)).
+				WithBindMount(walletRootsDir, "/wallet-roots", aspire.BindMountIsReadOnly(true)).
 				WithBindMount(filepath.Join(publicCertificatesDir, "development-ca"), "/lote-root", aspire.BindMountIsReadOnly(true)).
-				WithBindMount(m.configOr("Gbo:PidTrustAnchorsFile", m.repo("services/asi-wallet-verifier/pid-issuer-anchors.txt")), "/pid-trust-anchors.txt", aspire.BindMountIsReadOnly(true)).
+				WithBindMount(m.configOr("Gbo:PidTrustAnchorsFile", m.repo("services/eudi-adapter/config/pid-issuer-anchors.txt")), "/pid-trust-anchors.txt", aspire.BindMountIsReadOnly(true)).
 				WithVolume("/runtime-issuer", aspire.VolumeName("gbo-credential-issuer-runtime")).
-				WaitForCompletion(sourceRegistryMigrations)
+				WaitForCompletion(sourceReconciler).
+				WaitForCompletion(qtspIssuanceCertificates)
 
 			goService("test-pid-source", "Dockerfile", 8080, "../services/test-pid-source", 0).
 				WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
@@ -1379,7 +1347,7 @@ func (m *model) build() {
 
 			// Test relying party of the developer portal: two
 			// fictional relying parties that ask a wallet for an attestation
-			// of the own issuer. It starts once
+			// of the issuer. It starts once
 			// `aspire/scripts/provision.sh test-relying-parties` wrote its
 			// configuration. The wallet reaches the public port (9433) at
 			// TEST_RP_PUBLIC_URL through the tunnel; the internal port has no
@@ -1426,7 +1394,7 @@ func (m *model) build() {
 			"--ca-key="+filepath.Join(developmentCaDir, "reader-ca-key.pem"),
 			"--ca-cert="+filepath.Join(developmentCaDir, "reader-ca-cert.pem"),
 			"--out-dir="+filepath.Join(secretsDir, "asi-qtsp"))
-		for _, dir := range []string{"asi-authorization-server-wallet", "asi-authorization-server-eudi-wallet", "qtsp-reference"} {
+		for _, dir := range []string{"asi-authorization-server-eudi-wallet", "qtsp-reference"} {
 			mkdirAll(filepath.Join(secretsDir, dir))
 		}
 
@@ -1441,14 +1409,16 @@ func (m *model) build() {
 			WithEnvironment("AZSP_TRUST_ANCHORS_FILE", "/trust/reader-ca-cert.pem").
 			WithEnvironment("AZSP_ENTITLEMENT_RECHECK_INTERVAL", "1h").
 			WithEnvironment("AZSP_REQUIRE_AUTHORIZATION_DETAILS", m.configOr("Gbo:AsiRequireAuthorizationDetails", "false")).
-			WithEnvironment("AZSP_WALLET_VERIFIER_URL", "http://asi-wallet-verifier:8002").
-			WithEnvironment("AZSP_WALLET_VERIFIER_STATUS_URL", "http://asi-wallet-verifier:8001").
-			WithEnvironment("AZSP_WALLET_VERIFIER_API_KEY_FILE", "/wallet-verifier/api-key").
-			WithEnvironment("AZSP_EUDI_WALLET_VERIFIER_URL", "http://eudi-wallet-verifier:8002").
-			WithEnvironment("AZSP_EUDI_WALLET_VERIFIER_STATUS_URL", "http://eudi-wallet-verifier:8001").
-			WithEnvironment("AZSP_EUDI_WALLET_VERIFIER_API_KEY_FILE", "/eudi-wallet-verifier/api-key").
+			// The NL Wallet and the EUDI wallets log in through the same
+			// verifier, eudi-wallet-verifier: its internal API, its wallet API
+			// for the session status, and the API key that
+			// `provision.sh asi-eudi-wallet-verifier` writes to a directory of
+			// its own (not the verifier's configuration, which holds its
+			// private keys). Without the key no wallet is offered.
+			WithEnvironment("AZSP_WALLET_VERIFIER_URL", "http://eudi-wallet-verifier:8002").
+			WithEnvironment("AZSP_WALLET_VERIFIER_STATUS_URL", "http://eudi-wallet-verifier:8001").
+			WithEnvironment("AZSP_WALLET_VERIFIER_API_KEY_FILE", "/eudi-wallet-verifier/api-key").
 			WithBindMount(filepath.Join(developmentCaDir, "reader-ca-cert.pem"), "/trust/reader-ca-cert.pem", aspire.BindMountIsReadOnly(true)).
-			WithBindMount(filepath.Join(secretsDir, "asi-authorization-server-wallet"), "/wallet-verifier", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(secretsDir, "asi-authorization-server-eudi-wallet"), "/eudi-wallet-verifier", aspire.BindMountIsReadOnly(true))
 
 		asiProvider := goService("asi-provider", "services/asi-provider/Dockerfile", 4020, "", 9424).
@@ -1481,41 +1451,35 @@ func (m *model) build() {
 			WithEnvironment("QTSP_KEY_FILE", "/qtsp/qtsp-key.pem").
 			WithEnvironment("QTSP_CERT_FILE", "/qtsp/qtsp-cert.pem").
 			WithEnvironment("QTSP_SEAL_TRUST_ANCHORS", "/anchors/issuer-ca-cert.pem").
-			WithEnvironment("QTSP_WALLET_VERIFIER_URL", "http://asi-wallet-verifier:8002").
-			WithEnvironment("QTSP_WALLET_VERIFIER_STATUS_URL", "http://asi-wallet-verifier:8001").
-			WithEnvironment("QTSP_WALLET_VERIFIER_API_KEY_FILE", "/wallet-verifier/api-key").
-			WithEnvironment("QTSP_EUDI_WALLET_VERIFIER_URL", "http://eudi-wallet-verifier:8002").
-			WithEnvironment("QTSP_EUDI_WALLET_VERIFIER_STATUS_URL", "http://eudi-wallet-verifier:8001").
-			WithEnvironment("QTSP_EUDI_WALLET_VERIFIER_API_KEY_FILE", "/eudi-wallet-verifier/api-key").
-			WithEnvironment("EUDI_PUBLIC_URL", eudiPublicURL).
-			WithEnvironment("EUDI_UL_BASE", eudiUlBase).
+			// Wallet login (usecase qtsp-login) on eudi-wallet-verifier, with
+			// the authorization server's API key, a demo shortcut. Without the
+			// key no wallet login is offered.
+			WithEnvironment("QTSP_WALLET_VERIFIER_URL", "http://eudi-wallet-verifier:8002").
+			WithEnvironment("QTSP_WALLET_VERIFIER_STATUS_URL", "http://eudi-wallet-verifier:8001").
+			WithEnvironment("QTSP_WALLET_VERIFIER_API_KEY_FILE", "/eudi-wallet-verifier/api-key").
+			// After an accepted ASI result the QTSP makes a pre-authorized
+			// offer at the credential issuer: one QR for every wallet. The
+			// issuer fetches the statement from the callback over pinned
+			// internal TLS.
 			WithEnvironment("QTSP_ISSUANCE_ADDR", ":4443").
 			WithEnvironment("QTSP_ISSUANCE_TLS_KEY_FILE", "/issuance/tls-key.der.b64").
 			WithEnvironment("QTSP_ISSUANCE_TLS_CERT_FILE", "/issuance/tls-cert.der.b64").
 			WithEnvironment("QTSP_ISSUANCE_CALLBACK_PATH_FILE", "/issuance/callback-path").
-			WithEnvironment("QTSP_ISSUER_OFFERS_URL", m.config("Gbo:QtspIssuerOffersUrl")).
-			WithEnvironment("QTSP_ISSUER_PROFILE", "wallet").
+			// An empty Gbo:QtspIssuerOffersUrl turns the wallet action off.
+			WithEnvironment("QTSP_ISSUER_OFFERS_URL", m.configUnsetOr("Gbo:QtspIssuerOffersUrl", "http://eudi-credential-issuer:8081/offers")).
+			WithEnvironment("QTSP_ISSUER_PROFILE", m.configOr("Gbo:QtspIssuerProfile", "eudi")).
 			WithBindMount(filepath.Join(secretsDir, "asi-qtsp"), "/qtsp", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(developmentCaDir, "/anchors", aspire.BindMountIsReadOnly(true)).
-			WithBindMount(filepath.Join(secretsDir, "asi-authorization-server-wallet"), "/wallet-verifier", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(secretsDir, "asi-authorization-server-eudi-wallet"), "/eudi-wallet-verifier", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(secretsDir, "qtsp-reference"), "/issuance", aspire.BindMountIsReadOnly(true)).
 			WaitForCompletion(qtspCertificate).
+			WaitForCompletion(qtspIssuanceCertificates).
 			WaitFor(asiDiscovery)
 
-		// The wallet verifiers run once they are provisioned (README, ASI
-		// section); without them the authorization server offers DigiD
+		// The wallet verifier of the authorization server and the reference
+		// QTSP, for the NL Wallet and the EUDI wallets, runs once it is
+		// provisioned (README, ASI section); without it they offer DigiD
 		// (mock) only.
-		nlWalletVerifierConfig := filepath.Join(secretsDir, "asi-wallet-verifier/verification_server.toml")
-		if fileExists(nlWalletVerifierConfig) {
-			verifierImage := m.executable("asi-wallet-verifier-image", "bash", m.repoRoot,
-				"aspire/scripts/nlwallet-image.sh", "gbo/asi-wallet-verifier:dev", "services/asi-wallet-verifier/Dockerfile")
-			m.container("asi-wallet-verifier", "gbo/asi-wallet-verifier", "dev").
-				WithImagePullPolicy(aspire.ImagePullPolicyNever).
-				WithHttpEndpoint(aspire.HttpEndpointPort(9428), aspire.HttpEndpointTargetPort(8001), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
-				WithBindMount(nlWalletVerifierConfig, "/verification_server.toml", aspire.BindMountIsReadOnly(true)).
-				WaitForCompletion(verifierImage)
-		}
 		eudiWalletVerifierDir := filepath.Join(secretsDir, "asi-eudi-wallet-verifier")
 		if fileExists(filepath.Join(eudiWalletVerifierDir, "config.json")) {
 			// Copies the provisioned files for the verifier's user (1000).
@@ -1606,12 +1570,13 @@ func (m *model) build() {
 
 	// ── Public tunnel for the wallet (Gbo:CloudflareTunnel) ──────────────
 	// The overlay docker-compose.cloudflare-tunnel.yml was: cloudflared with
-	// a tunnel token, routing the public EUDI, ASI and issuer hostnames here.
+	// a tunnel token, routing the public issuer, trust host, EUDI adapter and
+	// ASI hostnames here.
 	if strings.EqualFold(m.config("Gbo:CloudflareTunnel"), "true") {
 		tunnelToken := b.AddParameter("cloudflare-tunnel-token", aspire.AddParameterSecret(true))
 		tunnel := m.containerArgs(m.container("eudi-tunnel", "cloudflare/cloudflared", "latest"),
 			"tunnel", "--no-autoupdate", "run", "--token", tunnelToken)
-		for _, name := range []string{"eudi-issuance-server", "eudi-adapter", "asi-wallet-verifier", "eudi-wallet-verifier", "asi-authorization-server", "eudi-credential-issuer", "trust-host", "test-relying-party"} {
+		for _, name := range []string{"eudi-adapter", "eudi-wallet-verifier", "asi-authorization-server", "eudi-credential-issuer", "trust-host", "test-relying-party"} {
 			if r, ok := m.resources[name]; ok {
 				tunnel.WaitFor(r.handle)
 			}
@@ -1664,7 +1629,6 @@ func (m *model) build() {
 		// so the Grafana link is left out.
 		WithEnvironment("VITE_JAEGER_PUBLIC_URL", dashboardPublicURL+"/traces/detail/{traceId}").
 		WithEnvironment("VITE_GRAFANA_PUBLIC_URL", "").
-		WithEnvironment("VITE_EUDI_UL_BASE", "https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance").
 		WaitFor(devPortalBackend)
 	// The portal proxies to whichever backends the profiles start.
 	for _, t := range []struct {
@@ -1692,7 +1656,6 @@ func (m *model) build() {
 		WithEnvironment("VITE_QTSP_URL", m.configOr("Gbo:QtspPublicUrl", publicURL(9427))).
 		WithEnvironment("VITE_TOESTEMMINGSPORTAAL_URL", publicURL(consentPortalPort)).
 		WithEnvironment("VITE_DEVELOPER_PORTAL_URL", publicURL(devPortalPort)).
-		WithEnvironment("VITE_EUDI_UL_BASE", "https://app.preproductie.wallet.edi.bzk.nl/deeplink/disclosure_based_issuance").
 		WithEnvironment("VITE_JAEGER_PUBLIC_URL", dashboardPublicURL+"/traces").
 		WithEnvironment("VITE_GRAFANA_PUBLIC_URL", dashboardPublicURL+"/structuredlogs").
 		WithEnvironment("VITE_FSC_CONTROLLER_BRON_URL", publicURL(8095)).
@@ -1720,18 +1683,19 @@ func (m *model) build() {
 			WaitFor(irBackend)
 	}
 
-	// The EUDI adapter and the public EUDI URL, when the eudi profile runs.
+	// The EUDI adapter, when the eudi profile runs, and the credential
+	// issuer's public URL: the pages show the wallet links of its disclosure
+	// offers, and without it say that there is no link. VITE_* ends up in
+	// the browser (no secrets).
 	if eudiAdapter != nil {
-		developerPortal.
-			WithEnvironment("EUDI_API_TARGET", eudiAdapter.GetEndpoint("http")).
-			WithEnvironment("VITE_EUDI_PUBLIC_URL", eudiPublicURL)
+		developerPortal.WithEnvironment("EUDI_API_TARGET", eudiAdapter.GetEndpoint("http"))
 		landingPage.
 			WithEnvironment("EUDI_API_TARGET", eudiAdapter.GetEndpoint("http")).
-			WithEnvironment("VITE_EUDI_PUBLIC_URL", eudiPublicURL).
 			WaitFor(eudiAdapter)
 	}
-	if ownIssuer := m.config("Gbo:IssuerPublicUrl"); ownIssuer != "" {
-		developerPortal.WithEnvironment("VITE_OWN_ISSUER_PUBLIC_URL", ownIssuer)
+	if issuerPublicURL != nil {
+		developerPortal.WithEnvironment("VITE_OWN_ISSUER_PUBLIC_URL", issuerPublicURL)
+		landingPage.WithEnvironment("VITE_OWN_ISSUER_PUBLIC_URL", issuerPublicURL)
 	}
 
 	// ── Grouping in the dashboard ────────────────────────────────────────
@@ -1760,12 +1724,11 @@ func (m *model) build() {
 		{"credential-issuer-db-bootstrap", "postgres-eudi"},
 		{"provision-belastingdienst-certificates", "source-reconciler"}, {"provision-rvig-certificates", "source-reconciler"},
 		{"provision-demo-unsecured-certificates", "source-reconciler"},
-		{"eudi-issuance-server-image", "eudi-issuance-server"}, {"eudi-migrations", "eudi-issuance-server"},
-		{"eudi-issuance-materialize", "eudi-issuance-server"}, {"provision-qtsp-issuance-certificates", "eudi-issuance-server"},
 		{"credential-issuer-migrations", "eudi-credential-issuer"}, {"credential-issuer-materialize", "eudi-credential-issuer"},
-		{"eudi-wallet-verifier-runtime", "eudi-wallet-verifier"}, {"asi-wallet-verifier-image", "asi-wallet-verifier"},
+		{"eudi-wallet-verifier-runtime", "eudi-wallet-verifier"},
 		{"test-relying-party-runtime", "test-relying-party"},
 		{"provision-asip-seal-certificate", "asi-provider"}, {"provision-asip-qtsp-certificate", "qtsp-reference"},
+		{"provision-qtsp-issuance-certificates", "qtsp-reference"},
 		{"manager-seed", "openftv-manager"}, {"openftv-manager-ui", "openftv-manager"},
 	} {
 		m.nestUnder(cp[0], cp[1])
@@ -1775,8 +1738,7 @@ func (m *model) build() {
 	// Every resource carries one tag, and the groups sort in this order:
 	// "own build" (the services and frontends built from this repository),
 	// "off the shelf" (published components: Postgres, OpenFSC, cfssl,
-	// Keycloak, the OpenFTV Manager, nginx, cloudflared, and the nl-wallet
-	// issuance server and verifier), "monitoring" (the collector and the
+	// Keycloak, the OpenFTV Manager, nginx and cloudflared), "monitoring" (the collector and the
 	// dashboard-api endpoint) and "setup"
 	// (run-once steps). A resource gets its group from how it is added
 	// (Dockerfile: own build, image: off the shelf, host process: setup);
@@ -1797,10 +1759,10 @@ func (m *model) build() {
 		m.classify(name, setup)
 	}
 	// Setup steps hide once they succeed (labelAll), except the ones people
-	// rerun by hand: the policy seed after editing policies, and the two
-	// materialize steps after a certificate or configuration change (see
+	// rerun by hand: the policy seed after editing policies, and the
+	// materialize step after a certificate or configuration change (see
 	// docs/debugging-eudi-wallet.md, "Restarting a resource versus restarting the AppHost").
-	for _, name := range []string{"manager-seed", "eudi-issuance-materialize", "credential-issuer-materialize"} {
+	for _, name := range []string{"manager-seed", "credential-issuer-materialize"} {
 		m.keepVisible[name] = true
 	}
 	m.labelAll()
@@ -1831,15 +1793,14 @@ func (m *model) build() {
 		{org: "BSNk", names: []string{"bsnk-mock"}},
 		{org: "FSC directory", prefixes: []string{"directory-"}},
 		{org: "FSC CA", names: []string{"certportal", "cfssl", "fsc-root-ca", "pki-tools-image"}},
-		{org: "EDI issuer", names: []string{"eudi-adapter", "logboek-eudi-adapter", "eudi-issuance-server", "eudi-issuance-server-image",
-			"eudi-migrations", "eudi-issuance-materialize", "postgres-eudi", "issuance-server-db", "source-registry-db",
+		{org: "EDI issuer", names: []string{"eudi-adapter", "logboek-eudi-adapter", "postgres-eudi", "source-registry-db",
 			"source-registry-bootstrap", "source-registry-migrations", "source-reconciler",
 			"provision-belastingdienst-certificates", "provision-rvig-certificates", "provision-demo-unsecured-certificates",
 			"eudi-credential-issuer", "credential-issuer-db", "credential-issuer-db-bootstrap", "credential-issuer-migrations",
 			"credential-issuer-materialize", "test-pid-source"}, prefixes: []string{"edi-"}},
 		{org: "Demo unsecured source", names: []string{"unsecured-graphql-server"}},
-		{org: "ASIP", names: []string{"asi-provider", "asi-authorization-server", "asi-discovery-stub", "asi-wallet-verifier",
-			"asi-wallet-verifier-image", "eudi-wallet-verifier", "eudi-wallet-verifier-runtime", "provision-asip-seal-certificate"}, prefixes: []string{"asip-"}},
+		{org: "ASIP", names: []string{"asi-provider", "asi-authorization-server", "asi-discovery-stub",
+			"eudi-wallet-verifier", "eudi-wallet-verifier-runtime", "provision-asip-seal-certificate"}, prefixes: []string{"asip-"}},
 		{org: "QTSP", names: []string{"qtsp-reference", "provision-asip-qtsp-certificate", "provision-qtsp-issuance-certificates"}},
 		{org: "Integrator", names: []string{"integrator-backend"}, prefixes: []string{"int-"}},
 		{org: "GBO trust lists", names: []string{"trust-host"}},

@@ -1,6 +1,6 @@
 # Credential lifecycle in the demo
 
-How to try the lifecycle of an attestation of the own credential issuer with a
+How to try the lifecycle of an attestation of the credential issuer with a
 wallet: set how the issuer issues a type, run a test card or test by hand, and
 read what happened. Written so that someone who did not build it can run the
 scenarios and check the result.
@@ -12,11 +12,11 @@ what they mean.
 
 ## 1. What you need
 
-- **The own credential issuer and the test relying party**, running and
-  reachable for the wallet over public https URLs:
+- **The credential issuer and the test relying party**, running and reachable
+  for the wallet over public https URLs:
 
   ```bash
-  cd aspire && Gbo__Profiles=eudi,credential-issuer aspire run
+  cd aspire && Gbo__Profiles=eudi aspire run
   # TEST_RP_PUBLIC_URL: the public https URL the wallet reaches
   aspire/scripts/provision.sh test-relying-parties EUDI_TRUST_PUBLIC_URL=... TEST_RP_PUBLIC_URL=...
   ```
@@ -35,7 +35,7 @@ what they mean.
   variables when the AppHost starts again:
 
   ```bash
-  cd aspire && Gbo__Profiles=eudi,credential-issuer \
+  cd aspire && Gbo__Profiles=eudi \
     Gbo__CredentialIssuerInternalUrl=http://eudi-credential-issuer:8081 \
     Gbo__TestRpInternalUrl=http://test-relying-party:8081 \
     aspire run

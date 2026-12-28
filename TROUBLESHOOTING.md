@@ -25,14 +25,14 @@ The AppHost publishes fixed ports where a URL or certificate depends on them:
 - the frontends: 9000–9004;
 - the FSC Controllers and certportal: 8091–8102, and the EDI Outway on 8087 (the
   EDI peer only with an EUDI profile);
-- the EUDI and ASI services: 9409, 9424–9432 and 18001;
+- the EUDI and ASI services: 9409, 9424–9427 and 9429–9433;
 - the dashboard: 15126, 19025 and 20111.
 
 Every other port is assigned per run and listed in the dashboard. If a resource
 fails with "address already in use", find the other listener:
 
 ```bash
-lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(9[0-9]{3}|8[01][0-9]{2}|15126|18001)\b'
+lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(9[0-9]{3}|8[01][0-9]{2}|15126)\b'
 ```
 
 ## "Blocked request" or 403 from another machine
@@ -202,8 +202,8 @@ that one:
 The `sub` claim tells the two `bri` rows apart: `99999999900000000100` is the
 EDI-issuer, `99999999900000000300` the Hypotheekverlener. The EDI-issuer's peer
 and its contracts exist only with an EUDI profile (`eudi`, `full`, `onboarding`,
-`asi`, `credential-issuer`); in the default dvtp run `fsc-seed-bri` registers
-and publishes `bri` without the EDI connection.
+`asi`); in the default dvtp run `fsc-seed-bri` registers and publishes `bri`
+without the EDI connection.
 
 If the new contract stays pending, the counterparty refused it; see _Contract
 seed fails_ above. Grant properties need OpenFSC >= v2.0.0 on every peer on the
@@ -219,49 +219,59 @@ Start with the activated state and the offers:
 
 ```bash
 curl -s http://localhost:9409/eudi-offers.json | jq -r '.[].key'
+curl -s http://localhost:9429/disclosure-offers | jq -r '.[] | "\(.provider)/\(.key)"'
+(cd aspire && aspire describe --format json)
 ```
 
 and check in the dashboard that `source-reconciler` and
-`eudi-issuance-materialize` exited 0. A working onboarding has three active
+`credential-issuer-materialize` exited 0. A working onboarding has three active
 source records and four offers: `inkomensverklaring_2024`,
 `inkomensverklaring_2025`, `akte_van_overlijden`, and `demo_inkomen_2025`. The
 last offer is the explicitly unsecured HTTP demonstration.
 
 **The QR opens but no applicable PID can be shared**: the demo does not onboard
-the wallet or issue a PID. Use a v0.5.0-compatible test wallet with a trusted
-`urn:eudi:pid:nl:1` credential. Mock BSN `999991772` is the persona that has
-data for all three offers. Also verify that the wallet trusts the issuer and
-reader CA certificates installed under `.local/secrets/development-ca`.
+the wallet or issue a PID. Use the NL Wallet v0.7.2 or an EUDI wallet with a
+trusted `urn:eudi:pid:nl:1` credential. Mock BSN `999991772` is the persona that
+has data for every offer. Also verify that the wallet trusts the issuer, reader
+and registrar CA certificates installed under `.local/secrets/development-ca`.
+[The runbook](docs/debugging-eudi-wallet.md) tells the causes apart.
+
+**`eudi-not-configured` names missing settings or files**: the credential issuer
+cannot start without what the notice names. See
+[the complete demo](README.md#the-complete-demo-with-eudi).
 
 **`aspire/scripts/provision.sh publish-trust-lists` fails with
-`requires its own GBO root`**: the issuer or reader CA files are not the GBO CAs
-(CN `ca.gbo-issuer` and `ca.gbo-reader`). Put the four CA files under
+`requires its own GBO root`**: the issuer, reader or registrar CA files are not
+the GBO CAs (CN `ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`, or the earlier
+`ca.gbo-issuer`, `ca.gbo-reader` and `GBO development registrar root`). NL
+Wallet v0.7.2 trusts only the first three. Put the CA files under
 `.local/secrets/development-ca/` (or the directory `Gbo:SecretsDir` points at),
 then run the provisioning again. Published wallet builds trust only the managed
-CAs; a CA of your own works only with a wallet you build yourself.
+CAs; a CA of your own works only with
+[a wallet you build yourself](docs/build-gbo-wallet.md).
 
 **`source metadata unavailable`**: reconciliation did not produce a usable
 activation. Read the `source-reconciler` console log, then restart in the
-dashboard, in this order: `source-reconciler`, `eudi-issuance-materialize`,
-`eudi-issuance-server`, `eudi-adapter`.
+dashboard, in this order: `source-reconciler`, `credential-issuer-materialize`,
+`eudi-credential-issuer`, `eudi-adapter`.
 
-**The wallet fails after PID sharing and the issuance-server logs
-`requested credential previews not found in session`**: compare the public and
+**The wallet fails although the issuer works locally**: compare the public and
 local issuer metadata. With Cloudflare, `CF-Cache-Status: HIT` or an `Age`
-header on the issuance hostname means a broad cache rule is overriding the
+header on the issuer's hostname means a broad cache rule is overriding the
 origin's `Cache-Control: no-store`. Add a final hostname-wide **Bypass cache**
-rule, purge the hostname, reload the QR page, and scan a newly generated QR.
+rule, purge the hostname and scan again.
 
 ```bash
-EUDI_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:eudi-public-url --non-interactive | tail -1)
-curl -sSI "${EUDI_PUBLIC_URL%/}/.well-known/openid-credential-issuer" \
+ISSUER_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:issuer-public-url --non-interactive | tail -1)
+metadata="${ISSUER_PUBLIC_URL%/}/.well-known/openid-credential-issuer/belastingdienst/eudi"
+curl -sS -D - -o /dev/null "$metadata" \
   | grep -Ei 'cf-cache-status|age|cache-control'
-curl -s "${EUDI_PUBLIC_URL%/}/.well-known/openid-credential-issuer" \
+curl -s "$metadata" \
   | jq -r '.credential_configurations_supported | keys[]'
 ```
 
-Expect `DYNAMIC` or `BYPASS`, no increasing `Age`, and the same VCT version as
-the active source record.
+Expect `DYNAMIC` or `BYPASS`, no increasing `Age`, and the offers of the active
+source release.
 
 **FSC seed reports PostgreSQL password authentication failed**: see
 [Contract seed fails](#contract-seed-fails). Do not wipe a non-disposable

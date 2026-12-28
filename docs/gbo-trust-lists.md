@@ -5,12 +5,17 @@ They combine the NL Wallet **pre-production** configuration with the GBO roots.
 They are simulation fixtures, not EU-notified lists. See
 [the trust-host runbook](../trust-host/README.md) for commands and URLs.
 
-| List            | GBO anchor                     | NL anchors                                                                    |
-| --------------- | ------------------------------ | ----------------------------------------------------------------------------- |
-| PIDProviders    | GBO test-PID root              | Explicitly fingerprinted NL PID issuer CA                                     |
-| PubEAAProviders | ca.gbo-issuer                  | Remaining `issuer_trust_anchors`                                              |
-| WRPACProviders  | ca.gbo-reader                  | Legacy `disclosure.rp_trust_anchors`, plus `wrpac_trust_anchors` when present |
-| WRPRCProviders  | GBO development registrar root | `wrprc_trust_anchors` when present                                            |
+| List            | GBO anchor        | NL anchors                                                                    |
+| --------------- | ----------------- | ----------------------------------------------------------------------------- |
+| PIDProviders    | GBO test-PID root | Explicitly fingerprinted NL PID issuer CA                                     |
+| PubEAAProviders | ca.gbo-eaa        | Remaining `issuer_trust_anchors`                                              |
+| WRPACProviders  | ca.gbo-wrpac      | Legacy `disclosure.rp_trust_anchors`, plus `wrpac_trust_anchors` when present |
+| WRPRCProviders  | ca.gbo-wrprc      | `wrprc_trust_anchors` when present                                            |
+
+NL Wallet v0.7.2 trusts `ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`. A
+deployment that has not replaced its CAs yet can still publish with the earlier
+ones: `ca.gbo-issuer`, `ca.gbo-reader` and `GBO development registrar root`. A
+CA with another name, or in the role of another one, is refused.
 
 Both top-level and disclosure-scoped WRPAC/WRPRC fields are accepted for the
 v0.6 fixtures. The generator does not synthesize missing NL registrar anchors.
@@ -20,12 +25,16 @@ and lists issuance and revocation verification services. The PID, issuer, reader
 and registrar roles must remain distinct.
 
 The reviewed NL PID CA fingerprint is
-`6dace11d226dbedec67eb1792d56f722d93ed0ce9501004aa3fa22d9f38c5b38`, subject
-`CN=issuance-ca.nonprod.wallet.edi.bzk.nl`. It was observed in pre-production
-configuration version 49. This observation alone does not authenticate that
-configuration. The agreed temporary demo mode trusts the fixed official HTTPS
-endpoint; with an independently obtained configuration signing key configured,
-JWT verification becomes mandatory. `GBO_LOTE_NL_PID_CA_SHA256` accepts a
+`e3da41f8c083c5f56ab6bfff9fffe8ac088c94371203b771bb75f0097940a3d2`, subject
+`CN=ca.issuance,C=NL`, observed on 22 December 2026 in the pre-production
+configuration for NL Wallet v0.7.2. This observation alone does not authenticate
+that configuration. That configuration has its own address (`…/config/v1/0`,
+where `0` is the id of its signing key) and an expiry date, after which
+publication is refused. The PID CA of earlier NL Wallets is not in it, so
+relying parties that use our PID list refuse a PID from an NL Wallet before
+v0.7. The agreed temporary demo mode trusts the fixed official HTTPS endpoint;
+with an independently obtained configuration signing key configured, JWT
+verification becomes mandatory. `GBO_LOTE_NL_PID_CA_SHA256` accepts a
 comma-separated, explicitly reviewed replacement or overlap set. A missing pin
 or a changed certificate under the known PID subject refuses publication. The
 remaining NL issuer anchors are classified as PubEAA by the agreed **demo
@@ -96,7 +105,7 @@ decisions.
 
 ## Internal PID consumers
 
-The own credential issuer and the EUDI wallet verifier use the same central
+The credential issuer and the EUDI wallet verifier use the same central
 `PIDProviders.jwt` for PID disclosure verification. The ASI and QTSP login
 usecases share that EUDI verifier. Runtime configuration names one explicit
 source:
@@ -143,25 +152,12 @@ fetch. Static configuration remains available as an explicitly selected legacy
 mode for separate deployments/tests. Configuring both static and LoTE trust is
 rejected. A configured LoTE source never falls back to a PEM roots file.
 
-The upstream **NL-wallet verifier** loads static roots at startup. The agreed
-demo shortcut is to use `export-pid-trust` during
-`aspire/scripts/provision.sh asi-wallet-verifier`: it verifies the same central
-PID LoTE and writes its exact PID roots as a provisioning snapshot. The
-provisioner adds no general issuer CA. A failed fetch or verification aborts
-provisioning without replacing the previous snapshot. Re-provision and
-recreate/restart the NL verifier to apply list changes. **This upstream process
-does not enforce LoTE `NextUpdate` while running**; an operator must refresh it.
-A deployment requiring automatic removal and expiry for that process needs
-runtime LoTE support or a supervised reload mechanism. This limitation does not
-apply to the two Go consumers.
-
-Publish and serve the signed lists at the configured HTTPS sim host before
-provisioning the NL verifier or using the Go PID flows. Then run the existing
-verifier provisioning targets and
-`Gbo__Profiles=eudi,credential-issuer aspire run` for the own issuer. The normal
-`demo-asi` recreation path applies changed verifier config; a manual recreation
-must account for the NL verifier's single-file bind mount. No URL is tied to the
-local review hostname.
+Publish and serve the signed lists at the configured HTTPS sim host before using
+the PID flows. Then run the verifier provisioning steps of
+`aspire/scripts/provision.sh` and `Gbo__Profiles=eudi aspire run` for the
+credential issuer. Restart `eudi-wallet-verifier-runtime` and then
+`eudi-wallet-verifier` in the dashboard to apply changed verifier config. No URL
+is tied to the local review hostname.
 
 This change covers PID issuer trust only. Wallet-provider and key-attestation
 trust, TLS/FSC roots, and QTSP software-statement/seal trust serve different
@@ -171,9 +167,9 @@ lists; no component trusts all four roles indiscriminately.
 
 Tests cover authenticated publisher output through HTTPS, role/signature/expiry
 refusals, hourly refresh and bounded outage cache, removal during sessions,
-temporary failures/recovery, NL/EUDI disclosure profiles, exclusive runtime
-configuration, and the startup-only NL verifier's exact snapshot. These are
-automated fixture tests; they do not replace a deployment test.
+temporary failures/recovery, NL/EUDI disclosure profiles, and exclusive runtime
+configuration. These are automated fixture tests; they do not replace a
+deployment test.
 
 ## Wallet builds
 
@@ -182,11 +178,13 @@ supplied LoTE signer root, NL PID classification and configurable endpoints.
 They carry no static credential, reader or registrar roots and no pinned access
 certificates.
 
-The wallet test builds, and the patches they need on the EUDI reference wallet
-SDKs, are maintained outside this repository. They use CA path validation
-without the full EU end-certificate profiles or PKIX revocation fetching; this
-is an explicit demo shortcut. Their anchor cache lasts one hour and has weaker
-expiry and rollback semantics than the internal Go adapter.
+The wallet test builds and the forks of the EUDI reference wallet SDKs they need
+are maintained outside this repository;
+[Build the GBO demo wallet](build-gbo-wallet.md) names them and shows how to
+build the app against your own CAs. They use CA path validation without the full
+EU end-certificate profiles or PKIX revocation fetching; this is an explicit
+demo shortcut. Their anchor cache lasts one hour and has weaker expiry and
+rollback semantics than the internal Go adapter.
 
 Manual wallet acceptance tests are not complete, and the renewal timer is an
 example that is not enabled.

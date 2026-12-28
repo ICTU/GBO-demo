@@ -1,6 +1,6 @@
 // Command check verifies a conformance matrix against the list of
 // requirement IDs of its specification: ETSI TS 119 478 for the ASI route,
-// and the specifications of the own credential issuer:
+// and the specifications of the credential issuer:
 //
 //   - every ID in the list has an entry or falls under a group;
 //   - every entry and group names an ID, prefix or role of the list;

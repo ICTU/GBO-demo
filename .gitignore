@@ -8,8 +8,8 @@ conformance/check/conformance-check
 !services/*/Dockerfile
 !services/*/Dockerfile.dockerignore
 !services/*/main.go
-# Trust anchors of the ASI wallet verifier (base64 DER, one per line).
-!services/asi-wallet-verifier/pid-issuer-anchors.txt
+# Trust anchors of PID issuers (base64 DER, one per line).
+!services/eudi-adapter/config/pid-issuer-anchors.txt
 # Web assets baked into a binary with go:embed — the binary-catching pattern
 # above matches any filename not ending in `.go`, including these.
 !services/*/*.html
@@ -39,21 +39,9 @@ fsc-infra/.env
 fsc-infra/.env.local
 .local/
 
-# Issuance-server runtime config carries inline demo signing keys +
-# hostnames tied to the issuer/reader certs — never commit. Use the
-# .example files as templates; a normal run writes its configuration to a
-# volume instead.
-services/eudi-issuance-server/config/issuance_server.toml
-services/eudi-issuance-server/config/type-*.json
-services/eudi-issuance-server/config/eudi-offers.json
-services/eudi-issuance-server/config/issuer_auth.json
-services/eudi-issuance-server/config/reader_auth.json
-services/eudi-issuance-server/config/inkomensverklaring_metadata.json
-services/eudi-issuance-server/config/akte_van_overlijden_issuer_auth.json
-services/eudi-issuance-server/config/akte_van_overlijden_reader_auth.json
-services/eudi-issuance-server/config/akte_van_overlijden_metadata.json
-landing-page/public/eudi-offers.json
-developer-portal/public/eudi-offers.json
+# Older checkouts may still hold the demo signing keys of the removed
+# issuance server here — never commit.
+services/eudi-issuance-server/
 
 # IDE / tooling state
 .omc/

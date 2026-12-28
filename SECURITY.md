@@ -48,19 +48,17 @@ any component beyond a local demo, replace all of the above.
 
 ## What is deliberately NOT in the repo
 
-The EUDI issuance-server runtime config carries inline mdoc/SD-JWT signing keys
-plus hostnames tied to the issuer/reader certificates. Runtime artifacts are
-generated from active source registrations and are git-ignored:
+Signing keys, CA material and the certificates and registrations made from them
+live under `.local/` (`ONBOARDING_SECRETS_DIR`), which is git-ignored. The
+credential issuer's runtime configuration, with the keys of every provider, is
+written to a Docker volume from the active Source Release.
 
-- `services/eudi-issuance-server/config/issuance_server.toml`
-- `services/eudi-issuance-server/config/type-*.json`
-- `services/eudi-issuance-server/config/eudi-offers.json`
-
-Start the AppHost with the `eudi` profile; its `eudi-issuance-materialize` step
-validates every configured source, generates artifacts from the usable
-candidates and promotes that set to active; a source that fails stays out, or
-goes in on its previous version within grace. Local development certificates are
-created only by the AppHost's explicit `provision-<source>-certificates` steps.
+Start the AppHost with the `eudi` profile: its `source-reconciler` step
+validates every configured source and promotes the usable candidates to active;
+a source that fails stays out, or goes in on its previous version within grace.
+Its `credential-issuer-materialize` step then writes the issuer's configuration
+before the issuer starts. Local development certificates are created only by the
+AppHost's explicit `provision-*` steps and `aspire/scripts/provision.sh`.
 Production must supply pre-managed certificate references.
 
 The safety audit (`scripts/check-safety.sh`) fails on inline `private_key = "…"`

@@ -301,7 +301,7 @@ func TestAFailedSourceCallIsStillLogged(t *testing.T) {
 	}
 }
 
-// A caller that brings its own traceparent — an issuance-server with OTel —
+// A caller that brings its own traceparent — an issuer with OTel —
 // is followed, not overruled (§3.3.1): the records take its trace id over, the
 // extraction hangs under its span, and the source receives the same trace. The
 // Fsc-Transaction-Id the adapter mints stays FSC's own.

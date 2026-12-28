@@ -10,13 +10,107 @@ and this project adheres to
 
 ### Added
 
+- **Build the GBO demo wallet with your own CAs.** `docs/build-gbo-wallet.md`
+  shows how to create the CAs, publish trust lists for them and build the
+  Android and iOS app that trusts them.
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
   take the caller's `traceparent` over.
 - **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
   former Makefile targets: trust-list signer, trust lists, registrar root,
-  wallet registration, test PID, QTSP wallet registration and the ASI wallet
-  verifiers.
+  wallet registrations of one or all demo sources, test PID, QTSP wallet
+  registration, test relying parties and the ASI wallet verifier. The public
+  URLs default to the AppHost's parameters.
 - **`aspire/scripts/fsc-clean.sh`**: replaces `make fsc-clean`.
+
+### Changed
+
+- **No secret values in the AppHost**: the logbook tokens, the subject pseudonym
+  keys and the subject reference key are generated on the first run and kept in
+  the AppHost user secrets, like the database passwords. They had fixed
+  `local-demo-...` values. Logbook records written under the old pseudonym keys
+  no longer match a lookup by citizen.
+- **The default (dvtp) demo no longer starts what only the EUDI flows use**: the
+  EDI issuer's FSC peer, the unsecured demo source and the EUDI adapter's
+  logbook start with the EUDI profiles only. `fsc-seed-bri` then registers and
+  publishes `bri` without the EDI connection (`CREATE_CONNECTION=false` in
+  `seed-bri-contract.sh`), the developer portal reads the transaction logs of
+  the peers that run, and the landing page leaves the EUDI consumer's Controller
+  link out (`EUDI_FSC_AVAILABLE`).
+- **The demo runs on Aspire** (`aspire/apphost.go`, Aspire 17): one Go AppHost
+  replaces `docker-compose.yml`, `fsc-infra/docker-compose.yml`,
+  `docker-compose.cloudflare-tunnel.yml` and the Makefile. `aspire run` replaces
+  `make demo`, and `Gbo__Profiles=full aspire run` replaces `make demo-full`.
+  The other compose profiles are AppHost profiles (`Gbo__Profiles`); see
+  `aspire/README.md`.
+  - **Bootstrap:** the AppHost orders the FSC PKI, migrations, contract seeds,
+    source onboarding and the host-side certificate steps itself, as run-once
+    resources. The OpenFSC peers come from one `AddFscPeer` helper, and only the
+    peers a profile needs start.
+  - **Settings and secrets:** passwords are generated on the first run and kept
+    in the AppHost user secrets. The public URLs are parameters. The other
+    former `.env` settings are `Gbo:*` settings.
+  - **Gate:** `scripts/policy-check.sh` runs before the PDP starts, so a broken
+    Rego module stops the start.
+  - **Frontends:** they run as Vite dev servers on the host (Node.js 24 or
+    newer).
+  - **Grouping:** containers carry the compose labels of their own project,
+    `gbo-demo-aspire`, so Docker Desktop and OrbStack group them.
+  - **Make targets:** the CI and the docs call the scripts directly:
+    `scripts/check-safety.sh`, `scripts/policy-check.sh` (with
+    `scripts/check-fsc-peers.sh`), `scripts/gen-fsc-peers.sh`,
+    `scripts/check-fsc-isolation.sh` and `aspire/scripts/provision.sh`.
+  - **Consent proof lifetime:** `CONSENT_PROOF_LIFETIME` is the AppHost setting
+    `Gbo:ConsentProofLifetime`; the QTSP card's URL is `Gbo:QtspPublicUrl`.
+  - **FSC isolation:** the FSC listeners, the source APIs and the delivery
+    logbooks' write APIs answer only on Docker networks of their own
+    (`gbo-demo-aspire_*`), as they did under compose (#700, #792). This needs
+    Docker Engine 28 or newer; an older one stops the start at
+    `docker-networks`. The Outways have no network of their own any more, and on
+    Docker Desktop and OrbStack a container can still reach an isolated listener
+    through the Docker host (demo shortcuts, `docs/fsc-service-isolation.md`).
+- **Local observability is the Aspire dashboard**:
+  - The developer portal reads traces (`/api/dev/traces/{id}`) and the PDP's
+    console decision log from the dashboard's telemetry API.
+  - The PDP image runs the PDP under `logtee`, which exports its console as OTLP
+    log records.
+  - Without `TELEMETRY_API_URL`, dev-portal-backend reads Jaeger
+    (`JAEGER_QUERY_URL`) and Loki as before, so the simulation deployment is
+    unchanged.
+- **OTLP endpoint URLs**: the Go services hand an `OTEL_EXPORTER_OTLP_ENDPOINT`
+  with a scheme (`http://otel-collector:4317`, as Aspire sets it) to the OTel
+  SDK, which also reads the headers and TLS settings from the environment. A
+  bare `host:port` keeps the old plaintext connection.
+
+### Removed
+
+- The compose files and the Makefile.
+- `.env.example`, `fsc-infra/.env.example` and the `GBO_PORT_*`/`FSC_PORT_*`
+  port overrides. Ports are fixed in the AppHost where a URL or certificate
+  needs them, and assigned per run otherwise.
+- `scripts/update-env.py`.
+- `scripts/wait-openftv-admission.sh`, now the AppHost's `pdp-admission` step.
+- The local Jaeger, Loki, Grafana and Promtail containers and `observability/`.
+  `otel/collector-config.yaml` stays for the simulation deployment.
+- The developer portal's `/jaeger-api` proxy (Vite and nginx).
+
+## [0.12.0] - 2026-12-24
+
+### Added
+
+- **The ASI route with NL Wallet v0.7.2 on our own components** (#576). The NL
+  Wallet logs in at the authorization server and the reference QTSP through
+  `eudi-wallet-verifier`, as the EUDI wallets do, and takes the QTSP's
+  attestation from the own credential issuer with the same QR code. The `eudi`
+  profile now trusts the NL Wallet's provider next to those of the EUDI wallets
+  (`other_wallet_provider_roots_files`), and is there when either is mounted. A
+  key attestation must come from the wallet provider that attested the wallet. A
+  wallet that holds an access token from before the update must start again;
+  such a token lives ten minutes. A refresh token from before the update is
+  refused with `invalid_grant`; that wallet fetches the card again. The issuer
+  knows the NL Wallet by its provider (`nl_wallet_provider_roots_files`): on
+  `eudi` too its cards always carry a status reference and it gets the
+  provider's batch size, not that of a reuse policy, which it does not read.
+
 - **Wallet provider status in the own credential issuer** (#740). A key
   attestation with `key_storage_status` is checked at every credential request,
   and refused with `invalid_proof` when the wallet provider revoked the key
@@ -78,62 +172,64 @@ and this project adheres to
 
 ### Changed
 
-- **No secret values in the AppHost**: the logbook tokens, the subject pseudonym
-  keys and the subject reference key are generated on the first run and kept in
-  the AppHost user secrets, like the database passwords. They had fixed
-  `local-demo-...` values. Logbook records written under the old pseudonym keys
-  no longer match a lookup by citizen.
-- **The default (dvtp) demo no longer starts what only the EUDI flows use**: the
-  EDI issuer's FSC peer, the unsecured demo source and the EUDI adapter's
-  logbook start with the EUDI profiles only. `fsc-seed-bri` then registers and
-  publishes `bri` without the EDI connection (`CREATE_CONNECTION=false` in
-  `seed-bri-contract.sh`), the developer portal reads the transaction logs of
-  the peers that run, and the landing page leaves the EUDI consumer's Controller
-  link out (`EUDI_FSC_AVAILABLE`).
-- **The demo runs on Aspire** (`aspire/apphost.go`, Aspire 17): one Go AppHost
-  replaces `docker-compose.yml`, `fsc-infra/docker-compose.yml`,
-  `docker-compose.cloudflare-tunnel.yml` and the Makefile. `aspire run` replaces
-  `make demo`, and `Gbo__Profiles=full aspire run` replaces `make demo-full`.
-  The other compose profiles are AppHost profiles (`Gbo__Profiles`); see
-  `aspire/README.md`.
-  - **Bootstrap:** the AppHost orders the FSC PKI, migrations, contract seeds,
-    source onboarding and the host-side certificate steps itself, as run-once
-    resources. The OpenFSC peers come from one `AddFscPeer` helper, and only the
-    peers a profile needs start.
-  - **Settings and secrets:** passwords are generated on the first run and kept
-    in the AppHost user secrets. The public URLs are parameters. The other
-    former `.env` settings are `Gbo:*` settings.
-  - **Gate:** `scripts/policy-check.sh` runs before the PDP starts, so a broken
-    Rego module stops the start.
-  - **Frontends:** they run as Vite dev servers on the host (Node.js 24 or
-    newer).
-  - **Grouping:** containers carry the compose labels of their own project,
-    `gbo-demo-aspire`, so Docker Desktop and OrbStack group them.
-  - **Make targets:** the CI and the docs call the scripts directly:
-    `scripts/check-safety.sh`, `scripts/policy-check.sh` (with
-    `scripts/check-fsc-peers.sh`), `scripts/gen-fsc-peers.sh`,
-    `scripts/check-fsc-isolation.sh` and `aspire/scripts/provision.sh`.
-  - **Consent proof lifetime:** `CONSENT_PROOF_LIFETIME` is the AppHost setting
-    `Gbo:ConsentProofLifetime`; the QTSP card's URL is `Gbo:QtspPublicUrl`.
-  - **FSC isolation:** the FSC listeners, the source APIs and the delivery
-    logbooks' write APIs answer only on Docker networks of their own
-    (`gbo-demo-aspire_*`), as they did under compose (#700, #792). This needs
-    Docker Engine 28 or newer; an older one stops the start at
-    `docker-networks`. The Outways have no network of their own any more, and on
-    Docker Desktop and OrbStack a container can still reach an isolated listener
-    through the Docker host (demo shortcuts, `docs/fsc-service-isolation.md`).
-- **Local observability is the Aspire dashboard**:
-  - The developer portal reads traces (`/api/dev/traces/{id}`) and the PDP's
-    console decision log from the dashboard's telemetry API.
-  - The PDP image runs the PDP under `logtee`, which exports its console as OTLP
-    log records.
-  - Without `TELEMETRY_API_URL`, dev-portal-backend reads Jaeger
-    (`JAEGER_QUERY_URL`) and Loki as before, so the simulation deployment is
-    unchanged.
-- **OTLP endpoint URLs**: the Go services hand an `OTEL_EXPORTER_OTLP_ENDPOINT`
-  with a scheme (`http://otel-collector:4317`, as Aspire sets it) to the OTel
-  SDK, which also reads the headers and TLS settings from the environment. A
-  bare `host:port` keeps the old plaintext connection.
+- **`make demo-eudi` and `make demo-full` start the credential issuer** (#576)
+  and its trust host, and register the three demo sources and the reference QTSP
+  with it. The Compose profile `credential-issuer` is gone: the issuer is in
+  `eudi` and `full`, and the test relying party has a profile of its own,
+  `test-relying-party`. Both targets need `ISSUER_PUBLIC_URL`,
+  `EUDI_TRUST_PUBLIC_URL`, `CREDENTIAL_ISSUER_DB_PASSWORD`,
+  `ISSUER_EUDI_KEY_STORAGE` and `ISSUER_EUDI_USER_AUTHENTICATION`, the registrar
+  root, the trust lists and a wallet provider list. They name all that is
+  missing before they start anything; see "The complete demo, with EUDI" in the
+  README. `make demo` and `make demo-minimal` need no EUDI settings any more.
+- **The reference QTSP keeps a result per request** (#576). A newer accepted
+  result for the same citizen no longer replaces the earlier one. In Compose the
+  QTSP shows its wallet action by default; an empty `QTSP_ISSUER_OFFERS_URL`
+  turns it off.
+- **One button to log in with a wallet** (#576), at the authorization server of
+  the ASI route and at the reference QTSP: "Inloggen met een wallet", for the NL
+  Wallet and the EUDI wallets. Both used the same verifier, so the choice said
+  nothing about the wallet used. The access token's `acr` and `amr` are now
+  `wallet` instead of `nl-wallet` or `eudi-wallet`; a client that reads them
+  must take the new value. The settings `AZSP_EUDI_WALLET_VERIFIER_*` and
+  `QTSP_EUDI_WALLET_VERIFIER_*` and the paths `/authorize/eudi-wallet` and
+  `/login/eudi-wallet` are gone; `AZSP_WALLET_VERIFIER_*` and
+  `QTSP_WALLET_VERIFIER_*` serve both wallets.
+- **The reference QTSP offers its attestation on profile `eudi`** (#576)
+  (`QTSP_ISSUER_PROFILE`), and shows one QR code for both wallets.
+- **`PID_TRUST_ANCHORS_FILE` defaults to
+  `services/eudi-adapter/config/pid-issuer-anchors.txt`** (#576), with the PID
+  CA of NL Wallet v0.7.2 instead of the earlier one. It is read only when no
+  central PID list is configured.
+- **The landing page and the developer portal show the NL Wallet links of the
+  own credential issuer** (#576) at `ISSUER_PUBLIC_URL`. Without that URL, or
+  when the issuer is down, the page says that there is no link. The issuer's
+  links now open the NL Wallet pre-production app;
+  `ISSUER_NL_UNIVERSAL_LINK_BASE` sets another one. After updating, run
+  `make credential-issuer-up` and
+  `docker compose up -d landing-page developer-portal`.
+- **The trust lists read the configuration of NL Wallet v0.7.2** (#576). The PID
+  list carries that wallet's new PID CA, and no longer the one of earlier
+  versions: a PID from an NL Wallet before v0.7 is refused by the services that
+  use the list. A configuration past its expiry date is refused too, and so is
+  one with a PID CA that is not pinned, also under the name of earlier versions.
+  Run `make publish-trust-lists` to publish the new lists. When `.env` sets
+  `GBO_LOTE_NL_CONFIG_URL` or `GBO_LOTE_NL_PID_CA_SHA256`, remove them or take
+  over the new values from `.env.example`. The lists take the GBO CAs that this
+  wallet trusts (`ca.gbo-eaa`, `ca.gbo-wrpac` and `ca.gbo-wrprc`), and still the
+  earlier ones.
+- **The own credential issuer's `nl` profile follows the `eudi` profile**
+  (#576), for NL Wallet v0.7.2. The wallet must attest its keys, at the same
+  levels as on `eudi` and by the NL Wallet's own provider, and the metadata
+  offers encrypted requests and responses. NL Wallets before v0.7 cannot attest
+  keys and get no card on this profile any more. The profile keeps what the NL
+  Wallet needs besides: the credential preview, its own link for sharing the BSN
+  first, and its answer when the source has no data. Its cards always carry a
+  status reference, also one valid for 24 hours or minutes, because the NL
+  Wallet refuses a card without. To run it, set `ISSUER_EUDI_KEY_STORAGE` and
+  `ISSUER_EUDI_USER_AUTHENTICATION` also when only `nl-wallet-providers.pem` is
+  mounted; without them the configuration is refused. The profile for both
+  wallets on one identifier is removed, see below.
 - **The test PID and revocation blocks of the developer portal take less room**.
   They sit side by side above the credential lifecycle block. The test PID block
   puts the test person and "Maak QR" on one line, with a smaller QR and, as the
@@ -227,18 +323,79 @@ and this project adheres to
 
 ### Removed
 
-- The compose files and the Makefile.
-- `.env.example`, `fsc-infra/.env.example` and the `GBO_PORT_*`/`FSC_PORT_*`
-  port overrides. Ports are fixed in the AppHost where a URL or certificate
-  needs them, and assigned per run otherwise.
-- `scripts/update-env.py`.
-- `scripts/wait-openftv-admission.sh`, now the AppHost's `pdp-admission` step.
-- The local Jaeger, Loki, Grafana and Promtail containers and `observability/`.
-  `otel/collector-config.yaml` stays for the simulation deployment.
-- The developer portal's `/jaeger-api` proxy (Vite and nginx).
+- **`eudi-issuance-server`** (#576), nl-wallet's `issuance_server`, with its
+  image, port 18001, the `vendor/nl-wallet` submodule, `make eudi-config`,
+  `make eudi-images`, the adapter command `materialize-issuance-release` and the
+  settings `EUDI_PUBLIC_URL`, `EUDI_UL_BASE` and `NLWALLET_PATH`. The credential
+  issuer serves every wallet. To update:
+  - remove those settings from `.env` and the tunnel route of `EUDI_PUBLIC_URL`,
+    take over the new block from `.env.example`, and run `make demo-eudi` or
+    `make demo-full`;
+  - remove the old containers with
+    `docker compose --profile full up -d --remove-orphans`. The database
+    `issuance_server` in `postgres-eudi` and the volumes `eudi-issuance-runtime`
+    and `eudi-tsl-publish` stay until you remove them;
+  - a deployment that still runs the server must stop it before it takes this
+    version of the adapter, which no longer makes its configuration. Cards it
+    issued stay in the wallet, but nothing publishes their status list any more.
+- **`asi-wallet-verifier`** (#576), nl-wallet's `verification_server`, with its
+  image, port 9428, `make asi-wallet-verifier-image`,
+  `make provision-asi-wallet-verifier` and the command `export-pid-trust`. Both
+  wallets use `eudi-wallet-verifier`: run
+  `make provision-qtsp-wallet-registration` and
+  `make provision-asi-eudi-wallet-verifier` once, then `make demo-asi`. Without
+  the first the verifier refuses logins at the reference QTSP. Without it the
+  ASI route offers DigiD (mock) only.
+- **The reader certificate of each source** (#576), which nothing used since
+  `eudi-issuance-server` is gone. Provisioning no longer makes it, onboarding no
+  longer needs it, and a reconciled source no longer has it in the Source
+  Release; a source that cannot be reached keeps its earlier entry until it can.
+  The reader CA stays: it signs the access certificates that the wallet checks.
+  Provisioning the certificates of a source or of the reference QTSP needs only
+  its certificate, no longer its private key. To update:
+  - remove `--reader-public-url` from every `reconcile-sources` and
+    `provision-development-certificates` command. The option is gone, and a
+    command that still has it stops with an unknown-option error;
+  - in a deployment, take this version of the adapter, the credential issuer's
+    configuration step and `asi-provider` before the reconciler. Earlier
+    versions refuse a release without the reader certificate; this version also
+    reads the earlier releases;
+  - remove the `*-reader-cert.der.b64` items from the volumes that mount the
+    source certificates, as in the Helm examples.
+
+  The files `reader-key.der.b64` and `reader-cert.der.b64` stay on disk, unused,
+  so that you can go back: restore those volume items in a deployment, and
+  reconcile the sources with the earlier version. The first is a private key.
+  Once you no longer need to go back, remove both with
+  `find .local/secrets .local/public-certificates -type f \( -name reader-key.der.b64 -o -name reader-cert.der.b64 \) -delete`.
+  After that, going back also needs the certificates provisioned again.
+
+- **The issuer's combined profile `wallet`** (#576), and with it key proofs
+  without key attestation. Offers made on it can no longer be redeemed; use
+  `eudi`. A PID issued on it is no longer revoked when the wallet provider
+  revokes the wallet: revoke test PIDs of that profile before you update.
 
 ### Fixed
 
+- **An unchanged source keeps its Source Release** (#805). Every reconcile run
+  made and activated a new release, because the stored source snapshot held the
+  time of the check. A new ETag on the same document did so too. Now a check
+  only extends the freshness, a source without changes reports `active` instead
+  of `rollout_required`, and the reconciler logs `source release … is active`.
+  An operator's rollback therefore lasts: until a source publishes other
+  content, or drops out or returns while another stays usable. As long as it
+  lasts, the sources that can be checked keep the release that is active fresh,
+  up to the `expires_at` of that older version. To update:
+  - run the reconciler with `--migrate`; the registry gets two columns for the
+    rollback. The first successful check of the sources makes one new release. A
+    rollback from before the update ends at the first run;
+  - releases of earlier versions stay readable. To go back to an earlier version
+    of the adapter, reconcile the sources with it. A source that cannot be
+    reached then keeps its last version within its grace.
+
+- **`make publish-trust-lists` works on a new checkout** (#576). It copies the
+  issuer and reader CA certificates to the public certificates itself. Before,
+  only provisioning a source did so, while that needs the published lists.
 - **A credential request with an expired access token is in the timeline**
   (#742). The own credential issuer refused it (`invalid_token`) without an
   event, so the timeline showed nothing while a wallet tried to re-issue with a
@@ -2839,7 +2996,8 @@ No changelog entries were recorded for this release.
 - Initial import of the GBO reference-architecture demo (consent + wallet flows
   over OpenFSC v2.4.0).
 
-[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...HEAD
+[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...v0.12.0
 [0.11.9]: https://github.com/ICTU/GBO-demo/compare/v0.11.8...v0.11.9
 [0.11.8]: https://github.com/ICTU/GBO-demo/compare/v0.11.7...v0.11.8
 [0.11.7]: https://github.com/ICTU/GBO-demo/compare/v0.11.6...v0.11.7

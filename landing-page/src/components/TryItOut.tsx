@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import ExternalLink from './ExternalLink'
 import { dvtpAvailable, links } from '../config'
-import { loadWalletUsecases, walletUniversalLink, type WalletUsecase } from '../eudi'
+import { loadIssuerLinks, loadWalletUsecases, walletLinkFor, type IssuerLinks, type WalletUsecase } from '../eudi'
 
 /* Twee scenario's over dezelfde DvTP-stroom: een andere afnemer en bron,
    hetzelfde toestemmingspatroon. Daarom één kaart met een keuze, geen
@@ -80,8 +80,10 @@ export default function TryItOut() {
   const [usecases, setUsecases] = useState<WalletUsecase[]>([])
   const [usecase, setUsecase] = useState<WalletUsecase | null>(null)
   const [offersError, setOffersError] = useState('')
+  const [issuerLinks, setIssuerLinks] = useState<IssuerLinks>(new Map())
 
   useEffect(() => {
+    void loadIssuerLinks().then(setIssuerLinks)
     void loadWalletUsecases()
       .then((loaded) => {
         setUsecases(loaded)
@@ -90,7 +92,7 @@ export default function TryItOut() {
       .catch((error: Error) => setOffersError(error.message))
   }, [])
 
-  const crossDeviceLink = usecase ? walletUniversalLink(usecase.key, 'cross_device') : ''
+  const walletLink = usecase ? walletLinkFor(usecase, issuerLinks) : ''
 
   return (
     <section id="uitproberen" data-reveal className="section section--blue reveal">
@@ -197,11 +199,11 @@ export default function TryItOut() {
                 </p>
               ))}
             </div>
-            {usecase && crossDeviceLink ? (
+            {usecase && walletLink ? (
               <>
                 <div className="tryout-qr">
                   <QRCodeSVG
-                    value={crossDeviceLink}
+                    value={walletLink}
                     size={188}
                     bgColor="#ffffff"
                     fgColor="#0e2b84"
@@ -218,7 +220,7 @@ export default function TryItOut() {
                     >
                       Scan met een andere telefoon dan waar je deze pagina op leest.
                       Zit je al op je telefoon?{' '}
-                      <a href={walletUniversalLink(u.key, 'same_device')} className="link-underline">
+                      <a href={walletLinkFor(u, issuerLinks)} className="link-underline">
                         Open de NL Wallet
                       </a>
                       .
@@ -227,13 +229,13 @@ export default function TryItOut() {
                 </div>
               </>
             ) : (
-              /* Zonder publiek bereikbare issuance-server kan de wallet de
+              /* Zonder publiek bereikbare uitgever kan de wallet de
                  sessie niet openen; een QR tonen zou een dood spoor zijn. */
               <div className="tryout-qr tryout-qr--empty">
                 <p>
                   {offersError
                     ? `Het gegenereerde wallet-aanbod kon niet worden geladen: ${offersError}.`
-                    : 'Het wallet-aanbod wordt geladen, of de issuance-server is niet publiek bereikbaar.'}
+                    : 'Het wallet-aanbod wordt geladen, of de uitgever is niet publiek bereikbaar.'}
                 </p>
               </div>
             )}
