@@ -153,12 +153,12 @@ func forwardLocal(ctx context.Context, public, target string, log *slog.Logger) 
 }
 
 func pipe(in net.Conn, target string) error {
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := net.DialTimeout("tcp", target, 5*time.Second)
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 	go func() {
 		_, _ = io.Copy(out, in)
 		_ = out.(*net.TCPConn).CloseWrite()
