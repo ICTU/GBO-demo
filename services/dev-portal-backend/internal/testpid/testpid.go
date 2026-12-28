@@ -1,5 +1,5 @@
 // Package testpid lets a tester put a test PID in an EUDI wallet: it offers
-// the BRP mock persons and asks the own credential issuer for a
+// the BRP mock persons and asks the credential issuer for a
 // pre-authorized offer of the test PID for one of them.
 //
 // Demo shortcut: anyone who reaches the portal gets a test PID for any of
@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-// The test PID provider of the own credential issuer, on the profile the
+// The test PID provider of the credential issuer, on the profile the
 // EUDI wallets use. The NL Wallet takes its PID from its own issuer.
 const (
 	Profile         = "eudi"
@@ -71,7 +71,7 @@ type OfferRequest struct {
 	Reference string
 }
 
-// Issuer makes pre-authorized offers at the own credential issuer. It
+// Issuer makes pre-authorized offers at the credential issuer. It
 // returns the offer's links by kind, ErrUnreachable when the issuer does
 // not answer, and a *Refusal when it answers with an error.
 type Issuer interface {

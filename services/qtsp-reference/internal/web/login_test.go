@@ -19,7 +19,7 @@ import (
 	"gbo-demo/qtsp-reference/internal/login"
 )
 
-// fakeWallet stands in for the NL Wallet verifier.
+// fakeWallet stands in for eudi-wallet-verifier.
 type fakeWallet struct {
 	mu          sync.Mutex
 	started     int
@@ -125,7 +125,7 @@ func (e loginEnv) loggedInAs(t *testing.T, c *http.Client) string {
 func TestLoginPage(t *testing.T) {
 	e := newLoginEnv(t, &fakeWallet{})
 	resp, page := e.do(t, browser(), http.MethodGet, "/", nil)
-	for _, want := range []string{`<button class="qp-btn block" type="submit">Inloggen met NL Wallet</button>`, `action="/login/mock"`, "niet uw BSN", "hier wordt niets gecontroleerd",
+	for _, want := range []string{`<button class="qp-btn block" type="submit">Inloggen met een wallet</button>`, `action="/login/mock"`, "niet uw BSN", "hier wordt niets gecontroleerd",
 		// Without test data from a request, the mock is prefilled with Frouke Jansen.
 		`value="Jansen"`, `value="Frouke"`, `value="2000-03-24"`, `value="NL, BE"`} {
 		if resp.StatusCode != http.StatusOK || !strings.Contains(page, want) {
@@ -136,8 +136,11 @@ func TestLoginPage(t *testing.T) {
 		t.Error("the request form without a login")
 	}
 	_, page = newLoginEnv(t, nil).do(t, browser(), http.MethodGet, "/", nil)
-	if !strings.Contains(page, `<button class="qp-btn block" type="submit" disabled>Inloggen met NL Wallet</button> <small class="sec">niet beschikbaar</small>`) {
+	if !strings.Contains(page, `<button class="qp-btn block" type="submit" disabled>Inloggen met een wallet</button> <small class="sec">niet beschikbaar</small>`) {
 		t.Errorf("without a verifier the wallet is not disabled:\n%s", page)
+	}
+	if resp, _ := newLoginEnv(t, nil).do(t, browser(), http.MethodPost, "/login/wallet", url.Values{}); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("choosing the wallet without a verifier = %d, want 503", resp.StatusCode)
 	}
 }
 
@@ -175,10 +178,10 @@ func TestWalletNotLoggedIn(t *testing.T) {
 		edit func(*fakeWallet)
 		want string
 	}{
-		"T3 declined or expired": {func(f *fakeWallet) { f.progress = login.Progress{State: login.Failed} }, "Niet ingelogd met de NL Wallet: geweigerd in de wallet, of de tijd is verstreken."},
+		"T3 declined or expired": {func(f *fakeWallet) { f.progress = login.Progress{State: login.Failed} }, "Niet ingelogd: geweigerd in de wallet, of de tijd is verstreken."},
 		"T5 unusable": {func(f *fakeWallet) {
 			f.progress, f.identifyErr = login.Progress{State: login.Done}, errors.New("the PID lacks a requested attribute")
-		}, "Niet ingelogd met de NL Wallet: de wallet gaf geen bruikbaar persoonsidentificatiebewijs."},
+		}, "Niet ingelogd: de wallet gaf geen bruikbaar persoonsidentificatiebewijs."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newLoginEnv(t, &fakeWallet{})
@@ -216,7 +219,7 @@ func TestWalletUnavailable(t *testing.T) {
 				e.wallet.set(edit)
 				resp, page = e.do(t, c, http.MethodGet, "/login/wallet", nil)
 			}
-			if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(page, "De NL Wallet is nu niet beschikbaar. Log in met testgegevens (mock).") {
+			if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(page, "Inloggen met een wallet is nu niet beschikbaar. Log in met testgegevens (mock).") {
 				t.Fatalf("%d:\n%s", resp.StatusCode, page)
 			}
 			e.do(t, c, http.MethodPost, "/login/mock", mockForm())
