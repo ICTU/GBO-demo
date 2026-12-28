@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-28
+
 ### Added
 
 - **Build the GBO demo wallet with your own CAs.** `docs/build-gbo-wallet.md`
@@ -2926,7 +2928,8 @@ No changelog entries were recorded for this release.
 - Initial import of the GBO reference-architecture demo (consent + wallet flows
   over OpenFSC v2.4.0).
 
-[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/ICTU/GBO-demo/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/ICTU/GBO-demo/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/ICTU/GBO-demo/compare/v0.11.9...v0.12.0
 [0.11.9]: https://github.com/ICTU/GBO-demo/compare/v0.11.8...v0.11.9
 [0.11.8]: https://github.com/ICTU/GBO-demo/compare/v0.11.7...v0.11.8
