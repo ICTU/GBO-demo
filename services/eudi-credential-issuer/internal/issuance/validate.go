@@ -178,9 +178,7 @@ func providerQueries(cfg Config, provider string) []oid4vp.Query {
 }
 
 // validateDisclosure checks the disclosure offers: unique keys, a provider
-// that can ask for the subject, and configurations of that provider. The
-// PIDs and EBWOIDs that the offers ask for need trust anchors with unique
-// names and a status fetcher.
+// that can ask for the subject, and configurations of that provider.
 func validateDisclosure(cfg Config) error {
 	providers := map[string]Provider{}
 	for _, p := range cfg.Providers {
@@ -236,6 +234,12 @@ func validateDisclosure(cfg Config) error {
 	if len(cfg.DisclosureOffers) == 0 {
 		return nil
 	}
+	return validateDisclosureTrust(cfg, persons, organisations)
+}
+
+// validateDisclosureTrust checks the trust anchors and the status fetcher for
+// the PIDs and EBWOIDs that the disclosure offers ask for.
+func validateDisclosureTrust(cfg Config, persons, organisations bool) error {
 	if cfg.PIDTrust != nil && len(cfg.PIDAnchors) > 0 {
 		return errors.New("configure either dynamic PID trust or static anchors, never both")
 	}
