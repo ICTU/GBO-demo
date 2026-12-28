@@ -18,14 +18,14 @@ curl -s http://localhost:9431/demo/events \
   | jq -r '.events[] | [.at,.kind,.provider,.profile,.wallet_provider // "",.error // "",.error_description // ""] | @tsv' | tail -20
 ```
 
-| what you see                                    | meaning                                                                    | look at                                                             |
-| ----------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **nothing**                                     | the wallet never reached us, or it fetched the request and could not go on | reachability (§3), then trust anchors (§4) — this is the silent one |
-| **`disclosure ended by the wallet`**            | the wallet posted an error or a refusal                                    | the `error` in the line; a dismissed screen or no credential (§5)   |
-| **`disclosure refused`**                        | the wallet disclosed, and we refused it                                    | `error_description`; `no_data` means the source has no data         |
-| **`session_started`**, no `token_issued`        | the offer was made, the wallet did not redeem it                           | trust anchors for the issuer (§4), public metadata (§2)             |
-| **`token_refused`** or **`credential_refused`** | the wallet asked, and we refused                                           | `error` and `error_description` of the event                        |
-| **`credential_issued`**, no card                | the wallet refused what it got                                             | trust anchors for the issuer (§4), the app's error screen (§6)      |
+| what you see                                    | meaning                                                                    | look at                                                                                                                         |
+| ----------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **nothing**                                     | the wallet never reached us, or it fetched the request and could not go on | reachability (§3), then trust anchors (§4) — this is the silent one                                                             |
+| **`disclosure ended by the wallet`**            | the wallet posted an error or a refusal                                    | the `error` in the line; a dismissed screen or no credential (§5)                                                               |
+| **`disclosure refused`**                        | the wallet disclosed, and we refused it                                    | `error_description`; `no_data` means the source has no data                                                                     |
+| **`session_started`**, no `token_issued`        | the offer was made, the wallet did not redeem it                           | on `eudi`: was "Kaart ophalen" pressed on the page in the browser; then trust anchors for the issuer (§4), public metadata (§2) |
+| **`token_refused`** or **`credential_refused`** | the wallet asked, and we refused                                           | `error` and `error_description` of the event                                                                                    |
+| **`credential_issued`**, no card                | the wallet refused what it got                                             | trust anchors for the issuer (§4), the app's error screen (§6)                                                                  |
 
 The issuer does not log a fetched request, so the first row covers two cases.
 Tell them apart with the access log of the tunnel or proxy: a GET on
