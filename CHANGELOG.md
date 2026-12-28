@@ -10,13 +10,23 @@ and this project adheres to
 
 ### Added
 
+- **A company can get its VAT number as an attestation.** The mock
+  Belastingdienst publishes `btw-nummer` (source document 2.5.0). A business
+  wallet discloses its EBWOID to `eudi-credential-issuer`, which checks it
+  against EBWOID issuers of its own (`ebwoid_trust_anchors`), refuses a PID and
+  a company of another register, and issues the attestation without binding it
+  to a wallet key. The offer is on the `eudi` profile only. The pages for
+  citizens leave it out: `/eudi-offers.json` names it with `subject`. Mount the
+  roots of the EBWOID issuers as `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and
+  run `make provision-wallet-registration` for the source again, since its
+  registration now names the EBWOID; without that file nothing changes.
 - **An attestation can be about a company.** A source sets `subject` to
   `organisation` on an attestation in its source document; its query then gets a
   KvK number. `eudi-adapter` takes that number from the EUID in the EBWOID a
   business wallet disclosed, and refuses any other request for such an
   attestation: a PID, a company of another register, a subject named by an offer
   caller or a login. Reading the number is recorded under the new activity
-  `gbo-ebwoid-kvk-extractie`. No source publishes such an attestation yet.
+  `gbo-ebwoid-kvk-extractie`.
 - **The mock Belastingdienst knows VAT registrations.** `btwRegistratie` answers
   the current VAT registration of a company by KvK number, for the VAT number
   attestation of a business wallet that follows. Policy `EUD0003` grants it to

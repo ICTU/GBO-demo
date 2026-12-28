@@ -50,6 +50,10 @@ const (
 // as the WE BUILD rulebook names it.
 const ebwoidType = "uri:eu.ebw.oid.1"
 
+// ebwoidClaims are what the credential issuer asks of an EBWOID: the EUID and
+// the name of the company.
+var ebwoidClaims = []string{"id", "name"}
+
 // dutchEUID is the EUID of a company in the Dutch business register (NHR),
 // with its KvK number. The adapter asks Dutch sources only.
 var dutchEUID = regexp.MustCompile(`^NLNHR\.([0-9]{8})$`)

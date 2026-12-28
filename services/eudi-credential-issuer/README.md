@@ -268,6 +268,38 @@ redirects). A session answers one response. The wallet gets:
 | no valid verified PID trust list is available                                         | `503 server_error`; the response stays available for retry                                                                                                                                                                                                                                                                                                                                                                          |
 | the source or the PID status list is unreachable, or the source data cannot be issued | `500 server_error`; scanning again may work                                                                                                                                                                                                                                                                                                                                                                                         |
 
+### For a company, with the EBWOID
+
+An offer with `"subject": "organisation"` is for a business wallet. It asks for
+the EBWOID (`uri:eu.ebw.oid.1`, claims `id` and `name`) in place of the PID, and
+only on `eudi`: the NL Wallet holds no EBWOID, so `nl` does not list the offer.
+The rest is the disclosure above, with these differences:
+
+- the EBWOID must chain to `ebwoid_trust_anchors`. These and the PID roots are
+  apart: an EBWOID signed by a PID issuer is refused, and the reverse. Without
+  `ebwoid_trust_anchors` the issuer refuses to start with such an offer;
+- `id` must be an EUID of the Dutch business register, `NLNHR.` and eight
+  digits. A company of another register is refused before the source is asked;
+- the registration certificate for the verifier role must authorize both claims;
+- there is no login route for a company: who may log in for one is not settled.
+
+A company's attestation is not bound to a key of the wallet (`"unbound": true`
+on its credential configuration), as in the WE BUILD rulebook for the VAT
+attestation: the credential has no `cnf`, the metadata names no binding method
+or proof type, and the issuer refuses a request that does send a proof. The
+wallet attestation and DPoP are required as always. It is a statement anyone may
+copy, so whoever receives one asks for the EBWOID too. `nl` does not issue such
+a configuration, and the reuse policy does not apply to it.
+
+The claims are flat (`vat_id`, `legal_name`), and the `vct` is GBO's own Type
+Metadata URL: that is what `gbo-simple-v1` makes of a source's answer. The
+rulebook nests the claims and has a `vct` of its own (`uri:eu.eudi.vat.3`), so a
+verifier that asks by the rulebook does not find this attestation yet.
+
+The demo is tested with walt.id's wallet, which takes the issuer's metadata only
+with a non-empty `response_types_supported`: keep the login on
+(`ISSUER_LOGIN_SERVER`, the default in the demo stack).
+
 ## Authorization code flow
 
 On the `eudi` profile the citizen can identify by logging in instead of
@@ -396,6 +428,9 @@ reference, which uses the result. The offer has no transaction code, because the
 NL Wallet refuses one. Without `QTSP_ISSUER_OFFERS_URL` the QTSP shows no wallet
 action.
 
+After an EBWOID the array has one entry with `"id": "ebwoid"`, its type and the
+verified `id` and `name`; the adapter takes the KvK number from the EUID.
+
 ## Run
 
 ```bash
@@ -494,13 +529,15 @@ come from the same roots as its wallet attestations; those of the EUDI wallets
 too, unless `eudi-key-attestation-roots.pem` is mounted. A root in both files is
 refused. An optional `eudi-wallet-status-roots.pem` becomes
 `wallet_status_roots_file` on `eudi`: extra roots for the status lists of the
-WIA and the key attestations. Type Metadata (`type_metadata_uri`,
-`vct#integrity`) is not served yet: wallets take the display from
-`credential_metadata`, which carries the card name and claim labels but not the
-card description, logo or colours the Type Metadata has. The command refuses a
-wallet registration that has expired or no longer names every activated type,
-and replaces its output directory (default `/runtime-issuer`) only when the new
-configuration is complete.
+WIA and the key attestations. An optional `ebwoid-issuers.pem` holds the roots
+of the issuers of EBWOIDs and becomes `ebwoid_trust_anchors`; without it the
+types about an organisation are left out, with a line in the log. Type Metadata
+(`type_metadata_uri`, `vct#integrity`) is not served yet: wallets take the
+display from `credential_metadata`, which carries the card name and claim labels
+but not the card description, logo or colours the Type Metadata has. The command
+refuses a wallet registration that has expired or no longer names every
+activated type, and replaces its output directory (default `/runtime-issuer`)
+only when the new configuration is complete.
 
 In Docker Compose the issuer runs with the profiles `eudi` and `full`: a
 bootstrap job creates its database in `postgres-eudi`,

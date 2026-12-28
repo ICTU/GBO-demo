@@ -49,7 +49,7 @@ func disclosureOffer(sourceID, configurationID string, o sourceOffer) (issuerDis
 // copyVerifierRegistration copies the WRPRC of the source's verifier role
 // and names it in provider, after the checks the issuer and the NL Wallet
 // would make.
-func copyVerifierRegistration(options credentialIssuerOptions, name, certificateSet string, provider *issuerProviderFile, provision string) error {
+func copyVerifierRegistration(options credentialIssuerOptions, name, certificateSet string, asksEBWOID bool, provider *issuerProviderFile, provision string) error {
 	from := filepath.Join(options.secretsDir, certificateSet)
 	raw, err := os.ReadFile(filepath.Join(from, verifierRegistrationFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -58,7 +58,7 @@ func copyVerifierRegistration(options credentialIssuerOptions, name, certificate
 	if err != nil {
 		return err
 	}
-	if err := checkVerifierRegistration(from, raw, options.now()); err != nil {
+	if err := checkVerifierRegistration(from, raw, asksEBWOID, options.now()); err != nil {
 		return fmt.Errorf("verifier registration: %w; run %s again", err, provision)
 	}
 	if err := writeFileAtomically(filepath.Join(options.outputDir, name), "verifier-registration-certificate.jwt", raw, 0o644); err != nil {
@@ -70,8 +70,8 @@ func copyVerifierRegistration(options credentialIssuerOptions, name, certificate
 
 // checkVerifierRegistration refuses a verifier WRPRC that is expired, bound
 // to another access certificate, not for the Service_Provider role or not
-// authorizing the BSN of the PID.
-func checkVerifierRegistration(dir string, raw []byte, now time.Time) error {
+// authorizing the BSN of the PID, or with asksEBWOID the claims of the EBWOID.
+func checkVerifierRegistration(dir string, raw []byte, asksEBWOID bool, now time.Time) error {
 	wrpac, err := readKeyAndChain(filepath.Join(dir, "wrpac-key.pem"), filepath.Join(dir, "wrpac-chain.pem"))
 	if err != nil {
 		return fmt.Errorf("access certificate: %w", err)
@@ -111,17 +111,28 @@ func checkVerifierRegistration(dir string, raw []byte, now time.Time) error {
 	if !slices.Contains(rc.Entitlements, wrprcServiceProviderEntitlement) {
 		return errors.New("it is not for the Service_Provider role")
 	}
-	for _, c := range rc.Credentials {
-		if c.Format != "dc+sd-jwt" || !slices.Contains(c.Meta.VCTValues, nlPIDType) {
-			continue
-		}
-		for _, cl := range c.Claim {
-			if len(cl.Path) == 1 && cl.Path[0] == "bsn" && len(cl.Values) == 0 {
-				return nil
+	authorizes := func(vct, claim string) bool {
+		for _, c := range rc.Credentials {
+			if c.Format != "dc+sd-jwt" || !slices.Contains(c.Meta.VCTValues, vct) {
+				continue
+			}
+			for _, cl := range c.Claim {
+				if len(cl.Path) == 1 && cl.Path[0] == claim && len(cl.Values) == 0 {
+					return true
+				}
 			}
 		}
+		return false
 	}
-	return errors.New("it does not authorize the bsn of the PID")
+	if !authorizes(nlPIDType, "bsn") {
+		return errors.New("it does not authorize the bsn of the PID")
+	}
+	for _, claim := range ebwoidClaims {
+		if asksEBWOID && !authorizes(ebwoidType, claim) {
+			return fmt.Errorf("it does not authorize the %s of the EBWOID", claim)
+		}
+	}
+	return nil
 }
 
 // pidTrustAnchors writes the PID issuers the issuer trusts: the NL PID

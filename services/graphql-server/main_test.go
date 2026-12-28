@@ -191,10 +191,11 @@ func TestGraphQLBelastingjarenFilter(t *testing.T) {
 	}
 }
 
-// The checked-in source declaration is executable against the source schema;
-// this catches drift that a syntax-only onboarding check cannot detect.
-func TestShippedAttestationQueryMatchesSourceSchema(t *testing.T) {
-	rawMetadata, err := os.ReadFile("config/gbo-source-metadata.json")
+// shippedAttestationQueries are the queries of the shipped source document,
+// per attestation type.
+func shippedAttestationQueries(t *testing.T) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile("config/gbo-source-metadata.json")
 	if err != nil {
 		t.Fatalf("read source metadata: %v", err)
 	}
@@ -202,6 +203,7 @@ func TestShippedAttestationQueryMatchesSourceSchema(t *testing.T) {
 		Capabilities struct {
 			EUDI struct {
 				Attestations []struct {
+					TypeID  string `json:"type_id"`
 					GraphQL struct {
 						Document string `json:"document"`
 					} `json:"graphql"`
@@ -209,18 +211,25 @@ func TestShippedAttestationQueryMatchesSourceSchema(t *testing.T) {
 			} `json:"eudi"`
 		} `json:"capabilities"`
 	}
-	if err := json.Unmarshal(rawMetadata, &metadata); err != nil {
+	if err := json.Unmarshal(raw, &metadata); err != nil {
 		t.Fatalf("parse source metadata: %v", err)
 	}
-	attestations := metadata.Capabilities.EUDI.Attestations
-	if len(attestations) != 1 {
-		t.Fatalf("attestations = %d, want 1", len(attestations))
+	documents := map[string]string{}
+	for _, attestation := range metadata.Capabilities.EUDI.Attestations {
+		documents[attestation.TypeID] = attestation.GraphQL.Document
 	}
+	return documents
+}
+
+// The checked-in source declaration is executable against the source schema;
+// this catches drift that a syntax-only onboarding check cannot detect.
+func TestShippedAttestationQueryMatchesSourceSchema(t *testing.T) {
+	documents := shippedAttestationQueries(t)
 
 	srv := httptest.NewServer(testMux(t))
 	defer srv.Close()
 	body, err := json.Marshal(map[string]any{
-		"query": attestations[0].GraphQL.Document,
+		"query": documents["inkomensverklaring"],
 		"variables": map[string]any{
 			"bsn":  "123456789",
 			"jaar": 2025,

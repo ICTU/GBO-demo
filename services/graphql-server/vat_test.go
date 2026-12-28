@@ -59,6 +59,27 @@ func vatQuery(kvkNummer string) string {
 	return `{"query":"query($kvkNummer: KvkNummer!){btwRegistratie(kvkNummer:$kvkNummer){btwIdentificatienummer naam begindatum intracommunautaireTransacties statutaireNaam euid}}","variables":{"kvkNummer":"` + kvkNummer + `"}}`
 }
 
+func TestTheShippedVATAttestationQueryFitsTheSource(t *testing.T) {
+	document := shippedAttestationQueries(t)["btw-nummer"]
+	body, err := json.Marshal(map[string]any{"query": document, "variables": map[string]any{"kvkNummer": companyWithVAT}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := queryYear(t, vatSource(t, nil, "", "2026-12-28"), nil, string(body))
+	var out struct {
+		Data struct {
+			BtwRegistratie []map[string]any `json:"btwRegistratie"`
+		} `json:"data"`
+		Errors []any `json:"errors"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Errors) != 0 || len(out.Data.BtwRegistratie) != 1 || out.Data.BtwRegistratie[0]["btwIdentificatienummer"] != "NL900000001B01" {
+		t.Fatalf("answer %+v", out)
+	}
+}
+
 func TestBtwRegistratieAnswersOnlyACurrentRegistration(t *testing.T) {
 	current := map[string]any{
 		"btwIdentificatienummer": "NL900000001B01", "naam": "Voorbeeld Installatietechniek", "begindatum": "2019-04-01",

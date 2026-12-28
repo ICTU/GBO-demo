@@ -294,9 +294,16 @@ func registryCandidateFromActivation(activation *sourceActivation, certificateSe
 	}
 	offers := make([]publicIssuanceOffer, 0)
 	for _, activatedType := range activation.Types {
+		// Only organisation is named: the offers of a stored release, and so
+		// its digest, stay as they were.
+		var subject string
+		if activatedType.Definition.Subject == subjectOrganisation {
+			subject = subjectOrganisation
+		}
 		for _, offer := range activatedType.Offers {
 			offers = append(offers, publicIssuanceOffer{
-				Key: offer.ID, Label: offer.Label, Description: offer.Description,
+				Subject: subject,
+				Key:     offer.ID, Label: offer.Label, Description: offer.Description,
 				AttestationType: activatedType.VCT, SourceID: activation.Source.SourceID,
 				SourceOIN: activation.Source.SourceOIN, TypeID: activatedType.TypeID, Parameters: offer.Parameters,
 			})

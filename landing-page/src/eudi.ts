@@ -18,6 +18,8 @@ export type WalletUsecase = {
   source_id: string
   source_oin: string
   type_id: string
+  /* 'organisation' bij een aanbod voor een bedrijf, met een business wallet. */
+  subject?: string
   parameters: Record<string, string | number | boolean>
 }
 
@@ -50,7 +52,9 @@ export async function loadWalletUsecases(): Promise<WalletUsecase[]> {
     throw new Error('issuance-aanbod bevat geen producten')
   }
 
+  // Deze pagina is voor burgers.
   return offers
+    .filter((offer) => offer.subject !== 'organisation')
     .map((offer) => {
       const sourceName = walletSourceNames.get(offer.source_id)
       if (!sourceName) return offer

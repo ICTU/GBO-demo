@@ -516,6 +516,10 @@ func testReleaseWithTypes(t *testing.T, secrets string, now time.Time, vcts []st
 	return testReleaseWithOffers(t, secrets, now, vcts, nil)
 }
 
+// testCompanyType is a type that testReleaseWithTypes makes about an
+// organisation.
+const testCompanyType = "https://issuer.example/types/belastingdienst/company/v1.0"
+
 // testReleaseWithOffers is testReleaseWithTypes with the offers of each
 // type given; a type without an entry in offers gets one offer, "Offer".
 func testReleaseWithOffers(t *testing.T, secrets string, now time.Time, vcts []string, offers map[string][]sourceOffer) onboarding.SourceRelease {
@@ -556,6 +560,9 @@ func testReleaseWithOffers(t *testing.T, secrets string, now time.Time, vcts []s
 			MappingProfile: "gbo-simple-v1", Display: testDisplay("Example"),
 			Claims: testClaims(map[string]mappingRule{"value": {Pointer: "/value", Datatype: "string"},
 				"note": {Pointer: "/note", Datatype: "string", Optional: true}}),
+		}
+		if vct == testCompanyType {
+			definition.Subject = subjectOrganisation
 		}
 		activation.Types = append(activation.Types, activatedType{TypeID: definition.TypeID, TypeVersion: "1.0", VCT: vct,
 			VCTIntegrity: integrity, Offers: typeOffers, Definition: definition})

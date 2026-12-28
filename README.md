@@ -277,7 +277,9 @@ Put the certificate roots of the wallet providers you trust in
 `.local/wallet-roots/` (`WALLET_ROOTS_DIR`): `nl-wallet-providers.pem` for the
 NL Wallet and `eudi-wallet-providers.pem` for the EUDI wallets. One of the two
 is enough; the files are described in
-[the issuer's README](services/eudi-credential-issuer/README.md#run).
+[the issuer's README](services/eudi-credential-issuer/README.md#run). For
+attestations to a company, add the roots of the EBWOID issuers as
+`ebwoid-issuers.pem`.
 
 #### Start
 

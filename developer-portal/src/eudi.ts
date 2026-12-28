@@ -8,6 +8,8 @@ export type IssuanceOffer = {
   source_id: string
   source_oin: string
   type_id: string
+  /* 'organisation' for an offer to a company, which needs a business wallet. */
+  subject?: string
   parameters: Record<string, string | number | boolean>
 }
 
@@ -18,7 +20,8 @@ export async function loadIssuanceOffers(): Promise<IssuanceOffer[]> {
   if (!Array.isArray(offers) || offers.length === 0) {
     throw new Error('issuance-aanbod bevat geen producten')
   }
-  return offers
+  // The portal asks as a citizen, by BSN.
+  return offers.filter((offer) => offer.subject !== 'organisation')
 }
 
 export function adapterPathFor(offer: IssuanceOffer): string {
