@@ -337,12 +337,10 @@ aspire/scripts/provision.sh demo-wallet-registrations
 aspire/scripts/provision.sh qtsp-wallet-registration
 ```
 
-and start the AppHost again. The trust host must serve the lists before the
-issuer's materializer fetches the PID list from it; the AppHost starts the trust
-host alongside the issuer without waiting for it, so if
-`credential-issuer-materialize` fails on the PID list, check that the four
-`<eudi-trust-public-url>/lote/*.jwt` return 200 and restart it from the
-dashboard.
+and start the AppHost again. The issuer fetches the PID list from the trust host
+when it first checks a PID, not at start. If it refuses a PID because it cannot
+fetch the list, check that the four `<eudi-trust-public-url>/lote/*.jwt` return
+200; it tries again after a minute.
 
 The issuer reads its configuration only at start. After a change of the active
 source release, a wallet registration, the wallet providers or the issuer's

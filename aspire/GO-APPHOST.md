@@ -157,10 +157,12 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
 
 ## Not checked at run time
 
-The same as on the C# branch: the EUDI, ASI, credential issuer and manager parts
-need the development CAs and public URLs this machine does not have, so they
-were checked through `aspire publish` only (identical compose output), not with
-`aspire run`. `core` was started once; `full` was not.
+The `eudi` and `asi` profiles ran on 2026-12-28 with throwaway CAs and without
+public URLs: source onboarding, the wallet registrations, the credential issuer,
+and the ASI route from the reference QTSP up to the QR code of the offer. No
+wallet has scanned a code from this AppHost, because that needs public URLs and
+CAs the wallet trusts. The `manager` profile was checked through
+`aspire publish` only. `core` was started; `full` as a whole was not.
 
 ## Upstream issues
 

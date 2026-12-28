@@ -85,6 +85,7 @@ func (m *model) build() {
 	if profiles["full"] {
 		profiles["dvtp"], profiles["eudi"] = true, true
 	}
+	onboardingAsked := profiles["onboarding"]
 	if profiles["eudi"] || profiles["asi"] {
 		profiles["onboarding"] = true
 	}
@@ -113,8 +114,14 @@ func (m *model) build() {
 		}
 	}
 	if profiles["onboarding"] && len(missingCas) > 0 {
+		// Source onboarding signs with the issuer CA only, so without just the
+		// reader CA's key it still runs when it was asked for by name.
+		onlyReaderKey := len(missingCas) == 1 && missingCas[0] == "reader-ca-key.pem"
 		var skipped []string
 		for _, p := range []string{"onboarding", "eudi", "asi"} {
+			if p == "onboarding" && onlyReaderKey && onboardingAsked {
+				continue
+			}
 			if profiles[p] {
 				skipped = append(skipped, p)
 				delete(profiles, p)
@@ -146,7 +153,15 @@ func (m *model) build() {
 		if !fileExists(filepath.Join(walletRootsDir, "nl-wallet-providers.pem")) && !fileExists(filepath.Join(walletRootsDir, "eudi-wallet-providers.pem")) {
 			missing = append(missing, "the trusted wallet providers: nl-wallet-providers.pem and/or eudi-wallet-providers.pem in "+walletRootsDir+" (Gbo:WalletRootsDir)")
 		}
-		if !fileExists(filepath.Join(trustPublishDir, "reader-root.crl")) {
+		// Per source: provision.sh test-pid writes the shared CRL and status
+		// list too, before any source is registered.
+		registered := fileExists(filepath.Join(trustPublishDir, "reader-root.crl"))
+		for _, source := range []string{"belastingdienst", "rvig", "demo-unsecured"} {
+			for _, f := range []string{"wrprc.jwt", "wrprc-verifier.jwt"} {
+				registered = registered && fileExists(filepath.Join(secretsDir, source, f))
+			}
+		}
+		if !registered {
 			missing = append(missing, "the wallet registrations of the demo sources (aspire/scripts/provision.sh demo-wallet-registrations, "+
 				"with the eudi profile running)")
 		}
@@ -168,6 +183,8 @@ func (m *model) build() {
 	publicHost := m.configOr("Gbo:PublicHost", "localhost")
 	publicScheme := m.configOr("Gbo:PublicScheme", "http")
 	publicURL := func(port int) string { return fmt.Sprintf("%s://%s:%d", publicScheme, publicHost, port) }
+	// The credential issuer and the ASI route must name the same address.
+	asiAuthorizationServerURL := m.configOr("Gbo:AsiAuthorizationServerPublicUrl", publicURL(9425))
 	// Fixed host ports of the frontends: they link to each other, the
 	// onboarding register holds the providers' return locations and the
 	// landing page shows the URLs.
@@ -274,8 +291,10 @@ func (m *model) build() {
 	}
 
 	// A service built from its Dockerfile, exporting spans to the collector.
-	// hostPort 0 means a proxied endpoint on a port Aspire picks.
-	goService := func(name, dockerfile string, port int, context string, hostPort int) aspire.ContainerResource {
+	// hostPort 0 means a proxied endpoint on a port Aspire picks. Health checks
+	// add up, so a service that answers on another path than /health needs
+	// goServiceHealth: a second check would leave it unhealthy.
+	goServiceHealth := func(healthPath, name, dockerfile string, port int, context string, hostPort int) aspire.ContainerResource {
 		if context == "" {
 			context = ".."
 		}
@@ -285,7 +304,10 @@ func (m *model) build() {
 		}
 		return otlpViaCollector(m.dockerfile(name, context, dockerfile).
 			WithHttpEndpoint(endpoint...).
-			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")))
+			WithHttpHealthCheck(aspire.HttpHealthCheckPath(healthPath)))
+	}
+	goService := func(name, dockerfile string, port int, context string, hostPort int) aspire.ContainerResource {
+		return goServiceHealth("/health", name, dockerfile, port, context, hostPort)
 	}
 
 	m.createDockerNetworks()
@@ -535,10 +557,11 @@ func (m *model) build() {
 	// Inway (the onboarding proof).
 	m.isolate("brp-graphql-server", brpGraphqlServer, isolation{api: brpSource, fsc: []string{bdInway}})
 
+	var unsecuredGraphqlServer aspire.ContainerResource
 	if on("onboarding") {
 		// The unsecured demo source; only source onboarding reads it
 		// (sources/local-demo/demo-unsecured.yaml).
-		goService("unsecured-graphql-server", "services/graphql-server/Dockerfile", 4000, "", 0).
+		unsecuredGraphqlServer = goService("unsecured-graphql-server", "services/graphql-server/Dockerfile", 4000, "", 0).
 			WithEnvironment("GBO_SOURCE_METADATA_PATH", "/config/gbo-source-metadata-unsecured.json").
 			WithBindMount(m.repo("services/graphql-server/config"), "/config", aspire.BindMountIsReadOnly(true))
 	}
@@ -1237,7 +1260,8 @@ func (m *model) build() {
 			WithBindMount(publicCertificatesDir, "/public-certificates", aspire.BindMountIsReadOnly(true)).
 			WaitForCompletion(sourceRegistryMigrations).
 			WaitFor(graphqlServer).
-			WaitFor(brpGraphqlServer)
+			WaitFor(brpGraphqlServer).
+			WaitFor(unsecuredGraphqlServer)
 		afterFsc(sourceReconciler)
 		for _, step := range provisionSteps {
 			sourceReconciler.WaitForCompletion(step)
@@ -1310,6 +1334,8 @@ func (m *model) build() {
 				WithEnvironment("GBO_PID_TRUST_LIST_URL", m.config("Gbo:PidTrustListUrl")).
 				WithEnvironment("GBO_LOTE_SIGNER_ROOT_FILE", "/lote-root/lote-ca-cert.pem").
 				WithBindMount(secretsDir, "/source-certificates", aspire.BindMountIsReadOnly(true)).
+				// The public CA certificates, over the directory that holds the CA keys.
+				WithBindMount(filepath.Join(publicCertificatesDir, "development-ca"), "/source-certificates/development-ca", aspire.BindMountIsReadOnly(true)).
 				WithBindMount(walletRootsDir, "/wallet-roots", aspire.BindMountIsReadOnly(true)).
 				WithBindMount(filepath.Join(publicCertificatesDir, "development-ca"), "/lote-root", aspire.BindMountIsReadOnly(true)).
 				WithBindMount(m.configOr("Gbo:PidTrustAnchorsFile", m.repo("services/eudi-adapter/config/pid-issuer-anchors.txt")), "/pid-trust-anchors.txt", aspire.BindMountIsReadOnly(true)).
@@ -1317,8 +1343,7 @@ func (m *model) build() {
 				WaitForCompletion(sourceReconciler).
 				WaitForCompletion(qtspIssuanceCertificates)
 
-			goService("test-pid-source", "Dockerfile", 8080, "../services/test-pid-source", 0).
-				WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
+			goServiceHealth("/healthz", "test-pid-source", "Dockerfile", 8080, "../services/test-pid-source", 0).
 				WithEnvironment("PERSONS_FILE", "/persons/personen.json").
 				WithBindMount(m.repo("services/brp-graphql-server/mockdata/personen.json"), "/persons/personen.json", aspire.BindMountIsReadOnly(true))
 
@@ -1331,8 +1356,9 @@ func (m *model) build() {
 				WithEnvironment("ISSUER_DATABASE_URL", issuerDbURL).
 				WithEnvironment("ISSUER_LISTEN_ADDR", ":8080").
 				WithEnvironment("ISSUER_INTERNAL_ADDR", ":8081").
-				WithEnvironment("ISSUER_LOGIN_SERVER", publicURL(9425)).
-				WithEnvironment("ISSUER_LOGIN_URL_MAP", publicURL(9425)+"=http://asi-authorization-server:4021").
+				// An empty Gbo:IssuerLoginServer turns the authorization code flow off.
+				WithEnvironment("ISSUER_LOGIN_SERVER", m.configUnsetOr("Gbo:IssuerLoginServer", asiAuthorizationServerURL)).
+				WithEnvironment("ISSUER_LOGIN_URL_MAP", asiAuthorizationServerURL+"=http://asi-authorization-server:4021").
 				WithVolume("/config", aspire.VolumeName("gbo-credential-issuer-runtime"), aspire.VolumeIsReadOnly(true)).
 				WithBindMount(m.repo("services/brp-graphql-server/mockdata"), "/test-pid-persons", aspire.BindMountIsReadOnly(true)).
 				WaitForCompletion(credentialIssuerMigrations).
@@ -1354,10 +1380,10 @@ func (m *model) build() {
 			// authentication and is not published.
 			testRPDir := filepath.Join(secretsDir, "test-relying-party")
 			if fileExists(filepath.Join(testRPDir, "config.json")) {
-				// Copies the provisioned files for the service's user (1000).
+				// Copies the provisioned files for the service's user (1000); on
+				// Aspire's network, see eudi-wallet-verifier-runtime.
 				testRPRuntime := m.dockerfile("test-relying-party-runtime", "..", "services/eudi-adapter/Dockerfile").
 					WithArgs([]string{"./eudi-adapter", "project-runtime", "--from=/provisioned", "--to=/runtime", "--owner=1000"}).
-					WithContainerRuntimeArgs([]string{"--network", "none"}).
 					WithBindMount(testRPDir, "/provisioned", aspire.BindMountIsReadOnly(true)).
 					WithVolume("/runtime", aspire.VolumeName("gbo-test-relying-party-runtime"))
 				m.dockerfile("test-relying-party", "..", "services/test-relying-party/Dockerfile").
@@ -1375,10 +1401,8 @@ func (m *model) build() {
 
 	// ── ASI route: ASIP, authorization server, discovery, QTSP (asi) ─────
 	if on("asi") {
-		asiAuthorizationServerURL := m.configOr("Gbo:AsiAuthorizationServerPublicUrl", publicURL(9425))
 		asiProviderURL := m.configOr("Gbo:AsiProviderPublicUrl", publicURL(9424))
 		qtspURL := m.configOr("Gbo:QtspPublicUrl", publicURL(9427))
-		issuerURL := m.configOr("Gbo:IssuerPublicUrl", "http://localhost:9429")
 
 		// The development seal certificate of the ASIP mock and the test QTSP
 		// certificate, issued on the host when missing.
@@ -1398,8 +1422,15 @@ func (m *model) build() {
 			mkdirAll(filepath.Join(secretsDir, dir))
 		}
 
-		asiIssuanceResources := m.configOr("Gbo:AsiIssuanceResources",
-			issuerURL+"/belastingdienst/eudi=NTRNL-99990200=Belastingdienst,"+issuerURL+"/rvig/eudi=NTRNL-99990300=RvIG,"+issuerURL+"/demo-unsecured/eudi=NTRNL-99990900=Demo unsecured source")
+		// The issuer's own identifiers, so under its public URL.
+		const issuanceResources = "%v/belastingdienst/eudi=NTRNL-99990200=Belastingdienst,%v/rvig/eudi=NTRNL-99990300=RvIG,%v/demo-unsecured/eudi=NTRNL-99990900=Demo unsecured source"
+		var asiIssuanceResources any = strings.ReplaceAll(issuanceResources, "%v", "http://localhost:9429")
+		if issuerPublicURL != nil {
+			asiIssuanceResources = aspire.RefExpr(issuanceResources, issuerPublicURL, issuerPublicURL, issuerPublicURL)
+		}
+		if configured := m.config("Gbo:AsiIssuanceResources"); configured != "" {
+			asiIssuanceResources = configured
+		}
 		asiAuthorizationServer := m.dockerfile("asi-authorization-server", "../services/asi-authorization-server", "").
 			WithHttpEndpoint(aspire.HttpEndpointPort(9425), aspire.HttpEndpointTargetPort(4021), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
 			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
@@ -1421,8 +1452,7 @@ func (m *model) build() {
 			WithBindMount(filepath.Join(developmentCaDir, "reader-ca-cert.pem"), "/trust/reader-ca-cert.pem", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(secretsDir, "asi-authorization-server-eudi-wallet"), "/eudi-wallet-verifier", aspire.BindMountIsReadOnly(true))
 
-		asiProvider := goService("asi-provider", "services/asi-provider/Dockerfile", 4020, "", 9424).
-			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
+		asiProvider := goServiceHealth("/healthz", "asi-provider", "services/asi-provider/Dockerfile", 4020, "", 9424).
 			WithEnvironment("ASIP_PUBLIC_URL", asiProviderURL).
 			WithEnvironment("ASIP_AUTHORIZATION_SERVER", asiAuthorizationServerURL).
 			WithEnvironment("ASIP_AUTHORIZATION_SERVER_INTERNAL_URL", "http://asi-authorization-server:4021").
@@ -1469,7 +1499,7 @@ func (m *model) build() {
 			WithEnvironment("QTSP_ISSUER_OFFERS_URL", m.configUnsetOr("Gbo:QtspIssuerOffersUrl", "http://eudi-credential-issuer:8081/offers")).
 			WithEnvironment("QTSP_ISSUER_PROFILE", m.configOr("Gbo:QtspIssuerProfile", "eudi")).
 			WithBindMount(filepath.Join(secretsDir, "asi-qtsp"), "/qtsp", aspire.BindMountIsReadOnly(true)).
-			WithBindMount(developmentCaDir, "/anchors", aspire.BindMountIsReadOnly(true)).
+			WithBindMount(filepath.Join(developmentCaDir, "issuer-ca-cert.pem"), "/anchors/issuer-ca-cert.pem", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(secretsDir, "asi-authorization-server-eudi-wallet"), "/eudi-wallet-verifier", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(secretsDir, "qtsp-reference"), "/issuance", aspire.BindMountIsReadOnly(true)).
 			WaitForCompletion(qtspCertificate).
@@ -1482,10 +1512,11 @@ func (m *model) build() {
 		// (mock) only.
 		eudiWalletVerifierDir := filepath.Join(secretsDir, "asi-eudi-wallet-verifier")
 		if fileExists(filepath.Join(eudiWalletVerifierDir, "config.json")) {
-			// Copies the provisioned files for the verifier's user (1000).
+			// Copies the provisioned files for the verifier's user (1000). It
+			// needs no network, but Aspire attaches every container to its own,
+			// which Docker refuses for a container with --network none.
 			verifierRuntime := m.dockerfile("eudi-wallet-verifier-runtime", "..", "services/eudi-adapter/Dockerfile").
 				WithArgs([]string{"./eudi-adapter", "project-runtime", "--from=/provisioned", "--to=/runtime", "--owner=1000"}).
-				WithContainerRuntimeArgs([]string{"--network", "none"}).
 				WithBindMount(eudiWalletVerifierDir, "/provisioned", aspire.BindMountIsReadOnly(true)).
 				WithVolume("/runtime", aspire.VolumeName("gbo-eudi-wallet-verifier-runtime"))
 			m.dockerfile("eudi-wallet-verifier", "..", "services/eudi-wallet-verifier/Dockerfile").

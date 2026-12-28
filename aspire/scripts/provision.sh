@@ -25,9 +25,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 repo="$PWD"
+self="$repo/aspire/scripts/provision.sh"
 
 step="${1:-}"
-[ -n "$step" ] || { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ -n "$step" ] || { sed -n '2,23p' "$self" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 for assignment in "$@"; do
   case "$assignment" in
@@ -125,7 +126,7 @@ case "$step" in
     for source in belastingdienst:99990200 rvig:99990300 demo-unsecured:99990900; do
       id="${source%%:*}" number="${source#*:}"
       if [ -f "$record" ] && jq -e --arg id "$id" '.kvk_numbers[$id]' "$record" >/dev/null; then number=; fi
-      "$0" wallet-registration SOURCE_ID="$id" KVK_NUMBER="$number"
+      "$self" wallet-registration SOURCE_ID="$id" KVK_NUMBER="$number"
     done
     ;;
   test-pid)

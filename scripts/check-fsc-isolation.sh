@@ -8,7 +8,8 @@
 #
 # For each listener below it connects to the container's address on every
 # network the container is on, from a throwaway container on that network.
-# The port must be open on the listed networks and closed on all the others.
+# The port must be open on the listed networks and closed on all the others,
+# and the container must be on every listed network.
 # Then it checks that the source APIs publish their port on the host's
 # loopback address only. From every network of the service provider backends
 # it tries each source API and FSC listener by name: none may answer. Last,
@@ -18,7 +19,8 @@
 #
 # A Docker error, or a probe container that does not run, fails the
 # check; so does a run in which no probe ran. Exit status: 0 isolated, 1 a
-# listener is reachable where it must not be, 2 the check could not run.
+# listener is reachable where it must not be or missing where it must answer,
+# 2 the check could not run.
 #
 # Needs a running AppHost (aspire run, in aspire/), docker and the
 # gbo-demo/pki-tools:local image that the AppHost builds. Run from anywhere.
@@ -125,6 +127,14 @@ while IFS='|' read -r service port allowed; do
       failures=$((failures + 1))
     fi
   done <<<"$networks"
+  # A listed network the container is not on has no probe above, while the
+  # Inway there cannot reach the listener.
+  for a in $allowed; do
+    grep -qE "_$a [0-9a-f]" <<<"$networks" && continue
+    checked=$((checked + 1))
+    failures=$((failures + 1))
+    printf 'FAIL  %-24s :%s is not on %s\n' "$service" "$port" "$a"
+  done
 done <<<"$LISTENERS"
 
 # organisation | its containers | what only its own containers may reach.

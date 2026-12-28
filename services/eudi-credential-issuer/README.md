@@ -302,10 +302,10 @@ key when it starts: when its keys changed, or a token request gets
 nor the token.
 
 In the demo (`aspire/apphost.go`) the flow is on: `ISSUER_LOGIN_SERVER` is the
-authorization server's public address (`ASI_AUTHORIZATION_SERVER_PUBLIC_URL`,
-default `http://localhost:9425`; set `ISSUER_LOGIN_SERVER=` to turn it off), and
-the authorization server lists the issuance resources of the demo sources
-(`ASI_ISSUANCE_RESOURCES`), whose register entries are in its
+authorization server's public address (`Gbo:AsiAuthorizationServerPublicUrl`,
+default `http://localhost:9425`; set `Gbo:IssuerLoginServer` to an empty value
+to turn it off), and the authorization server lists the issuance resources of
+the demo sources (`Gbo:AsiIssuanceResources`), whose register entries are in its
 `testdata/register.json`. Start it with `Gbo__Profiles=full,asi aspire run`. The
 wallet's browser must reach that address: on the iOS simulator `localhost`
 works, on the Android emulator `adb reverse tcp:9425 tcp:9425`; a phone needs a
