@@ -689,6 +689,10 @@ func TestNewRefusesOrganisationOffers(t *testing.T) {
 		"with a PID that is not bound to a key": {func(c *issuance.Config) {
 			c.Configurations[2].PIDMetadata = &issuance.PIDMetadata{IssuingAuthority: "GBO", IssuingCountry: "NL"}
 		}, "must be bound to a key"},
+		"for what a citizen is offered too": {func(c *issuance.Config) {
+			c.DisclosureOffers[1].ConfigurationIDs = c.DisclosureOffers[0].ConfigurationIDs
+		}, "to a person and to an organisation"},
+		"next to a citizen's without a key": {func(c *issuance.Config) { c.Configurations[0].Unbound = true }, "only one offered to an organisation"},
 	} {
 		cfg := companyConfig(t)
 		tc.mutate(&cfg)

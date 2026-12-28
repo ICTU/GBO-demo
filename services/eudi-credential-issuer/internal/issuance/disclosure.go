@@ -197,6 +197,10 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 		defer cancel()
 		return "", errors.Join(err, s.sessions.CreateDisclosure(ctx, d))
 	}
+	// Loading the trust may take a while; the session counts to its end.
+	if now = s.now(); !now.Before(d.ExpiresAt) {
+		return "", refuse(oid4vci.ErrInvalidRequest, "unknown, expired or used session")
+	}
 	key, err := x509.ParsePKCS8PrivateKey(d.ResponseKey)
 	if err != nil {
 		return "", err

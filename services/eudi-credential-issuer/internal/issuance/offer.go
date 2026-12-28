@@ -84,7 +84,9 @@ func (s *Service) CreateOffer(ctx context.Context, req OfferRequest) (Offer, err
 	var providerName string
 	for _, id := range ids {
 		c, ok := s.configs[id]
-		if !ok || !p.serves(c) {
+		// An attestation about an organisation takes its EBWOID, not a subject
+		// that the caller names.
+		if !ok || !p.serves(c) || s.organisations[id] {
 			return Offer{}, fmt.Errorf("%w: %q", ErrUnknownConfiguration, id)
 		}
 		if providerName != "" && c.Provider != providerName {

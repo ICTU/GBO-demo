@@ -287,9 +287,12 @@ A company's attestation is not bound to a key of the wallet (`"unbound": true`
 on its credential configuration), as in the WE BUILD rulebook for the VAT
 attestation: the credential has no `cnf`, the metadata names no binding method
 or proof type, and the issuer refuses a request that does send a proof. The
-wallet attestation and DPoP are required as always. It is a statement anyone may
-copy, so whoever receives one asks for the EBWOID too. `nl` does not issue such
-a configuration, and the reuse policy does not apply to it.
+wallet attestation and DPoP are required as always. There is no refresh token: a
+refresh does not see the EBWOID, which may be revoked by then, so a company
+shows it again. For the same reason `POST /offers` refuses the configuration. It
+is a statement anyone may copy, so whoever receives one asks for the EBWOID too.
+`nl` does not issue such a configuration, and the reuse policy does not apply to
+it.
 
 The claims are flat (`vat_id`, `legal_name`), and the `vct` is GBO's own Type
 Metadata URL: that is what `gbo-simple-v1` makes of a source's answer. The

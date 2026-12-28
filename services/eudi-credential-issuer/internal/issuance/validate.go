@@ -1,6 +1,7 @@
 package issuance
 
 import (
+	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -190,7 +191,7 @@ func validateDisclosure(cfg Config) error {
 		configs[c.ID] = c.Provider
 	}
 	var persons, organisations bool
-	keys := map[string]bool{}
+	keys, subjects := map[string]bool{}, map[string]string{}
 	allOffers := append(append([]DisclosureOffer(nil), cfg.DisclosureOffers...), cfg.LoginOffers...)
 	for i, o := range allOffers {
 		if !offerKey.MatchString(o.Key) || keys[o.Provider+"/"+o.Key] {
@@ -219,6 +220,17 @@ func validateDisclosure(cfg Config) error {
 			if configs[id] != o.Provider {
 				return fmt.Errorf("disclosure offer %q: credential configuration %q is not one of provider %q", o.Key, id, o.Provider)
 			}
+			subject := cmp.Or(o.Subject, SubjectPerson)
+			if other, ok := subjects[id]; ok && other != subject {
+				return fmt.Errorf("disclosure offer %q: credential configuration %q is offered to a person and to an organisation", o.Key, id)
+			}
+			subjects[id] = subject
+		}
+	}
+	// Whoever holds an unbound credential can show it, so no citizen gets one.
+	for _, c := range cfg.Configurations {
+		if c.Unbound && subjects[c.ID] != SubjectOrganisation {
+			return fmt.Errorf("credential configuration %q: only one offered to an organisation can be without a key", c.ID)
 		}
 	}
 	if len(cfg.DisclosureOffers) == 0 {

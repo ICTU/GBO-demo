@@ -177,6 +177,9 @@ func TestACompanyGetsAnAttestationThatIsNotBoundToAKey(t *testing.T) {
 		t.Fatal("a wallet without a WIA got a token")
 	}
 	tok := w.token(code)
+	if tok.RefreshToken != "" {
+		t.Error("the wallet got a refresh token: the EBWOID may be revoked before it is used")
+	}
 	id := tok.AuthorizationDetails[0].CredentialIdentifiers[0]
 	if status, body := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{CredentialIdentifier: id,
 		Proofs: w.attestation(testpki.NewKey(t))}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidCredentialRequest {
@@ -203,6 +206,23 @@ func TestACompanyGetsAnAttestationThatIsNotBoundToAKey(t *testing.T) {
 	}
 	if status, _ := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{CredentialIdentifier: id}); status == http.StatusOK {
 		t.Error("the attestation was issued twice")
+	}
+}
+
+// Only an EBWOID opens a company's attestation, not a subject that a caller of
+// the internal API names; also not next to an attestation about a citizen.
+func TestACallerCannotNameTheCompany(t *testing.T) {
+	c := newCompanyFixture(t)
+	for _, ids := range [][]string{{vatConfig}, {incomeConfig, vatConfig}} {
+		status, body := c.offer(map[string]any{"profile": "eudi", "credential_configuration_ids": ids, "subject": map[string]any{"kvkNummer": "00000001"}})
+		if status != http.StatusBadRequest || body["error"] != "unknown_configuration" {
+			t.Errorf("%v: %d %v", ids, status, body)
+		}
+	}
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	if len(c.sourceCalls) != 0 {
+		t.Errorf("the source was asked %d times", len(c.sourceCalls))
 	}
 }
 

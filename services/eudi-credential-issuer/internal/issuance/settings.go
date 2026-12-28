@@ -350,10 +350,14 @@ func (s *Service) validityOf(c CredentialConfiguration) Validity {
 
 // refreshOf is the refresh in force for a session with these
 // configurations: the strictest of theirs. It is on only when it is on for
-// each, with the shortest lifetime.
+// each, with the shortest lifetime. An attestation about an organisation has
+// none: a refresh does not see the EBWOID, which may be revoked by then.
 func (s *Service) refreshOf(configurationIDs []string) Refresh {
 	out := Refresh{Enabled: true, Lifetime: s.cfg.RefreshTTL}
 	for i, id := range configurationIDs {
+		if s.organisations[id] {
+			return Refresh{}
+		}
 		r, ok := s.cfg.Settings.Refresh(id)
 		if !ok {
 			r = Refresh{Enabled: true, Lifetime: s.cfg.RefreshTTL}
