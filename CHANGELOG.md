@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **An attestation can be about a company.** A source sets `subject` to
+  `organisation` on an attestation in its source document; its query then gets a
+  KvK number. `eudi-adapter` takes that number from the EUID in the EBWOID a
+  business wallet disclosed, and refuses any other request for such an
+  attestation: a PID, a company of another register, a subject named by an offer
+  caller or a login. Reading the number is recorded under the new activity
+  `gbo-ebwoid-kvk-extractie`. No source publishes such an attestation yet.
 - **The mock Belastingdienst knows VAT registrations.** `btwRegistratie` answers
   the current VAT registration of a company by KvK number, for the VAT number
   attestation of a business wallet that follows. Policy `EUD0003` grants it to
