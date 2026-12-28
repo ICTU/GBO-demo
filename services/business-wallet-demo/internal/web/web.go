@@ -138,6 +138,14 @@ func (h *handler) start(w http.ResponseWriter, _ *http.Request) {
 	h.render(w, http.StatusOK, view{})
 }
 
+// setOutcome sets the outcome cookie, Secure when the browser came over https,
+// also through a proxy. On plain http a browser would drop a Secure cookie.
+func setOutcome(w http.ResponseWriter, r *http.Request, path, outcome string, maxAge int) {
+	https := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+	http.SetCookie(w, &http.Cookie{Name: outcomeCookie, Value: outcome, Path: path, MaxAge: maxAge,
+		HttpOnly: true, Secure: https, SameSite: http.SameSiteStrictMode})
+}
+
 func (h *handler) company(w http.ResponseWriter, r *http.Request) {
 	state, err := h.demo.State(r.Context(), r.PathValue("company"))
 	if errors.Is(err, demo.ErrUnknown) {
@@ -146,7 +154,7 @@ func (h *handler) company(w http.ResponseWriter, r *http.Request) {
 	}
 	v := view{State: &state}
 	if c, err := r.Cookie(outcomeCookie); err == nil {
-		http.SetCookie(w, &http.Cookie{Name: outcomeCookie, Path: r.URL.Path, MaxAge: -1})
+		setOutcome(w, r, r.URL.Path, "", -1)
 		if m, ok := messages[c.Value]; ok {
 			v.Message = m
 		}
@@ -184,7 +192,7 @@ func (h *handler) act(done string, step func(*http.Request, string) error) http.
 			h.log.Warn("step", "step", done, "outcome", outcome, "error", err)
 		}
 		page := "/companies/" + url.PathEscape(company)
-		http.SetCookie(w, &http.Cookie{Name: outcomeCookie, Value: outcome, Path: page, MaxAge: 60, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		setOutcome(w, r, page, outcome, 60)
 		http.Redirect(w, r, page, http.StatusSeeOther)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -82,6 +83,25 @@ func TestEachOutcomeHasItsOwnMessage(t *testing.T) {
 			t.Errorf("%s: the page does not say %q", name, tc.text)
 		}
 		texts[tc.text] = true
+	}
+}
+
+func TestTheOutcomeCookieIsSecureOverHTTPS(t *testing.T) {
+	proxied := map[string]string{"X-Forwarded-Proto": "https"}
+	for name, tc := range map[string]struct {
+		origin  string
+		headers map[string]string
+		want    bool
+	}{
+		"http": {"http://demo.test", nil, false}, "https": {"https://demo.test", nil, true}, "https at a proxy": {"http://demo.test", proxied, true},
+	} {
+		set := request(t, &fake{}, http.MethodPost, tc.origin+"/companies/installatie/offers/vat/share", tc.headers).Result().Cookies()
+		headers := map[string]string{"Cookie": set[0].Name + "=" + set[0].Value}
+		maps.Copy(headers, tc.headers)
+		cleared := request(t, &fake{}, http.MethodGet, tc.origin+"/companies/installatie", headers).Result().Cookies()
+		if set[0].Secure != tc.want || cleared[0].Secure != tc.want {
+			t.Errorf("%s: set %v, cleared %v, want Secure %v", name, set[0], cleared[0], tc.want)
+		}
 	}
 }
 
