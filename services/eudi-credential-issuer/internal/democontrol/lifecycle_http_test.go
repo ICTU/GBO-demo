@@ -185,3 +185,27 @@ func TestTestClockSetting(t *testing.T) {
 		t.Errorf("after a reset the offset is %v", o.Offset())
 	}
 }
+
+// The settings of a company's attestation are those the issuer works with:
+// one copy, no reuse and no refresh, whatever is asked.
+func TestSettingsOfACompanyAttestationShowWhatTheIssuerDoes(t *testing.T) {
+	cfg := lifecycleConfig()
+	cfg.Configurations[0].Unbound = true
+	id := cfg.Configurations[0].ID
+	cfg.DisclosureOffers = []issuance.DisclosureOffer{{Subject: issuance.SubjectOrganisation, Provider: "tax", Key: "vat", ConfigurationIDs: []string{id}}}
+	h := handler(democontrol.NewOverrides(cfg, issuance.ConfiguredSettings(cfg)))
+	for path, body := range map[string]string{
+		"/demo/settings/configurations/" + id + "/refresh": `{"enabled":true,"lifetime_seconds":3600}`,
+		"/demo/settings/configurations/" + id:              `{"reuse_policy":{"methods":["once_only"],"batch_size":3,"reissue_trigger_unused":1}}`,
+	} {
+		if status, out := call(t, h, http.MethodPut, path, body); status != http.StatusBadRequest || out["error"] != "invalid_setting" {
+			t.Errorf("%s: %d %v", path, status, out)
+		}
+	}
+	if c := configuration(view(t, h), id); c.BatchSize != 1 || c.ReusePolicy != nil || c.Refresh.Enabled {
+		t.Errorf("%+v", c)
+	}
+	if c := configuration(view(t, h), cfg.Configurations[1].ID); c.BatchSize != 4 || !c.Refresh.Enabled {
+		t.Errorf("a citizen's: %+v", c)
+	}
+}

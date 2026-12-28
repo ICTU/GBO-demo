@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,13 +43,38 @@ type companyFixture struct {
 	// revoked and statusDown drive the register's status list.
 	revoked    []int
 	statusDown bool
+	// kvkRoot signs the EBWOIDs; copies are the credentials per event of an
+	// issued credential.
+	kvkRoot testpki.Cert
+	copies  issuedCopies
+}
+
+// issuedCopies is an issuance.Events that keeps how many credentials each
+// answer held.
+type issuedCopies struct {
+	mu     sync.Mutex
+	counts []int
+}
+
+func (i *issuedCopies) Record(_ context.Context, e issuance.Event) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if e.Kind == issuance.EventCredentialIssued {
+		i.counts = append(i.counts, e.Credentials)
+	}
 }
 
 func newCompanyFixture(t *testing.T) *companyFixture {
 	t.Helper()
+	return newCompanyFixtureWith(t, func(*issuance.Config) {})
+}
+
+func newCompanyFixtureWith(t *testing.T, adjust func(*issuance.Config)) *companyFixture {
+	t.Helper()
 	c := &companyFixture{}
 	root := testpki.NewRoot(t, "kvk root")
 	name := pkix.Name{CommonName: "test kvk", Organization: []string{"Test KVK"}}
+	c.kvkRoot = root
 	c.register = root.Issue(t, testpki.Options{Subject: name, EKU: []asn1.ObjectIdentifier{mdlIssuerEKU}})
 	c.status = root.Issue(t, testpki.Options{Subject: name, EKU: []asn1.ObjectIdentifier{statusListEKU}})
 	c.fixture = newFixtureWith(t, func(f *fixture, cfg *issuance.Config) {
@@ -62,6 +89,7 @@ func newCompanyFixture(t *testing.T) *companyFixture {
 		})
 		cfg.DisclosureOffers = append(cfg.DisclosureOffers, issuance.DisclosureOffer{
 			Subject: issuance.SubjectOrganisation, Key: vatOffer, Provider: "tax", ConfigurationIDs: []string{vatConfig}})
+		cfg.Events = &c.copies
 		cfg.EBWOIDAnchors = []x5c.Anchors{x5c.NewAnchors("test-kvk", root.Cert)}
 		pidStatus := cfg.FetchPIDStatus
 		cfg.FetchPIDStatus = func(ctx context.Context, uri string) (string, error) {
@@ -74,6 +102,7 @@ func newCompanyFixture(t *testing.T) *companyFixture {
 			return statuslist.Sign(statuslist.Token{URI: uri, IssuedAt: time.Now(), Expires: time.Now().Add(time.Hour), Size: 16, Revoked: c.revoked},
 				c.status.Key, x5c.Header(c.status.Chain))
 		}
+		adjust(cfg)
 	})
 	c.setSource(http.StatusOK, []map[string]any{{"format": "dc+sd-jwt", "attestation_type": vatVCT,
 		"attributes": map[string]any{"vat_id": "NL900000001B01", "euid": companyEUID}}})
@@ -196,6 +225,11 @@ func TestACompanyGetsAnAttestationThatIsNotBoundToAKey(t *testing.T) {
 	if len(credentials) != 1 {
 		t.Fatalf("%d credentials, want 1", len(credentials))
 	}
+	c.copies.mu.Lock()
+	if !slices.Equal(c.copies.counts, []int{1}) {
+		t.Errorf("the timeline counts %v credentials, want 1", c.copies.counts)
+	}
+	c.copies.mu.Unlock()
 	parsed, err := sdjwtvc.Parse(credentials[0].(map[string]any)["credential"].(string),
 		[]x5c.Anchors{x5c.NewAnchors("tax", c.issuerRoot.Cert)}, nil, time.Now())
 	if err != nil {
@@ -206,6 +240,27 @@ func TestACompanyGetsAnAttestationThatIsNotBoundToAKey(t *testing.T) {
 	}
 	if status, _ := w.credentialRequest(tok.AccessToken, w.dpopKey, oid4vci.CredentialRequest{CredentialIdentifier: id}); status == http.StatusOK {
 		t.Error("the attestation was issued twice")
+	}
+}
+
+// The list of PID issuers changes while the issuer runs. One that is on it
+// cannot say which company someone acts for.
+func TestAnEBWOIDIssuerThatBecomesAPIDIssuerIsRefused(t *testing.T) {
+	trust := &currentPIDTrust{}
+	c := newCompanyFixtureWith(t, func(cfg *issuance.Config) {
+		trust.set(cfg.PIDAnchors, nil)
+		cfg.PIDAnchors, cfg.PIDTrust = nil, trust
+	})
+	r := c.request(t)
+	response := c.present(t, r, c.register, nil, "id", "name")
+	trust.set([]x5c.Anchors{x5c.NewAnchors("pid-list", c.kvkRoot.Cert)}, nil)
+	if status, body := c.respond(t, r, response); status == http.StatusOK {
+		t.Fatalf("%d %v", status, body)
+	}
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	if len(c.sourceCalls) != 0 {
+		t.Errorf("the source was asked %d times", len(c.sourceCalls))
 	}
 }
 

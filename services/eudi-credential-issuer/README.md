@@ -294,6 +294,11 @@ is a statement anyone may copy, so whoever receives one asks for the EBWOID too.
 `nl` does not issue such a configuration, and the reuse policy does not apply to
 it.
 
+A root that is trusted for EBWOIDs may not be trusted for PIDs as well: a PID
+issuer could then say which company someone acts for. The issuer checks this at
+the start and, with a PID trust list, at each EBWOID, so an EBWOID needs that
+list to be available.
+
 The claims are flat (`vat_id`, `legal_name`), and the `vct` is GBO's own Type
 Metadata URL: that is what `gbo-simple-v1` makes of a source's answer. The
 rulebook nests the claims and has a `vct` of its own (`uri:eu.eudi.vat.3`), so a

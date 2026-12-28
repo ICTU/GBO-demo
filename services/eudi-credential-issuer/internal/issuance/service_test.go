@@ -678,6 +678,7 @@ func TestNewRefusesOrganisationOffers(t *testing.T) {
 		"next to an offer for a citizen":        {func(*issuance.Config) {}, ""},
 		"alone, without anything about the PID": {onlyCompany, ""},
 		"without EBWOID anchors":                {func(c *issuance.Config) { c.EBWOIDAnchors = nil }, "need EBWOID trust anchors"},
+		"with a root that signs PIDs too":       {func(c *issuance.Config) { c.EBWOIDAnchors = c.PIDAnchors[:1] }, "both for PIDs and for EBWOIDs"},
 		"with an anchor name twice":             {func(c *issuance.Config) { c.EBWOIDAnchors = append(c.EBWOIDAnchors, c.EBWOIDAnchors[0]) }, "must have a unique name"},
 		"for an unknown subject":                {func(c *issuance.Config) { c.DisclosureOffers[1].Subject = "company" }, "unknown subject"},
 		"as a login offer": {func(c *issuance.Config) {

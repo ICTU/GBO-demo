@@ -17,7 +17,7 @@ func companyFixture(t *testing.T) credentialIssuerFixture {
 
 func (f credentialIssuerFixture) withEBWOIDIssuers(t *testing.T) credentialIssuerFixture {
 	t.Helper()
-	copyTestFile(t, filepath.Join(f.options.secretsDir, "development-ca", "issuer-ca-cert.pem"), filepath.Join(f.options.rootsDir, ebwoidIssuersFile))
+	copyTestFile(t, filepath.Join(f.options.secretsDir, "development-ca", "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, ebwoidIssuersFile))
 	return f
 }
 

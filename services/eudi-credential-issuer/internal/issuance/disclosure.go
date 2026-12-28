@@ -263,9 +263,17 @@ func disclosedSubject(o DisclosureOffer, claims map[string]any) (queryID, attest
 }
 
 // subjectVerifier checks what a wallet discloses for o: a PID against the
-// PID issuers, an EBWOID against its own.
+// PID issuers, an EBWOID against its own. The PID issuers of a trust list may
+// change, so an EBWOID needs that list too: no issuer may be on both sides.
 func (s *Service) subjectVerifier(ctx context.Context, o DisclosureOffer) (oid4vp.Verifier, error) {
 	if o.Subject == SubjectOrganisation {
+		pid, err := s.pidVerifier(ctx)
+		if err != nil {
+			return pid, err
+		}
+		if err := apart(pid.Anchors, s.cfg.EBWOIDAnchors); err != nil {
+			return pid, err
+		}
 		return oid4vp.Verifier{Anchors: s.cfg.EBWOIDAnchors, FetchStatus: s.cfg.FetchPIDStatus}, nil
 	}
 	return s.pidVerifier(ctx)

@@ -248,7 +248,19 @@ func validateDisclosure(cfg Config) error {
 	if err := validateAnchors("PID", cfg.PIDAnchors); err != nil {
 		return err
 	}
-	return validateAnchors("EBWOID", cfg.EBWOIDAnchors)
+	if err := validateAnchors("EBWOID", cfg.EBWOIDAnchors); err != nil {
+		return err
+	}
+	return apart(cfg.PIDAnchors, cfg.EBWOIDAnchors)
+}
+
+// apart refuses a root that is trusted for PIDs and for EBWOIDs: a PID issuer
+// could then say which company someone acts for.
+func apart(pid, ebwoid []x5c.Anchors) error {
+	if c := x5c.SharedRoot(ebwoid, pid); c != nil {
+		return fmt.Errorf("%q is trusted both for PIDs and for EBWOIDs", c.Subject)
+	}
+	return nil
 }
 
 func validateAnchors(kind string, sets []x5c.Anchors) error {

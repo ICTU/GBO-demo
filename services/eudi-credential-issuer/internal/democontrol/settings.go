@@ -29,6 +29,9 @@ type Overrides struct {
 	base      issuance.Settings
 	providers []string
 	configs   []issuance.CredentialConfiguration
+	// organisations are the ids of the configurations offered to an
+	// organisation: the issuer gives no refresh token for those.
+	organisations map[string]bool
 	// refreshTTL is the configured refresh lifetime, for the view.
 	refreshTTL time.Duration
 
@@ -43,7 +46,7 @@ type Overrides struct {
 // NewOverrides returns overrides over base for the providers and
 // credential configurations of cfg, with none set.
 func NewOverrides(cfg issuance.Config, base issuance.Settings) *Overrides {
-	o := &Overrides{base: base, batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{},
+	o := &Overrides{base: base, organisations: map[string]bool{}, batch: map[string]int{}, policies: map[string]issuance.ReusePolicy{},
 		validity: map[string]issuance.Validity{}, refresh: map[string]issuance.Refresh{}, refreshTTL: cfg.RefreshTTL}
 	if o.refreshTTL == 0 {
 		o.refreshTTL = issuance.DefaultRefreshTTL
@@ -53,6 +56,11 @@ func NewOverrides(cfg issuance.Config, base issuance.Settings) *Overrides {
 	}
 	sort.Strings(o.providers)
 	o.configs = append(o.configs, cfg.Configurations...)
+	for _, d := range cfg.DisclosureOffers {
+		for _, id := range d.ConfigurationIDs {
+			o.organisations[id] = d.Subject == issuance.SubjectOrganisation
+		}
+	}
 	sort.Slice(o.configs, func(i, j int) bool { return o.configs[i].ID < o.configs[j].ID })
 	return o
 }
@@ -152,6 +160,9 @@ func (o *Overrides) SetRefresh(configurationID string, r issuance.Refresh) error
 	if err := r.Validate(); err != nil {
 		return err
 	}
+	if o.organisations[configurationID] && r.Enabled {
+		return errors.New("an organisation shows its EBWOID again instead of refreshing")
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.refresh[configurationID] = r
@@ -235,6 +246,9 @@ func (o *Overrides) SetReusePolicy(configurationID string, p issuance.ReusePolic
 	}
 	if err := p.Validate(); err != nil {
 		return err
+	}
+	if c.Unbound {
+		return errors.New("a credential without a holder key is issued once and has no reuse policy")
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -376,7 +390,9 @@ func (o *Overrides) View() View {
 			cs.Name = c.Display[0].Name
 		}
 		_, cs.Overridden = o.policies[c.ID]
-		if p, ok := o.policyLocked(c); ok {
+		if c.Unbound {
+			cs.BatchSize = 1
+		} else if p, ok := o.policyLocked(c); ok {
 			cs.ReusePolicy = fromPolicy(p)
 			cs.BatchSize = p.MaxPerRequest()
 		} else if n, set := o.batch[c.Provider]; set {
@@ -392,6 +408,9 @@ func (o *Overrides) View() View {
 			if r, set = o.base.Refresh(c.ID); !set {
 				r = issuance.Refresh{Enabled: true, Lifetime: o.refreshTTL}
 			}
+		}
+		if o.organisations[c.ID] {
+			r = issuance.Refresh{}
 		}
 		cs.Refresh = fromRefresh(r)
 		v.Configurations = append(v.Configurations, cs)

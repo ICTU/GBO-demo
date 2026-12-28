@@ -21,6 +21,8 @@ import (
 type Anchors struct {
 	Name  string
 	Roots *x509.CertPool
+	// certs are the certificates of Roots, which a CertPool does not list.
+	certs []*x509.Certificate
 }
 
 // NewAnchors returns anchors with the given root certificates.
@@ -29,7 +31,26 @@ func NewAnchors(name string, roots ...*x509.Certificate) Anchors {
 	for _, r := range roots {
 		pool.AddCert(r)
 	}
-	return Anchors{Name: name, Roots: pool}
+	return Anchors{Name: name, Roots: pool, certs: roots}
+}
+
+// SharedRoot returns a root of a whose key a root of b has too, or nil. Two
+// trust domains that must stay apart share none.
+func SharedRoot(a, b []Anchors) *x509.Certificate {
+	keys := map[string]bool{}
+	for _, set := range b {
+		for _, c := range set.certs {
+			keys[string(c.RawSubjectPublicKeyInfo)] = true
+		}
+	}
+	for _, set := range a {
+		for _, c := range set.certs {
+			if keys[string(c.RawSubjectPublicKeyInfo)] {
+				return c
+			}
+		}
+	}
+	return nil
 }
 
 // Verify checks the x5c chain in h against the anchors at time now and
