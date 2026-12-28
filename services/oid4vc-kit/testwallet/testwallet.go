@@ -274,13 +274,24 @@ func Present(t testing.TB, sdjwt string, key *ecdsa.PrivateKey, aud, nonce strin
 // NL Wallet v0.6 reads them.
 func VerifierRegistrationCertificate(t testing.TB, registrar testpki.Cert, sub, vct string, paths ...[]string) []byte {
 	t.Helper()
-	claims := make([]map[string]any, len(paths))
-	for i, p := range paths {
-		claims[i] = map[string]any{"path": p}
+	return VerifierRegistrationCertificateFor(t, registrar, sub, map[string][][]string{vct: paths})
+}
+
+// VerifierRegistrationCertificateFor is VerifierRegistrationCertificate for
+// a relying party that may ask for several types: the claim paths by vct.
+func VerifierRegistrationCertificateFor(t testing.TB, registrar testpki.Cert, sub string, asks map[string][][]string) []byte {
+	t.Helper()
+	credentials := make([]map[string]any, 0, len(asks))
+	for vct, paths := range asks {
+		claims := make([]map[string]any, len(paths))
+		for i, p := range paths {
+			claims[i] = map[string]any{"path": p}
+		}
+		credentials = append(credentials, map[string]any{"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{vct}}, "claim": claims})
 	}
 	return []byte(Sign(t, registrar.Key, "rc-wrp+jwt", map[jose.HeaderKey]any{"x5c": x5c.Header(registrar.Chain)}, false, map[string]any{
 		"sub": sub, "sub_ln": sub, "country": "NL", "iat": time.Now().Unix(),
 		"purpose":     []map[string]string{{"lang": "en", "value": "test"}},
-		"credentials": []map[string]any{{"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{vct}}, "claim": claims}},
+		"credentials": credentials,
 	}))
 }

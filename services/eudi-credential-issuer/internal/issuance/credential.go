@@ -134,9 +134,18 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 		return CredentialResult{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
 	}
 	ev.Configuration = c.ID
-	ev.BatchSize, ev.BatchSizeFrom = s.batchSize(prov, p, c, token.WalletProvider)
-	keys, kas, proofType, err := s.holderKeys(ctx, p, token.WalletProvider, id, req.Proofs, ev.BatchSize)
-	ev.ProofType, ev.KeysOffered = proofType, len(keys)
+	var keys []jose.JSONWebKey
+	var kas []*statuslist.Maintained
+	if c.Unbound {
+		// A wallet that sends a key would take the credential for bound to it.
+		if req.Proofs != nil {
+			err = refuse(oid4vci.ErrInvalidCredentialRequest, "this credential is not bound to a key; send no proofs")
+		}
+	} else {
+		ev.BatchSize, ev.BatchSizeFrom = s.batchSize(prov, p, c, token.WalletProvider)
+		keys, kas, ev.ProofType, err = s.holderKeys(ctx, p, token.WalletProvider, id, req.Proofs, ev.BatchSize)
+	}
+	ev.KeysOffered = len(keys)
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
 	}
@@ -350,16 +359,23 @@ func credentialContent(prov *provider, id string, c CredentialConfiguration, doc
 	return iss, claims
 }
 
-// issue signs one credential per holder key, each with its own status list
-// entry unless the document goes without, with the iss and claims of
-// credentialContent.
+// issue signs one credential per holder key, or one without a key when the
+// configuration is Unbound, each with its own status list entry unless the
+// document goes without, with the iss and claims of credentialContent.
 func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims map[string]any, c CredentialConfiguration, doc Document, reference string, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, []int, error) {
 	// iat is rounded to the day, so the copies of a batch cannot be linked
 	// by it (RFC 9901 section 10.1).
 	issuedAt := now.UTC().Truncate(24 * time.Hour)
 	out := oid4vci.CredentialResponse{}
 	var indices []int
-	for _, k := range keys {
+	holders := make([]*jose.JSONWebKey, 0, len(keys)+1)
+	for i := range keys {
+		holders = append(holders, &keys[i])
+	}
+	if c.Unbound {
+		holders = []*jose.JSONWebKey{nil}
+	}
+	for _, holder := range holders {
 		var status *sdjwtvc.StatusReference
 		if !doc.WithoutStatus {
 			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)
@@ -375,7 +391,8 @@ func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims 
 			IssuedAt:  issuedAt,
 			NotBefore: doc.NotBefore,
 			Expires:   doc.Expires,
-			HolderKey: &k,
+			HolderKey: holder,
+			Unbound:   c.Unbound,
 			Status:    status,
 			Claims:    claims,
 		})

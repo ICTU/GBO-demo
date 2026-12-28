@@ -82,23 +82,23 @@ type issuanceValidity struct {
 	ValidUntil *time.Time `json:"validUntil,omitempty"`
 }
 
-// FetchDisclosed posts the disclosed PID in the form of nl-wallet's
-// issuance_server v0.5.0, so that a backend sees a wallet disclosure. The PID was
+// FetchDisclosed posts the disclosed PID or EBWOID in the form of nl-wallet's
+// issuance_server v0.5.0, so that a backend sees a wallet disclosure. It was
 // verified, its status list included: revocation_status is Valid.
-func (c *Client) FetchDisclosed(ctx context.Context, configurationID string, pid issuance.DisclosedPID, parameters map[string]string) ([]issuance.SourceDocument, error) {
+func (c *Client) FetchDisclosed(ctx context.Context, configurationID string, disclosed issuance.DisclosedAttestation, parameters map[string]string) ([]issuance.SourceDocument, error) {
 	var validity issuanceValidity
-	if !pid.Signed.IsZero() {
-		validity.Signed = &pid.Signed
+	if !disclosed.Signed.IsZero() {
+		validity.Signed = &disclosed.Signed
 	}
-	if !pid.ValidFrom.IsZero() {
-		validity.ValidFrom = &pid.ValidFrom
+	if !disclosed.ValidFrom.IsZero() {
+		validity.ValidFrom = &disclosed.ValidFrom
 	}
-	if !pid.ValidUntil.IsZero() {
-		validity.ValidUntil = &pid.ValidUntil
+	if !disclosed.ValidUntil.IsZero() {
+		validity.ValidUntil = &disclosed.ValidUntil
 	}
-	return c.post(ctx, configurationID, []disclosedAttestations{{ID: pid.QueryID, Attestations: []disclosedAttestation{{
-		AttestationType: pid.AttestationType, Format: "dc+sd-jwt", Attributes: pid.Attributes,
-		CA: pid.CA, IssuanceValidity: validity, RevocationStatus: "Valid",
+	return c.post(ctx, configurationID, []disclosedAttestations{{ID: disclosed.QueryID, Attestations: []disclosedAttestation{{
+		AttestationType: disclosed.AttestationType, Format: "dc+sd-jwt", Attributes: disclosed.Attributes,
+		CA: disclosed.CA, IssuanceValidity: validity, RevocationStatus: "Valid",
 	}}}}, parameters)
 }
 

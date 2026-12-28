@@ -77,7 +77,10 @@ func New(cfg Config, source Source, sessions Sessions, onetime OneTime, status S
 	}
 	for _, o := range cfg.DisclosureOffers {
 		s.disclosureOffers[o.Provider+"/"+o.Key] = o
-		s.loginOffers[o.Provider+"/"+o.Key] = o
+		// A citizen's login says nothing about a company.
+		if o.Subject != SubjectOrganisation {
+			s.loginOffers[o.Provider+"/"+o.Key] = o
+		}
 	}
 	for _, o := range cfg.LoginOffers {
 		s.loginOffers[o.Provider+"/"+o.Key] = o

@@ -49,7 +49,7 @@ func (s *fakeSource) FetchLogin(ctx context.Context, configurationID, _ string, 
 	return s.Fetch(ctx, configurationID, nil, parameters)
 }
 
-func (s *fakeSource) FetchDisclosed(ctx context.Context, configurationID string, _ issuance.DisclosedPID, parameters map[string]string) ([]issuance.SourceDocument, error) {
+func (s *fakeSource) FetchDisclosed(ctx context.Context, configurationID string, _ issuance.DisclosedAttestation, parameters map[string]string) ([]issuance.SourceDocument, error) {
 	return s.Fetch(ctx, configurationID, nil, parameters)
 }
 
@@ -639,6 +639,62 @@ func TestNewRefusesDisclosureConfigurations(t *testing.T) {
 		tc.mutate(&cfg)
 		if _, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want a refusal with %q", name, err, tc.want)
+		}
+	}
+}
+
+// companyConfig is disclosureConfig with an offer for an organisation next to
+// the one for a citizen.
+func companyConfig(t *testing.T) issuance.Config {
+	t.Helper()
+	cfg := disclosureConfig(t)
+	cfg.Providers[0].RegistrationCertificate = testwallet.RegistrationCertificate(t, registrar(t), orgID("tax"), vct, vct+"/vat")
+	cfg.Providers[0].VerifierRegistrationCertificate = testwallet.VerifierRegistrationCertificateFor(t, registrar(t), orgID("tax"),
+		map[string][][]string{issuance.PIDType: {{"bsn"}}, issuance.EBWOIDType: {{"id"}, {"name"}}})
+	cfg.Configurations = append(cfg.Configurations, issuance.CredentialConfiguration{
+		ID: "vat", Provider: "tax", VCT: vct + "/vat", Scope: "vat", ValidDays: 365, StatusList: "vat", Unbound: true,
+		Display: []issuance.Display{{Name: "VAT", Locale: "en"}}, Claims: []issuance.Claim{{Path: []string{"vat_id"}, Mandatory: true}}})
+	cfg.DisclosureOffers = append(cfg.DisclosureOffers,
+		issuance.DisclosureOffer{Subject: issuance.SubjectOrganisation, Key: "vat", Provider: "tax", ConfigurationIDs: []string{"vat"}})
+	cfg.EBWOIDAnchors = []x5c.Anchors{x5c.NewAnchors("test-kvk", testpki.NewRoot(t, "kvk root").Cert)}
+	return cfg
+}
+
+func TestNewRefusesOrganisationOffers(t *testing.T) {
+	store := memstore.New()
+	verifier := func(asks map[string][][]string) func(*issuance.Config) {
+		return func(c *issuance.Config) {
+			c.Providers[0].VerifierRegistrationCertificate = testwallet.VerifierRegistrationCertificateFor(t, registrar(t), orgID("tax"), asks)
+		}
+	}
+	onlyCompany := func(c *issuance.Config) {
+		c.DisclosureOffers, c.PIDAnchors = c.DisclosureOffers[1:], nil
+		verifier(map[string][][]string{issuance.EBWOIDType: {{"id"}, {"name"}}})(c)
+	}
+	for name, tc := range map[string]struct {
+		mutate func(*issuance.Config)
+		want   string
+	}{
+		"next to an offer for a citizen":        {func(*issuance.Config) {}, ""},
+		"alone, without anything about the PID": {onlyCompany, ""},
+		"without EBWOID anchors":                {func(c *issuance.Config) { c.EBWOIDAnchors = nil }, "need EBWOID trust anchors"},
+		"with an anchor name twice":             {func(c *issuance.Config) { c.EBWOIDAnchors = append(c.EBWOIDAnchors, c.EBWOIDAnchors[0]) }, "must have a unique name"},
+		"for an unknown subject":                {func(c *issuance.Config) { c.DisclosureOffers[1].Subject = "company" }, "unknown subject"},
+		"as a login offer": {func(c *issuance.Config) {
+			c.LoginOffers, c.DisclosureOffers = c.DisclosureOffers[1:], c.DisclosureOffers[:1]
+		}, "cannot log in"},
+		"with a WRPRC for the PID only":            {verifier(map[string][][]string{issuance.PIDType: {{"bsn"}}}), "does not authorize the id"},
+		"with a WRPRC without the company's name":  {verifier(map[string][][]string{issuance.PIDType: {{"bsn"}}, issuance.EBWOIDType: {{"id"}}}), "does not authorize the name"},
+		"and a citizen's with a WRPRC without BSN": {verifier(map[string][][]string{issuance.EBWOIDType: {{"id"}, {"name"}}}), "does not authorize the bsn"},
+		"with a PID that is not bound to a key": {func(c *issuance.Config) {
+			c.Configurations[2].PIDMetadata = &issuance.PIDMetadata{IssuingAuthority: "GBO", IssuingCountry: "NL"}
+		}, "must be bound to a key"},
+	} {
+		cfg := companyConfig(t)
+		tc.mutate(&cfg)
+		_, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("an organisation offer %s: %v, want %q", name, err, tc.want)
 		}
 	}
 }

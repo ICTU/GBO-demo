@@ -84,7 +84,7 @@ func (s *Service) CreateOffer(ctx context.Context, req OfferRequest) (Offer, err
 	var providerName string
 	for _, id := range ids {
 		c, ok := s.configs[id]
-		if !ok {
+		if !ok || !p.serves(c) {
 			return Offer{}, fmt.Errorf("%w: %q", ErrUnknownConfiguration, id)
 		}
 		if providerName != "" && c.Provider != providerName {

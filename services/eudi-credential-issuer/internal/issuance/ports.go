@@ -27,9 +27,9 @@ type Source interface {
 	// adapter's concern.
 	Fetch(ctx context.Context, configurationID string, subject map[string]any, parameters map[string]string) ([]SourceDocument, error)
 	// FetchDisclosed is Fetch for a subject that a wallet disclosed with
-	// its PID; the backend receives the disclosure, not an offer caller's
-	// subject, so it can tell the two apart.
-	FetchDisclosed(ctx context.Context, configurationID string, pid DisclosedPID, parameters map[string]string) ([]SourceDocument, error)
+	// its PID or EBWOID; the backend receives the disclosure, not an offer
+	// caller's subject, so it can tell the two apart.
+	FetchDisclosed(ctx context.Context, configurationID string, disclosed DisclosedAttestation, parameters map[string]string) ([]SourceDocument, error)
 	// FetchLogin is Fetch for a citizen who logged in at GBO's
 	// authorization server: the backend learns that the BSN comes from that
 	// login, so it logs the right Dataverwerking.
@@ -53,14 +53,14 @@ type Login interface {
 // or failed: the citizen can try again later.
 var ErrLoginUnavailable = errors.New("the login is unavailable")
 
-// DisclosedPID is what a wallet disclosed of its PID, verified: the
-// requested attributes and where the PID came from.
-type DisclosedPID struct {
+// DisclosedAttestation is what a wallet disclosed of its PID or EBWOID,
+// verified: the requested attributes and where the attestation came from.
+type DisclosedAttestation struct {
 	// QueryID is the id of the DCQL credential query it answers.
 	QueryID         string
 	AttestationType string
 	Attributes      map[string]any
-	// CA is the common name of the CA that issued the PID signer.
+	// CA is the common name of the CA that issued the attestation's signer.
 	CA         string
 	Signed     time.Time
 	ValidFrom  time.Time
@@ -159,8 +159,8 @@ type PendingAuthorization struct {
 	RealExpiresAt time.Time
 }
 
-// DisclosureSession is one OpenID4VP request for a PID, from the moment a
-// wallet fetches it until its response arrives.
+// DisclosureSession is one OpenID4VP request for a PID or an EBWOID, from
+// the moment a wallet fetches it until its response arrives.
 type DisclosureSession struct {
 	ID       string
 	Provider string

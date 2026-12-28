@@ -131,6 +131,29 @@ func TestLoad(t *testing.T) {
 		}
 	})
 
+	t.Run("an offer for an organisation is loaded", func(t *testing.T) {
+		with := strings.NewReplacer(
+			`"status_list": "income",`, `"status_list": "income", "unbound": true,`,
+			`{"key": "income-2025",`, `{"subject": "organisation", "key": "income-2025",`,
+			`"disclosure_ttl"`, `"ebwoid_trust_anchors": [{"name": "test-kvk", "roots_file": "roots.pem"}], "disclosure_ttl"`,
+		).Replace(file)
+		company := filepath.Join(filepath.Dir(path), "company.json")
+		if err := os.WriteFile(company, []byte(with), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := config.Load(company, "https://issuer.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := loaded.Issuer
+		if !cfg.Configurations[0].Unbound || cfg.DisclosureOffers[0].Subject != issuance.SubjectOrganisation {
+			t.Errorf("configuration %+v, offer %+v", cfg.Configurations[0], cfg.DisclosureOffers[0])
+		}
+		if len(cfg.EBWOIDAnchors) != 1 || cfg.EBWOIDAnchors[0].Name != "test-kvk" || len(cfg.PIDAnchors) != 1 || cfg.PIDAnchors[0].Name != "test-pid" {
+			t.Errorf("EBWOID anchors %+v, PID anchors %+v", cfg.EBWOIDAnchors, cfg.PIDAnchors)
+		}
+	})
+
 	t.Run("central PID LoTE is exclusive and loaded without a fetch", func(t *testing.T) {
 		central := strings.Replace(file, `"pid_trust_anchors": [{"name": "test-pid", "roots_file": "roots.pem"}]`, `"pid_trust_list": {"url":"https://trust.test/lote/PIDProviders.jwt","signer_root_file":"roots.pem"}`, 1)
 		if central == file {

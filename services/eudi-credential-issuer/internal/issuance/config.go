@@ -115,6 +115,12 @@ func (p Profile) nlWallet(walletProvider string) bool {
 	return p.Kind == KindNL || slices.Contains(p.NLWalletProviders, walletProvider)
 }
 
+// serves reports whether c is issued on p: the NL Wallet asks for every
+// credential with a key.
+func (p Profile) serves(c CredentialConfiguration) bool {
+	return p.Kind != KindNL || !c.Unbound
+}
+
 // CredentialConfiguration is one credential a provider offers.
 type CredentialConfiguration struct {
 	ID string
@@ -130,6 +136,11 @@ type CredentialConfiguration struct {
 	ValidDays int
 	// StatusList names the status list its credentials are listed in.
 	StatusList string
+	// Unbound issues it without a key of the wallet: one credential without
+	// cnf, for which the wallet sends no key proof. The wallet itself still
+	// authenticates with its WIA, and its access token stays DPoP-bound. The
+	// nl profile does not have it.
+	Unbound bool
 	// PIDMetadata, when set, makes the issuer add PID metadata to every
 	// credential (CIR 2024/2977 annex as amended, SD-JWT VC encoding): the
 	// mandatory issuing_authority and issuing_country, and the optional
@@ -167,9 +178,21 @@ type Claim struct {
 	Display   []Display `json:"display,omitempty"`
 }
 
-// DisclosureOffer is an offer a wallet starts by disclosing the BSN from
-// its PID (disclosure-based issuance), reached by a fixed link per offer.
+// The kinds of subject a disclosure offer is for.
+const (
+	// SubjectPerson: a citizen, established by the BSN of the PID.
+	SubjectPerson = "person"
+	// SubjectOrganisation: a company, established by the EUID of the EBWOID
+	// in its business wallet.
+	SubjectOrganisation = "organisation"
+)
+
+// DisclosureOffer is an offer a wallet starts by disclosing who it belongs
+// to (disclosure-based issuance), reached by a fixed link per offer.
 type DisclosureOffer struct {
+	// Subject is SubjectPerson, also when empty, or SubjectOrganisation. An
+	// offer for an organisation is not on the nl profile and has no login.
+	Subject string
 	// Key is the last path segment of its request_uri, unique per
 	// provider: the offer id of the source.
 	Key              string
@@ -205,8 +228,12 @@ type Config struct {
 	LoginOffers      []DisclosureOffer
 	DisclosureOffers []DisclosureOffer
 	PIDAnchors       []x5c.Anchors
-	PIDTrust         PIDTrust
-	FetchPIDStatus   oid4vp.StatusFetcher
+	// EBWOIDAnchors are the issuers whose EBWOIDs are accepted, apart from
+	// the PID issuers: neither can establish the other's subject. Their
+	// status lists are fetched with FetchPIDStatus too.
+	EBWOIDAnchors  []x5c.Anchors
+	PIDTrust       PIDTrust
+	FetchPIDStatus oid4vp.StatusFetcher
 	// DisclosureTTL bounds a disclosure session and the offer that follows
 	// it.
 	DisclosureTTL time.Duration

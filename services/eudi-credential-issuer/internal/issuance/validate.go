@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -49,7 +50,7 @@ func validate(cfg Config) error {
 		if len(vcts[p.Name]) == 0 {
 			return fmt.Errorf("provider %q has no credential configurations", p.Name)
 		}
-		if err := validateProvider(p, kinds, vcts[p.Name]); err != nil {
+		if err := validateProvider(p, kinds, vcts[p.Name], providerQueries(cfg, p.Name)); err != nil {
 			return fmt.Errorf("provider %q: %w", p.Name, err)
 		}
 	}
@@ -119,7 +120,7 @@ func validateProcess(cfg Config) error {
 // validateProvider checks a provider's signing material, its request
 // encryption key and its registration certificate, which a KindNL profile
 // requires.
-func validateProvider(p Provider, kinds map[Kind]bool, vcts []string) error {
+func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, queries []oid4vp.Query) error {
 	for name, key := range map[string]crypto.Signer{"access": p.AccessKey, "issuer": p.IssuerKey, "status": p.StatusKey} {
 		if err := checkKey(name, key); err != nil {
 			return err
@@ -146,7 +147,7 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string) error {
 		return errors.New("the NL Wallet refuses metadata without a registration certificate")
 	}
 	if len(p.VerifierRegistrationCertificate) > 0 {
-		if err := checkVerifierRegistrationCertificate(p.VerifierRegistrationCertificate, p.AccessChain[0]); err != nil {
+		if err := checkVerifierRegistrationCertificate(p.VerifierRegistrationCertificate, p.AccessChain[0], queries); err != nil {
 			return err
 		}
 	}
@@ -156,9 +157,29 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string) error {
 	return checkRegistrationCertificate(p.RegistrationCertificate, p.AccessChain[0], vcts)
 }
 
+// providerQueries is what the provider asks wallets to disclose. One without
+// disclosure offers has a verifier registration for the PID.
+func providerQueries(cfg Config, provider string) []oid4vp.Query {
+	asks := map[string]bool{}
+	for _, o := range cfg.DisclosureOffers {
+		if o.Provider == provider {
+			asks[o.Subject] = true
+		}
+	}
+	var out []oid4vp.Query
+	if asks[SubjectOrganisation] {
+		out = append(out, ebwoidQuery())
+	}
+	if asks[""] || asks[SubjectPerson] || len(asks) == 0 {
+		out = append(out, pidQuery(Profile{}))
+	}
+	return out
+}
+
 // validateDisclosure checks the disclosure offers: unique keys, a provider
-// that can ask for the PID, and configurations of that provider. With any
-// offer, PIDs need trust anchors with unique names and a status fetcher.
+// that can ask for the subject, and configurations of that provider. The
+// PIDs and EBWOIDs that the offers ask for need trust anchors with unique
+// names and a status fetcher.
 func validateDisclosure(cfg Config) error {
 	providers := map[string]Provider{}
 	for _, p := range cfg.Providers {
@@ -168,6 +189,7 @@ func validateDisclosure(cfg Config) error {
 	for _, c := range cfg.Configurations {
 		configs[c.ID] = c.Provider
 	}
+	var persons, organisations bool
 	keys := map[string]bool{}
 	allOffers := append(append([]DisclosureOffer(nil), cfg.DisclosureOffers...), cfg.LoginOffers...)
 	for i, o := range allOffers {
@@ -175,6 +197,17 @@ func validateDisclosure(cfg Config) error {
 			return fmt.Errorf("disclosure offer key %q must be unique per provider and only letters, digits, hyphens, underscores and inner dots", o.Key)
 		}
 		keys[o.Provider+"/"+o.Key] = true
+		switch o.Subject {
+		case "", SubjectPerson:
+			persons = persons || i < len(cfg.DisclosureOffers)
+		case SubjectOrganisation:
+			if i >= len(cfg.DisclosureOffers) {
+				return fmt.Errorf("login offer %q: an organisation cannot log in", o.Key)
+			}
+			organisations = true
+		default:
+			return fmt.Errorf("disclosure offer %q: unknown subject %q", o.Key, o.Subject)
+		}
 		p, ok := providers[o.Provider]
 		if !ok || (i < len(cfg.DisclosureOffers) && len(p.VerifierRegistrationCertificate) == 0) {
 			return fmt.Errorf("disclosure offer %q: provider %q is unknown or has no verifier registration certificate", o.Key, o.Provider)
@@ -194,13 +227,23 @@ func validateDisclosure(cfg Config) error {
 	if cfg.PIDTrust != nil && len(cfg.PIDAnchors) > 0 {
 		return errors.New("configure either dynamic PID trust or static anchors, never both")
 	}
-	if (len(cfg.PIDAnchors) == 0 && cfg.PIDTrust == nil) || cfg.FetchPIDStatus == nil {
+	if (persons && len(cfg.PIDAnchors) == 0 && cfg.PIDTrust == nil) || cfg.FetchPIDStatus == nil {
 		return errors.New("disclosure offers need PID trust anchors and a status list fetcher")
 	}
+	if organisations && len(cfg.EBWOIDAnchors) == 0 {
+		return errors.New("disclosure offers for an organisation need EBWOID trust anchors")
+	}
+	if err := validateAnchors("PID", cfg.PIDAnchors); err != nil {
+		return err
+	}
+	return validateAnchors("EBWOID", cfg.EBWOIDAnchors)
+}
+
+func validateAnchors(kind string, sets []x5c.Anchors) error {
 	names := map[string]bool{}
-	for _, a := range cfg.PIDAnchors {
+	for _, a := range sets {
 		if a.Name == "" || names[a.Name] || a.Roots == nil {
-			return fmt.Errorf("PID trust anchor set %q must have a unique name and roots", a.Name)
+			return fmt.Errorf("%s trust anchor set %q must have a unique name and roots", kind, a.Name)
 		}
 		names[a.Name] = true
 	}
@@ -317,6 +360,10 @@ func validatePIDMetadata(c CredentialConfiguration, paths map[string]bool) error
 	m := c.PIDMetadata
 	if m == nil {
 		return nil
+	}
+	// Every verifier here checks a PID's key binding.
+	if c.Unbound {
+		return errors.New("a PID must be bound to a key of the wallet")
 	}
 	if m.IssuingAuthority == "" || !alpha2.MatchString(m.IssuingCountry) {
 		return errors.New("PID metadata needs an issuing authority and an ISO 3166-1 alpha-2 issuing country")

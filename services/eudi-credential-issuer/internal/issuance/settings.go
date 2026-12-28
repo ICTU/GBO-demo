@@ -369,9 +369,10 @@ func (s *Service) refreshOf(configurationIDs []string) Refresh {
 }
 
 // reusePolicy returns the reuse policy of c a wallet on p is told about:
-// the nl profile does not publish it.
+// the nl profile does not publish it, and a credential without a key has no
+// copies to reuse.
 func (s *Service) reusePolicy(p Profile, c CredentialConfiguration) (ReusePolicy, bool) {
-	if p.Kind == KindNL {
+	if p.Kind == KindNL || c.Unbound {
 		return ReusePolicy{}, false
 	}
 	return s.cfg.Settings.ReusePolicy(c.ID)

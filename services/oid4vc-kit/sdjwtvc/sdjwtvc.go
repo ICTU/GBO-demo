@@ -50,7 +50,11 @@ type Credential struct {
 	NotBefore time.Time
 	Expires   time.Time
 	// HolderKey is the public key the credential is bound to (cnf.jwk).
+	// Unbound says that the credential is bound to none, so it has no cnf
+	// and whoever holds it can present it. Exactly one of the two is set: a
+	// forgotten key is refused.
 	HolderKey *jose.JSONWebKey
+	Unbound   bool
 	Status    *StatusReference
 	// Claims are the attributes. Every property of every object is made
 	// selectively disclosable; array elements are disclosed as a whole.
@@ -76,8 +80,8 @@ func NewSigner(key crypto.Signer, x5c []string) (*Signer, error) {
 // Issue returns the credential in combined format: the issuer-signed JWT
 // followed by all disclosures, each terminated by '~'.
 func (s *Signer) Issue(c Credential) (string, error) {
-	if c.VCT == "" || c.HolderKey == nil {
-		return "", errors.New("sdjwtvc: vct and holder key are required")
+	if c.VCT == "" || (c.HolderKey == nil) != c.Unbound {
+		return "", errors.New("sdjwtvc: a vct, and either a holder key or Unbound, are required")
 	}
 	var disclosures []string
 	payload, err := conceal(c.Claims, &disclosures, true)
@@ -92,7 +96,9 @@ func (s *Signer) Issue(c Credential) (string, error) {
 	payload["iat"] = c.IssuedAt.Unix()
 	payload["nbf"] = c.NotBefore.Unix()
 	payload["exp"] = c.Expires.Unix()
-	payload["cnf"] = map[string]any{"jwk": c.HolderKey}
+	if !c.Unbound {
+		payload["cnf"] = map[string]any{"jwk": c.HolderKey}
+	}
 	if c.Status != nil {
 		payload["status"] = map[string]any{"status_list": c.Status}
 	}
