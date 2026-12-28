@@ -128,103 +128,6 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
-// disclosureRequest supports the two disclosure shapes used by the
-// issuance integration:
-//   - `attributes.urn:eudi:pid:nl:1.bsn` (nested, real PID sd-jwt)
-//   - `attributes.bsn` (flat, test shape)
-//
-// We decode as `map[string]any` so both shapes can be scanned.
-type disclosureRequest []struct {
-	Attestations []struct {
-		AttestationType string         `json:"attestation_type"`
-		Attributes      map[string]any `json:"attributes"`
-	} `json:"attestations"`
-	ID string `json:"id"`
-}
-
-// subjectOrigin says where the BSN of an issuance request came from.
-type subjectOrigin int
-
-const (
-	// subjectFromPID: a wallet disclosed its PID to the credential issuer.
-	subjectFromPID subjectOrigin = iota
-	// subjectFromOfferCaller: the caller that made a pre-authorized offer
-	// named the subject; no PID was presented.
-	subjectFromOfferCaller
-	// subjectFromLogin: the citizen logged in at GBO's authorization server
-	// and the credential issuer took the BSN from that login.
-	subjectFromLogin
-)
-
-// originLogin is the origin a credential issuer sends with the BSN from a
-// login; without an origin the subject came from the offer caller.
-const originLogin = "login"
-
-// offerSubjectRequest is the request of a credential issuer that names the
-// subject: {"subject": {"bsn": "..."}} for a pre-authorized offer, with
-// "origin": "login" when the BSN comes from the citizen's login. It is an
-// object, so it cannot be mistaken for a disclosure, which is an array.
-type offerSubjectRequest struct {
-	Subject map[string]any  `json:"subject"`
-	Origin  json.RawMessage `json:"origin"`
-}
-
-// decodeIssuanceSubject reads the BSN from either request shape.
-func decodeIssuanceSubject(body []byte) (string, subjectOrigin, error) {
-	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) > 0 && trimmed[0] == '{' {
-		var request offerSubjectRequest
-		if err := json.Unmarshal(trimmed, &request); err != nil || request.Subject == nil {
-			return "", 0, fmt.Errorf("the offer request has no subject")
-		}
-		bsn, _ := request.Subject["bsn"].(string)
-		if bsn == "" {
-			return "", 0, fmt.Errorf("the offer subject has no BSN")
-		}
-		if request.Origin == nil {
-			return bsn, subjectFromOfferCaller, nil
-		}
-		// An origin the adapter does not know is refused: logging it under
-		// another Dataverwerking would be wrong.
-		var origin string
-		if err := json.Unmarshal(request.Origin, &origin); err != nil || origin != originLogin {
-			return "", 0, fmt.Errorf("the subject has an unknown origin")
-		}
-		return bsn, subjectFromLogin, nil
-	}
-	var request disclosureRequest
-	if err := json.Unmarshal(trimmed, &request); err != nil || len(request) == 0 || len(request[0].Attestations) == 0 {
-		return "", 0, fmt.Errorf("the request contains no disclosed attestation")
-	}
-	bsn := extractBSN(request[0].Attestations[0].Attributes)
-	if bsn == "" {
-		return "", 0, fmt.Errorf("the disclosed PID contains no BSN")
-	}
-	return bsn, subjectFromPID, nil
-}
-
-// extractBSN scans the attributes map for a BSN: first nested under the PID
-// namespace, then flat.
-func extractBSN(attrs map[string]any) string {
-	if nested, ok := attrs["urn:eudi:pid:nl:1"].(map[string]any); ok {
-		if s, ok := nested["bsn"].(string); ok {
-			return s
-		}
-	}
-	if s, ok := attrs["bsn"].(string); ok {
-		return s
-	}
-	// Fallback: any one-level-deeper map with "bsn".
-	for _, v := range attrs {
-		if m, ok := v.(map[string]any); ok {
-			if s, ok := m["bsn"].(string); ok {
-				return s
-			}
-		}
-	}
-	return ""
-}
-
 // attestation is the shape the credential issuer consumes. It
 // expects a flat array without an envelope; credential metadata is resolved
 // from its generated configuration.
@@ -265,8 +168,9 @@ type fscResult struct {
 func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMetadataRuntime, logbook *issuanceLogbook) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
-		// Two Dataverwerkingen happen below: reading the BSN out of the
-		// disclosed PID, and assembling the attestation from what the source
+		// Two Dataverwerkingen happen below: establishing the subject, by
+		// reading the BSN out of the disclosed PID or the KvK number out of
+		// the disclosed EBWOID, and assembling the attestation from what the source
 		// returned. Both are GBO's own, both are logged, and neither delivers
 		// if its record is not confirmed.
 		extractionStart := time.Now().UTC()
@@ -300,7 +204,7 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 			http.Error(w, "invalid issuance request", http.StatusBadRequest)
 			return
 		}
-		bsn, origin, err := decodeIssuanceSubject(body)
+		subject, origin, err := decodeSubject(metadata.Definition.Subject, body)
 		if err != nil {
 			logSourceAttestationError(r, "decode_request", err)
 			http.Error(w, "invalid issuance request: "+err.Error(), http.StatusBadRequest)
@@ -308,22 +212,24 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		}
 		// Logged before the source is called: a request that cannot be logged
 		// must not reach the bronhouder at all. Which Dataverwerking it is
-		// depends on where the BSN came from.
+		// depends on where the subject came from.
 		if logbook != nil {
 			switch origin {
+			case subjectFromEBWOID:
+				recording, err = logbook.logEBWOIDExtraction(r.Context(), r, subject, extractionStart, metadata.SourceID, metadata.TypeID)
 			case subjectFromOfferCaller:
-				recording, err = logbook.logSubjectReceipt(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
+				recording, err = logbook.logSubjectReceipt(r.Context(), r, subject, extractionStart, metadata.SourceID, metadata.TypeID)
 			case subjectFromLogin:
-				recording, err = logbook.logLoginSubject(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
+				recording, err = logbook.logLoginSubject(r.Context(), r, subject, extractionStart, metadata.SourceID, metadata.TypeID)
 			default:
-				recording, err = logbook.logPIDExtraction(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
+				recording, err = logbook.logPIDExtraction(r.Context(), r, subject, extractionStart, metadata.SourceID, metadata.TypeID)
 			}
 			if err != nil {
 				http.Error(w, "the issuance request could not be logged; refusing it", http.StatusInternalServerError)
 				return
 			}
 		}
-		plan, err := metadata.queryPlan(bsn, r.URL.Query())
+		plan, err := metadata.queryPlan(subject, r.URL.Query())
 		if err != nil {
 			logSourceAttestationError(r, "parameters", err)
 			http.Error(w, "invalid attestation parameters", http.StatusBadRequest)

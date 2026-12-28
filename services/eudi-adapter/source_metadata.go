@@ -51,8 +51,12 @@ func (d sourceMetadataDocument) eudiAttestations() []sourceAttestationDefinition
 }
 
 type sourceAttestationDefinition struct {
-	TypeID         string         `json:"type_id"`
-	TypeVersion    string         `json:"type_version"`
+	TypeID      string `json:"type_id"`
+	TypeVersion string `json:"type_version"`
+	// Subject is whom the attestation is about, and so what
+	// graphql.subject_variable receives: subjectPerson (the default when
+	// absent) a BSN, subjectOrganisation a KvK number.
+	Subject        string         `json:"subject,omitempty"`
 	Offers         []sourceOffer  `json:"offers"`
 	GraphQL        sourceGraphQL  `json:"graphql"`
 	MappingProfile string         `json:"mapping_profile"`
@@ -104,6 +108,11 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 	}
 	if !numericVersionPattern.MatchString(definition.TypeVersion) {
 		return fmt.Errorf("type_version has an invalid format")
+	}
+	switch definition.Subject {
+	case "", subjectPerson, subjectOrganisation:
+	default:
+		return fmt.Errorf("subject must be %q or %q", subjectPerson, subjectOrganisation)
 	}
 	if definition.GraphQL.SubjectVariable == "" {
 		return fmt.Errorf("graphql.subject_variable is required")
@@ -269,8 +278,8 @@ func (s *activeSourceMetadata) current(_ time.Time) (*activeSourceMetadata, erro
 	return s, nil
 }
 
-func (s *activeSourceMetadata) queryPlan(bsn string, supplied map[string][]string) (sourceQueryPlan, error) {
-	variables := map[string]any{s.Definition.GraphQL.SubjectVariable: bsn}
+func (s *activeSourceMetadata) queryPlan(subject string, supplied map[string][]string) (sourceQueryPlan, error) {
+	variables := map[string]any{s.Definition.GraphQL.SubjectVariable: subject}
 	for name, parameter := range s.Definition.GraphQL.Parameters {
 		values, configured := supplied[name]
 		if configured && len(values) != 1 {

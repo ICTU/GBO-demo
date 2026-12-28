@@ -300,6 +300,10 @@
         "type_version": {
           "$ref": "#/$defs/version"
         },
+        "subject": {
+          "description": "Whom the attestation is about, and so what graphql.subject_variable receives: a person's BSN (the default) or an organisation's KvK number.",
+          "enum": ["person", "organisation"]
+        },
         "offers": {
           "type": "array",
           "minItems": 1,
