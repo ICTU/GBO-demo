@@ -125,6 +125,10 @@ func decodeIssuanceSubject(body []byte) (string, subjectOrigin, error) {
 	if err := json.Unmarshal(trimmed, &request); err != nil || len(request) == 0 || len(request[0].Attestations) == 0 {
 		return "", 0, fmt.Errorf("the request contains no disclosed attestation")
 	}
+	// An EBWOID establishes a company; a BSN in it identifies no citizen.
+	if request[0].Attestations[0].AttestationType == ebwoidType {
+		return "", 0, fmt.Errorf("an EBWOID does not identify a person")
+	}
 	bsn := extractBSN(request[0].Attestations[0].Attributes)
 	if bsn == "" {
 		return "", 0, fmt.Errorf("the disclosed PID contains no BSN")

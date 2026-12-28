@@ -308,9 +308,10 @@ Een attestation bestaat uit `type_id`, `type_version`, `offers`, `graphql`,
 attestatie gaat. Zonder `subject`, of met `person`, krijgt
 `graphql.subject_variable` het BSN van de burger. Met `organisation` krijgt die
 het KVK-nummer van een bedrijf; de adapter haalt dat uit de EBWOID die de
-business wallet heeft getoond, en neemt geen andere aanvrager aan. Iedere claim
-staat precies één keer in `claims`; de sleutel is de claimnaam in het
-credential:
+business wallet heeft getoond, en neemt geen andere aanvrager aan. Een parameter
+in `graphql.parameters` mag niet dezelfde naam hebben als
+`graphql.subject_variable`. Iedere claim staat precies één keer in `claims`; de
+sleutel is de claimnaam in het credential:
 
 ```json
 "display": {

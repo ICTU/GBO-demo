@@ -593,7 +593,7 @@
       "doel": "Het omzetten van het antwoord van de bron naar de attestatie die aan de wallet wordt uitgegeven, volgens het gepubliceerde mappingprofiel van de bron.",
       "grondslag": {
         "soort": "algemeen_belang_of_openbaar_gezag",
-        "toelichting": "De burger geeft zelf de opdracht tot uitgifte."
+        "toelichting": "De houder van de wallet, een burger of een bedrijf, geeft zelf de opdracht tot uitgifte."
       },
       "categorieen_betrokkenen": [
         "Wallethouders die een attestatie aanvragen"

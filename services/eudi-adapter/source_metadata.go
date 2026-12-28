@@ -117,6 +117,10 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 	if definition.GraphQL.SubjectVariable == "" {
 		return fmt.Errorf("graphql.subject_variable is required")
 	}
+	// An offer's parameter by that name would replace the established subject.
+	if _, taken := definition.GraphQL.Parameters[definition.GraphQL.SubjectVariable]; taken {
+		return fmt.Errorf("graphql.parameters must not name the subject variable %q", definition.GraphQL.SubjectVariable)
+	}
 	if definition.GraphQL.ResultPointer == "" {
 		return fmt.Errorf("graphql.result_pointer is required")
 	}

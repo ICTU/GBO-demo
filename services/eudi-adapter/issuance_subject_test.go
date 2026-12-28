@@ -149,11 +149,39 @@ func TestARequestThatEstablishesNoCompanyIsRefused(t *testing.T) {
 
 // An EBWOID names no citizen, so it opens nothing about a person.
 func TestAnEBWOIDIsRefusedForAnAttestationAboutAPerson(t *testing.T) {
-	logbook := ldvtest.New(t, allGBOActivities()...)
-	url := issuanceUnderTest(t, logbook)
-	status, body := postSubject(t, url+"/attestations/belastingdienst/inkomensverklaring?jaar=2025", ebwoidDisclosure("NLNHR."+companyKvkNumber))
-	if status != http.StatusBadRequest || len(logbook.Written()) != 0 {
-		t.Fatalf("status = %d, body = %s, records = %d; want 400 and none", status, body, len(logbook.Written()))
+	plain := ebwoidDisclosure("NLNHR." + companyKvkNumber)
+	for name, disclosure := range map[string]string{
+		"without a BSN":       plain,
+		"with a BSN":          strings.Replace(plain, `"name":`, `"bsn":"`+walletBSN+`","name":`, 1),
+		"with a BSN in a map": strings.Replace(plain, `"name":`, `"person":{"bsn":"`+walletBSN+`"},"name":`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			logbook := ldvtest.New(t, allGBOActivities()...)
+			url := issuanceUnderTest(t, logbook)
+			status, body := postSubject(t, url+"/attestations/belastingdienst/inkomensverklaring?jaar=2025", disclosure)
+			if status != http.StatusBadRequest || len(logbook.Written()) != 0 {
+				t.Fatalf("status = %d, body = %s, records = %d; want 400 and none", status, body, len(logbook.Written()))
+			}
+		})
+	}
+}
+
+// Otherwise a published offer could name the company or citizen the source
+// is asked about, instead of the wallet that asks.
+func TestAnOfferParameterCannotReplaceTheSubject(t *testing.T) {
+	var document sourceMetadataDocument
+	if err := json.Unmarshal(mutateShippedIncomeAttestation(t, func(map[string]any) {}), &document); err != nil {
+		t.Fatal(err)
+	}
+	definition := document.eudiAttestations()[0]
+	if err := validateSourceAttestation(definition); err != nil {
+		t.Fatal(err)
+	}
+	for name := range definition.GraphQL.Parameters {
+		definition.GraphQL.SubjectVariable = name
+	}
+	if err := validateSourceAttestation(definition); err == nil || !strings.Contains(err.Error(), "subject variable") {
+		t.Errorf("a parameter with the name of the subject variable passed: %v", err)
 	}
 }
 
