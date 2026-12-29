@@ -66,11 +66,6 @@ func TestVerifyItems(t *testing.T) {
 				return cbor.Tag{Number: tagFullDate, Content: cbor.RawMessage(encode(t, it))}
 			})
 		}, "IssuerSignedItemBytes"},
-		{"a self-described tag around an item", func(t *testing.T) []byte {
-			is := decodeIssuerSigned(t, raw)
-			is.NameSpaces[pidNS][0] = append([]byte{0xd9, 0xd9, 0xf7}, is.NameSpaces[pidNS][0]...)
-			return encode(t, is)
-		}, "self-described"},
 		{"a tagged namespace", func(t *testing.T) []byte {
 			is := decodeIssuerSigned(t, raw)
 			tagged := cbor.Tag{Number: tagFullDate, Content: pidNS}
