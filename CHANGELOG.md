@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **The registered certificate number for status lists in the kit** (#902).
+  `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
+  usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to
+  the NL Wallet's placeholder (`1.3.6.1.5.5.7.3.127`). A signer with neither
+  stays refused. Our own issuer keeps signing with the placeholder.
 - **The test relying parties ask for the mdoc PID** (#743).
   `make provision-test-relying-parties` registers them for the mdoc
   configurations of the issuer by doctype (`mso_mdoc` with `doctype_value` in
