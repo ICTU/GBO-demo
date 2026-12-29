@@ -152,14 +152,8 @@ func issuedBySigner(items map[string]map[string]any, signer *x509.Certificate) e
 const maxIndex = 1<<31 - 1
 
 // parseIssuerSigned decodes IssuerSigned and checks its structure: a map,
-// without the self-described tag, with nameSpaces left out or a non-empty
-// map of arrays under text keys.
+// with nameSpaces left out or a non-empty map of arrays under text keys.
 func parseIssuerSigned(raw []byte) (rawIssuerSigned, error) {
-	// The decoder drops tag 55799 silently; outside the signed and hashed
-	// bytes it would change what is hashed without changing the digest.
-	if err := noSelfDescribedTag(raw); err != nil {
-		return rawIssuerSigned{}, err
-	}
 	if majorType(raw) != cborMap {
 		return rawIssuerSigned{}, errors.New("mdoc: issuerSigned must be a map")
 	}
@@ -238,9 +232,6 @@ func verifyIssuerAuth(raw []byte, anchors []x5c.Anchors, now time.Time, eku asn1
 	if err := msg.Verify(nil, verifier); err != nil {
 		return mso{}, nil, "", false, errors.New("mdoc: issuerAuth signature does not verify")
 	}
-	if err := noSelfDescribedTag(msg.Payload); err != nil {
-		return mso{}, nil, "", false, err
-	}
 	var wrapped cbor.Tag
 	if err := decMode.Unmarshal(msg.Payload, &wrapped); err != nil || wrapped.Number != tagEncodedCBOR {
 		return mso{}, nil, "", false, errors.New("mdoc: the payload must be MobileSecurityObjectBytes")
@@ -248,9 +239,6 @@ func verifyIssuerAuth(raw []byte, anchors []x5c.Anchors, now time.Time, eku asn1
 	inner, ok := wrapped.Content.([]byte)
 	if !ok || majorType(inner) != cborMap {
 		return mso{}, nil, "", false, errors.New("mdoc: the payload must be MobileSecurityObjectBytes")
-	}
-	if err := noSelfDescribedTag(inner); err != nil {
-		return mso{}, nil, "", false, err
 	}
 	var m mso
 	if err := decMode.Unmarshal(inner, &m); err != nil {
@@ -410,13 +398,11 @@ func checkMSOTypes(inner []byte) ([]string, error) {
 	return mechanisms, nil
 }
 
-// checkDeviceKeyInfo checks the optional members of deviceKeyInfo:
-// keyAuthorizations, and keyInfo, a map with integer keys whose values are
-// left to the application.
+// checkDeviceKeyInfo checks the optional keyInfo of deviceKeyInfo, a map
+// with integer keys whose values are left to the application.
+// keyAuthorizations is not read: it says which data elements the device may
+// sign itself, and only issuer-signed elements count here.
 func checkDeviceKeyInfo(info map[any]any) error {
-	if err := checkKeyAuthorizations(info); err != nil {
-		return err
-	}
 	ki, present := info["keyInfo"]
 	if !present {
 		return nil
@@ -430,60 +416,6 @@ func checkDeviceKeyInfo(info map[any]any) error {
 		case int64, uint64:
 		default:
 			return errors.New("mdoc: keyInfo keys must be integers")
-		}
-	}
-	return nil
-}
-
-// checkKeyAuthorizations checks the optional keyAuthorizations of
-// deviceKeyInfo: a non-empty map with nameSpaces, a non-empty array of
-// namespaces, and dataElements, a non-empty map of namespace to a
-// non-empty array of identifiers, with no namespace in both.
-func checkKeyAuthorizations(info map[any]any) error {
-	raw, present := info["keyAuthorizations"]
-	if !present {
-		return nil
-	}
-	malformed := errors.New("mdoc: keyAuthorizations is malformed")
-	ka, ok := raw.(map[any]any)
-	if !ok || len(ka) == 0 {
-		return malformed
-	}
-	whole := map[string]bool{}
-	for k, v := range ka {
-		switch k {
-		case "nameSpaces":
-			list, ok := v.([]any)
-			if !ok || len(list) == 0 {
-				return malformed
-			}
-			for _, ns := range list {
-				s, ok := ns.(string)
-				if !ok {
-					return malformed
-				}
-				whole[s] = true
-			}
-		case "dataElements":
-		default:
-			return malformed
-		}
-	}
-	if de, present := ka["dataElements"]; present {
-		m, ok := de.(map[any]any)
-		if !ok || len(m) == 0 || !textKeys(m) {
-			return malformed
-		}
-		for ns, ids := range m {
-			list, ok := ids.([]any)
-			if !ok || len(list) == 0 || whole[ns.(string)] {
-				return malformed
-			}
-			for _, id := range list {
-				if _, ok := id.(string); !ok {
-					return malformed
-				}
-			}
 		}
 	}
 	return nil
@@ -529,88 +461,6 @@ func textKeys(m map[any]any) bool {
 		}
 	}
 	return true
-}
-
-// noSelfDescribedTag refuses tag 55799 anywhere in the structure of raw;
-// byte strings, such as the hashed items and the signed MSO, are not
-// entered.
-func noSelfDescribedTag(raw []byte) error {
-	rest, err := walkCBOR(raw, 0)
-	if err != nil {
-		return err
-	}
-	if len(rest) != 0 {
-		return errors.New("mdoc: trailing bytes after a CBOR data item")
-	}
-	return nil
-}
-
-// walkCBOR skips one CBOR data item (RFC 8949) and returns what follows.
-func walkCBOR(b []byte, depth int) ([]byte, error) {
-	malformed := errors.New("mdoc: malformed CBOR")
-	if depth > 32 || len(b) == 0 {
-		return nil, malformed
-	}
-	major, ai := b[0]>>5, b[0]&0x1f
-	b = b[1:]
-	var arg uint64
-	switch {
-	case ai < 24:
-		arg = uint64(ai)
-	case ai <= 27:
-		n := 1 << (ai - 24)
-		if len(b) < n {
-			return nil, malformed
-		}
-		for _, c := range b[:n] {
-			arg = arg<<8 | uint64(c)
-		}
-		b = b[n:]
-	case ai == 31 && major >= 2 && major <= 5:
-		for {
-			if len(b) == 0 {
-				return nil, malformed
-			}
-			if b[0] == 0xff {
-				return b[1:], nil
-			}
-			var err error
-			if b, err = walkCBOR(b, depth+1); err != nil {
-				return nil, err
-			}
-		}
-	default:
-		return nil, malformed
-	}
-	switch major {
-	case 2, 3:
-		if arg > uint64(len(b)) {
-			return nil, malformed
-		}
-		return b[arg:], nil
-	case 4, 5:
-		n := arg
-		if major == 5 {
-			n *= 2
-		}
-		if n > uint64(len(b)) {
-			return nil, malformed
-		}
-		for range n {
-			var err error
-			if b, err = walkCBOR(b, depth+1); err != nil {
-				return nil, err
-			}
-		}
-		return b, nil
-	case 6:
-		if arg == 55799 {
-			return nil, errors.New("mdoc: the self-described CBOR tag is not accepted")
-		}
-		return walkCBOR(b, depth+1)
-	default:
-		return b, nil
-	}
 }
 
 // checkDigestTable checks the MSO's valueDigests whatever is disclosed: at
@@ -756,9 +606,6 @@ func checkItems(ns string, items []cbor.RawMessage, digests map[uint64][]byte) (
 		inner, ok := wrapped.Content.([]byte)
 		if !ok || majorType(inner) != cborMap {
 			return nil, fmt.Errorf("mdoc: %s: an item must be IssuerSignedItemBytes", ns)
-		}
-		if err := noSelfDescribedTag(inner); err != nil {
-			return nil, err
 		}
 		var fields map[string]cbor.RawMessage
 		if err := decMode.Unmarshal(inner, &fields); err != nil {

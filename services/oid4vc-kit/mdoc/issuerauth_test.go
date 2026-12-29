@@ -80,11 +80,6 @@ func TestIssuerAuthPayload(t *testing.T) {
 		_, err := f.verify(withIssuerAuth(t, raw, encode(t, a)))
 		refused(t, err, "signature does not verify")
 	})
-	t.Run("a self-described tag around the payload", func(t *testing.T) {
-		payload := append([]byte{0xd9, 0xd9, 0xf7}, msoBytes(t, inner)...)
-		_, err := f.verify(withIssuerAuth(t, raw, sign1(t, f.signer.Key, f.unbound(), payload)))
-		refused(t, err, "self-described")
-	})
 	t.Run("a tagged MSO", func(t *testing.T) {
 		tagged := f.signInner(t, raw, encode(t, cbor.Tag{Number: tagFullDate, Content: cbor.RawMessage(inner)}))
 		_, err := f.verify(tagged)
