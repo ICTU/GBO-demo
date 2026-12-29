@@ -20,13 +20,14 @@ import (
 // origin, and another site has no business reading an offer link.
 
 var testPIDStatus = map[testpid.Error]int{
-	testpid.ErrUnknownPerson:     http.StatusBadRequest,
-	testpid.ErrNoData:            http.StatusNotFound,
-	testpid.ErrNotConfigured:     http.StatusServiceUnavailable,
-	testpid.ErrSourceUnavailable: http.StatusServiceUnavailable,
-	testpid.ErrIssuerUnavailable: http.StatusBadGateway,
-	testpid.ErrBadSourceData:     http.StatusBadGateway,
-	testpid.ErrIssuer:            http.StatusBadGateway,
+	testpid.ErrUnknownPerson:        http.StatusBadRequest,
+	testpid.ErrUnknownConfiguration: http.StatusBadRequest,
+	testpid.ErrNoData:               http.StatusNotFound,
+	testpid.ErrNotConfigured:        http.StatusServiceUnavailable,
+	testpid.ErrSourceUnavailable:    http.StatusServiceUnavailable,
+	testpid.ErrIssuerUnavailable:    http.StatusBadGateway,
+	testpid.ErrBadSourceData:        http.StatusBadGateway,
+	testpid.ErrIssuer:               http.StatusBadGateway,
 }
 
 // Each offer carries a reference, which the answer returns: the issuer
@@ -50,6 +51,9 @@ func registerTestPID(mux *http.ServeMux, svc *testpid.Service, revocations *revo
 		}
 		var req struct {
 			BSN string `json:"bsn"`
+			// Configuration, when given, is the one test PID
+			// configuration to offer (a test card follows one type).
+			Configuration string `json:"configuration"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.BSN == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
@@ -60,7 +64,7 @@ func registerTestPID(mux *http.ServeMux, svc *testpid.Service, revocations *revo
 		if revocations != nil {
 			reference = revocations.NewReference()
 		}
-		link, err := svc.Offer(r.Context(), req.BSN, reference)
+		offered, err := svc.Offer(r.Context(), req.BSN, reference, req.Configuration)
 		if err != nil {
 			var why testpid.Error
 			if !errors.As(err, &why) {
@@ -71,8 +75,8 @@ func registerTestPID(mux *http.ServeMux, svc *testpid.Service, revocations *revo
 			return
 		}
 		if revocations != nil {
-			revocations.RecordTestPID(reference, req.BSN)
+			revocations.RecordTestPID(reference, req.BSN, offered.ConfigurationIDs)
 		}
-		writeJSON(w, http.StatusCreated, map[string]string{"link": link, "reference": reference})
+		writeJSON(w, http.StatusCreated, map[string]string{"link": offered.Link, "reference": reference})
 	})
 }

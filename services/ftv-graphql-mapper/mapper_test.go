@@ -52,6 +52,21 @@ func TestTransport(t *testing.T) {
 		{name: "Content-Type absent", body: naamQuery, edit: func(r *Request, _ *Settings) { r.Headers = map[string]any{} }, fail: rejected},
 		{name: "Content-Encoding", body: naamQuery, edit: setHeader("Content-Encoding", "gzip"), fail: rejected},
 		{name: "empty Upgrade header", body: naamQuery, edit: setHeader("upgrade", ""), fail: rejected},
+		// The Inway drops every header Connection names after the PDP has
+		// judged the request, and joins repeated lines with commas.
+		{name: "Connection names Authorization", body: naamQuery, edit: setHeader("Connection", "Authorization"),
+			fail: &Unverifiable{Code: CodeCoverageUnverifiable, Subcode: SubUnsupportedTransport, Message: `Connection names "Authorization"`}},
+		{name: "Connection names a header after close", body: naamQuery, edit: setHeader("connection", "close, X-Request-ID"),
+			fail: &Unverifiable{Code: CodeCoverageUnverifiable, Subcode: SubUnsupportedTransport, Message: `Connection names "X-Request-ID"`}},
+		{name: "Connection names a header with tab padding", body: naamQuery, edit: setHeader("Connection", "keep-alive,\tTE"), fail: rejected},
+		{name: "Connection keep-alive and close", body: naamQuery, edit: setHeader("Connection", "keep-alive, close"), fields: naamFields},
+		{name: "Connection options in other case, empty element", body: naamQuery, edit: setHeader("CONNECTION", "Keep-Alive,,CLOSE"), fields: naamFields},
+		{name: "Connection twice under two spellings", body: naamQuery, edit: func(r *Request, _ *Settings) {
+			r.Headers["Connection"], r.Headers["connection"] = "close", "close"
+		}, fail: rejected},
+		{name: "Connection not a string", body: naamQuery, edit: func(r *Request, _ *Settings) {
+			r.Headers["Connection"] = []any{"close", "Authorization"}
+		}, fail: rejected},
 		{name: "body absent", edit: func(r *Request, _ *Settings) { r.Body = nil }, fail: rejected},
 		{name: "body not a string", edit: func(r *Request, _ *Settings) { r.Body = map[string]any{"query": "{ aantalPersonen }"} }, fail: rejected},
 	})

@@ -1335,6 +1335,8 @@ func (m *model) build() {
 				// The NL Wallet's universal link on the nl profile, without a path per flow.
 				WithEnvironment("ISSUER_NL_UNIVERSAL_LINK_BASE", m.configOr("Gbo:IssuerNlUniversalLinkBase", "https://app.preproductie.wallet.edi.bzk.nl/deeplink")).
 				WithEnvironment("TEST_PID_SOURCE_URL", "http://test-pid-source:8080/attestations").
+				// The test PID is also an mdoc only behind an https issuer URL.
+				WithEnvironment("ISSUER_PUBLIC_URL", issuerPublicURL).
 				WithEnvironment("EUDI_TRUST_PUBLIC_URL", trustPublicURL).
 				WithEnvironment("GBO_PID_TRUST_LIST_URL", m.config("Gbo:PidTrustListUrl")).
 				WithEnvironment("GBO_LOTE_SIGNER_ROOT_FILE", "/lote-root/lote-ca-cert.pem").

@@ -1,6 +1,5 @@
-// Package substitution is the core of the sidecar's one use case under a
-// consent: putting the citizen of that consent into a request that names them
-// with a placeholder.
+// Package substitution resolves the subject of a source request. Under a
+// consent it puts the citizen of that consent in the placeholder's place.
 //
 // A consent-based request carries no identifier of the citizen. The consent
 // token carries encrypted values per party, and the query names its subject
@@ -17,7 +16,6 @@
 package substitution
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -60,13 +58,13 @@ type Decrypter interface {
 	Pseudonym(ctx context.Context, value string) (Pseudonym, error)
 }
 
-// Substituter replaces the placeholder in the subject variables of a request.
+// Substituter resolves the one configured subject variable of a request.
 type Substituter struct {
 	// OwnOIN is the OIN of this source: the party whose value is taken from
 	// the token, and the only recipient a value is accepted for.
 	OwnOIN string
-	// Variables are the names of the GraphQL variables that name the subject.
-	Variables []string
+	// Variable is the GraphQL variable that names the subject.
+	Variable  string
 	Decrypter Decrypter
 }
 
@@ -75,19 +73,19 @@ type Result struct {
 	// Body is the request body, with the placeholder replaced where the
 	// request named its subject with it.
 	Body []byte
-	// BSN is the citizen the request is now about, when it asked for the
-	// identity. Pseudonym is this source's pseudonym of the citizen, when it
-	// asked for the pseudonym. Both are empty when the request named no
-	// subject, in which case nothing was decrypted.
-	BSN       string
-	Pseudonym string
+	// Subject is the BSN or source pseudonym sent to the source, empty when
+	// the request names no subject. Only its logbook-local pseudonym may
+	// appear in a record.
+	Subject string
 	// ConsentID is the consent the token is for. It is filled as soon as the
 	// token could be read, also when Apply fails after that.
 	ConsentID string
 }
 
-// The ways a substitution is refused. Each leaves the request unforwarded.
+// The ways a request is refused. Each leaves the request unforwarded.
 var (
+	// ErrSubjectList applies with and without a consent token.
+	ErrSubjectList = errors.New("the configured variable must name a single subject")
 	// ErrToken means the consent token could not be read.
 	ErrToken = errors.New("the consent token cannot be read")
 	// ErrNoValue means the token carries no value for this source in the
@@ -135,79 +133,75 @@ func readToken(token string) (claims, error) {
 	return c, nil
 }
 
-// Apply replaces each placeholder in body with what it asks for: the BSN for
-// IdentityPlaceholder, this source's pseudonym of the citizen for
-// PseudonymPlaceholder. Each is read from the value of that form the token
-// carries for this source.
-//
-// A request that names no subject is returned as it came and nothing is
-// decrypted. A request that names its subject with anything but a
-// placeholder is refused: the PDP denies those, so one that arrives here did
-// not come through it. A request for a form the token has no value of for
-// this source is refused with ErrNoValue; a party not on the BSN
-// authorisation list has no identity.
+// Apply reads only the configured variable. Without a token its value is
+// already the subject and the body passes through unchanged. Under a
+// consent the subject must come from the token, in the form the placeholder
+// asks for. An absent variable needs no decryption in either case.
 func (s Substituter) Apply(ctx context.Context, body []byte, consentToken string) (Result, error) {
-	token, err := readToken(consentToken)
-	if err != nil {
-		return Result{}, err
-	}
-	result := Result{Body: body, ConsentID: token.ConsentID}
-
-	var request map[string]json.RawMessage
-	if err := json.Unmarshal(body, &request); err != nil {
-		return result, fmt.Errorf("%w: %v", ErrBody, err)
-	}
-	var variables map[string]json.RawMessage
-	if raw, present := request["variables"]; present && !bytes.Equal(raw, []byte("null")) {
-		if err := json.Unmarshal(raw, &variables); err != nil {
-			return result, fmt.Errorf("%w: variables: %v", ErrBody, err)
-		}
+	result := Result{Body: body}
+	request, variables, bodyErr := readRequest(body)
+	raw, present := variables[s.Variable]
+	if len(raw) > 0 && raw[0] == '[' {
+		return result, ErrSubjectList
 	}
 
-	// The subject variables, by the placeholder they name.
-	asked := map[string][]string{}
-	for _, name := range s.Variables {
-		raw, present := variables[name]
-		if !present {
-			continue
+	if consentToken == "" {
+		// As before, only a string identifies a subject on the pass-through
+		// path. The source handles other invalid inputs.
+		if present {
+			_ = json.Unmarshal(raw, &result.Subject)
 		}
-		var value string
-		if err := json.Unmarshal(raw, &value); err != nil || (value != IdentityPlaceholder && value != PseudonymPlaceholder) {
-			return result, fmt.Errorf("%w: variable %q", ErrLiteralSubject, name)
-		}
-		asked[value] = append(asked[value], name)
-	}
-	if len(asked) == 0 {
 		return result, nil
 	}
 
-	own := token.EncryptedSubject[s.OwnOIN]
-	var bsn, pseudonym string
-	if len(asked[IdentityPlaceholder]) > 0 {
-		if bsn, err = s.identity(ctx, own.Identity); err != nil {
-			return result, err
-		}
+	token, err := readToken(consentToken)
+	if err != nil {
+		return result, err
 	}
-	if len(asked[PseudonymPlaceholder]) > 0 {
-		if pseudonym, err = s.pseudonym(ctx, own.Pseudonym); err != nil {
-			return result, err
-		}
+	result.ConsentID = token.ConsentID
+	if bodyErr != nil || !present {
+		return result, bodyErr
 	}
 
-	filled := map[string]string{IdentityPlaceholder: bsn, PseudonymPlaceholder: pseudonym}
-	for placeholder, names := range asked {
-		value, _ := json.Marshal(filled[placeholder])
-		for _, name := range names {
-			variables[name] = value
-		}
+	own := token.EncryptedSubject[s.OwnOIN]
+	var placeholder, subject string
+	if err := json.Unmarshal(raw, &placeholder); err != nil {
+		return result, fmt.Errorf("%w: variable %q", ErrLiteralSubject, s.Variable)
 	}
+	switch placeholder {
+	case IdentityPlaceholder:
+		subject, err = s.identity(ctx, own.Identity)
+	case PseudonymPlaceholder:
+		subject, err = s.pseudonym(ctx, own.Pseudonym)
+	default:
+		return result, fmt.Errorf("%w: variable %q", ErrLiteralSubject, s.Variable)
+	}
+	if err != nil {
+		return result, err
+	}
+
+	variables[s.Variable], _ = json.Marshal(subject)
 	request["variables"], _ = json.Marshal(variables)
 	substituted, err := json.Marshal(request)
 	if err != nil {
 		return result, fmt.Errorf("%w: %v", ErrBody, err)
 	}
-	result.Body, result.BSN, result.Pseudonym = substituted, bsn, pseudonym
+	result.Body, result.Subject = substituted, subject
 	return result, nil
+}
+
+// Keep the other variables and request members as raw JSON so that replacing
+// the subject does not change their values.
+func readRequest(body []byte) (request, variables map[string]json.RawMessage, err error) {
+	if err := json.Unmarshal(body, &request); err != nil {
+		return nil, nil, fmt.Errorf("%w: %v", ErrBody, err)
+	}
+	if raw, present := request["variables"]; present {
+		if err := json.Unmarshal(raw, &variables); err != nil {
+			return nil, nil, fmt.Errorf("%w: variables: %v", ErrBody, err)
+		}
+	}
+	return request, variables, nil
 }
 
 // identity reads the BSN from the identity the token carries for this

@@ -8,7 +8,7 @@
    polls. */
 
 import {
-  byTime, durationText, refreshText, validityText,
+  byTime, credentialType, durationText, refreshText, validityText,
   type ConfigurationSettings, type LifecycleEvent, type Refresh, type ReusePolicy, type RPEvent, type Validity,
 } from './lifecycle.ts'
 
@@ -229,8 +229,9 @@ export type CardInput = {
   run: CardRun
   issuer: LifecycleEvent[]
   presentations: RPEvent[]
-  /** The VCT of the run's configuration, to match presentations; without
-      it the relying party's configuration must equal the run's. */
+  /** The type of the run's configuration (credentialType: the VCT, or an
+      mdoc's doctype), to match presentations; without it the relying
+      party's configuration must equal the run's. */
   vct?: string
   /** Now by the issuer's clock. */
   now: Date
@@ -296,7 +297,7 @@ export function runEvents(run: CardRun, events: LifecycleEvent[]): { events: Lif
 }
 
 const ofType = (run: CardRun, vct: string | undefined) => (e: RPEvent) =>
-  byTime(e.at, run.start) >= 0 && (vct ? e.vct === vct : e.configuration === run.configuration)
+  byTime(e.at, run.start) >= 0 && (vct ? credentialType(e) === vct : e.configuration === run.configuration)
 
 /** The presentations of the run: copies the run's wallet was issued before,
     shown after the start to a test relying party, of the run's type. */

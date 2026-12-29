@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +150,15 @@ func TestForwardOverFSCWithoutALogbook(t *testing.T) {
 	}
 }
 
+func TestSidecarRequiresOneSubjectVariable(t *testing.T) {
+	for _, value := range []string{"bsn,partnerBsn", "bsn, bsn", "  ", ",", "$bsn", "1bsn"} {
+		t.Setenv("PSEUDONYM_VARS", value)
+		if _, err := newMux(loadConfig(), http.DefaultClient, nil); err == nil || !strings.Contains(err.Error(), "PSEUDONYM_VARS") {
+			t.Errorf("PSEUDONYM_VARS=%q: got %v, want a startup error naming the setting", value, err)
+		}
+	}
+}
+
 // A source that is told where its keys are does not start without them: it
 // would otherwise pass the placeholder on to the source.
 func TestASourceDoesNotStartWithoutTheKeysItWasPointedAt(t *testing.T) {
@@ -155,4 +166,53 @@ func TestASourceDoesNotStartWithoutTheKeysItWasPointedAt(t *testing.T) {
 	if _, err := newMux(cfg, &http.Client{Timeout: time.Second}, nil); err == nil {
 		t.Fatal("newMux accepted a key directory without keys")
 	}
+}
+
+// The cases of policies/gbo/consent_test.rego, so the sidecar picks the token
+// the PDP verified. Each header value arrives as a header line of its own.
+func TestTheConsentTokenIsPickedAsThePDPPicksIt(t *testing.T) {
+	cases := tokenCasesFromPolicyTests(t)
+	if len(cases) < 10 {
+		t.Fatalf("read %d cases from the policy tests", len(cases))
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			h := http.Header{}
+			for name, values := range c.Headers {
+				for _, v := range values {
+					h.Add(name, v)
+				}
+			}
+			if got := consentTokenFrom(h); got != c.Want {
+				t.Errorf("consentTokenFrom = %q, want %q", got, c.Want)
+			}
+		})
+	}
+}
+
+type tokenCase struct {
+	Name    string              `json:"name"`
+	Headers map[string][]string `json:"headers"`
+	Want    string              `json:"want"`
+}
+
+// tokenCasesFromPolicyTests reads _token_cases, a JSON literal but for the
+// trailing commas opa fmt adds.
+func tokenCasesFromPolicyTests(t *testing.T) []tokenCase {
+	t.Helper()
+	source, err := os.ReadFile("../../policies/gbo/consent_test.rego")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(source), "# BEGIN consent token cases\n_token_cases := ")
+	table, _, ended := strings.Cut(rest, "# END consent token cases")
+	if !found || !ended {
+		t.Fatal("no consent token cases in the policy tests")
+	}
+	table = regexp.MustCompile(`,(\s*[\]}])`).ReplaceAllString(table, "$1")
+	var cases []tokenCase
+	if err := json.Unmarshal([]byte(table), &cases); err != nil {
+		t.Fatalf("consent token cases: %v", err)
+	}
+	return cases
 }
