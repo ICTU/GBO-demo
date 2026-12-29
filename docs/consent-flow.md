@@ -584,9 +584,11 @@ PDP en sidecar moeten hetzelfde token gebruiken: anders zou de sidecar een token
 lezen dat de PDP nooit controleerde. Policy en sidecar (`consentTokenFrom`)
 lezen het daarom met dezelfde regels uit dezelfde samengevoegde header, en
 draaien dezelfde testgevallen (`_token_cases` in
-`policies/gbo/consent_test.rego`). Noemt de aanvrager `Authorization` in
-`Connection`, dan haalt de Inway die header na de PDP weg; de sidecar ziet dan
-geen token, en de plaatshouder die de bron krijgt, noemt niemand.
+`policies/gbo/consent_test.rego`). De Inway haalt elke header die de aanvrager
+in `Connection` noemt weg, maar pas nadat de PDP besliste. Noemt hij daar
+`Authorization`, dan beoordeelt de PDP het token terwijl de sidecar het nooit
+krijgt. De mapper van de PDP weigert daarom elke `Connection`-waarde behalve
+`close` en `keep-alive` (`COVERAGE_UNVERIFIABLE UNSUPPORTED_TRANSPORT`).
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De
