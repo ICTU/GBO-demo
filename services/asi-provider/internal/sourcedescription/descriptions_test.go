@@ -93,7 +93,7 @@ func candidate(sourceID string, snapshot json.RawMessage) onboarding.SourceCandi
 	metadata := []byte(`{"display":[]}`)
 	digest := sha256.Sum256(metadata)
 	var certificates []onboarding.PublicCertificate
-	for _, role := range []string{"issuer", "reader", "status", "issuer_ca", "reader_ca"} {
+	for _, role := range []string{"issuer", "status", "issuer_ca", "reader_ca"} {
 		certificates = append(certificates, onboarding.PublicCertificate{
 			Role: role, Subject: "CN=" + role, SHA256: strings.Repeat("c", 64), NotAfter: start.Add(24 * time.Hour),
 		})
@@ -191,6 +191,18 @@ func TestDescriptions(t *testing.T) {
 			t.Fatalf("Current(rvig) = %+v, %v", asi, ok)
 		}
 
+	})
+
+	t.Run("a release of a version that stored a reader certificate", func(t *testing.T) {
+		earlier := candidate("rvig", snapshot(t, "rvig", "4.0", brpASI(t)))
+		reader := earlier.CertificateSet.Certificates[0]
+		reader.Role = "reader"
+		earlier.CertificateSet.Certificates = append(earlier.CertificateSet.Certificates, reader)
+		f := newFixture(t, &fakeRegistry{release: release(t, earlier)})
+		f.refresh(t, false)
+		if !f.available(t) {
+			t.Fatal("not available")
+		}
 	})
 
 	t.Run("R4 the source without asi", func(t *testing.T) {

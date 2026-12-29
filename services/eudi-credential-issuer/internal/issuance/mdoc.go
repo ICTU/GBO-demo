@@ -54,9 +54,8 @@ func (c CredentialConfiguration) attestationType() string {
 }
 
 // offeredOn reports whether profile p offers c: an mdoc only on KindEUDI.
-// The NL Wallet takes an mso_mdoc, but wants a preview of every credential
-// it is granted and refuses the whole offer without one; the issuer gives
-// none for an mdoc, so the nl and combined profiles do not offer it.
+// On KindNL the NL Wallet wants a preview of every credential it is granted
+// and refuses the whole offer without one; the issuer gives none for an mdoc.
 func (c CredentialConfiguration) offeredOn(p Profile) bool { return !c.isMDoc() || p.Kind == KindEUDI }
 
 // pidMetadataPaths are the claim paths of the PID metadata the issuer

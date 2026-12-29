@@ -1,9 +1,10 @@
 # Frontends: serving, runtime configuration and npm policy
 
 What the five frontends (`developer-portal`, `landing-page`, `keyper-mock`,
-`dienstverlener-mock`, `toestemmingsportaal-frontend`) share. Each frontend's
-own `AGENTS.md` holds only its own routes and variables; open this doc before
-adding a proxy route or a runtime variable to any of them.
+`dienstverlener-mock`, `toestemmingsportaal-frontend`) share. The `AGENTS.md` of
+a frontend (`toestemmingsportaal-frontend` has none) holds only its own routes
+and variables; open this doc before adding a proxy route or a runtime variable
+to any of them.
 
 ## Two ways of serving
 
@@ -12,7 +13,8 @@ adding a proxy route or a runtime variable to any of them.
   environment (`*_TARGET`, read in `vite.config.ts`).
 - **The published image** (GHCR, built by `.github/workflows/images.yml`; the
   simulation deployment runs it) serves the built files with nginx
-  (`nginx.conf`), proxying to fixed Compose service names.
+  (`nginx.conf`), proxying to fixed Compose service names (`landing-page`: to
+  `EUDI_API_TARGET`).
 
 A new proxy route goes in both `vite.config.ts` and `nginx.conf`, or it works in
 one and not the other.

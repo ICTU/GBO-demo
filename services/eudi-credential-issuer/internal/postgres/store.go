@@ -240,6 +240,20 @@ func (s *Store) RedeemCode(ctx context.Context, provider, profile, codeHash, txC
 	return sess, decodeSession(&sess, docs, binding, pending)
 }
 
+func (s *Store) UnusedCode(ctx context.Context, provider, profile, codeHash string, now time.Time) (issuance.Session, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `SELECT id FROM sessions
+		WHERE code_hash = $1 AND provider = $2 AND profile = $3 AND NOT code_used AND `+clockExpiry+` > $4`,
+		codeHash, provider, profile, now).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return issuance.Session{}, issuance.ErrNotFound
+	}
+	if err != nil {
+		return issuance.Session{}, err
+	}
+	return s.Session(ctx, id)
+}
+
 // decodeSession decodes the JSON columns of a session.
 func decodeSession(sess *issuance.Session, docs, binding, pending []byte) error {
 	if binding != nil {

@@ -44,9 +44,9 @@ func NewMux(portal *consent.Portal) *http.ServeMux {
 	return mux
 }
 
-// callingPeer is the peer the FSC access token was issued to: the `sub` of
-// the token the Inway forwarded. Empty when the request did not come
-// through FSC.
+// callingPeer is the `sub` of the FSC access token the Inway forwarded: the
+// peer the call is made for, the delegator on a delegated connection. Empty
+// when the request did not come through FSC.
 func callingPeer(r *http.Request) consent.PeerID {
 	sub, _ := ldv.Claims(r.Header.Get("Fsc-Authorization"))["sub"].(string)
 	if !fscPeerID.MatchString(sub) {
@@ -169,9 +169,10 @@ func isForm(r *http.Request) bool {
 }
 
 // writeRefusal maps a refusal to its OAuth error: an unusable or mismatched
-// request is invalid_request, an inactive provider unauthorized_client, an
-// unknown data set invalid_scope, and an unreadable admission register
-// temporarily_unavailable (the request is refused, not let through).
+// request is invalid_request, an inactive provider unauthorized_client, a
+// data set that is unknown or not registered for the service invalid_scope,
+// and an unreadable admission register temporarily_unavailable (the request
+// is refused, not let through).
 func writeRefusal(r *http.Request, w http.ResponseWriter, provider consent.PeerID, err error) {
 	var refusal *consent.Refusal
 	if !errors.As(err, &refusal) {
@@ -183,7 +184,7 @@ func writeRefusal(r *http.Request, w http.ResponseWriter, provider consent.PeerI
 	switch refusal.Code {
 	case consent.ReasonPartyNotActive:
 		code = "unauthorized_client"
-	case consent.ReasonUnknownScope:
+	case consent.ReasonUnknownScope, consent.ReasonScopeNotRegistered:
 		code = "invalid_scope"
 	case consent.ReasonAdmissionRegisterUnavailable:
 		status, code = http.StatusServiceUnavailable, "temporarily_unavailable"

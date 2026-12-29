@@ -1,9 +1,7 @@
 package httpapi_test
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/url"
 	"testing"
 	"time"
 
@@ -78,11 +76,7 @@ func TestValidityAfterADisclosure(t *testing.T) {
 	for _, profile := range []string{"nl", "eudi"} {
 		f := newFixture(t)
 		_, body := f.disclose(t, profile, "bsn")
-		u, _ := url.Parse(body["redirect_uri"].(string))
-		var offer oid4vci.CredentialOffer
-		if err := json.Unmarshal([]byte(u.Query().Get("credential_offer")), &offer); err != nil {
-			t.Fatal(err)
-		}
+		offer := f.disclosedOffer(t, profile, body)
 		w := f.wallet(profile)
 		tok := w.token(offer.Grants[oid4vci.GrantPreAuthorizedCode].(map[string]any)["pre-authorized_code"].(string))
 		c := &credentialCase{f: f, w: w, as: profile, at: tok.AccessToken, credID: tok.AuthorizationDetails[0].CredentialIdentifiers[0]}

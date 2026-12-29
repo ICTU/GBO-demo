@@ -86,7 +86,7 @@ func ReleaseFromDocument(sourceID string, document []byte, catalogue asimapping.
 	placeholder := []byte(`{}`)
 	digest := sha256.Sum256(placeholder)
 	var certificates []onboarding.PublicCertificate
-	for _, role := range []string{"issuer", "reader", "status", "issuer_ca", "reader_ca"} {
+	for _, role := range []string{"issuer", "status", "issuer_ca", "reader_ca"} {
 		certificates = append(certificates, onboarding.PublicCertificate{
 			Role: role, Subject: "CN=placeholder " + role, SHA256: strings.Repeat("0", 64), NotAfter: now.Add(valid),
 		})

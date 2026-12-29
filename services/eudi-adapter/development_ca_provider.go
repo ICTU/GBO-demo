@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -25,9 +26,7 @@ import (
 
 var (
 	issuerAuthExtensionOID = asn1.ObjectIdentifier{2, 1, 123, 2}
-	readerAuthExtensionOID = asn1.ObjectIdentifier{2, 1, 123, 1}
 	issuerEKUOID           = asn1.ObjectIdentifier{1, 0, 18013, 5, 1, 2}
-	readerEKUOID           = asn1.ObjectIdentifier{1, 0, 18013, 5, 1, 6}
 	statusEKUOID           = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 127}
 	serverAuthEKUOID       = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 1}
 	extendedKeyUsageOID    = asn1.ObjectIdentifier{2, 5, 29, 37}
@@ -36,14 +35,11 @@ var (
 type certificateArtifacts struct {
 	IssuerKeyReference    string `json:"issuer_key_reference"`
 	IssuerCertReference   string `json:"issuer_cert_reference"`
-	ReaderKeyReference    string `json:"reader_key_reference"`
-	ReaderCertReference   string `json:"reader_cert_reference"`
 	StatusKeyReference    string `json:"status_key_reference"`
 	StatusCertReference   string `json:"status_cert_reference"`
 	IssuerCACertReference string `json:"issuer_ca_cert_reference"`
 	ReaderCACertReference string `json:"reader_ca_cert_reference"`
 	IssuerSubject         string `json:"issuer_subject"`
-	ReaderSubject         string `json:"reader_subject"`
 	CertificateExpires    string `json:"certificate_expires_at"`
 	sourceOIN             string
 	sourceName            string
@@ -58,10 +54,9 @@ type certificateStore interface {
 }
 
 type developmentCAProvider struct {
-	root            string
-	random          io.Reader
-	now             func() time.Time
-	readerPublicURL string
+	root   string
+	random io.Reader
+	now    func() time.Time
 }
 
 type developmentCA struct {
@@ -70,41 +65,24 @@ type developmentCA struct {
 	certPath string
 }
 
-func newDevelopmentCAProvider(root, readerPublicURL string) *developmentCAProvider {
-	return &developmentCAProvider{root: root, random: rand.Reader, now: time.Now, readerPublicURL: readerPublicURL}
+func newDevelopmentCAProvider(root string) *developmentCAProvider {
+	return &developmentCAProvider{root: root, random: rand.Reader, now: time.Now}
 }
 
 type developmentCertificateBinding struct {
 	issuerHost    string
-	readerHost    string
 	issuerSubject pkix.Name
-	readerSubject pkix.Name
 	issuerPayload []byte
-	readerPayload []byte
 }
 
-func (p *developmentCAProvider) binding(registration sourceRegistration) (developmentCertificateBinding, error) {
+func certificateBinding(registration sourceRegistration) (developmentCertificateBinding, error) {
 	issuerHost := "issuer-" + registration.SourceOIN + ".gbo.local"
-	readerHost := "reader-" + registration.SourceOIN + ".gbo.local"
-	if p.readerPublicURL != "" {
-		parsed, err := parseDevelopmentRootURL(p.readerPublicURL, false)
-		if err != nil {
-			return developmentCertificateBinding{}, fmt.Errorf("development reader public URL: %w", err)
-		}
-		readerHost = parsed.Hostname()
-	}
-	readerOrigin := "https://" + readerHost + "/"
 	issuerSubject := pkix.Name{CommonName: issuerHost, Organization: []string{registration.Name}, SerialNumber: registration.SourceOIN}
-	readerSubject := pkix.Name{CommonName: readerHost, Organization: []string{registration.Name}, SerialNumber: registration.SourceOIN}
-	issuerPayload, readerPayload, err := developmentCertificateAuthPayloads(registration, readerOrigin)
+	issuerPayload, err := developmentIssuerAuthPayload(registration)
 	if err != nil {
 		return developmentCertificateBinding{}, err
 	}
-	return developmentCertificateBinding{
-		issuerHost: issuerHost, readerHost: readerHost,
-		issuerSubject: issuerSubject, readerSubject: readerSubject,
-		issuerPayload: issuerPayload, readerPayload: readerPayload,
-	}, nil
+	return developmentCertificateBinding{issuerHost: issuerHost, issuerSubject: issuerSubject, issuerPayload: issuerPayload}, nil
 }
 
 func (p *developmentCAProvider) Provision(registration sourceRegistration) (certificateArtifacts, error) {
@@ -119,23 +97,19 @@ func (p *developmentCAProvider) Provision(registration sourceRegistration) (cert
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
-	readerCA, err := p.loadPreProvisionedCA(caDir, "reader")
-	if err != nil {
-		return certificateArtifacts{}, err
+	readerCACert := filepath.Join(caDir, "reader-ca-cert.pem")
+	if _, err := loadDevelopmentCACertificate(readerCACert); err != nil {
+		return certificateArtifacts{}, fmt.Errorf("load pre-provisioned development reader CA certificate: %w", err)
 	}
 	sourceDir := filepath.Join(p.root, registration.certificateSetID())
 	if err := ensurePrivateDirectory(sourceDir); err != nil {
 		return certificateArtifacts{}, err
 	}
-	binding, err := p.binding(registration)
+	binding, err := certificateBinding(registration)
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
 	issuer, err := p.ensureLeaf(sourceDir, "issuer", binding.issuerSubject, binding.issuerHost, issuerCA, issuerEKUOID, issuerAuthExtensionOID, binding.issuerPayload)
-	if err != nil {
-		return certificateArtifacts{}, err
-	}
-	reader, err := p.ensureLeaf(sourceDir, "reader", binding.readerSubject, binding.readerHost, readerCA, readerEKUOID, readerAuthExtensionOID, binding.readerPayload)
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
@@ -147,9 +121,6 @@ func (p *developmentCAProvider) Provision(registration sourceRegistration) (cert
 	if err := validateProvisionedCertificate(issuer.cert, issuerCA.cert, registration, issuerEKUOID, now); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("validate issuer certificate: %w", err)
 	}
-	if err := validateProvisionedCertificate(reader.cert, readerCA.cert, registration, readerEKUOID, now); err != nil {
-		return certificateArtifacts{}, fmt.Errorf("validate reader certificate: %w", err)
-	}
 	if err := validateProvisionedCertificate(status.cert, issuerCA.cert, registration, statusEKUOID, now); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("validate status certificate: %w", err)
 	}
@@ -159,14 +130,11 @@ func (p *developmentCAProvider) Provision(registration sourceRegistration) (cert
 	return certificateArtifacts{
 		IssuerKeyReference:    issuer.keyPath,
 		IssuerCertReference:   issuer.certPath,
-		ReaderKeyReference:    reader.keyPath,
-		ReaderCertReference:   reader.certPath,
 		StatusKeyReference:    status.keyPath,
 		StatusCertReference:   status.certPath,
 		IssuerCACertReference: issuerCA.certPath,
-		ReaderCACertReference: readerCA.certPath,
+		ReaderCACertReference: readerCACert,
 		IssuerSubject:         issuer.cert.Subject.String(),
-		ReaderSubject:         reader.cert.Subject.String(),
 		CertificateExpires:    issuer.cert.NotAfter.UTC().Format(time.RFC3339),
 		sourceOIN:             registration.SourceOIN,
 		sourceName:            registration.Name,
@@ -175,7 +143,7 @@ func (p *developmentCAProvider) Provision(registration sourceRegistration) (cert
 
 // ProvisionTLSServerCertificate issues the internal HTTPS certificate used
 // by an attestation callback. It deliberately chains to the issuer CA: the
-// issuance server pins that CA for callback transport.
+// credential issuer pins that CA for callback transport.
 func (p *developmentCAProvider) ProvisionTLSServerCertificate(registration sourceRegistration, host string) error {
 	if p == nil || p.root == "" || strings.TrimSpace(host) == "" {
 		return fmt.Errorf("development CA secret directory and TLS host are required")
@@ -210,8 +178,7 @@ func (p *developmentCAProvider) Load(registration sourceRegistration) (certifica
 	if err != nil {
 		return certificateArtifacts{}, fmt.Errorf("load explicitly provisioned development issuer CA certificate: %w", err)
 	}
-	readerCA, err := loadDevelopmentCACertificate(readerCACert)
-	if err != nil {
+	if _, err := loadDevelopmentCACertificate(readerCACert); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("load explicitly provisioned development reader CA certificate: %w", err)
 	}
 	sourceDir := filepath.Join(p.root, registration.certificateSetID())
@@ -228,10 +195,6 @@ func (p *developmentCAProvider) Load(registration sourceRegistration) (certifica
 		return &developmentLeaf{keyPath: keyPath, certPath: certPath, cert: cert}, nil
 	}
 	issuer, err := loadLeaf("issuer")
-	if err != nil {
-		return certificateArtifacts{}, err
-	}
-	reader, err := loadLeaf("reader")
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
@@ -252,7 +215,7 @@ func (p *developmentCAProvider) Load(registration sourceRegistration) (certifica
 	registration.SourceOIN = identityOIN
 	registration.Name = identityName
 	registration.Description = certificateOrganizationDescription(issuer.cert)
-	binding, err := p.binding(registration)
+	binding, err := certificateBinding(registration)
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
@@ -260,18 +223,14 @@ func (p *developmentCAProvider) Load(registration sourceRegistration) (certifica
 	if err := validateExpectedDevelopmentLeaf(issuer.cert, issuerCA, binding.issuerSubject, binding.issuerHost, issuerEKUOID, issuerAuthExtensionOID, binding.issuerPayload, now); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned issuer certificate: %w", err)
 	}
-	if err := validateExpectedDevelopmentLeaf(reader.cert, readerCA, binding.readerSubject, binding.readerHost, readerEKUOID, readerAuthExtensionOID, binding.readerPayload, now); err != nil {
-		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned reader certificate: %w", err)
-	}
 	if err := validateExpectedDevelopmentLeaf(status.cert, issuerCA, binding.issuerSubject, binding.issuerHost, statusEKUOID, nil, nil, now); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned status certificate: %w", err)
 	}
 	return certificateArtifacts{
 		IssuerKeyReference: issuer.keyPath, IssuerCertReference: issuer.certPath,
-		ReaderKeyReference: reader.keyPath, ReaderCertReference: reader.certPath,
 		StatusKeyReference: status.keyPath, StatusCertReference: status.certPath,
 		IssuerCACertReference: issuerCACert, ReaderCACertReference: readerCACert,
-		IssuerSubject: issuer.cert.Subject.String(), ReaderSubject: reader.cert.Subject.String(),
+		IssuerSubject:      issuer.cert.Subject.String(),
 		CertificateExpires: issuer.cert.NotAfter.UTC().Format(time.RFC3339),
 		sourceOIN:          identityOIN, sourceName: identityName,
 	}, nil
@@ -335,7 +294,6 @@ func projectPublicCertificateArtifacts(root, sourceID string, artifacts certific
 		{filepath.Join(root, "development-ca"), "issuer-ca-cert.pem", artifacts.IssuerCACertReference},
 		{filepath.Join(root, "development-ca"), "reader-ca-cert.pem", artifacts.ReaderCACertReference},
 		{filepath.Join(root, sourceID), "issuer-cert.der.b64", artifacts.IssuerCertReference},
-		{filepath.Join(root, sourceID), "reader-cert.der.b64", artifacts.ReaderCertReference},
 		{filepath.Join(root, sourceID), "status-cert.der.b64", artifacts.StatusCertReference},
 	}
 	for _, file := range files {
@@ -363,8 +321,8 @@ type publicDevelopmentCertificateStore struct {
 	provider *developmentCAProvider
 }
 
-func newPublicDevelopmentCertificateStore(root, readerPublicURL string) *publicDevelopmentCertificateStore {
-	return &publicDevelopmentCertificateStore{provider: newDevelopmentCAProvider(root, readerPublicURL)}
+func newPublicDevelopmentCertificateStore(root string) *publicDevelopmentCertificateStore {
+	return &publicDevelopmentCertificateStore{provider: newDevelopmentCAProvider(root)}
 }
 
 func (s *publicDevelopmentCertificateStore) Load(registration sourceRegistration) (certificateArtifacts, error) {
@@ -378,8 +336,7 @@ func (s *publicDevelopmentCertificateStore) Load(registration sourceRegistration
 	if err != nil {
 		return certificateArtifacts{}, fmt.Errorf("load explicitly provisioned development issuer CA certificate: %w", err)
 	}
-	readerCA, err := loadDevelopmentCACertificate(readerCACertPath)
-	if err != nil {
+	if _, err := loadDevelopmentCACertificate(readerCACertPath); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("load explicitly provisioned development reader CA certificate: %w", err)
 	}
 	sourceDir := filepath.Join(s.provider.root, registration.certificateSetID())
@@ -392,10 +349,6 @@ func (s *publicDevelopmentCertificateStore) Load(registration sourceRegistration
 		return certificate, path, nil
 	}
 	issuer, issuerPath, err := loadLeaf("issuer")
-	if err != nil {
-		return certificateArtifacts{}, err
-	}
-	reader, readerPath, err := loadLeaf("reader")
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
@@ -416,7 +369,7 @@ func (s *publicDevelopmentCertificateStore) Load(registration sourceRegistration
 	registration.SourceOIN = identityOIN
 	registration.Name = identityName
 	registration.Description = certificateOrganizationDescription(issuer)
-	binding, err := s.provider.binding(registration)
+	binding, err := certificateBinding(registration)
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
@@ -424,16 +377,13 @@ func (s *publicDevelopmentCertificateStore) Load(registration sourceRegistration
 	if err := validateExpectedDevelopmentLeaf(issuer, issuerCA, binding.issuerSubject, binding.issuerHost, issuerEKUOID, issuerAuthExtensionOID, binding.issuerPayload, now); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned issuer certificate: %w", err)
 	}
-	if err := validateExpectedDevelopmentLeaf(reader, readerCA, binding.readerSubject, binding.readerHost, readerEKUOID, readerAuthExtensionOID, binding.readerPayload, now); err != nil {
-		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned reader certificate: %w", err)
-	}
 	if err := validateExpectedDevelopmentLeaf(status, issuerCA, binding.issuerSubject, binding.issuerHost, statusEKUOID, nil, nil, now); err != nil {
 		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned status certificate: %w", err)
 	}
 	return certificateArtifacts{
-		IssuerCertReference: issuerPath, ReaderCertReference: readerPath, StatusCertReference: statusPath,
+		IssuerCertReference: issuerPath, StatusCertReference: statusPath,
 		IssuerCACertReference: issuerCACertPath, ReaderCACertReference: readerCACertPath,
-		IssuerSubject: issuer.Subject.String(), ReaderSubject: reader.Subject.String(),
+		IssuerSubject:      issuer.Subject.String(),
 		CertificateExpires: issuer.NotAfter.UTC().Format(time.RFC3339),
 		sourceOIN:          identityOIN, sourceName: identityName,
 	}, nil
@@ -537,7 +487,7 @@ func (p *developmentCAProvider) ensureLeaf(directory, role string, subject pkix.
 	return &developmentLeaf{keyPath: keyPath, certPath: certPath, cert: cert}, nil
 }
 
-func developmentCertificateAuthPayloads(registration sourceRegistration, readerOrigin string) ([]byte, []byte, error) {
+func developmentIssuerAuthPayload(registration sourceRegistration) ([]byte, error) {
 	description := defaultOrganizationDescription(registration.Name)
 	if strings.TrimSpace(registration.Description) != "" {
 		description = map[string]string{"nl": registration.Description, "en": registration.Description}
@@ -554,37 +504,9 @@ func developmentCertificateAuthPayloads(registration sourceRegistration, readerO
 	}
 	issuer, err := json.Marshal(map[string]any{"organization": organization})
 	if err != nil {
-		return nil, nil, fmt.Errorf("marshal development issuer authorization metadata: %w", err)
+		return nil, fmt.Errorf("marshal development issuer authorization metadata: %w", err)
 	}
-	reader, err := json.Marshal(map[string]any{
-		"purposeStatement": map[string]string{
-			"nl": "Uitgifte van attestaties van " + registration.Name,
-			"en": "Issuance of attestations by " + registration.Name,
-		},
-		"retentionPolicy": map[string]any{
-			"intentToRetain": false,
-		},
-		"sharingPolicy": map[string]any{
-			"intentToShare": false,
-		},
-		"deletionPolicy": map[string]any{
-			"deleteable": true,
-		},
-		"organization":         organization,
-		"requestOriginBaseUrl": readerOrigin,
-		"authorizedAttributes": readerAttributes(registration),
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("marshal development reader authorization metadata: %w", err)
-	}
-	return issuer, reader, nil
-}
-
-func readerAttributes(registration sourceRegistration) map[string][][]string {
-	if registration.ReaderAttributes != nil {
-		return registration.ReaderAttributes
-	}
-	return map[string][][]string{"urn:eudi:pid:nl:1": {{"urn:eudi:pid:nl:1", "bsn"}, {"bsn"}}}
+	return issuer, nil
 }
 
 func validateProvisionedCertificate(cert, ca *x509.Certificate, registration sourceRegistration, eku asn1.ObjectIdentifier, now time.Time) error {
@@ -605,15 +527,11 @@ func validateProvisionedCertificate(cert, ca *x509.Certificate, registration sou
 	return nil
 }
 
-func parseDevelopmentRootURL(value string, requireHTTPS bool) (*url.URL, error) {
+func parseDevelopmentRootURL(value string) (*url.URL, error) {
 	parsed, err := url.Parse(value)
-	validScheme := parsed != nil && (parsed.Scheme == "https" || (!requireHTTPS && parsed.Scheme == "http"))
+	validScheme := parsed != nil && (parsed.Scheme == "https" || parsed.Scheme == "http")
 	if err != nil || !validScheme || parsed.Hostname() == "" || parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
-		scheme := "HTTP(S)"
-		if requireHTTPS {
-			scheme = "HTTPS"
-		}
-		return nil, fmt.Errorf("must be a root %s URL without credentials, query or fragment", scheme)
+		return nil, errors.New("must be a root HTTP(S) URL without credentials, query or fragment")
 	}
 	return parsed, nil
 }

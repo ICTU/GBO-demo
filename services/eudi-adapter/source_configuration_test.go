@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -325,5 +326,13 @@ data_access:
 
 	if _, err := loadSourceConfigurations(directory); err == nil {
 		t.Fatal("provider_peer_id on a file metadata endpoint was accepted")
+	}
+}
+
+func TestFormatOfferParameterSupportsFiniteNumbers(t *testing.T) {
+	for _, value := range []any{float64(1.25), int64(2), json.Number("3.5")} {
+		if _, err := formatOfferParameter("amount", "number", value); err != nil {
+			t.Errorf("formatOfferParameter(%v) = %v", value, err)
+		}
 	}
 }

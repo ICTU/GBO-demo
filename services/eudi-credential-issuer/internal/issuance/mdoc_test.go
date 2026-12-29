@@ -29,7 +29,6 @@ import (
 	"gbo-demo/oid4vc-kit/oid4vci"
 	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/testpki"
-	"gbo-demo/oid4vc-kit/testwallet"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -218,8 +217,7 @@ func keys(t *testing.T, n int, ka *statuslist.Maintained) attested {
 }
 
 func TestMDocMetadata(t *testing.T) {
-	nl := testwallet.NewProvider(t, "nl")
-	m := newMDocEnv(t, nil, withCombined(nl))
+	m := newMDocEnv(t, nil)
 	t.Run("B1 the eudi profile publishes the mdoc configuration", func(t *testing.T) {
 		md := metadataOf(t, m.env, tax("eudi"))
 		c, ok := md["credential_configurations_supported"].(map[string]any)[mdocConfig].(map[string]any)
@@ -240,20 +238,18 @@ func TestMDocMetadata(t *testing.T) {
 		}
 	})
 	// The NL Wallet wants a preview of every credential it is granted, which
-	// the issuer gives for no mdoc; on combined it would refuse the offer.
-	for _, profile := range []string{"nl", "wallet"} {
-		t.Run("B1 the "+profile+" profile neither publishes nor offers it", func(t *testing.T) {
-			md := metadataOf(t, m.env, tax(profile))
-			if _, ok := md["credential_configurations_supported"].(map[string]any)[mdocConfig]; ok {
-				t.Error("the profile publishes the mdoc")
-			}
-			_, err := m.svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: profile,
-				ConfigurationIDs: []string{"income", mdocConfig}, Subject: map[string]any{"bsn": "1"}})
-			if !errors.Is(err, issuance.ErrUnknownConfiguration) {
-				t.Errorf("got %v, want ErrUnknownConfiguration", err)
-			}
-		})
-	}
+	// the issuer gives for no mdoc.
+	t.Run("B1 the nl profile neither publishes nor offers it", func(t *testing.T) {
+		md := metadataOf(t, m.env, tax("nl"))
+		if _, ok := md["credential_configurations_supported"].(map[string]any)[mdocConfig]; ok {
+			t.Error("the profile publishes the mdoc")
+		}
+		_, err := m.svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: "nl",
+			ConfigurationIDs: []string{"income", mdocConfig}, Subject: map[string]any{"bsn": "1"}})
+		if !errors.Is(err, issuance.ErrUnknownConfiguration) {
+			t.Errorf("got %v, want ErrUnknownConfiguration", err)
+		}
+	})
 }
 
 func TestMDocIssuance(t *testing.T) {
@@ -586,6 +582,28 @@ func TestMDocWalletStatus(t *testing.T) {
 	})
 }
 
+// The NL Wallet refuses a credential without a status reference, so its
+// mdoc has one also when the validity is short.
+func TestMDocShortLived(t *testing.T) {
+	for wallet, nl := range map[string]bool{"the NL Wallet gets a status reference": true, "an EUDI wallet gets none": false} {
+		t.Run(wallet, func(t *testing.T) {
+			m := newMDocEnv(t, nil, func(cfg *issuance.Config) {
+				if p := &cfg.Profiles[1]; nl {
+					p.NLWalletProviders = []string{p.WalletProviders[0].Name}
+				}
+			})
+			m.settings.setValidity(mdocConfig, issuance.Validity{Kind: issuance.ValidityShort})
+			got := issueBoth(t, m, "ref", nil, keys(t, 1, nil), keys(t, 1, nil))
+			if got.mdocErr != nil {
+				t.Fatal(got.mdocErr)
+			}
+			if status := verifyMDoc(t, m, got.mdoc.Credentials[0].Credential).Status; (status != nil) != nl {
+				t.Errorf("status reference %+v, want one: %t", status, nl)
+			}
+		})
+	}
+}
+
 // An offer on a profile that does not offer one of its configurations is
 // refused before any source hears of the subject.
 // A provider without mdocs serves its CWT with its whole status chain,
@@ -643,7 +661,7 @@ func TestMDocProfileChangedSinceOffer(t *testing.T) {
 		cfg.Profiles = slices.Clone(cfg.Profiles)
 		for i := range cfg.Profiles {
 			if cfg.Profiles[i].Name == "eudi" {
-				cfg.Profiles[i].Kind = issuance.KindCombined
+				cfg.Profiles[i].Kind = issuance.KindNL
 			}
 		}
 	})
