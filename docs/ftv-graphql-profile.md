@@ -91,9 +91,6 @@ De tests van Appendix A staan in `appendix_a_test.rego`.
 
 ## Open punten
 
-- **De Inway laat de reden vallen.** Hij leest `reasonUser` waar de PDP
-  `reason_user` stuurt, dus de afnemer krijgt geen code. Upstream opgelost, nog
-  niet uitgebracht; tot dan ziet de burger de algemene melding.
 - **De Inway vervangt ongeldige UTF-8** door U+FFFD in de body die hij de PDP
   stuurt (§5.2). De PDP beoordeelt dan andere bytes dan de bron krijgt.
 - **Het deny-antwoord is geen GraphQL-`errors[]`** maar de FSC-foutbody (§10.3,

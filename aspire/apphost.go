@@ -622,7 +622,7 @@ func (m *model) build() {
 			"lvg", lvgGraphqlServer, "bd-outway", "99999999900000000200", lvgSource, bdInway)
 	}
 
-	// ── FSC network (OpenFSC v2.4.0) ─────────────────────────────────────
+	// ── FSC network (OpenFSC v2.10.1) ────────────────────────────────────
 	// One Postgres for all peers, the group CA (cfssl + certportal), and per
 	// peer a controller, manager, txlog-api and inway or outway, each with
 	// its migrations. Certificates are made by the unchanged fsc-infra/pki
@@ -633,7 +633,7 @@ func (m *model) build() {
 	var fscReady aspire.ContainerResource
 
 	if fscOn {
-		const fscVersion = "v2.4.0"
+		const fscVersion = "v2.10.1"
 		const directoryPeerID = "99999999900000000000"
 
 		fscRootCa := m.executable("fsc-root-ca", "bash", m.repoRoot, "fsc-infra/pki/generate-root-ca.sh").
@@ -682,6 +682,9 @@ func (m *model) build() {
 				append([]string{"aspire/scripts/fsc-pki.sh", "fsc-infra/pki/bootstrap-peer.sh"}, parties...)...).
 				WaitFor(certportal)
 
+			// Demo shortcut: the demo CAs publish no certificate revocation
+			// list, so no certificate can be revoked. A real deployment's CAs
+			// publish one that every certificate names as its distribution point.
 			fsc := func(name, component string) aspire.ContainerResource {
 				return m.container(name, "federatedserviceconnectivity/"+component, fscVersion).
 					WithBindMount(m.repo("fsc-infra/"+p.pkiDir), "/certs", aspire.BindMountIsReadOnly(true)).

@@ -4,7 +4,7 @@
 #
 #   aspire/scripts/fsc-clean.sh
 #
-# The certificates are written by containers as root or uid 1001, which the
+# The certificates are written by containers as root or uid 10001, which the
 # host user cannot delete without sudo under rootful or rootless Docker, so
 # they are deleted from a container of the pki-tools image that wrote them.
 set -euo pipefail

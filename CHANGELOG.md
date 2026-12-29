@@ -78,6 +78,14 @@ and this project adheres to
   SDK, which also reads the headers and TLS settings from the environment. A
   bare `host:port` keeps the old plaintext connection.
 
+- **OpenFSC v2.10.1** (#865). The FSC components move from v2.4.0 to v2.10.1.
+  Their images run as uid 10001 instead of 1001, so an existing checkout needs,
+  once, either a stop of the AppHost and `aspire/scripts/fsc-clean.sh`, or this
+  from the repository root:
+  `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local sh -c 'chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki'`.
+  `ldv-client` reads `act.sub` first, so the source's LDV record names the
+  integrator of a delegated connection as the processor.
+
 ### Removed
 
 - The compose files and the Makefile.
