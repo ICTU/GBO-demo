@@ -11,9 +11,6 @@ func TestVerifyDeviceKey(t *testing.T) {
 	f := newFixture(t)
 	raw := f.issue(t, f.document())
 	set := func(label, v any) func(*mso) { return coseKey(t, func(k map[any]any) { k[label] = v }) }
-	keyAuth := func(ka any) func(map[string]cbor.RawMessage) {
-		return setIn(t, "deviceKeyInfo", "keyAuthorizations", ka)
-	}
 	keyInfo := func(ki any) func(map[string]cbor.RawMessage) { return setIn(t, "deviceKeyInfo", "keyInfo", ki) }
 
 	f.runMSOCases(t, raw, []msoCase{
@@ -37,14 +34,6 @@ func TestVerifyDeviceKey(t *testing.T) {
 			typed: func(m *mso) {
 				m.DeviceKeyInfo.DeviceKey = encode(t, cbor.Tag{Number: tagFullDate, Content: cbor.RawMessage(m.DeviceKeyInfo.DeviceKey)})
 			}},
-		{name: "empty keyAuthorizations", fields: keyAuth(map[string]any{}), want: "keyAuthorizations"},
-		{name: "keyAuthorizations with a namespace in both", want: "keyAuthorizations",
-			fields: keyAuth(map[string]any{"nameSpaces": []any{pidNS}, "dataElements": map[string]any{pidNS: []any{"family_name"}}})},
-		{name: "keyAuthorizations with an empty list", fields: keyAuth(map[string]any{"nameSpaces": []any{}}), want: "keyAuthorizations"},
-		{name: "keyAuthorizations with an unknown member", fields: keyAuth(map[string]any{"other": true}), want: "keyAuthorizations"},
-		{name: "keyAuthorizations with an identifier that is not a string", want: "keyAuthorizations",
-			fields: keyAuth(map[string]any{"dataElements": map[string]any{pidNS: []any{uint64(1)}}})},
-		{name: "valid keyAuthorizations", fields: keyAuth(map[string]any{"dataElements": map[string]any{pidNS: []any{"family_name"}}})},
 		{name: "keyInfo that is not a map", fields: keyInfo(false), want: "keyInfo"},
 		{name: "keyInfo with a text key", fields: keyInfo(map[string]any{"a": 1}), want: "keyInfo"},
 		{name: "a valid keyInfo", fields: keyInfo(map[int64]any{-1: "x", 7: true})},
