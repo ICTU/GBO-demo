@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -208,8 +209,8 @@ func registryTestCandidate(sourceID, offerKey string, now time.Time) SourceCandi
 	digest := strings.Repeat("a", 64)
 	metadataBytes := []byte(`{"name":"example"}`)
 	metadataDigest := sha256.Sum256(metadataBytes)
-	certificates := make([]PublicCertificate, 0, 5)
-	for _, role := range []string{"issuer", "reader", "status", "issuer_ca", "reader_ca"} {
+	certificates := make([]PublicCertificate, 0, 4)
+	for _, role := range []string{"issuer", "status", "issuer_ca", "reader_ca"} {
 		certificates = append(certificates, PublicCertificate{
 			Role: role, Subject: "CN=" + sourceID + " " + role, SHA256: strings.Repeat("b", 64), NotAfter: now.AddDate(1, 0, 0),
 		})
@@ -226,5 +227,32 @@ func registryTestCandidate(sourceID, offerKey string, now time.Time) SourceCandi
 			VCT: "https://example.test/types/" + sourceID + "/example/v1.0", Version: "1.0",
 			Integrity: "sha256-" + base64.StdEncoding.EncodeToString(metadataDigest[:]), MediaType: "application/json", Bytes: metadataBytes,
 		}},
+	}
+}
+
+// withReaderCertificate is candidate as versions stored it that still issued
+// each source a reader certificate.
+func withReaderCertificate(candidate SourceCandidate) SourceCandidate {
+	reader := candidate.CertificateSet.Certificates[0]
+	reader.Role, reader.Subject = "reader", "CN="+candidate.SourceID+" reader"
+	candidate.CertificateSet.Certificates = slices.Insert(slices.Clone(candidate.CertificateSet.Certificates), 1, reader)
+	return candidate
+}
+
+func TestCandidateNeedsTheCertificatesInUse(t *testing.T) {
+	now := time.Now().UTC()
+	if err := registryTestCandidate("a", "offer", now).Validate(); err != nil {
+		t.Errorf("without a reader certificate: %v", err)
+	}
+	if err := withReaderCertificate(registryTestCandidate("a", "offer", now)).Validate(); err != nil {
+		t.Errorf("stored by an earlier version: %v", err)
+	}
+	for _, role := range []string{"issuer", "status", "issuer_ca", "reader_ca"} {
+		candidate := withReaderCertificate(registryTestCandidate("a", "offer", now))
+		candidate.CertificateSet.Certificates = slices.DeleteFunc(candidate.CertificateSet.Certificates,
+			func(certificate PublicCertificate) bool { return certificate.Role == role })
+		if err := candidate.Validate(); err == nil || !strings.HasSuffix(err.Error(), "missing roles: "+role) {
+			t.Errorf("without %s: %v", role, err)
+		}
 	}
 }

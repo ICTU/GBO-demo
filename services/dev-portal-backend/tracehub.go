@@ -56,7 +56,7 @@ var entryPointRules = []entryPointRule{
 	{"consent-portal-backend", "POST", "/portal/consents", nil},
 	{"consent-portal-backend", "DELETE", "/portal/consents/", nil},
 	{"dienstverlener-backend", "POST", "/api/dvtp/query", nil},
-	// EUDI: the issuance-server POSTs to eudi-adapter's root on every
+	// EUDI: the credential issuer POSTs to eudi-adapter's root on every
 	// wallet-triggered issuance. Only /-POST is a flow-entry (health is GET).
 	{"eudi-adapter", "POST", "/", nil},
 	// ASI: a QTSP's verify or retrieve at a data service of the ASIP. Any

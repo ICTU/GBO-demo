@@ -169,6 +169,16 @@ func (s *Store) RedeemCode(_ context.Context, provider, profile, codeHash, txCod
 	return sess, nil
 }
 
+func (s *Store) UnusedCode(_ context.Context, provider, profile, codeHash string, now time.Time) (issuance.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.sessions[s.byCode[codeHash]]
+	if !ok || s.used[codeHash] || sess.Provider != provider || sess.Profile != profile || !now.Before(sess.ExpiresAt) {
+		return issuance.Session{}, issuance.ErrNotFound
+	}
+	return sess, nil
+}
+
 func (s *Store) SaveToken(_ context.Context, t issuance.AccessToken) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

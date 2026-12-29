@@ -32,8 +32,8 @@ command -v npx >/dev/null 2>&1 || {
   exit 2
 }
 
-# Tracked and new (not ignored) Markdown files. Submodules such as
-# vendor/nl-wallet are not expanded, so their files never show up here.
+# Tracked and new (not ignored) Markdown files. Submodules are
+# not expanded, so their files would never show up here.
 files=()
 while IFS= read -r -d '' f; do
   files+=("${f}")

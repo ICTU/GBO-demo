@@ -46,20 +46,17 @@ any component beyond a local demo, replace all of the above.
 
 ## What is deliberately NOT in the repo
 
-The EUDI issuance-server runtime config carries inline mdoc/SD-JWT signing keys
-plus hostnames tied to the issuer/reader certificates. Runtime artifacts are
-generated from active source registrations and are git-ignored:
+Signing keys, CA material and the certificates and registrations made from them
+live under `.local/` (`ONBOARDING_SECRETS_DIR`), which is git-ignored. The
+credential issuer's runtime configuration, with the keys of every provider, is
+written to a Docker volume from the active Source Release.
 
-- `services/eudi-issuance-server/config/issuance_server.toml`
-- `services/eudi-issuance-server/config/type-*.json`
-- `services/eudi-issuance-server/config/eudi-offers.json`
-
-Run `make onboard-demo-sources` and then `make eudi-config`; the latter
-validates every configured source, generates artifacts from the usable
-candidates and promotes that set to active; a source that fails stays out, or
-goes in on its previous version within grace. Local development certificates are
-created only by the explicit `provision-development-certificates` step.
-Production must supply pre-managed certificate references.
+`make onboard-demo-sources` validates every configured source and promotes the
+usable candidates to active; a source that fails stays out, or goes in on its
+previous version within grace. `make credential-issuer-up` then writes the
+issuer's configuration and restarts it. Local development certificates are
+created only by the explicit `provision-*` steps, which the EUDI demo targets
+run. Production must supply pre-managed certificate references.
 
 The safety audit (`scripts/check-safety.sh`, `make check-safety`) fails on
 inline `private_key = "…"` / `certificate = "…"` values, other secrets, real

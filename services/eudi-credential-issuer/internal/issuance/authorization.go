@@ -101,14 +101,16 @@ type PushedAuthorizationResponse struct {
 // pushedRequest is what the issuer keeps of a pushed request until the
 // wallet opens it, and of the login that follows.
 type pushedRequest struct {
-	Provider      string `json:"provider"`
-	Profile       string `json:"profile"`
-	ClientID      string `json:"client_id"`
-	RedirectURI   string `json:"redirect_uri"`
-	State         string `json:"state"`
-	CodeChallenge string `json:"code_challenge"`
-	DPoPJKT       string `json:"dpop_jkt,omitempty"`
-	Offer         string `json:"offer"`
+	Provider string `json:"provider"`
+	Profile  string `json:"profile"`
+	ClientID string `json:"client_id"`
+	// WalletProvider names the anchor set that accepted the client's WIA.
+	WalletProvider string `json:"wallet_provider,omitempty"`
+	RedirectURI    string `json:"redirect_uri"`
+	State          string `json:"state"`
+	CodeChallenge  string `json:"code_challenge"`
+	DPoPJKT        string `json:"dpop_jkt,omitempty"`
+	Offer          string `json:"offer"`
 }
 
 // login is a login in progress: the pushed request and the issuer's own PKCE
@@ -146,7 +148,7 @@ func (s *Service) PushAuthorization(ctx context.Context, req PushedAuthorization
 	if err != nil {
 		return PushedAuthorizationResponse{}, err
 	}
-	pushed := pushedRequest{Provider: req.Target.Provider, Profile: p.Name, ClientID: att.ClientID, RedirectURI: req.RedirectURI,
+	pushed := pushedRequest{Provider: req.Target.Provider, Profile: p.Name, ClientID: att.ClientID, WalletProvider: att.Anchor, RedirectURI: req.RedirectURI,
 		State: req.State, CodeChallenge: req.CodeChallenge, Offer: offer.Key}
 	if len(req.DPoP) > 0 {
 		proof, err := dpop.Verify(req.DPoP, dpop.Expected{Method: "POST", URL: id + "/par"}, now)
@@ -370,7 +372,7 @@ func (s *Service) Callback(ctx context.Context, t Target, ret LoginReturn) (*Wal
 	if !ok {
 		return nil, fmt.Errorf("offer %q of the request is not configured here", pushed.Offer)
 	}
-	binding := &CodeBinding{ClientID: pushed.ClientID, RedirectURI: pushed.RedirectURI, CodeChallenge: pushed.CodeChallenge, DPoPJKT: pushed.DPoPJKT}
+	binding := &CodeBinding{ClientID: pushed.ClientID, WalletProvider: pushed.WalletProvider, RedirectURI: pushed.RedirectURI, CodeChallenge: pushed.CodeChallenge, DPoPJKT: pushed.DPoPJKT}
 	reference := ""
 	if prov := s.providers[t.Provider]; prov != nil && prov.ReferencePerLogin {
 		token, err := randomToken()

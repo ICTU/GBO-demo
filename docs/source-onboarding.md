@@ -4,8 +4,8 @@ Een handmatig beheerd bestand in `sources/configured/` is de enige trigger om
 een bron te onboarden. Een FSC-contract alleen maakt dus nooit een bron aan. De
 bestandsnaam zonder extensie is de stabiele `source_id`: zo wordt
 `belastingdienst.yaml` de bron `belastingdienst`. Iedere logische bron verwijst
-naar een vooraf beheerde issuer-, reader- en statuscertificaatset met dezelfde
-sleutel als de `source_id`. De reconciler leest de juridische OIN en
+naar een vooraf beheerde set met een issuer- en een statuscertificaat, met
+dezelfde sleutel als de `source_id`. De reconciler leest de juridische OIN en
 organisatienaam uit die certificaten; dezelfde waarden staan daarom niet
 nogmaals in de bronconfig. De reconciler mint of vernieuwt geen certificaten.
 
@@ -44,7 +44,7 @@ flowchart LR
     subgraph Runtime["EUDI-runtime"]
         A["EUDI-adapter<br/>active snapshots, offers en Type Metadata"]
         M["Issuance-materializer<br/>release plus private keys"]
-        I["nl-wallet issuance-server<br/>gegenereerde TOML bij startup"]
+        I["Credential issuer<br/>gegenereerde configuratie bij startup"]
         U["Developer portal en landingspagina"]
     end
 
@@ -71,15 +71,15 @@ contracten worden vooraf beheerd; de reconciler leest ze en schrijft uitsluitend
 naar de Source Registry. De adapter leest de actieve release met een read-only
 database-account. De issuance-materializer combineert diezelfde release met het
 private-key-Secret in een tijdelijk runtimevolume. Een gecontroleerde restart
-van de issuance-server blijft nodig wanneer de actieve release wijzigt.
+van de credential issuer blijft nodig wanneer de actieve release wijzigt.
 
 ## Waarom valideren en activeren twee stappen zijn
 
 Een geldige bron wordt niet automatisch gebruikt voor walletuitgifte. De
 bronmetadata bepaalt namelijk welke gegevens worden opgehaald, hoe die naar
-claims worden vertaald, wat de wallet toont en welke certificaten de
-issuance-server gebruikt. Een bronhouder mag die operationele uitgifte niet
-eenzijdig en onmiddellijk kunnen wijzigen.
+claims worden vertaald, wat de wallet toont en welke certificaten de credential
+issuer gebruikt. Een bronhouder mag die operationele uitgifte niet eenzijdig en
+onmiddellijk kunnen wijzigen.
 
 Onboarding bestaat daarom uit twee expliciete fasen:
 
@@ -96,21 +96,21 @@ De promotie levert vier samenhangende producten op:
 | ----------------------- | ---------------------------------- | ----------------------------------------------------- |
 | Actieve bronsnapshot    | EUDI-adapter                       | Bron, query, mapping, FSC-grant en geldigheidsvenster |
 | Immutable Type Metadata | Wallet via EUDI-adapter            | VCT, claimschema en walletpresentatie                 |
-| `issuance_server.toml`  | nl-wallet issuance-server          | Offers, disclosure, certificaten en trust anchors     |
+| Issuerconfiguratie      | Credential issuer                  | Offers, disclosure, certificaten en trust anchors     |
 | `eudi-offers.json`      | Developer-portal en landingspagina | De uitgiftekeuzes die een gebruiker kan starten       |
 
 Deze producten moeten uit exact dezelfde kandidaatset komen. Een gedeeltelijke
-uitrol kan bijvoorbeeld een offer tonen waarvoor de issuance-server nog geen
-configuratie heeft, of een credential uitgeven waarvan de publieke Type Metadata
-ontbreekt. De issuance-server herlaadt zijn productconfiguratie niet dynamisch;
-een promotie vereist daarom altijd een gecontroleerde rollout.
+uitrol kan bijvoorbeeld een offer tonen waarvoor de issuer nog geen configuratie
+heeft, of een credential uitgeven waarvan de publieke Type Metadata ontbreekt.
+De issuer herlaadt zijn productconfiguratie niet dynamisch; een promotie vereist
+daarom altijd een gecontroleerde rollout.
 
 In een wegwerpbare demo mag de expliciete goedkeuring worden overgeslagen met
 `reconcile-sources --auto-promote`. De reconciler genereert en promoveert dan na
 elke reconciliation automatisch, uit de bronnen die bruikbaar zijn; een bron die
 faalt blijft erbuiten of gaat mee op zijn vorige versie binnen de grace. Dit
-verandert niets aan de technische noodzaak om de issuance-server na een
-gewijzigde TOML te herstarten. De optie staat standaard uit en hoort niet in een
+verandert niets aan de technische noodzaak om de issuer na een gewijzigde
+configuratie te herstarten. De optie staat standaard uit en hoort niet in een
 productieomgeving.
 
 ## Transportprofielen
@@ -233,7 +233,7 @@ sequenceDiagram
     participant P as PostgreSQL Source Registry
     participant A as EUDI-adapter
     participant M as Issuance-materializer
-    participant I as Issuance-server
+    participant I as Credential issuer
     participant U as Portal
 
     O->>R: Voeg source_id.yaml met transport en metadata locator toe
@@ -261,7 +261,7 @@ sequenceDiagram
     A->>A: Vervang de in-memory snapshot atomair
     M->>P: Laad de actieve release read-only
     M->>M: Combineer release en certificate Secret in emptyDir
-    M-->>I: Schrijf issuance_server.toml en Type Metadata
+    M-->>I: Schrijf issuer.json en de sleutelbestanden
     U->>A: Vraag dynamische offercatalogus op
     A-->>U: Beschikbare issuance-offers
 ```
@@ -272,10 +272,10 @@ hercontrole die alleen freshness- en stale-grace-tijden verlengt, hergebruikt
 dezelfde release-ID en werkt uitsluitend die lifecycle-observaties bij. De
 adapter pollt de actieve toestand en vervangt zijn in-memory snapshot atomair.
 Alleen bij een gewijzigd release-ID laadt hij het complete materiaal opnieuw;
-ook volledig nieuwe bronnen worden zo zichtbaar zonder restart. De
-issuance-server leest zijn TOML alleen bij het opstarten, dus die pod of
-container moet na promotie wel gecontroleerd worden herstart. De frontends halen
-de offercatalogus dynamisch bij de adapter op en hoeven niet te herstarten.
+ook volledig nieuwe bronnen worden zo zichtbaar zonder restart. De issuer leest
+zijn configuratie alleen bij het opstarten, dus die pod of container moet na
+promotie wel gecontroleerd worden herstart. De frontends halen de offercatalogus
+dynamisch bij de adapter op en hoeven niet te herstarten.
 
 De reconciler draait bij startup, daarna periodiek met `--watch`, of eenmalig
 met `reconcile-sources --once`. In watch-modus worden de configuratiebestanden
@@ -380,8 +380,8 @@ Vastgelegde keuzes:
   activeert de bron opnieuw. Een kandidaat die daarna nog steeds niet laadbaar
   is, wordt niet gepromoveerd. Tot de nieuwe release actief is, weigert de
   issuance-runtime de oude release.
-- **`number` blijft geweigerd** voor de EUDI-capability: nl-wallet v0.5 kan geen
-  niet-integrale waarden representeren.
+- **`number` blijft geweigerd** voor de EUDI-capability: de NL Wallet (v0.7.2)
+  kan geen niet-integrale waarden representeren.
 
 Een wijziging van claims of display verandert de gepubliceerde Type Metadata en
 dus de integriteitswaarde. Verhoog daarom `type_version` (een nieuwe VCT), zodat
@@ -414,7 +414,7 @@ verlopen is, antwoordt de ASIP met 503 op verify, retrieve en discovery.
   unsecured), en `service_reference` is dezelfde FSC-dataservice als die van de
   attestations: één document gebruikt één dataservice.
 - **Een document met alleen `asi` wordt nog geweigerd.** Het schema staat het
-  toe, maar onboarding eist per bron issuer-, reader- en statuscertificaten, en
+  toe, maar onboarding eist per bron een issuer- en een statuscertificaat, en
   welke certificaten een bron nodig heeft die alleen verificatie aanbiedt, is
   nog niet uitgewerkt.
 - **Een bron met `asi` krijgt snapshotversie `4.0`** in de Source Registry;
@@ -515,7 +515,7 @@ EU-catalogus is nog niet bekend.
 | Claimschema, `required`, `svg_id` en `vct`                                          | Door GBO gegenereerde Type Metadata                                                       |
 | Attributen voor verificatie en hun koppeling op de eigen velden                     | `asi` in `/.well-known/gbo` van de bron                                                   |
 | Vorm van een attribuutwaarde (`value_schema`) per identifier                        | GBO's attribuutcatalogus `schemas/asi-attributes.json`                                    |
-| Getoonde issuernaam en issuerlogo                                                   | vooraf beheerde issuer-/readercertificaten                                                |
+| Getoonde issuernaam en issuerlogo                                                   | vooraf beheerde issuercertificaten                                                        |
 | Kandidaten, statussen, immutable releases, Type Metadata en publieke offercatalogus | PostgreSQL Source Release Registry                                                        |
 | Actieve release                                                                     | transactionele singleton `active_release_id`                                              |
 | Private keys                                                                        | Kubernetes Secret of lokale secretopslag; uitsluitend gemount in de issuance-materializer |
@@ -534,19 +534,23 @@ beheerde secrets-root met de submap `development-ca/`; zie de
 [volledige demo met EUDI](../README.md#the-complete-demo-with-eudi). Onboarding
 genereert uitsluitend brongebonden leafcertificaten. De issuer- en reader-CA
 worden nooit gegenereerd en ontbrekende CA-bestanden laten de setup direct
-stoppen. Daarna voert dit target de volledige onboarding uit:
+stoppen; dat geldt ook voor de andere eenmalige stappen daar. Daarna voert dit
+target de volledige onboarding uit en start het de demo:
 
 ```sh
-make onboard-demo-sources
 make demo-eudi
 ```
 
-Het eerste target start de drie bronnen, maakt de FSC-contracten, maakt
-expliciet lokale leafcertificaten voor `belastingdienst`, `rvig` en
-`demo-unsecured`, draait één reconciliation en promoveert de complete release
-atomair. `demo-eudi` materialiseert de release in een lokale runtimevolume en
-start daarna de issuance-server. Na een latere metadatawijziging voert
-`make eudi-config` de vereiste rematerialisatie en restart uit.
+De onboarding (ook los uit te voeren met `make onboard-demo-sources`) start de
+drie bronnen, maakt de FSC-contracten, maakt expliciet lokale leafcertificaten
+voor `belastingdienst`, `rvig` en `demo-unsecured`, draait één reconciliation en
+promoveert de complete release atomair. Daarna registreert `demo-eudi` de
+bronnen als walletpartij, schrijft de issuerconfiguratie uit de release naar een
+lokaal runtimevolume en start de credential issuer. Na een latere
+metadatawijziging voert `make credential-issuer-up` de vereiste rematerialisatie
+en restart uit. Komt er een attestatietype bij, draai dan eerst
+`make provision-demo-wallet-registrations`: het registratiecertificaat noemt de
+geactiveerde typen.
 
 ### Inspectie en rollback
 
@@ -568,10 +572,10 @@ docker compose --profile onboarding run --rm source-reconciler \
 ```
 
 De adapter neemt de complete release bij zijn volgende refresh over. Draai
-daarna `make eudi-config` om de issuance-configuratie uit dezelfde release te
-rematerialiseren en de issuance-server te herstarten. In Kubernetes gebeurt dit
-door de issuance-pod opnieuw aan te maken, zodat de init-container opnieuw
-draait. Een onbekend release-ID wijzigt de actieve pointer niet.
+daarna `make credential-issuer-up` om de issuerconfiguratie uit dezelfde release
+te rematerialiseren en de issuer te herstarten. In Kubernetes gebeurt dit door
+de issuance-pod opnieuw aan te maken, zodat de init-container opnieuw draait.
+Een onbekend release-ID wijzigt de actieve pointer niet.
 
 Het commando laadt de doelrelease eerst zoals de adapter dat doet, en weigert
 een release die de adapter niet kan laden, ook dan zonder de actieve pointer te
@@ -580,11 +584,18 @@ in PostgreSQL staan, maar zijn met deze adapter geen rollbackdoel. Wie naar zo'n
 release terug wil, moet ook de adapter terugzetten naar een versie die dat
 schema leest.
 
-Een reconciler met `--watch --auto-promote` respecteert deze handmatige
-rollback. Wanneer de huidige kandidaatset al als release bestaat, maar een
-operator een andere bestaande release heeft geactiveerd, laat auto-promotie de
-actieve pointer ongemoeid. Nieuwe kandidaatinhoud maakt een nieuw release-ID en
-wordt wel automatisch geactiveerd; een rollback is dus geen permanente freeze.
+Een reconciler met `--watch --auto-promote` respecteert deze handmatige rollback
+zolang de bruikbare bronnen dezelfde release opleveren als die waarvan de
+operator is teruggegaan. Nieuwe broninhoud, of een bron die wegvalt of terugkomt
+terwijl een andere bruikbaar blijft, geeft een andere release. Die wordt wel
+automatisch geactiveerd; een rollback is dus geen permanente freeze.
+
+Tijdens een rollback houdt de reconciler ook de teruggezette release vers. Elke
+bron die hij nog kan controleren, blijft bruikbaar tot uiterlijk de `expires_at`
+van de teruggezette versie. Staat een oude release net weer aan, dan is zijn
+freshness nog die van toen: tot de eerstvolgende ronde antwoordt de adapter
+mogelijk met 503. Draai de reconciler daarom direct na het activeren, of wacht
+één interval.
 
 ## Productie
 
@@ -598,9 +609,10 @@ Gebruik hetzelfde adapterimage voor drie afzonderlijke rollen:
 
 De rollen gebruiken dezelfde applicatie-eigen Source Registry, maar met
 least-privilege credentials. Voorbeeldwaarden staan in
-[`source-reconciler-values.yaml`](../deploy/helm/gbo-app/examples/source-reconciler-values.yaml)
+[`source-reconciler-values.yaml`](../deploy/helm/gbo-app/examples/source-reconciler-values.yaml),
+[`eudi-adapter-values.yaml`](../deploy/helm/gbo-app/examples/eudi-adapter-values.yaml)
 en
-[`eudi-adapter-values.yaml`](../deploy/helm/gbo-app/examples/eudi-adapter-values.yaml).
+[`eudi-credential-issuer-values.yaml`](../deploy/helm/gbo-app/examples/eudi-credential-issuer-values.yaml).
 
 Het aanmaken van de registrydatabase en het toepassen van het schema zijn geen
 onderdeel van die drie rollen. Het zijn eenmalige taken, en ze draaien als Job
@@ -611,14 +623,14 @@ en
 Een schemawijziging draait daarmee één keer per release en nooit gelijktijdig
 met zichzelf, wat een init-container niet kan garanderen. Rol de bootstrap-Job
 uit, dan de migratie-Job, en pas daarna de reconciler, de adapter en de
-issuance-server. Welke vorm bij welke taak hoort — Deployment, Job of
-init-container — staat in
-[`deploy/helm/gbo-app/README.md`](../deploy/helm/gbo-app/README.md).
+credential issuer. De issuer heeft twee Jobs van zichzelf, voor zijn database en
+schema. Welke vorm bij welke taak hoort — Deployment, Job of init-container —
+staat in [`deploy/helm/gbo-app/README.md`](../deploy/helm/gbo-app/README.md).
 
 Voer een eerste Kubernetes-activatie bij voorkeur in twee gecontroleerde stappen
 uit. Laat eerst een eenmalige reconciler-Job de complete kandidaatset naar de
 registry promoveren en controleer dat alle statussen `active` zijn. Rol daarna
-pas de adapter en issuance-server uit. Daarmee kan de adapter niet vóór de
+pas de adapter en de credential issuer uit. Daarmee kan de adapter niet vóór de
 promotie gezond starten met een lege release. Een latere metadatawijziging volgt
 dezelfde expliciete goedkeuringsgrens.
 
@@ -630,15 +642,15 @@ reconcile-sources --watch --auto-promote --storage-backend=postgres
 
 Auto-promotie geeft de reconciler bewust geen Kubernetes-APIrechten en
 verwijdert dus niet zelf pods. De beheerder of deploymentautomatisering moet de
-issuance-server gecontroleerd herstarten nadat de actieve release verandert. De
-adapter neemt zowel gewijzigde als volledig nieuwe bronnen dynamisch over; de
+credential issuer gecontroleerd herstarten nadat de actieve release verandert.
+De adapter neemt zowel gewijzigde als volledig nieuwe bronnen dynamisch over; de
 frontends lezen de offercatalogus eveneens dynamisch. Een expliciete rollback
 naar een bestaande release blijft actief totdat nieuwe kandidaatinhoud een nog
 niet eerder opgeslagen release oplevert.
 
 Certificaatprovisioning blijft een afzonderlijk, bevoegd beheerproces. Alleen
 dat proces heeft de CA-private keys nodig. De reconciler krijgt via een Secret-
-projectie uitsluitend publieke issuer-, reader- en statusleafs plus publieke
+projectie uitsluitend publieke issuer- en statusleafs plus publieke
 CA-certificaten. Alleen de issuance init-container krijgt de bijbehorende
 leaf-private keys.
 
@@ -651,7 +663,7 @@ worden door het platform geprovisioneerd.
 Gebruik `inspect-source-registry` met het reader-account voor diagnose. Maak
 voor `activate-source-release` een korte beheer-Job met het writer-account; geef
 het release-ID expliciet mee en verwijder de Job na afloop. Geef deze
-beheeroperatie niet aan de stateless adapter of de issuance-server.
+beheeroperatie niet aan de stateless adapter of de credential issuer.
 
 ### Upgrade vanaf v0.6.1
 
