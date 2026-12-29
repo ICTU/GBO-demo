@@ -230,15 +230,12 @@ func (s *Service) requestedConfiguration(t Target, req PushedAuthorizationReques
 		}
 	}
 	if req.AuthorizationDetails != "" {
-		var details []oid4vci.AuthorizationDetail
-		if err := json.Unmarshal([]byte(req.AuthorizationDetails), &details); err != nil {
-			return "", refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization_details is not a JSON array of authorization details")
+		detailed, err := detailedConfigurations(req.AuthorizationDetails)
+		if err != nil {
+			return "", err
 		}
-		for _, d := range details {
-			if d.Type != oid4vci.AuthorizationDetailsType {
-				return "", refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization details of type "+d.Type+" are not supported")
-			}
-			c, ok := s.configs[d.CredentialConfigurationID]
+		for _, id := range detailed {
+			c, ok := s.configs[id]
 			if !ok || c.Provider != t.Provider {
 				return "", refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization_details names a credential configuration this issuer does not have")
 			}
@@ -252,6 +249,23 @@ func (s *Service) requestedConfiguration(t Target, req PushedAuthorizationReques
 		return ids[0], nil
 	}
 	return "", refuse(ErrInvalidScope, "the request must name exactly one credential type")
+}
+
+// detailedConfigurations returns the credential configurations that an
+// authorization_details parameter names (OpenID4VCI 1.0 section 5.1.1).
+func detailedConfigurations(raw string) ([]string, error) {
+	var details []oid4vci.AuthorizationDetail
+	if err := json.Unmarshal([]byte(raw), &details); err != nil {
+		return nil, refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization_details is not a JSON array of authorization details")
+	}
+	var ids []string
+	for _, d := range details {
+		if d.Type != oid4vci.AuthorizationDetailsType {
+			return nil, refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization details of type "+d.Type+" are not supported")
+		}
+		ids = append(ids, d.CredentialConfigurationID)
+	}
+	return ids, nil
 }
 
 // Authorize handles the authorization request the wallet opens in the

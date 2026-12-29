@@ -142,6 +142,7 @@ func (h *handler) token(w http.ResponseWriter, r *http.Request) {
 		RedirectURI:          r.PostForm.Get("redirect_uri"),
 		RefreshToken:         r.PostForm.Get("refresh_token"),
 		ClientID:             r.PostForm.Get("client_id"),
+		AuthorizationDetails: r.PostForm.Get("authorization_details"),
 		ClientAttestation:    r.Header.Get(clientattest.AttestationHeader),
 		ClientAttestationPoP: r.Header.Get(clientattest.PoPHeader),
 		DPoP:                 r.Header.Values("DPoP"),

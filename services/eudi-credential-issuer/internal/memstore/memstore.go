@@ -426,6 +426,18 @@ func (s *Store) ExtendSession(_ context.Context, id string, until, realUntil tim
 	return nil
 }
 
+func (s *Store) LimitSession(_ context.Context, id string, configurations []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.sessions[id]
+	if !ok {
+		return issuance.ErrNotFound
+	}
+	sess.Documents = issuance.LimitDocuments(sess.Documents, configurations)
+	s.sessions[id] = sess
+	return nil
+}
+
 func (s *Store) CompleteDocument(_ context.Context, id string, doc issuance.Document) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

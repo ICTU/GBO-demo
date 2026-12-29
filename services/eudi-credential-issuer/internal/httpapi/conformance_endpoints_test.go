@@ -189,6 +189,40 @@ func TestConformanceTokenParameters(t *testing.T) {
 	}
 }
 
+// OID4VCI-6.1.1-01: authorization_details in the token request asks for a
+// subset of what the code is for, and the token is for that subset: for an
+// authorization code and for a pre-authorized code.
+func TestConformanceTokenForASubset(t *testing.T) {
+	const second = incomeConfig + "-second"
+	f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) {
+		c := cfg.Configurations[0]
+		c.ID, c.Scope = second, second
+		cfg.Configurations = append(cfg.Configurations, c)
+		cfg.DisclosureOffers[0].ConfigurationIDs = []string{incomeConfig, second}
+	})
+	details := func(id string) url.Values {
+		return url.Values{"authorization_details": {`[{"type":"openid_credential","credential_configuration_id":"` + id + `"}]`}}
+	}
+	check := func(what, want string, status int, body map[string]any) {
+		t.Helper()
+		got, _ := body["authorization_details"].([]any)
+		if status != http.StatusOK || len(got) != 1 || got[0].(map[string]any)["credential_configuration_id"] != want {
+			t.Errorf("%s: token = %d %v, want %s alone", what, status, body, want)
+		}
+	}
+	w := f.acfWallet()
+	status, body := w.tokenForCode(w.code(nil), details(second), nil)
+	check("authorization code", second, status, body)
+	for _, profile := range []string{"nl", "eudi"} {
+		code := f.preAuthCode(profile)
+		if status, body := f.wallet(profile).tokenRequestForm(code, details(second)); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidAuthorizationDetails {
+			t.Errorf("%s, a configuration the offer does not name: token = %d %v", profile, status, body)
+		}
+		status, body := f.wallet(profile).tokenRequestForm(code, details(incomeConfig))
+		check(profile+", pre-authorized code", incomeConfig, status, body)
+	}
+}
+
 // OID4VCI-5.1.3-02: the PAR and authorization endpoints ignore parameters
 // they do not know (eudi only: the other profiles have no authorization
 // code flow).

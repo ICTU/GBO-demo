@@ -10,6 +10,14 @@ and this project adheres to
 
 ### Added
 
+- **A wallet can ask for a token for one of the offered formats** (#850). The
+  token endpoint of the issuer takes `authorization_details` of type
+  `openid_credential` (OpenID4VCI 1.0 section 6.1.1) with a pre-authorized code
+  or an authorization code. The token, the refresh decision and later refreshes
+  are then for the credential configurations it names, and the issuer drops the
+  claims of the others. A configuration the code is not for is
+  `invalid_authorization_details` and leaves the code unused. Without the
+  parameter a token covers the whole offer, as before.
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to

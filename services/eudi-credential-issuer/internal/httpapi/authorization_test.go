@@ -635,6 +635,8 @@ func TestTheCodeIsBoundToThePushedRequest(t *testing.T) { // P16, P17
 		"P16: another code_verifier": {"code_verifier": {strings.Repeat("a", 43)}},
 		"P16: another redirect_uri":  {"redirect_uri": {"eu.europa.ec.euidi://other"}},
 		"P16: no code_verifier":      {"code_verifier": {""}},
+		"P16: another code_verifier does not tell what the code is for": {"code_verifier": {strings.Repeat("a", 43)},
+			"authorization_details": {`[{"type":"openid_credential","credential_configuration_id":"` + deathConfig + `"}]`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if status, body := w.tokenForCode(w.code(nil), extra, nil); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
