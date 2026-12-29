@@ -78,7 +78,7 @@ func TestProvisionTestPID(t *testing.T) {
 		for _, u := range f.leaf(t, "issuer").chain[0].URIs {
 			got = append(got, u.String())
 		}
-		want := []string{testIssuerURL + "/test-pid/nl", testIssuerURL + "/test-pid/eudi", testIssuerURL + "/test-pid/wallet"}
+		want := []string{testIssuerURL + "/test-pid/nl", testIssuerURL + "/test-pid/eudi"}
 		if !slices.Equal(got, want) {
 			t.Fatalf("SAN URIs %v, want %v", got, want)
 		}
@@ -438,7 +438,7 @@ func TestMaterializeTestPIDMDoc(t *testing.T) {
 func mountEUDIProfile(t *testing.T, f *credentialIssuerFixture) {
 	t.Helper()
 	copyTestFile(t, filepath.Join(f.options.secretsDir, "development-ca", "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
-	f.options.eudiKeyStorage, f.options.eudiUserAuthentication = []string{"iso_18045_high"}, []string{"iso_18045_high"}
+	f.options.keyStorage, f.options.userAuthentication = []string{"iso_18045_high"}, []string{"iso_18045_high"}
 }
 
 // provisionedTestPID is a credential issuer fixture with the test PID

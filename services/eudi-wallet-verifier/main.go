@@ -1,8 +1,7 @@
 // Command eudi-wallet-verifier is the verifier with which the ASI
-// authorization server has the citizen disclose the PID from an EUDI
-// wallet. It offers the part of nl-wallet's verification_server API
-// the authorization server uses, so the server only gets a second verifier
-// configured; the NL Wallet keeps asi-wallet-verifier.
+// authorization server and the reference QTSP have the citizen disclose the
+// PID from the NL Wallet or an EUDI wallet. It offers the part of
+// nl-wallet's verification_server API they use.
 //
 // Configuration: the file at EUDI_WALLET_VERIFIER_CONFIG (default
 // /config/config.json). The wallet API listens on :8001, the internal API,

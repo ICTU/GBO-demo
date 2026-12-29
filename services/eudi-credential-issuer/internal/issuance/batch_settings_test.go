@@ -271,20 +271,6 @@ func attestedKeys(t *testing.T, e env, target issuance.Target, n int) *oid4vci.P
 	return &oid4vci.Proofs{Attestation: []string{e.provider.KeyAttestation(t, keys, nonce, time.Now().Add(time.Hour))}}
 }
 
-// jwtProofs returns n jwt proofs, each with a new key, for target.
-func jwtProofs(t *testing.T, e env, target issuance.Target, n int) *oid4vci.Proofs {
-	t.Helper()
-	nonce, err := e.svc.Nonce(context.Background(), target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proofs := &oid4vci.Proofs{}
-	for range n {
-		proofs.JWT = append(proofs.JWT, testwallet.JWTProof(t, testpki.NewKey(t), e.svc.Identifier(target), nonce, ""))
-	}
-	return proofs
-}
-
 // issueKeys redeems a new offer for configuration on profile and asks for
 // one credential per key of proofs(target).
 func issueKeys(t *testing.T, e env, profile, configuration string, proofs func(issuance.Target) *oid4vci.Proofs) (oid4vci.CredentialResponse, error) {
@@ -338,7 +324,7 @@ func TestBatchSizeOnTheNLProfileIgnoresThePolicy(t *testing.T) {
 	e, settings := settingsEnv(t)
 	settings.setPolicy("income", onceOnly(2, 1))
 	resp, err := issueKeys(t, e, "nl", "income", func(target issuance.Target) *oid4vci.Proofs {
-		return jwtProofs(t, e, target, issuance.DefaultBatchSize)
+		return attestedKeys(t, e, target, issuance.DefaultBatchSize)
 	})
 	if err != nil || len(resp.Credentials) != issuance.DefaultBatchSize {
 		t.Fatalf("credentials = %d, %v; want %d", len(resp.Credentials), err, issuance.DefaultBatchSize)
@@ -385,6 +371,16 @@ func TestBatchSizeAtRefresh(t *testing.T) {
 // to.
 func refresh(t *testing.T, e env, target issuance.Target, refreshToken string, dpopKey *ecdsa.PrivateKey) oid4vci.TokenResponse {
 	t.Helper()
+	resp, err := refreshed(t, e, target, refreshToken, dpopKey)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	return resp
+}
+
+// refreshed is refresh with the issuer's refusal.
+func refreshed(t *testing.T, e env, target issuance.Target, refreshToken string, dpopKey *ecdsa.PrivateKey) (oid4vci.TokenResponse, error) {
+	t.Helper()
 	ctx := context.Background()
 	wiaKey := testpki.NewKey(t)
 	challenge, err := e.svc.Challenge(ctx, target)
@@ -392,16 +388,12 @@ func refresh(t *testing.T, e env, target issuance.Target, refreshToken string, d
 		t.Fatal(err)
 	}
 	id := e.svc.Identifier(target)
-	resp, err := e.svc.Token(ctx, issuance.TokenRequest{
+	return e.svc.Token(ctx, issuance.TokenRequest{
 		Target: target, GrantType: oid4vci.GrantRefreshToken, RefreshToken: refreshToken,
 		ClientAttestation:    e.provider.WIA(t, client, wiaKey, time.Now().Add(time.Hour)),
 		ClientAttestationPoP: testwallet.PoP(t, wiaKey, client, id, challenge),
 		DPoP:                 []string{testwallet.DPoP(t, dpopKey, "POST", id+"/token", "")},
 	})
-	if err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	return resp
 }
 
 // A reuse policy with a batch never stands next to metadata that says the

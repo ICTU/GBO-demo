@@ -1,5 +1,5 @@
 // Package revocation lets a tester revoke what the developer portal had the
-// own credential issuer offer, and shows the public status lists of those
+// credential issuer offer, and shows the public status lists of those
 // offers.
 //
 // Every offer the portal makes carries a reference of its own; the issuer

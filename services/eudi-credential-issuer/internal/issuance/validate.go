@@ -134,9 +134,8 @@ func validateProcess(cfg Config) error {
 }
 
 // validateProvider checks a provider's signing material, its request
-// encryption key, which a KindEUDI profile requires, and its registration
-// certificate, which a KindNL profile requires. A provider of mdocs needs
-// a Document Signer.
+// encryption key and its registration certificate, which a KindNL profile
+// requires. A provider of mdocs needs a Document Signer.
 func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool) error {
 	if mdocs {
 		if err := validateDocumentSigner(p); err != nil {
@@ -159,13 +158,13 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool
 	if p.IssuerChain[0].Subject.String() != p.StatusChain[0].Subject.String() {
 		return errors.New("the status list certificate must have the subject of the issuer certificate")
 	}
-	if (kinds[KindEUDI] || kinds[KindCombined]) && p.RequestEncryptionKey == nil {
-		return errors.New("a request encryption key is required for the eudi profile")
+	if p.RequestEncryptionKey == nil {
+		return errors.New("a request encryption key is required")
 	}
-	if p.RequestEncryptionKey != nil && p.RequestEncryptionKey.Curve != elliptic.P256() {
+	if p.RequestEncryptionKey.Curve != elliptic.P256() {
 		return errors.New("the request encryption key must be a P-256 key (ECDH-ES)")
 	}
-	if (kinds[KindNL] || kinds[KindCombined]) && len(p.RegistrationCertificate) == 0 {
+	if kinds[KindNL] && len(p.RegistrationCertificate) == 0 {
 		return errors.New("the NL Wallet refuses metadata without a registration certificate")
 	}
 	if len(p.VerifierRegistrationCertificate) > 0 {
@@ -232,7 +231,7 @@ func validateDisclosure(cfg Config) error {
 
 func validateProfile(p Profile) error {
 	switch p.Kind {
-	case KindNL, KindEUDI, KindCombined:
+	case KindNL, KindEUDI:
 	default:
 		return fmt.Errorf("unknown kind %q", p.Kind)
 	}
@@ -241,26 +240,14 @@ func validateProfile(p Profile) error {
 			return fmt.Errorf("PID trusted authority %q is not a base64url KeyIdentifier", aki)
 		}
 	}
-	if p.servesEUDI() {
-		if len(p.KeyAttestationProviders) == 0 {
-			return errors.New("key attestation providers are required")
-		}
-		if len(p.KeyStorage) == 0 || len(p.UserAuthentication) == 0 {
-			return errors.New("the required key storage and user authentication levels must be set (ARF ISSU_27d)")
-		}
+	if len(p.KeyAttestationProviders) == 0 {
+		return errors.New("key attestation providers are required")
+	}
+	if len(p.KeyStorage) == 0 || len(p.UserAuthentication) == 0 {
+		return errors.New("the required key storage and user authentication levels must be set (ARF ISSU_27d)")
 	}
 	if len(p.WalletProviders) == 0 {
 		return errors.New("wallet providers are required")
-	}
-	// Without them a combined profile serves the EUDI wallets only, until
-	// the NL Wallet's provider is trusted.
-	if p.Kind != KindCombined && len(p.PlainJWTWalletProviders) > 0 {
-		return errors.New("the wallet providers whose wallets may skip key attestation are set on a combined profile only")
-	}
-	for _, name := range p.PlainJWTWalletProviders {
-		if !slices.ContainsFunc(p.WalletProviders, func(a x5c.Anchors) bool { return a.Name == name }) {
-			return fmt.Errorf("wallet provider %q may skip key attestation but is not a trusted wallet provider", name)
-		}
 	}
 	names := map[string]bool{}
 	for _, a := range p.WalletProviders {
@@ -268,10 +255,27 @@ func validateProfile(p Profile) error {
 			return errors.New("every wallet provider anchor set needs a name")
 		}
 		if names[a.Name] {
-			// The name tells which wallets may skip key attestation.
+			// The name tells which key attestations a wallet may use.
 			return fmt.Errorf("wallet provider anchor set %q occurs twice", a.Name)
 		}
 		names[a.Name] = true
+	}
+	for _, name := range p.NLWalletProviders {
+		if !names[name] {
+			return fmt.Errorf("NL wallet provider %q is not one of the wallet providers", name)
+		}
+	}
+	attesting := map[string]bool{}
+	for _, a := range p.KeyAttestationProviders {
+		if !names[a.Name] || attesting[a.Name] {
+			return fmt.Errorf("key attestation anchor set %q must be there once, under the name of a wallet provider", a.Name)
+		}
+		attesting[a.Name] = true
+	}
+	for name := range names {
+		if !attesting[name] {
+			return fmt.Errorf("wallet provider %q has no key attestation anchors", name)
+		}
 	}
 	return nil
 }
