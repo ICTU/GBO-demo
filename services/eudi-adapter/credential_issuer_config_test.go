@@ -48,6 +48,7 @@ func newCredentialIssuerFixture(t *testing.T) credentialIssuerFixture {
 	copyTestFile(t, filepath.Join(caDir, "issuer-ca-cert.pem"), filepath.Join(roots, nlWalletProvidersFile))
 	return credentialIssuerFixture{
 		options: credentialIssuerOptions{secretsDir: secrets, outputDir: t.TempDir(), adapterBaseURL: "https://adapter.example",
+			keyStorage: []string{"iso_18045_high"}, userAuthentication: []string{"iso_18045_high"},
 			rootsDir: roots, universalLinkBase: "walletdebuginteraction://wallet.edi.rijksoverheid.nl/",
 			pidTrustAnchorsFile: writePIDAnchorsFile(t, filepath.Join(caDir, "issuer-ca-cert.pem"))},
 		release:      release,
@@ -122,14 +123,31 @@ func TestMaterializeCredentialIssuer(t *testing.T) {
 		}
 	})
 
-	t.Run("only the profile whose wallet providers are mounted", func(t *testing.T) {
-		if len(out.Profiles) != 1 || out.Profiles[0].Name != "nl" || out.Profiles[0].UniversalLinkBase == "" {
+	t.Run("with only the NL Wallet's provider, nl and eudi both trust it", func(t *testing.T) {
+		if len(out.Profiles) != 2 || out.Profiles[0].Name != "nl" || out.Profiles[0].UniversalLinkBase == "" {
 			t.Fatalf("profiles %+v", out.Profiles)
+		}
+		if nl := out.Profiles[0]; nl.KeyAttestationRootsFile != nl.WalletProviderRootsFile ||
+			!slices.Equal(nl.KeyStorage, []string{"iso_18045_high"}) || !slices.Equal(nl.UserAuthentication, []string{"iso_18045_high"}) {
+			t.Fatalf("nl must require key attestations of its wallet provider: %+v", nl)
 		}
 		if !fileExists(filepath.Join(f.options.outputDir, out.Profiles[0].WalletProviderRootsFile)) {
 			t.Fatal("the wallet provider roots must be next to the configuration")
 		}
+		if eudi := out.Profiles[1]; eudi.Name != "eudi" || eudi.WalletProviderRootsFile != nlWalletProvidersFile ||
+			eudi.KeyAttestationRootsFile != nlWalletProvidersFile || len(eudi.OtherWalletProviderRootsFiles) != 0 || eudi.UniversalLinkBase != "" {
+			t.Fatalf("eudi %+v", eudi)
+		}
 	})
+}
+
+// The issuer serves the NL Wallet on eudi by its own rules, so it must know
+// which provider is that wallet's, also when it is the only one.
+func TestMaterializeCredentialIssuerNLWalletOnEUDI(t *testing.T) {
+	out := newCredentialIssuerFixture(t).materialized(t)
+	if eudi := out.Profiles[1]; eudi.Name != "eudi" || !slices.Equal(eudi.NLWalletProviderRootsFiles, []string{nlWalletProvidersFile}) {
+		t.Fatalf("eudi %+v", eudi)
+	}
 }
 
 func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
@@ -137,17 +155,38 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 	caDir := filepath.Join(f.options.secretsDir, "development-ca")
 	copyTestFile(t, filepath.Join(caDir, "reader-ca-cert.pem"), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile))
 
-	t.Run("refused without key attestation levels", func(t *testing.T) {
-		if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "ISSU_27d") {
-			t.Fatalf("got %v", err)
-		}
-	})
 	t.Run("with levels, key attestations from the wallet provider", func(t *testing.T) {
-		f.options.eudiKeyStorage, f.options.eudiUserAuthentication = []string{"iso_18045_high"}, []string{"iso_18045_high"}
 		out := f.materialized(t)
 		eudi := out.Profiles[1]
 		if eudi.Name != "eudi" || eudi.KeyAttestationRootsFile != eudi.WalletProviderRootsFile || !slices.Equal(eudi.KeyStorage, []string{"iso_18045_high"}) {
 			t.Fatalf("profile %+v", eudi)
+		}
+	})
+	t.Run("eudi trusts the NL Wallet's provider next to the EUDI wallets'", func(t *testing.T) {
+		out := f.materialized(t)
+		if len(out.Profiles) != 2 || out.Profiles[1].WalletProviderRootsFile != eudiWalletProvidersFile ||
+			!slices.Equal(out.Profiles[1].OtherWalletProviderRootsFiles, []string{nlWalletProvidersFile}) ||
+			!slices.Equal(out.Profiles[1].NLWalletProviderRootsFiles, []string{nlWalletProvidersFile}) || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 {
+			t.Fatalf("profiles %+v", out.Profiles)
+		}
+	})
+	t.Run("a root of both providers is refused", func(t *testing.T) {
+		nl, eudi := filepath.Join(f.options.rootsDir, nlWalletProvidersFile), filepath.Join(f.options.rootsDir, eudiWalletProvidersFile)
+		copyTestFile(t, nl, eudi)
+		defer copyTestFile(t, filepath.Join(caDir, "reader-ca-cert.pem"), eudi)
+		if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "is in both") {
+			t.Fatalf("a root in both files: %v", err)
+		}
+	})
+	t.Run("without the NL Wallet's provider only eudi, for the EUDI wallets", func(t *testing.T) {
+		g := newCredentialIssuerFixture(t)
+		nl := filepath.Join(g.options.rootsDir, nlWalletProvidersFile)
+		if err := os.Rename(nl, filepath.Join(g.options.rootsDir, eudiWalletProvidersFile)); err != nil {
+			t.Fatal(err)
+		}
+		if out := g.materialized(t); len(out.Profiles) != 1 || out.Profiles[0].Name != "eudi" || len(out.Profiles[0].OtherWalletProviderRootsFiles) != 0 ||
+			len(out.Profiles[0].NLWalletProviderRootsFiles) != 0 {
+			t.Fatalf("profiles %+v", out.Profiles)
 		}
 	})
 	t.Run("trusted authorities for the PID query on eudi only", func(t *testing.T) {
@@ -160,7 +199,7 @@ func TestMaterializeCredentialIssuerEUDIProfile(t *testing.T) {
 		}
 		f.options.eudiPIDTrustedAuthorities = nil
 	})
-	t.Run("wallet status roots: only when mounted, on eudi and the combined profile", func(t *testing.T) {
+	t.Run("wallet status roots: only when mounted, on eudi", func(t *testing.T) {
 		for _, p := range f.materialized(t).Profiles {
 			if p.WalletStatusRootsFile != "" {
 				t.Fatalf("not mounted, profile %+v", p)
@@ -190,6 +229,9 @@ func TestMaterializeCredentialIssuerRefuses(t *testing.T) {
 		"no wallet providers mounted": {func(t *testing.T, f *credentialIssuerFixture) {
 			f.options.rootsDir = t.TempDir()
 		}, "no wallet profile"},
+		"no key attestation levels, with only the nl profile": {func(_ *testing.T, f *credentialIssuerFixture) {
+			f.options.userAuthentication = nil
+		}, "ISSU_27d"},
 		"no adapter URL": {func(_ *testing.T, f *credentialIssuerFixture) { f.options.adapterBaseURL = "" }, "adapter base URL"},
 		"a source without wallet registration": {func(t *testing.T, f *credentialIssuerFixture) {
 			if err := os.Remove(filepath.Join(f.options.secretsDir, "belastingdienst", "wrprc.jwt")); err != nil {
@@ -203,7 +245,7 @@ func TestMaterializeCredentialIssuerRefuses(t *testing.T) {
 		}, requestEncryptionKeyFile},
 		"mounted certificates of another release": {func(t *testing.T, f *credentialIssuerFixture) {
 			dir := filepath.Join(f.options.secretsDir, "belastingdienst")
-			copyTestFile(t, filepath.Join(dir, "reader-cert.der.b64"), filepath.Join(dir, "issuer-cert.der.b64"))
+			copyTestFile(t, filepath.Join(dir, "status-cert.der.b64"), filepath.Join(dir, "issuer-cert.der.b64"))
 		}, "does not match the active release"},
 		"a source id the issuer does not take": {func(_ *testing.T, f *credentialIssuerFixture) {
 			f.release.Sources[0].SourceID = "belasting_dienst"
@@ -295,6 +337,38 @@ func assertProviderCertificates(t *testing.T, f credentialIssuerFixture, p issue
 	}
 	if info, err := os.Stat(filepath.Join(f.options.outputDir, p.RequestEncryptionKeyFile)); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("request encryption key mode %v, %v", info.Mode(), err)
+	}
+}
+
+// Releases of earlier versions name a reader certificate for each source. It
+// need not be mounted; the certificates in use still have to match.
+func TestMaterializeCredentialIssuerFromAReleaseWithAReaderCertificate(t *testing.T) {
+	fixture := func(t *testing.T) credentialIssuerFixture {
+		f := newCredentialIssuerFixture(t)
+		set := &f.release.Sources[0].CertificateSet
+		reader := set.Certificates[0]
+		reader.Role, reader.SHA256 = "reader", strings.Repeat("0", 64)
+		set.Certificates = slices.Insert(slices.Clone(set.Certificates), 1, reader)
+		return f
+	}
+
+	f := fixture(t)
+	if out := f.materialized(t); len(out.Providers) != 1 || out.Providers[0].Name != "belastingdienst" {
+		t.Fatalf("providers %+v", out.Providers)
+	}
+	if got := len(f.release.Sources[0].CertificateSet.Certificates); got != 5 {
+		t.Fatalf("the release now has %d certificates, want it unchanged", got)
+	}
+
+	for replaced, by := range map[string]string{"issuer": "status", "status": "issuer"} {
+		t.Run("another "+replaced+" certificate mounted", func(t *testing.T) {
+			f := fixture(t)
+			dir := filepath.Join(f.options.secretsDir, "belastingdienst")
+			copyTestFile(t, filepath.Join(dir, by+"-cert.der.b64"), filepath.Join(dir, replaced+"-cert.der.b64"))
+			if err := materializeCredentialIssuer(f.options, f.release); err == nil || !strings.Contains(err.Error(), "does not match the active release") {
+				t.Fatalf("got %v", err)
+			}
+		})
 	}
 }
 

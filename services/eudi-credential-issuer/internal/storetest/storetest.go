@@ -32,6 +32,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 	}{
 		{"a code is redeemed once and only before it expires", redeemOnce},
 		{"concurrent redemptions: exactly one wins", redeemConcurrently},
+		{"an unused code is found until it is redeemed or expires", unusedCode},
 		{"tokens resolve to their session until they expire", tokens},
 		{"a credential is reserved and issued once", reserveIssue},
 		{"concurrent reservations: exactly one wins", reserveConcurrently},
@@ -118,6 +119,35 @@ func redeemConcurrently(t *testing.T, s Store) {
 	if wins != 1 {
 		t.Fatalf("%d redemptions succeeded", wins)
 	}
+}
+
+func unusedCode(t *testing.T, s Store) {
+	// By the test clock the session ends before it does in real time.
+	if err := s.CreateSession(ctx, issuance.Session{ID: "s1", Provider: "tax", Profile: "eudi", CodeHash: "c1",
+		ExpiresAt: now.Add(time.Minute), RealExpiresAt: now.Add(time.Hour),
+		Documents: []issuance.Document{{CredentialID: "d1", ConfigurationID: "income"}}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name, provider, profile, code string, at time.Time, want bool) {
+		t.Helper()
+		sess, err := s.UnusedCode(ctx, provider, profile, code, at)
+		switch {
+		case !want && !errors.Is(err, issuance.ErrNotFound):
+			t.Errorf("%s: %v, want ErrNotFound", name, err)
+		case want && (err != nil || !sess.RealExpiresAt.Equal(now.Add(time.Hour)) ||
+			len(sess.Documents) != 1 || sess.Documents[0].ConfigurationID != "income"):
+			t.Errorf("%s: %+v, %v, want the session", name, sess, err)
+		}
+	}
+	check("unused", "tax", "eudi", "c1", now, true)
+	check("unknown code", "tax", "eudi", "other", now, false)
+	check("other provider", "civil", "eudi", "c1", now, false)
+	check("other profile", "tax", "nl", "c1", now, false)
+	check("expired", "tax", "eudi", "c1", now.Add(time.Minute), false)
+	if _, err := s.RedeemCode(ctx, "tax", "eudi", "c1", "", now); err != nil {
+		t.Fatalf("looking a code up must not use it up: %v", err)
+	}
+	check("used", "tax", "eudi", "c1", now, false)
 }
 
 func tokens(t *testing.T, s Store) {

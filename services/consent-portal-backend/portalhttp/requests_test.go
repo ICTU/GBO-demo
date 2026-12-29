@@ -35,7 +35,7 @@ func (f fakeRegistrations) Registration(_ context.Context, peer consent.PeerID) 
 	return consent.Registration{
 		Name:            "Demo Hypotheekverlener BV",
 		Active:          true,
-		Services:        []consent.RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag"}},
+		Services:        []consent.RegisteredService{{Service: "aangiftegegevens", Purpose: "Hypotheek-aanvraag", Scopes: []string{"bd:ib:2025", "bd:ib:2024"}}},
 		ReturnLocations: []string{f.returnURL},
 	}, nil
 }

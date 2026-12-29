@@ -1,6 +1,6 @@
 # Credential lifecycle in the demo
 
-How to try the lifecycle of an attestation of the own credential issuer with a
+How to try the lifecycle of an attestation of the credential issuer with a
 wallet: set how the issuer issues a type, run a test card or test by hand, and
 read what happened. Written so that someone who did not build it can run the
 scenarios and check the result.
@@ -12,8 +12,8 @@ what they mean.
 
 ## 1. What you need
 
-- **The own credential issuer and the test relying party**, running and
-  reachable for the wallet over public https URLs:
+- **The credential issuer and the test relying party**, running and reachable
+  for the wallet over public https URLs:
 
   ```bash
   make credential-issuer-up

@@ -14,9 +14,9 @@ import (
 	"rsc.io/qr"
 )
 
-// The citizen logs in at the QTSP before a request starts: with the
-// NL Wallet, an EUDI wallet, or with test data (a mock that checks
-// nothing).
+// The citizen logs in at the QTSP before a request starts: with a
+// wallet (the NL Wallet or an EUDI wallet) or with test data (a mock that
+// checks nothing).
 // A login lasts loginLifetime and serves several requests; the browser keeps
 // only an opaque id in a cookie. A wallet session is kept with the login of
 // this browser and never taken from the browser.
@@ -29,39 +29,21 @@ const (
 // msgMockInvalid is the login page's message for incomplete test data.
 const msgMockInvalid = "Vul alle velden in: achternaam, voornamen, geboortedatum (JJJJ-MM-DD) en nationaliteit (landcodes, bijvoorbeeld NL, BE)."
 
-// walletMeans is a wallet the citizen can log in with: the means its
-// identity carries, its page, and how the pages name it.
-type walletMeans struct {
-	means, path, name, label string
-	// of is the wallet's port in the handler; nil when not configured.
-	of func(*Handler) login.Wallet
-}
+// walletPath starts and follows a wallet login.
+const walletPath = "/login/wallet"
 
-// wallets are the NL Wallet and the EUDI wallets.
-var wallets = []walletMeans{
-	{means: login.MeansWallet, path: "/login/wallet", name: "NL Wallet", label: "NL Wallet", of: func(h *Handler) login.Wallet { return h.wallet }},
-	{means: login.MeansEUDIWallet, path: "/login/eudi-wallet", name: "EU-wallet", label: "EU-wallet (test)", of: func(h *Handler) login.Wallet { return h.eudi }},
-}
-
-func (wm walletMeans) failed() string {
-	return "Niet ingelogd met de " + wm.name + ": geweigerd in de wallet, of de tijd is verstreken."
-}
-
-func (wm walletMeans) notUsable() string {
-	return "Niet ingelogd met de " + wm.name + ": de wallet gaf geen bruikbaar persoonsidentificatiebewijs."
-}
-
-func (wm walletMeans) unavailable() string {
-	return "De " + wm.name + " is nu niet beschikbaar. Log in met testgegevens (mock)."
-}
+// What the pages say when a wallet login does not succeed.
+const (
+	walletFailed      = "Niet ingelogd: geweigerd in de wallet, of de tijd is verstreken."
+	walletNotUsable   = "Niet ingelogd: de wallet gaf geen bruikbaar persoonsidentificatiebewijs."
+	walletUnavailable = "Inloggen met een wallet is nu niet beschikbaar. Log in met testgegevens (mock)."
+)
 
 // loginState is the login of a browser: pending while a wallet session runs,
 // then the identity.
 type loginState struct {
 	identity      *login.Identity
 	walletSession string
-	// walletMeans is the wallet of walletSession.
-	walletMeans string
 	// request is the request of the request API to start after the login.
 	request string
 	// uploads holds the products whose document was read in this login,
@@ -171,7 +153,7 @@ func (h *Handler) loginPage(w http.ResponseWriter, status int, request, message 
 		mock = defaultMock
 	}
 	render(w, status, loginTemplate, map[string]any{
-		"Request": request, "Message": message, "Wallet": h.wallet != nil, "EUDI": h.eudi != nil,
+		"Request": request, "Message": message, "Wallet": h.wallet != nil,
 		"FamilyName": mock.FamilyName, "GivenName": mock.GivenName, "Birthdate": mock.Birthdate,
 		"Nationalities": strings.Join(mock.Nationalities, ", "),
 	})
@@ -207,80 +189,73 @@ func (h *Handler) mockLogin(w http.ResponseWriter, r *http.Request) {
 
 // walletStart opens a disclosure session of the wallet and keeps it with
 // a pending login of this browser.
-func (h *Handler) walletStart(wm walletMeans) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			errorPage(w, http.StatusBadRequest, "Het formulier kon niet worden gelezen.")
-			return
-		}
-		wallet := wm.of(h)
-		if wallet == nil {
-			errorPage(w, http.StatusServiceUnavailable, wm.unavailable())
-			return
-		}
-		session, err := wallet.Start(r.Context())
-		if err != nil {
-			slog.Warn("wallet verifier unavailable", "means", wm.means, "err", err)
-			errorPage(w, http.StatusServiceUnavailable, wm.unavailable())
-			return
-		}
-		h.newLogin(w, r, &loginState{walletSession: session, walletMeans: wm.means, request: r.PostForm.Get("request")})
-		http.Redirect(w, r, wm.path, http.StatusSeeOther)
+func (h *Handler) walletStart(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		errorPage(w, http.StatusBadRequest, "Het formulier kon niet worden gelezen.")
+		return
 	}
+	if h.wallet == nil {
+		errorPage(w, http.StatusServiceUnavailable, walletUnavailable)
+		return
+	}
+	session, err := h.wallet.Start(r.Context())
+	if err != nil {
+		slog.Warn("wallet verifier unavailable", "err", err)
+		errorPage(w, http.StatusServiceUnavailable, walletUnavailable)
+		return
+	}
+	h.newLogin(w, r, &loginState{walletSession: session, request: r.PostForm.Get("request")})
+	http.Redirect(w, r, walletPath, http.StatusSeeOther)
 }
 
-// walletPage follows the pending login's session of this wallet: the QR
-// code while the citizen has not finished, the login once the wallet
-// disclosed, the login page again when declined, expired or unusable. A
-// session of another wallet is not followed here.
-func (h *Handler) walletPage(wm walletMeans) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		loginID, s, ok := h.loginOf(r)
-		wallet := wm.of(h)
-		if !ok || wallet == nil || (s.walletSession == "" && s.identity == nil) || (s.walletSession != "" && s.walletMeans != wm.means) {
-			h.loginPage(w, http.StatusOK, "", "", loginHint{})
-			return
-		}
-		if s.identity != nil {
-			h.next(w, r, s.request)
-			return
-		}
-		progress, err := wallet.Progress(r.Context(), s.walletSession)
-		if err != nil {
-			slog.Warn("wallet verifier unavailable", "means", wm.means, "err", err)
-			errorPage(w, http.StatusServiceUnavailable, wm.unavailable())
-			return
-		}
-		switch progress.State {
-		case login.Waiting:
-			var image template.URL
-			if progress.Link != "" {
-				if code, err := qr.Encode(progress.Link, qr.M); err == nil {
-					image = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
-				}
+// walletPage follows the pending login's wallet session: the QR code while
+// the citizen has not finished, the login once the wallet disclosed, the
+// login page again when declined, expired or unusable.
+func (h *Handler) walletPage(w http.ResponseWriter, r *http.Request) {
+	loginID, s, ok := h.loginOf(r)
+	if !ok || h.wallet == nil || (s.walletSession == "" && s.identity == nil) {
+		h.loginPage(w, http.StatusOK, "", "", loginHint{})
+		return
+	}
+	if s.identity != nil {
+		h.next(w, r, s.request)
+		return
+	}
+	progress, err := h.wallet.Progress(r.Context(), s.walletSession)
+	if err != nil {
+		slog.Warn("wallet verifier unavailable", "err", err)
+		errorPage(w, http.StatusServiceUnavailable, walletUnavailable)
+		return
+	}
+	switch progress.State {
+	case login.Waiting:
+		var image template.URL
+		if progress.Link != "" {
+			if code, err := qr.Encode(progress.Link, qr.M); err == nil {
+				image = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
 			}
-			render(w, http.StatusOK, walletTemplate, map[string]any{"QR": image, "Name": wm.name})
-		case login.Failed:
+		}
+		render(w, http.StatusOK, walletTemplate, map[string]any{"QR": image})
+	case login.Failed:
+		h.dropLogin(r)
+		h.loginPage(w, http.StatusOK, s.request, walletFailed, loginHint{})
+	case login.Done:
+		id, err := h.wallet.Identify(r.Context(), s.walletSession)
+		switch {
+		case errors.Is(err, login.ErrUnavailable):
+			slog.Warn("wallet verifier unavailable", "err", err)
+			errorPage(w, http.StatusServiceUnavailable, walletUnavailable)
+		case err != nil:
+			slog.Info("wallet disclosure did not identify the citizen", "err", err)
 			h.dropLogin(r)
-			h.loginPage(w, http.StatusOK, s.request, wm.failed(), loginHint{})
-		case login.Done:
-			id, err := wallet.Identify(r.Context(), s.walletSession)
-			switch {
-			case errors.Is(err, login.ErrUnavailable):
-				slog.Warn("wallet verifier unavailable", "means", wm.means, "err", err)
-				errorPage(w, http.StatusServiceUnavailable, wm.unavailable())
-			case err != nil:
-				slog.Info("wallet disclosure did not identify the citizen", "means", wm.means, "err", err)
-				h.dropLogin(r)
-				h.loginPage(w, http.StatusOK, s.request, wm.notUsable(), loginHint{})
-			default:
-				h.mu.Lock()
-				if pending := h.logins[loginID]; pending != nil && pending.walletSession == s.walletSession {
-					pending.identity, pending.walletSession = &id, ""
-				}
-				h.mu.Unlock()
-				h.next(w, r, s.request)
+			h.loginPage(w, http.StatusOK, s.request, walletNotUsable, loginHint{})
+		default:
+			h.mu.Lock()
+			if pending := h.logins[loginID]; pending != nil && pending.walletSession == s.walletSession {
+				pending.identity, pending.walletSession = &id, ""
 			}
+			h.mu.Unlock()
+			h.next(w, r, s.request)
 		}
 	}
 }
@@ -304,13 +279,8 @@ var loginTemplate = template.Must(template.New("login").Parse(head + `
 <p class="lead">Log in om een verklaring aan te vragen. De vertrouwensdienst vraagt uw naam, geboortedatum en nationaliteit uit uw persoonsidentificatiebewijs, niet uw BSN.</p>
 <form method="post" action="/login/wallet">
 <input type="hidden" name="request" value="{{.Request}}">
-{{if .Wallet}}<button class="qp-btn block" type="submit">Inloggen met NL Wallet</button>{{else}}<button class="qp-btn block" type="submit" disabled>Inloggen met NL Wallet</button> <small class="sec">niet beschikbaar</small>{{end}}
+{{if .Wallet}}<button class="qp-btn block" type="submit">Inloggen met een wallet</button> <small class="sec">de NL Wallet of een EU-wallet</small>{{else}}<button class="qp-btn block" type="submit" disabled>Inloggen met een wallet</button> <small class="sec">niet beschikbaar</small>{{end}}
 </form>
-{{if .EUDI}}<form method="post" action="/login/eudi-wallet" class="qp-next">
-<input type="hidden" name="request" value="{{.Request}}">
-<button class="qp-btn block" type="submit">Inloggen met EU-wallet (test)</button>
-</form>
-{{end}}
 <div class="qp-or">of</div>
 <form method="post" action="/login/mock">
 <input type="hidden" name="request" value="{{.Request}}">
@@ -330,17 +300,17 @@ var loginTemplate = template.Must(template.New("login").Parse(head + `
 
 var walletTemplate = template.Must(template.New("wallet").Parse(head + `
 <meta http-equiv="refresh" content="2">
-<title>Inloggen met {{.Name}}</title><style>` + style + `</style></head><body>
+<title>Inloggen met een wallet</title><style>` + style + `</style></head><body>
 ` + top + `
 <main class="qp-main"><div class="qp-card qp-narrow">
-<h1>Inloggen met {{.Name}}</h1>
-{{if .QR}}<p class="lead">Scan deze code met de {{.Name}} op uw telefoon.</p>
+<h1>Inloggen met een wallet</h1>
+{{if .QR}}<p class="lead">Scan deze code met de NL Wallet of een EU-wallet op uw telefoon.</p>
 <div class="qp-qrwrap">
-<div class="qp-qr"><img src="{{.QR}}" alt="QR-code voor de {{.Name}}" width="280" height="280"></div>
-<div><ol class="qp-steps"><li>Open de {{.Name}}</li><li>Kies <strong>QR-code scannen</strong></li><li>Bevestig welke gegevens u deelt</li></ol>
+<div class="qp-qr"><img src="{{.QR}}" alt="QR-code voor de wallet" width="280" height="280"></div>
+<div><ol class="qp-steps"><li>Open de wallet</li><li>Kies <strong>QR-code scannen</strong></li><li>Bevestig welke gegevens u deelt</li></ol>
 <div class="qp-live">Deze pagina ververst zichzelf</div></div>
 </div>
-{{else}}<p class="lead">Ga verder in de {{.Name}} op uw telefoon.</p><div class="qp-live">Deze pagina ververst zichzelf</div>{{end}}
+{{else}}<p class="lead">Ga verder in de wallet op uw telefoon.</p><div class="qp-live">Deze pagina ververst zichzelf</div>{{end}}
 <div class="qp-actions"><a href="/">Terug</a></div>
 </div></main>
 ` + foot))

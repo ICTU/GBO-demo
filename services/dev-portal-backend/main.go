@@ -79,7 +79,7 @@ type config struct {
 	// QtspURL reaches the reference QTSP's request API (asi.go). Empty
 	// leaves the ASI tab without its form.
 	QtspURL string
-	// TestPIDOffersURL is the own credential issuer's internal offer
+	// TestPIDOffersURL is the credential issuer's internal offer
 	// endpoint (testpid.go). Empty, the default, leaves the portal without
 	// its test PID block: anyone who reaches the portal could otherwise get
 	// a test PID for any test person.
@@ -87,7 +87,7 @@ type config struct {
 	// TestPIDPersonsFile holds the BRP mock persons the issuer's
 	// test-pid-source maps to PIDs.
 	TestPIDPersonsFile string
-	// CredentialIssuerInternalURL is the own credential issuer's internal
+	// CredentialIssuerInternalURL is the credential issuer's internal
 	// API (revocation.go), where the portal makes offers with a reference
 	// and revokes them. Empty, the default, leaves the portal without its
 	// revocation panel: the API lets anyone revoke anything.

@@ -1,18 +1,16 @@
-import { eudi } from './config'
+import { issuerUrl } from './config'
 
-/* De wallet-link wordt volledig client-side samengesteld: bij het scannen
-   POST de wallet naar request_uri en opent de issuance-server daar zelf
-   een sessie. Deze pagina hoeft dus niets voor te bereiden en heeft geen
+/* De link van de NL Wallet komt uit de lijst van de uitgever, GET
+   /disclosure-offers. Deze pagina hoeft niets voor te bereiden en heeft geen
    backend nodig.
 
-   Zelfde constructie als in developer-portal/src/eudi.ts
-   (walletUniversalLinkFor). Bewust gedupliceerd: de frontends in deze repo
-   staan los van elkaar, met een eigen package.json en zonder gedeeld
-   pakket. Wijzigt het linkformaat, dan moeten beide mee. */
+   Zelfde lijst als in developer-portal/src/eudi.ts (walletLinksFor). Bewust
+   gedupliceerd: de frontends in deze repo staan los van elkaar, met een
+   eigen package.json en zonder gedeeld pakket. */
 
 export type WalletUsecase = {
-  /* Wordt door onboarding gegenereerd uit offers[] van de bron en komt
-     overeen met [disclosure_settings.<key>] in issuance_server.toml. */
+  /* Wordt door onboarding gegenereerd uit offers[] van de bron en is
+     ook de sleutel van het aanbod bij de uitgever. */
   key: string
   label: string
   description?: string
@@ -65,15 +63,30 @@ export async function loadWalletUsecases(): Promise<WalletUsecase[]> {
     )
 }
 
-export type SessionType = 'same_device' | 'cross_device'
+/* De NL Wallet-links van de uitgever, per bron en aanbod. */
+export type IssuerLinks = Map<string, string>
 
-export function walletUniversalLink(usecase: string, sessionType: SessionType): string {
-  if (!eudi.publicUrl) return ''
-  const base = eudi.publicUrl.replace(/\/$/, '')
-  const params = new URLSearchParams({
-    request_uri: `${base}/disclosure/${usecase}/request_uri?session_type=${sessionType}`,
-    request_uri_method: 'post',
-    client_id: eudi.clientId,
-  })
-  return `${eudi.ulBase}?${params.toString()}`
+/* Een lege lijst als er geen uitgever is ingesteld, of als hij niet
+   antwoordt: de pagina zegt dan dat er geen QR is. */
+export async function loadIssuerLinks(): Promise<IssuerLinks> {
+  const links: IssuerLinks = new Map()
+  if (!issuerUrl) return links
+  try {
+    const response = await fetch(`${issuerUrl}/disclosure-offers`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    })
+    const offers: unknown = response.ok ? await response.json() : []
+    for (const offer of Array.isArray(offers) ? offers : []) {
+      const link = offer.profiles?.nl?.link
+      if (link) links.set(`${offer.provider}/${offer.key}`, link)
+    }
+  } catch {
+    // Geen antwoord: geen links.
+  }
+  return links
+}
+
+export function walletLinkFor(offer: WalletUsecase, links: IssuerLinks): string {
+  return links.get(`${offer.source_id}/${offer.key}`) ?? ''
 }
