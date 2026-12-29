@@ -35,6 +35,9 @@ const (
 	ReasonInitiationMismatch ReasonCode = "INITIATION_MISMATCH"
 	// ReasonUnknownScope: a requested data set is not one the portal knows.
 	ReasonUnknownScope ReasonCode = "UNKNOWN_SCOPE"
+	// ReasonScopeNotRegistered: a requested data set is known, but the
+	// provider has not registered it for the requested service.
+	ReasonScopeNotRegistered ReasonCode = "SCOPE_NOT_REGISTERED"
 	// ReasonReturnURLNotRegistered: the return URL is not one of the
 	// provider's registered return locations.
 	ReasonReturnURLNotRegistered ReasonCode = "RETURN_URL_NOT_REGISTERED"
@@ -74,10 +77,12 @@ func refuse(code ReasonCode, format string, args ...any) *Refusal {
 var ErrUnknownParty = errors.New("party unknown to the admission register")
 
 // RegisteredService is a service a provider asks consent for, with the
-// purpose the citizen is shown.
+// purpose the citizen is shown and the data sets the service may ask
+// consent for.
 type RegisteredService struct {
 	Service string
 	Purpose string
+	Scopes  []string
 }
 
 // Registration is a participant of the admission register as the checks
@@ -120,8 +125,16 @@ type VerifiedRequest struct {
 // verified request, or a *Refusal with the reason code of the first check
 // that failed, in this order: a required field is missing, the provider is
 // not active, the request does not match the registration, a data set is
-// unknown, the return URL is not registered. When the register cannot be
-// read the request is refused with ReasonAdmissionRegisterUnavailable.
+// unknown, a data set is not registered for the requested service, the
+// return URL is not registered. When the register cannot be read the request
+// is refused with ReasonAdmissionRegisterUnavailable.
+//
+// Every data set is checked for being known before any is checked against
+// the registration, so a request with an unknown data set is always
+// ReasonUnknownScope. A data set counts as registered only on the requested
+// service of this provider: one registered for another service of the same
+// provider, or for another provider, is refused. The request is refused as
+// a whole; it is never narrowed to the registered data sets.
 //
 // The return URL must equal a registered return location exactly, with no
 // normalisation and no prefix match; whatever context the provider needs
@@ -168,6 +181,11 @@ func (p *Portal) VerifyRequest(ctx context.Context, provider PeerID, claimed Cla
 	for _, scope := range claimed.Scopes {
 		if !slices.Contains(p.KnownScopes, scope) {
 			return VerifiedRequest{}, refuse(ReasonUnknownScope, "data set %q is unknown", scope)
+		}
+	}
+	for _, scope := range claimed.Scopes {
+		if !slices.Contains(service.Scopes, scope) {
+			return VerifiedRequest{}, refuse(ReasonScopeNotRegistered, "data set %q is not registered for service %q of %s", scope, service.Service, provider)
 		}
 	}
 

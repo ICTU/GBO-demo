@@ -60,14 +60,14 @@ starts. The typical path is a retry after a Helm timeout. The chart has no way
 to see or stop that pod without Kubernetes API access it deliberately lacks.
 
 Mutual exclusion therefore lives where the shared state lives: in the database.
-Every migration release must tolerate a concurrent twin, and each of the three
-does:
+Every migration release must tolerate a concurrent twin, and each of these does:
 
-| Release                      | How an overlapping attempt is excluded                                                                                                                                                                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `source-registry-bootstrap`  | a session-level `pg_advisory_lock` in each psql session of `scripts/bootstrap-source-registry.sh`; the second run waits                                                                                                                                      |
-| `source-registry-migrations` | `Store.Migrate` holds `pg_advisory_lock` on a dedicated connection for the whole run; the second run waits. The reconciler's `--migrate` takes the same lock                                                                                                 |
-| `eudi-migrations`            | no lock upstream, but sea-orm applies the whole run in one PostgreSQL transaction and `seaql_migrations.version` is a primary key. Two attempts cannot both commit a migration: the loser rolls back entirely, fails, and its retry finds nothing left to do |
+| Release                        | How an overlapping attempt is excluded                                                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `source-registry-bootstrap`    | a session-level `pg_advisory_lock` in each psql session of `scripts/bootstrap-source-registry.sh`; the second run waits                                      |
+| `source-registry-migrations`   | `Store.Migrate` holds `pg_advisory_lock` on a dedicated connection for the whole run; the second run waits. The reconciler's `--migrate` takes the same lock |
+| `credential-issuer-bootstrap`  | a session-level `pg_advisory_lock` in `scripts/bootstrap-credential-issuer.sh`; the second run waits                                                         |
+| `credential-issuer-migrations` | the issuer's `migrate` holds `pg_advisory_lock` on a dedicated connection for the whole run; the second run waits                                            |
 
 A new migration release needs the same property before it gets a values file
 here: a database lock, or all-or-nothing transactional migrations with a
@@ -79,22 +79,23 @@ keeping.
 
 ## Where each one-shot EUDI workload lives
 
-`docker-compose.yml` has four workloads that run once and exit. Each has a place
-here:
+`docker-compose.yml` has five EUDI workloads that run once and exit. Each has a
+place here:
 
-| Compose service              | Chart shape    | Example values                                                                              |
-| ---------------------------- | -------------- | ------------------------------------------------------------------------------------------- |
-| `source-registry-bootstrap`  | Job            | [`source-registry-bootstrap-values.yaml`](examples/source-registry-bootstrap-values.yaml)   |
-| `source-registry-migrations` | Job            | [`source-registry-migrations-values.yaml`](examples/source-registry-migrations-values.yaml) |
-| `eudi-migrations`            | Job            | [`eudi-migrations-values.yaml`](examples/eudi-migrations-values.yaml)                       |
-| `eudi-issuance-materialize`  | init container | [`eudi-issuance-server-values.yaml`](examples/eudi-issuance-server-values.yaml)             |
+| Compose service                  | Chart shape    | Example values                                                                                  |
+| -------------------------------- | -------------- | ----------------------------------------------------------------------------------------------- |
+| `source-registry-bootstrap`      | Job            | [`source-registry-bootstrap-values.yaml`](examples/source-registry-bootstrap-values.yaml)       |
+| `source-registry-migrations`     | Job            | [`source-registry-migrations-values.yaml`](examples/source-registry-migrations-values.yaml)     |
+| `credential-issuer-db-bootstrap` | Job            | [`credential-issuer-bootstrap-values.yaml`](examples/credential-issuer-bootstrap-values.yaml)   |
+| `credential-issuer-migrations`   | Job            | [`credential-issuer-migrations-values.yaml`](examples/credential-issuer-migrations-values.yaml) |
+| `credential-issuer-materialize`  | init container | [`eudi-credential-issuer-values.yaml`](examples/eudi-credential-issuer-values.yaml)             |
 
-`eudi-issuance-materialize` is the one that is not a Job. It writes
-`issuance_server.toml` into an `emptyDir` that the issuance server then reads,
-so it must run again for every pod, in that pod, before the server starts —
-exactly what an init container guarantees and what a separate Job cannot.
+`credential-issuer-materialize` is the one that is not a Job. It writes the
+issuer's configuration into an `emptyDir` that the issuer then reads, so it must
+run again for every pod, in that pod, before the server starts — exactly what an
+init container guarantees and what a separate Job cannot.
 
-The three database tasks are the opposite: they change state that outlives any
+The four database tasks are the opposite: they change state that outlives any
 pod, they must not run twice at once, and their ordering is across releases
 rather than within a pod.
 

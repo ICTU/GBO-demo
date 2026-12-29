@@ -2,9 +2,11 @@
 
 The server-side half of a demo service provider. Compose runs it twice: as
 `dienstverlener-backend` for Hypotheek-BV (peer `…0300`, `QUERY_KIND=bd`) and as
-`ir-backend` for the Installatie Register (peer `…1000`, `QUERY_KIND=lvg`). Its
-frontend (`dienstverlener-mock`, `keyper-mock`) reaches it only through the Vite
-proxy at `/api`; the backend reaches everything else through its own FSC Outway.
+`ir-backend` for the Installatie Register (peer `…1000`, `QUERY_KIND=lvg`). With
+profile `integrator` it also runs as `integrator-backend`
+([`docs/integrator.md`](../../docs/integrator.md)). Its frontend
+(`dienstverlener-mock`, `keyper-mock`) reaches it only through the Vite proxy at
+`/api`; the backend reaches everything else through its own FSC Outway.
 
 ## Endpoints
 
@@ -28,12 +30,12 @@ ID), `service`, `scope`, `redirect_uri` (`CONSENT_REDIRECT_URI`), a random
 answer is
 `{"redirect_to": "<portal>/toestemming/start?client_id=…&request_uri=…"}`, and
 the response sets the session cookie. A refusal by the portal keeps its OAuth
-`error` and `reason`: `400` when the request is at fault (an unknown data set,
-an unregistered service, a missing field), `500` when the provider's own
-registration or configuration is (`unauthorized_client`, `invalid_client`,
-`RETURN_URL_NOT_REGISTERED`), `503` for `temporarily_unavailable`. `502` means
-the portal could not serve the request: it is unreachable, or it answered
-`server_error`.
+`error` and `reason`. The backend returns `400` for an unknown data set, a data
+set outside the service's registration (`SCOPE_NOT_REGISTERED`), an unregistered
+service or a missing field. It returns `500` for a fault in the provider's
+registration or configuration (`unauthorized_client`, `invalid_client`,
+`RETURN_URL_NOT_REGISTERED`) and `503` for `temporarily_unavailable`. An
+unreachable portal or a `server_error` from the portal results in `502`.
 
 `POST /api/consent/complete` with `{"code": "…", "state": "…"}` or
 `{"error": "…", "state": "…"}` ends the request pending in the session. The
@@ -96,6 +98,9 @@ expiry, never a token.
 
 A consent without a refresh token or without `expires_in` (a portal that does
 not send them) is used as it is, until the source refuses it.
+
+The consent token goes to the source as `Authorization: Bearer <token>` (NL GOV
+OAuth profile §4.2); FSC passes it on unchanged.
 
 Demo shortcuts:
 

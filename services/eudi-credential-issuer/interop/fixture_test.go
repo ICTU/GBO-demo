@@ -222,7 +222,8 @@ func tryIssuer(t *testing.T, opts ...func(*issuance.Config)) (*issuer, error) {
 			RequestEncryptionKey: is.requestKey,
 		}},
 		Profiles: []issuance.Profile{
-			{Name: "nl", Kind: issuance.KindNL, WalletProviders: providers,
+			{Name: "nl", Kind: issuance.KindNL, WalletProviders: providers, KeyAttestationProviders: providers,
+				KeyStorage: []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"},
 				UniversalLinkBase: "https://app.example.test/deeplink"},
 			{Name: "eudi", Kind: issuance.KindEUDI, WalletProviders: providers, KeyAttestationProviders: providers,
 				KeyStorage: []string{"iso_18045_high"}, UserAuthentication: []string{"iso_18045_high"}},

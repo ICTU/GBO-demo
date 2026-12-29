@@ -6,7 +6,7 @@ type Catalog = Extract<RPCatalog, { enabled: true }>
 
 // Testing by hand, for the type the block shows: fetch it with a wallet,
 // and have a test relying party ask for it. A fictional party asks for an
-// attestation of the own issuer; the timeline shows which copy the wallet
+// attestation of the issuer; the timeline shows which copy the wallet
 // showed, to whom and with which status. The party keeps no claim values.
 export default function TestRelyingPartyForm({ catalog, events, configuration, provider, label }: {
   catalog: Catalog | null

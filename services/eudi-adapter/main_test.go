@@ -184,7 +184,7 @@ func TestEUDIClaimRejectsNumberUnsupportedByWallet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runtime decode error = %v", err)
 	}
-	if err := validateSourceAttestation(document.eudiAttestations()[0]); err == nil || !strings.Contains(err.Error(), "nl-wallet v0.5 cannot represent") {
+	if err := validateSourceAttestation(document.eudiAttestations()[0]); err == nil || !strings.Contains(err.Error(), "the NL Wallet cannot represent") {
 		t.Fatalf("runtime validation error = %v, want unsupported wallet number", err)
 	}
 	metadata, err := jsonschema.UnmarshalJSON(bytes.NewReader(mutated))
@@ -192,7 +192,7 @@ func TestEUDIClaimRejectsNumberUnsupportedByWallet(t *testing.T) {
 		t.Fatalf("parse mutated metadata for schema: %v", err)
 	}
 	if err := compileSourceMetadataSchema(t).Validate(metadata); err == nil {
-		t.Fatal("envelope schema accepted a number claim unsupported by nl-wallet v0.5")
+		t.Fatal("envelope schema accepted a number claim unsupported by the NL Wallet")
 	}
 }
 
@@ -271,7 +271,7 @@ func TestShippedAttestationsSatisfyTheirGeneratedSchema(t *testing.T) {
 
 // A source declaration fetched through FSC supplies both the query sent
 // through FSC/PDP
-// and the projection returned to the issuance server.
+// and the projection returned to the credential issuer.
 func TestAdapterUsesSourceMetadataFor2025(t *testing.T) {
 	metadataPayload, err := os.ReadFile("../graphql-server/config/gbo-source-metadata.json")
 	if err != nil {

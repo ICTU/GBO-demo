@@ -183,6 +183,26 @@ Het portaal controleert het verzoek bij PAR tegen de registratie van de provider
 in het toelatingsregister, in deze volgorde. Een geweigerd verzoek bereikt de
 burger niet.
 
+De data sets worden in twee stappen gecontroleerd. Eerst moet elke data set
+bekend zijn bij het portaal (`UNKNOWN_SCOPE`); daarna moet elke data set
+geregistreerd zijn voor de gevraagde service van deze provider
+(`SCOPE_NOT_REGISTERED`). Een data set die bij een andere service van dezelfde
+provider of bij een andere provider is geregistreerd, telt niet. Het portaal
+weigert het hele verzoek en versmalt het niet tot de geregistreerde data sets.
+
+De provider krijgt de weigering als antwoord op zijn eigen PAR-verzoek: de
+HTTP-status, `error`, `reason` en een `error_description` die zegt wat er aan
+het verzoek mankeert. De
+[backend van de provider](../services/dienstverlener-backend/README.md#asking-for-consent)
+geeft de foutvelden door aan de frontend en bepaalt de HTTP-status op basis van
+de fout. Bij `SCOPE_NOT_REGISTERED` blijft de status `400`. Wat de provider
+daarvan aan de burger toont, bepaalt hij zelf. De twee demo-providers tonen de
+burger één zin, dat het ophalen (of de controle) via MijnOverheid niet gestart
+kan worden, met "Probeer het later opnieuw" alleen als opnieuw proberen kan
+helpen: bij een storing zonder reden en bij een `503`. Draagt het antwoord een
+`reason` of een `error_description`, dan staat daaronder een dichtgeklapt blok
+"Alleen voor de demo" met de status en de drie velden, onvertaald.
+
 | Moment              | HTTP | `error`                   | `reason`                         | Wanneer                                                                                                                                                                                                                                             |
 | ------------------- | ---- | ------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PAR                 | 401  | `invalid_client`          |                                  | Geen `Fsc-Authorization`                                                                                                                                                                                                                            |
@@ -193,6 +213,7 @@ burger niet.
 | PAR                 | 400  | `unauthorized_client`     | `PARTY_NOT_ACTIVE`               | De peer is niet toegelaten of niet actief                                                                                                                                                                                                           |
 | PAR                 | 400  | `invalid_request`         | `INITIATION_MISMATCH`            | `client_id` is niet de FSC peer die pusht, de service is niet bij de provider geregistreerd, of `client_name` of `purpose` wijkt af van de registratie                                                                                              |
 | PAR                 | 400  | `invalid_scope`           | `UNKNOWN_SCOPE`                  | Een onbekende data set                                                                                                                                                                                                                              |
+| PAR                 | 400  | `invalid_scope`           | `SCOPE_NOT_REGISTERED`           | Een bekende data set die niet voor de gevraagde service van deze provider is geregistreerd                                                                                                                                                          |
 | PAR                 | 400  | `invalid_request`         | `RETURN_URL_NOT_REGISTERED`      | `redirect_uri` is geen geregistreerde return location (exacte vergelijking)                                                                                                                                                                         |
 | PAR                 | 500  | `server_error`            |                                  | Interne fout: het verzoek kan niet worden bewaard                                                                                                                                                                                                   |
 | Resolve, beslissing | 401  |                           |                                  | Geen of ongeldig portaaltoken van de burger                                                                                                                                                                                                         |
@@ -228,18 +249,35 @@ location:
 
 ### Demo shortcuts
 
-- De registratie van providers (services, doel, return locations) staat in de
-  config van het toelatingsregister, niet in zijn database. Een echte uitrol
-  beheert die in het register of een dienstencatalogus.
+- De registratie van providers (services, doel, data sets per service, return
+  locations) staat in de config van het toelatingsregister, niet in zijn
+  database. Een echte uitrol beheert die in het register of een
+  dienstencatalogus.
+- De data sets staan per jaar uitgeschreven in de registratie (`bd:ib:2025`,
+  `bd:ib:2024`). De dienstencatalogus
+  ([#382](https://github.com/ICTU/GBO-demo/issues/382)) leidt ze af van het
+  wettelijke plafond per use case en neemt deze registratie over.
+- Het toelatingsregister controleert niet of een geregistreerde data set
+  bestaat: de lijst bekende data sets staat in het portaal
+  (`CONSENT_KNOWN_SCOPES`). Een data set met een tikfout wordt geregistreerd en
+  is dan nooit aan te vragen. De dienstencatalogus (#382) kent de data sets en
+  kan dat wel controleren.
+- De data sets worden alleen bij PAR tegen de registratie gecontroleerd, niet
+  opnieuw bij de beslissing van de burger.
+- De demo-providers tonen bij een geweigerde start de `reason` en de
+  `error_description` van het portaal in hun eigen scherm, in een blok dat als
+  demo-hulpmiddel is gemarkeerd, zodat de oorzaak zonder de ontwikkeltools van
+  de browser te zien is. Een echte provider kiest zelf zijn melding voor de
+  burger en legt de reden vast in zijn eigen log.
 - consent-portal-backend leest het toelatingsregister rechtstreeks over het
   Docker-netwerk `dvtp-onboarding`, zonder eigen read-listener of mTLS.
 - Request store en code store zijn in-memory, met één replica: een herstart laat
   open verzoeken en codes vervallen.
 - De FSC-listener van het portaal (`/par`, `/token`) vertrouwt
-  `Fsc-Authorization` zonder de handtekening te verifiëren, en is net als
-  `consent-status` ook zonder `cr-inway` bereikbaar op de netwerken `fsc-infra`
-  en `backend`. Een echte uitrol verifieert het token of zet mTLS tussen Inway
-  en service.
+  `Fsc-Authorization` zonder de handtekening te verifiëren. Hij is, net als
+  `consent-status`, alleen via `cr-inway` bereikbaar (`FSC_LISTEN_HOST`, zie
+  [FSC-listeners achter de Inway](fsc-service-isolation.md)). Een echte uitrol
+  verifieert het token of zet mTLS tussen Inway en service.
 - De bekende data sets zijn backend-config naast de teksten van de portal.
 - De portal-login (mock-DigiD) is een bearer-token in `sessionStorage`; een
   echte uitrol houdt de sessie van de burger server-side achter een
@@ -465,8 +503,7 @@ Demo shortcuts: beide endpoints van het register zijn, net als `POST /consents`,
 zonder authenticatie bereikbaar op het `backend`-netwerk; een echte uitrol
 beperkt ze tot de portal-backend. De binding van het refresh token aan de client
 steunt op `Fsc-Authorization`: de FSC-listener van het portaal vertrouwt die
-header zonder hem te verifiëren en is ook zonder de Inway bereikbaar (zie de
-shortcuts hierboven); een echte uitrol bindt de listener aan de Inway of
+header zonder hem te verifiëren (zie de shortcuts hierboven); een echte uitrol
 verifieert het token.
 
 De bestaande API-veldnaam `dienstverlener_oin` bevat in deze flow de FSC Peer ID
@@ -474,9 +511,10 @@ waarmee de PDP de token aan `subject.id` bindt, of, als een integrator namens de
 dienstverlener verbindt, aan de delegator uit de FSC-verbinding (zie
 [Integrator namens een dienstverlener](integrator.md)). De voorgedefinieerde
 issuance-scenario's van het developer portal vullen dit veld vanuit
-`DVTP_CONSUMER_PEER_ID`; alleen lokaal geldt bij ontbrekende configuratie de
-default `99999999900000000300`. Handmatig ingevoerde en opgeslagen payloads
-worden niet door deze configuratie overschreven.
+`DVTP_CONSUMER_PEER_ID` of, voor `lvg:`-scopes, `IR_CONSUMER_PEER_ID`; alleen
+lokaal gelden bij ontbrekende configuratie de defaults `99999999900000000300` en
+`99999999900000001000`. Handmatig ingevoerde en opgeslagen payloads worden niet
+door deze configuratie overschreven.
 
 ## 2. Toestemming gebruiken
 
@@ -503,9 +541,9 @@ sequenceDiagram
     BE->>BE: Lees scopes, zet de plaatshouder als subject
     Note right of BE: Dit is geen verificatie
 
-    BE->>OUT: GraphQL met consent-token en scope
+    BE->>OUT: GraphQL, consent-token in Authorization (Bearer)
     OUT->>IN: Verstuur via FSC-contract en mTLS
-    IN->>MAP: Vraag autorisatiebesluit met FSC-context
+    IN->>MAP: Vraag autorisatiebesluit met FSC-context en alle headers
     MAP->>POL: Verstrek query-, FSC-context en consent-token
 
     opt Sleutelcache is leeg, verlopen of kid is onbekend
@@ -521,7 +559,7 @@ sequenceDiagram
 
     alt Alle controles slagen
         POL-->>IN: ALLOW
-        IN->>SC: Stuur de aanvraag door, met consent-token
+        IN->>SC: Stuur de aanvraag door, Authorization ongewijzigd
         SC->>DEC: Ontsleutel de waarde voor deze bron, met de eigen sleutels
         DEC-->>SC: BSN
         SC->>SRC: GraphQL-aanvraag met het BSN op de plek van de plaatshouder
@@ -534,6 +572,21 @@ sequenceDiagram
         BE-->>UI: Toon afwijzing en trace
     end
 ```
+
+Het consent-token reist alleen als `Authorization: Bearer <token>` (NL GOV OAuth
+profile §4.2, RFC 6750); FSC laat die header ongemoeid. Elk Bearer-token brengt
+het verzoek onder het consent-regime, dus een Bearer-token dat geen geldig
+consent-token is, weigert de policy (bijvoorbeeld met
+`CONSENT_SIGNATURE_INVALID`). Twee `Authorization`-waarden voegt de Inway samen
+met `,`; zo'n waarde is nooit een geldig token.
+
+PDP en sidecar moeten hetzelfde token gebruiken: anders zou de sidecar een token
+lezen dat de PDP nooit controleerde. Policy en sidecar (`consentTokenFrom`)
+lezen het daarom met dezelfde regels uit dezelfde samengevoegde header, en
+draaien dezelfde testgevallen (`_token_cases` in
+`policies/gbo/consent_test.rego`). Noemt de aanvrager `Authorization` in
+`Connection`, dan haalt de Inway die header na de PDP weg; de sidecar ziet dan
+geen token, en de plaatshouder die de bron krijgt, noemt niemand.
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De
@@ -554,7 +607,7 @@ De policy geeft alleen `ALLOW` wanneer alle volgende relaties kloppen:
 geldige ondertekening en geregistreerde claims
 + consent bestaat, is ACTIVE en is nog geldig
 + FSC-delegator (anders subject.id) == dienstverlener_oin uit het token
-+ bij delegatie: integrator gemandateerd voor die dienstverlener en regel
++ bij delegatie: integrator actief en gemandateerd voor die dienstverlener
 + het subject in de GraphQL-query is een plaatshouder die de regel accepteert
 + de scope van de regel, gevraagde jaren en velden vallen binnen het consent
 = ALLOW
@@ -572,11 +625,16 @@ nog een pseudoniem aan.
 De plaatshouder moet meekomen in de variabele `bsn` (`variables.bsn`), niet in
 een andere variabele (`bsn: $x`), niet letterlijk in de querytekst
 (`ingeschrevenPersoon(bsn: "consent:identity")`) en niet als default van de
-variabele in de operatie. De sidecar vervangt alleen de variabelen uit zijn
-`PSEUDONYM_VARS` (bij elke demobron `bsn`); een plaatshouder op een andere plek
-bereikt de bron ongewijzigd en noemt daar niemand. De policy weigert zo'n
-verzoek daarom ook met `CONSTRAINT_MISMATCH`. `lib.subject_variables` in de
-policy moet gelijk blijven aan die configuratie van de sidecars.
+variabele in de operatie. Een plaatshouder op een andere plek bereikt de bron
+ongewijzigd en noemt daar niemand. De policy weigert zo'n verzoek daarom ook met
+`CONSTRAINT_MISMATCH`. `lib.subject_variables` in de policy moet gelijk blijven
+aan de configuratie van de sidecars.
+
+De sidecar start alleen als `PSEUDONYM_VARS` één variabele aanwijst (standaard
+`bsn` bij elke demobron). Krijgt de sidecar in die variabele een lijst, dan
+antwoordt hij met `400` voordat hij iets ontsleutelt of doorstuurt. Dit geldt
+ook zonder consent-token. De controle beperkt zich tot die ene variabele. Andere
+variabelen mogen lijsten bevatten, bijvoorbeeld voor belastingjaren.
 
 Pas na de `ALLOW` zet de sidecar bij de bron het BSN of haar eigen pseudoniem op
 de plek van de plaatshouder. De bron ontsleutelt daarvoor zelf de waarde van die
@@ -585,8 +643,9 @@ gekregen en zonder BSNk aan te roepen. Als pseudoniem gebruikt de sidecar de
 pseudoniemwaarde (`pseudonymValue`): die blijft gelijk als de bron nieuwe
 sleutels krijgt. Een waarde die voor een andere partij is gemaakt, accepteert de
 bron niet. Een bron die niet op de Autorisatielijst BSN staat, heeft alleen een
-pseudoniem: een vraag naar haar identiteit faalt bij de sidecar. Een aanvraag
-zonder consent-token (de EUDI-route) gaat ongewijzigd door.
+pseudoniem: een vraag naar haar identiteit faalt bij de sidecar. Zonder
+consent-token (de EUDI-route) stuurt de sidecar de aanvraag na de controle
+ongewijzigd door.
 
 Dat de vervanging pas na de beslissing komt, hangt eraan dat alleen de Inway de
 sidecar kan bereiken. In de demo luistert de sidecar daarom alleen op zijn adres

@@ -69,8 +69,8 @@ function nodesForSpan(span: SpanInfo, mode: Tab): string[] {
   }
 
   if (mode === 'eudi-issuance') {
-    // Only the adapter and the bron export spans here. wallet / demo-issuer /
-    // issuance-server are Rust services without OTel, and neither the OpenFSC
+    // Only the adapter and the bron export spans here. The wallet, the
+    // QR and the credential issuer have no OTel, and neither the OpenFSC
     // containers nor the PDP export spans (the downstream fallback marks the
     // first two groups 'no-otel').
     switch (svc) {
@@ -127,7 +127,7 @@ export const ASI_NODE_IDS = [
   'pdp', 'opa', 'sidecar', 'bron',
 ]
 export const EUDI_ISSUANCE_NODE_IDS = [
-  'wallet', 'demo-issuer', 'issuance-server',
+  'wallet', 'wallet-qr', 'credential-issuer',
   'eudi-adapter', 'edi-outway', 'bd-inway',
   'pdp', 'opa', 'sidecar', 'bron',
   'edi-manager',
@@ -164,7 +164,7 @@ export function nodeStatesFromSpans(
 
   if (mode === 'eudi-issuance') {
     // Nodes without OTel instrumentation:
-    //   - Rust services (wallet/demo-issuer/issuance-server)
+    //   - wallet, QR and credential issuer
     //   - OpenFSC containers (edi-outway/bd-inway/edi-manager)
     // If the request made it through the chain (eudi-adapter or bron has a
     // span), mark them all 'no-otel' (not 'grey' — which would imply "not
@@ -173,7 +173,7 @@ export function nodeStatesFromSpans(
       (n) => result[n] === 'green' || result[n] === 'red',
     )
     if (anyDownstream) {
-      for (const n of ['wallet', 'demo-issuer', 'issuance-server', 'edi-outway', 'bd-inway', 'edi-manager']) {
+      for (const n of ['wallet', 'wallet-qr', 'credential-issuer', 'edi-outway', 'bd-inway', 'edi-manager']) {
         if (result[n] === 'grey') result[n] = 'no-otel'
       }
     }
@@ -283,7 +283,7 @@ export function computeRevealOrder(
   if (mode === 'eudi-issuance') {
     // Prepend the wallet-branch (no OTel spans, so never reached via span-loop).
     // Show them upfront in reveal-order so the strip animates left-to-right.
-    for (const n of ['issuance-server', 'demo-issuer', 'wallet']) {
+    for (const n of ['credential-issuer', 'wallet-qr', 'wallet']) {
       if (!expected.includes(n) || seen.has(n)) continue
       order.unshift({ node: n, status: finalStates[n] ?? 'grey' })
       seen.add(n)
