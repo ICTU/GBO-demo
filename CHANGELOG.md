@@ -30,6 +30,14 @@ and this project adheres to
   and a query with the `consent:identity` placeholder is refused. Send the proof
   as `Authorization: Bearer <token>`.
 
+### Fixed
+
+- **One subject per source sidecar request** (#732). The sidecar now requires
+  one GraphQL variable name in `PSEUDONYM_VARS` (default `bsn`). It refuses to
+  start with a list of names and returns `400` for an array in that variable,
+  even without a consent token. The source header and the logbook records use
+  the same local pseudonym.
+
 ### Security
 
 - **The PDP refuses a `Connection` header that names other headers** (#837). The
