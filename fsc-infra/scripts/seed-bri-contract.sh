@@ -25,7 +25,7 @@
 # Idempotent: each step detects existing state and skips.
 #
 # Grant-links (needed for path-based routing from the outway) are
-# handled at the end of this script — v2.4.0 has no REST endpoint for
+# handled at the end of this script — OpenFSC has no REST endpoint for
 # grant-links, so we upsert directly into the Controller DB.
 
 set -euo pipefail
@@ -65,8 +65,7 @@ SERVICE_INWAY_ADDRESS="${SERVICE_INWAY_ADDRESS:-https://bd-inway:443}"
 # follows from the evidence on the request. `subject_id_type` followed: the
 # bron-sidecar takes the subject from the consent token, not from
 # a declared identifier format. The parameter stays for properties to come.
-# Requires OpenFSC >= v2.0.0 on every peer on the contract; the demo pins
-# v2.4.0 (fsc-infra/docker-compose.yml).
+# Requires OpenFSC >= v2.0.0 on every peer on the contract.
 default_grant_properties='{}'
 GRANT_PROPERTIES="${GRANT_PROPERTIES:-$default_grant_properties}"
 if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$GRANT_PROPERTIES"; then
@@ -74,7 +73,7 @@ if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$GRANT_PROPERTIES"; then
   exit 1
 fi
 
-# Grant-link config (consumer Controller side). v2.4.0 has no REST endpoint
+# Grant-link config (consumer Controller side). OpenFSC has no REST endpoint
 # for grant-link CRUD, so we upsert directly into the Controller DB
 # after contract-seed. Path must be a single segment (Outway matches
 # parts[0]).
@@ -166,10 +165,9 @@ existing_pub=$(mtls_curl "$PROVIDER_CERT" "$PROVIDER_KEY" "$PROVIDER_CA" \
   "$PROVIDER_MANAGER_URL/v1/contracts?grant_type=GRANT_TYPE_SERVICE_PUBLICATION&service_name=$SERVICE_NAME") ||
   { echo "  ✗ could not list the provider's publication contracts" >&2; exit 1; }
 
-# NOTE: the Manager's ?service_name= filter is NOT honoured (v2.4.0
-# returns every contract regardless), so the service name has to be
-# matched client-side. Without this a second service silently reuses the
-# first service's contracts and grant-hash.
+# The Manager's ?service_name= filter is a substring match, so match the
+# service name client-side: otherwise a service whose name contains another's
+# reuses that one's contracts and grant-hash.
 if echo "$existing_pub" | jq -e --arg svc "$SERVICE_NAME" --arg provider "$PROVIDER_PEER_ID" \
    '.contracts[]? | select(.state == "CONTRACT_STATE_VALID") | select(.content.grants[0].service.name == $svc and .content.grants[0].service.peer_id == $provider)' >/dev/null 2>&1; then
   echo "  → publication contract already Valid, skipping"
@@ -310,7 +308,7 @@ else
 fi
 
 # ── 4. Grant-link upsert in the consumer Controller ───────────────────
-# v2.4.0 has no REST endpoint for grant-links (only Controller-UI web
+# OpenFSC has no REST endpoint for grant-links (only the Controller-UI web
 # form). Direct SQL is the shortest path — the shape is stable and the
 # table is read frequently by the consumer's Outway.
 
@@ -321,7 +319,7 @@ if [ "$CREATE_GRANT_LINK" != "true" ]; then
   echo "Contract-seed done."
   exit 0
 fi
-# No limit= here. As noted at step 2 the Manager ignores ?service_name=,
+# No limit= here. As noted at step 2 ?service_name= is not an exact match,
 # so the service has to be matched client-side — and limit=1 truncates
 # the response to whichever contract happens to come first, which is
 # another service's as soon as the provider offers more than one.

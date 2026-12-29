@@ -611,8 +611,8 @@ fsc-down:
 fsc-test: fsc-up
 	bash fsc-infra/test/request-org-cert.sh
 
-# Files fsc-clean removes. Containers write them as root or uid 1001. Under
-# rootful Docker, and under rootless Docker (where uid 1001 maps to a subuid),
+# Files fsc-clean removes. Containers write them as root or uid 10001. Under
+# rootful Docker, and under rootless Docker (where uid 10001 maps to a subuid),
 # the host user cannot delete them without sudo, so fsc-clean always
 # deletes them from a container of the pki-tools image that wrote them.
 # The certificate directories of every party in the party table:
