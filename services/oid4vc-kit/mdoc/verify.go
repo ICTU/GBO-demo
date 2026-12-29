@@ -118,7 +118,7 @@ func Verify(raw []byte, docType string, anchors []x5c.Anchors, now time.Time, ek
 		}
 		v.Items[ns] = values
 	}
-	if err := issuedBySigner(v.Items, signer); err != nil {
+	if err := CheckIssuingAuthority(v.Items, signer); err != nil {
 		return Verified{}, err
 	}
 	return v, nil
@@ -129,10 +129,12 @@ func Verify(raw []byte, docType string, anchors []x5c.Anchors, now time.Time, ek
 // PID.
 var issuingAuthorityNameSpaces = []string{"org.iso.18013.5.1", "org.iso.23220.1", "eu.europa.ec.eudi.pid.1"}
 
-// issuedBySigner checks a disclosed issuing_country against the document
-// signer's countryName and, when the signer names one, a disclosed
-// issuing_jurisdiction against its stateOrProvinceName.
-func issuedBySigner(items map[string]map[string]any, signer *x509.Certificate) error {
+// CheckIssuingAuthority checks an issuing_country against the document
+// signer's countryName and, when the signer names one, an
+// issuing_jurisdiction against its stateOrProvinceName, in the namespaces
+// of mDL, ISO 23220 and the PID. Issue and Verify apply it; an issuer can
+// apply it to its data before it offers them.
+func CheckIssuingAuthority(items map[string]map[string]any, signer *x509.Certificate) error {
 	for _, ns := range issuingAuthorityNameSpaces {
 		if c, ok := items[ns]["issuing_country"]; ok {
 			if s, isText := c.(string); !isText || !slices.Contains(signer.Subject.Country, s) {
