@@ -30,6 +30,15 @@ and this project adheres to
   and a query with the `consent:identity` placeholder is refused. Send the proof
   as `Authorization: Bearer <token>`.
 
+### Security
+
+- **The PDP refuses a `Connection` header that names other headers** (#837). The
+  Inway drops every header listed in `Connection` after the PDP has decided. A
+  caller that listed `Authorization` there got its consent token judged by the
+  PDP but never delivered to the source, and received `200` with no data. Only
+  `close` and `keep-alive` are accepted now; anything else is denied with
+  `COVERAGE_UNVERIFIABLE UNSUPPORTED_TRANSPORT`.
+
 ## [0.12.1] - 2026-12-28
 
 ### Added
