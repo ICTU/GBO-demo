@@ -74,9 +74,17 @@ func TestLoadCredentials(t *testing.T) {
 		}
 		return Load(path)
 	}
-	cfg, err := load(Credential{ID: "pid-mdoc", Name: "PID", Format: "mso_mdoc", DocType: ns, Claims: [][]string{{ns, "family_name"}}})
+	cfg, err := load(Credential{ID: "pid-mdoc", Name: "PID", Format: "mso_mdoc", DocType: ns, Claims: [][]string{{ns, "family_name"}},
+		ClaimNames: map[string]string{ns + ".family_name": "Achternaam"}})
 	if err != nil || len(cfg.Credentials) != 1 || !cfg.Credentials[0].IsMDoc() || cfg.Credentials[0].DocType != ns {
 		t.Fatalf("an mdoc: %+v %v", cfg.Credentials, err)
+	}
+	if got := cfg.Credentials[0].ClaimNames[ns+".family_name"]; got != "Achternaam" {
+		t.Errorf("claim name %q", got)
+	}
+	// A configuration from before the claim names.
+	if cfg, err := load(Credential{ID: "income", Name: "Income", VCT: "urn:income", Claims: [][]string{{"year"}}}); err != nil || cfg.Credentials[0].ClaimNames != nil {
+		t.Errorf("without claim names: %+v %v", cfg.Credentials, err)
 	}
 	if _, err := load(Credential{ID: "pid-mdoc", Name: "PID", Format: "mso_mdoc", Claims: [][]string{{ns, "family_name"}}}); err == nil {
 		t.Error("an mdoc without a doctype must be refused")

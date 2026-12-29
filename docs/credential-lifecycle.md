@@ -166,9 +166,10 @@ part 1 as they are. **Ophalen** has the offer QR of the type. **Tonen aan een
 testpartij** ("show to a test relying party") asks a wallet for the type on
 behalf of test relying party A or B, for the claims you choose; the request is
 valid for 5 minutes. For the mdoc of the test PID the claims are its data
-elements, such as `family_name`. The test relying party keeps no claim values:
-it records which copy was presented, to whom, and with which status (`valid`,
-`revoked`, `expired`, `short_lived`).
+elements, such as `family_name`. The form shows the Dutch name that the issuer
+publishes for a claim, with its technical name next to it. The test relying
+party keeps no claim values: it records which copy was presented, to whom, and
+with which status (`valid`, `revoked`, `expired`, `short_lived`).
 
 ## 6. Reading the timeline
 

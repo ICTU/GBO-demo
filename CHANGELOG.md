@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **Readable claim names in the hand-test form** (#903). The developer portal
+  shows the Dutch name of a claim next to its technical name, such as "BSN" for
+  `bsn` and `personal_administrative_number`.
+  `make provision-test-relying-parties` reads the names from the issuer
+  metadata; run it again to get them. Without names the form shows the technical
+  name.
 - **The test relying parties ask for the mdoc PID** (#743).
   `make provision-test-relying-parties` registers them for the mdoc
   configurations of the issuer by doctype (`mso_mdoc` with `doctype_value` in

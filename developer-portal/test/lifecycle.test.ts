@@ -317,3 +317,15 @@ test('#743: the type of a credential is its vct, or its doctype marked as an mdo
   assert.equal(claimText(['address', 'city'], 'dc+sd-jwt'), 'address.city')
   assert.equal(claimText(['address', 'city']), 'address.city')
 })
+
+test('#903: a claim has a Dutch name in both formats, or none', async () => {
+  const { claimName } = await import('../src/lib/lifecycle.ts')
+  const sdjwt = { claim_names: { bsn: 'BSN', 'address.locality': 'Stad' } }
+  assert.equal(claimName(sdjwt, ['bsn']), 'BSN')
+  assert.equal(claimName(sdjwt, ['address', 'locality']), 'Stad')
+  const mdoc = { claim_names: { 'eu.europa.ec.eudi.pid.1.personal_administrative_number': 'BSN' } }
+  assert.equal(claimName(mdoc, ['eu.europa.ec.eudi.pid.1', 'personal_administrative_number']), 'BSN')
+  // A claim without a name, and a configuration from before the names.
+  assert.equal(claimName(sdjwt, ['age_over_18']), '')
+  assert.equal(claimName({}, ['bsn']), '')
+})
