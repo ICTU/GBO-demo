@@ -1,6 +1,7 @@
 package mdoc
 
 import (
+	"crypto/x509"
 	"slices"
 	"strconv"
 	"testing"
@@ -100,14 +101,26 @@ func TestStatusReference(t *testing.T) {
 			fields: statusList(t, map[string]any{"idx": uint64(1), "uri": uri, "certificate": "MIIB"})},
 		{name: "a status_list certificate that is tagged", want: "must be a byte string",
 			fields: statusList(t, map[string]any{"idx": uint64(1), "uri": uri, "certificate": cbor.Tag{Number: tagEncodedCBOR, Content: []byte{1}}})},
+		{name: "an identifier_list that is null", want: "identifier_list must be a map", fields: identifierList(t, cbor.RawMessage{0xf6})},
+		{name: "an identifier_list without id", want: "needs a uri and an id", fields: identifierList(t, map[string]any{"uri": uri})},
+		{name: "an identifier_list without uri", want: "needs a uri and an id", fields: identifierList(t, map[string]any{"id": []byte{1}})},
+		{name: "an identifier_list id that is tagged", want: "id must be a byte string",
+			fields: identifierList(t, map[string]any{"id": cbor.Tag{Number: tagEncodedCBOR, Content: []byte{1}}, "uri": uri})},
+		{name: "an identifier_list certificate that does not parse", want: "identifier_list certificate",
+			fields: identifierList(t, map[string]any{"id": []byte{1}, "uri": uri, "certificate": []byte{1, 2, 3}})},
 		{name: "a status_list certificate that does not parse", want: "status_list certificate",
 			fields: statusList(t, map[string]any{"idx": uint64(1), "uri": uri, "certificate": []byte{1, 2, 3}})},
 	})
 }
 
+func identifierList(t *testing.T, list any) func(map[string]cbor.RawMessage) {
+	return setField(t, "status", map[string]any{"identifier_list": list})
+}
+
 // The status of CIR 2024/2979 Annex II as amended by CIR 2026/1731
-// (EAA-6.2.10.1-06, -13.1 and -17): other mechanisms, future members and a
-// certificate in status_list are read past, and named.
+// (EAA-6.2.10.1-06, -11, -13.1 and -17): a status list, an identifier list,
+// each with an optional certificate, or both; future members are read past,
+// and named.
 func TestStatusMechanisms(t *testing.T) {
 	f := newFixture(t)
 	raw := f.issue(t, f.document())
@@ -124,6 +137,9 @@ func TestStatusMechanisms(t *testing.T) {
 			map[string]any{"status_list": map[string]any{"idx": uint64(1), "uri": uri, "certificate": f.root.Cert.Raw}},
 			true, []string{"status_list"}},
 		{"an identifier_list only", map[string]any{"identifier_list": ids}, false, []string{"identifier_list"}},
+		{"an identifier_list with a certificate",
+			map[string]any{"identifier_list": map[string]any{"id": []byte{1}, "uri": "https://issuer.test/ids", "certificate": f.root.Cert.Raw}},
+			false, []string{"identifier_list"}},
 		{"a status_list next to an identifier_list", map[string]any{"status_list": list, "identifier_list": ids},
 			true, []string{"identifier_list", "status_list"}},
 		{"a status_list next to a member for future use", map[string]any{"status_list": list, "future": "x"},
@@ -143,14 +159,19 @@ func TestStatusMechanisms(t *testing.T) {
 			if !slices.Equal(v.StatusMechanisms, c.mechanisms) {
 				t.Errorf("mechanisms %v, want %v", v.StatusMechanisms, c.mechanisms)
 			}
+			_, identifier := c.status["identifier_list"]
+			if got := v.IdentifierStatus != nil; got != identifier {
+				t.Errorf("identifier reference %v, want one: %v", v.IdentifierStatus, identifier)
+			}
+			if identifier && (v.IdentifierStatus.URI != "https://issuer.test/ids" || !slices.Equal(v.IdentifierStatus.ID, []byte{1})) {
+				t.Errorf("identifier reference %+v", v.IdentifierStatus)
+			}
 			// The named certificate is the root, not the signer.
-			list, _ := c.status["status_list"].(map[string]any)
-			if _, named := list["certificate"]; named {
-				if v.StatusCertificate == nil || !v.StatusCertificate.Equal(f.root.Cert) {
-					t.Errorf("status certificate %v, want the named root", v.StatusCertificate)
+			for name, got := range map[string]*x509.Certificate{"status_list": v.StatusCertificate, "identifier_list": v.IdentifierCertificate} {
+				list, _ := c.status[name].(map[string]any)
+				if _, named := list["certificate"]; named != (got != nil) || (named && !got.Equal(f.root.Cert)) {
+					t.Errorf("%s certificate %v, want the root: %v", name, got, named)
 				}
-			} else if v.StatusCertificate != nil {
-				t.Errorf("status certificate %v without one named", v.StatusCertificate)
 			}
 		})
 	}

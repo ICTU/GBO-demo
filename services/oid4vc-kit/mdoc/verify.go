@@ -43,10 +43,16 @@ type Verified struct {
 	// token (EAA-6.2.10.1-06.1.1); without it the anchor is the one that
 	// signed the signer's certificate (EAA-6.2.10.1-06.2.1).
 	StatusCertificate *x509.Certificate
-	// StatusMechanisms names the members of the MSO's status, sorted,
-	// such as status_list and identifier_list. Only status_list is read:
-	// a caller that requires a status it can check refuses a copy whose
-	// Status is nil while this is not empty.
+	// IdentifierStatus is the copy's identifier list entry, nil when the
+	// MSO has none, and IdentifierCertificate the trust anchor of that
+	// list, as StatusCertificate is of the status list. An MSO may have
+	// both a status list and an identifier list.
+	IdentifierStatus      *statuslist.IdentifierReference
+	IdentifierCertificate *x509.Certificate
+	// StatusMechanisms names the members of the MSO's status, sorted. Only
+	// status_list and identifier_list are read: a caller that requires a
+	// status it can check refuses a copy without either while this is not
+	// empty.
 	StatusMechanisms []string
 	// Signer is the certificate that signed the MSO, and SignerIssuer the
 	// CA that issued it in the verified path: the trust anchor of the
@@ -108,20 +114,10 @@ func verify(raw []byte, docType string, anchors []x5c.Anchors, now time.Time, ek
 	if v.DeviceKey, err = decodeDeviceKey(m.DeviceKeyInfo.DeviceKey); err != nil {
 		return Verified{}, err
 	}
-	if m.Status != nil && m.Status.StatusList != nil {
-		sl := m.Status.StatusList
-		if !httpsURI(sl.URI) || sl.Index == nil || *sl.Index > uint64(maxIndex) {
-			return Verified{}, errors.New("mdoc: the status list reference needs a uri and an index")
-		}
-		v.Status = &statuslist.Reference{URI: sl.URI, Index: int(*sl.Index)}
-		if sl.Certificate != nil {
-			if v.StatusCertificate, err = x509.ParseCertificate(sl.Certificate); err != nil {
-				return Verified{}, fmt.Errorf("mdoc: the status_list certificate: %w", err)
-			}
-		}
-	}
 	if m.Status != nil {
-		v.StatusMechanisms = m.Status.Mechanisms
+		if err := v.status(*m.Status); err != nil {
+			return Verified{}, err
+		}
 	}
 	for _, ns := range slices.Sorted(maps.Keys(is.NameSpaces)) {
 		if len(m.ValueDigests[ns]) == 0 || len(is.NameSpaces[ns]) == 0 {
@@ -327,10 +323,38 @@ func checkX5T(h cose.ProtectedHeader, leaf *x509.Certificate) error {
 	return nil
 }
 
+// status reads the status list and identifier list entries of the MSO.
+func (v *Verified) status(s msoStatus) (err error) {
+	v.StatusMechanisms = s.Mechanisms
+	if sl := s.StatusList; sl != nil {
+		if !httpsURI(sl.URI) || sl.Index == nil || *sl.Index > uint64(maxIndex) {
+			return errors.New("mdoc: the status list reference needs a uri and an index")
+		}
+		v.Status = &statuslist.Reference{URI: sl.URI, Index: int(*sl.Index)}
+		if sl.Certificate != nil {
+			if v.StatusCertificate, err = x509.ParseCertificate(sl.Certificate); err != nil {
+				return fmt.Errorf("mdoc: the status_list certificate: %w", err)
+			}
+		}
+	}
+	if il := s.IdentifierList; il != nil {
+		if !httpsURI(il.URI) || len(il.ID) == 0 {
+			return errors.New("mdoc: the identifier list reference needs a uri and an id")
+		}
+		v.IdentifierStatus = &statuslist.IdentifierReference{URI: il.URI, ID: il.ID}
+		if il.Certificate != nil {
+			if v.IdentifierCertificate, err = x509.ParseCertificate(il.Certificate); err != nil {
+				return fmt.Errorf("mdoc: the identifier_list certificate: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
 // checkMSOTypes checks the CBOR types of the MSO fields that the typed
 // decoding would convert: the digest table holds byte strings under
-// unsigned digestIDs, and a status is a map whose status_list is a map with
-// an unsigned idx (draft-ietf-oauth-status-list section 6.3).
+// unsigned digestIDs, and a status is as checkStatusTypes checks it. It
+// returns the names of the status mechanisms.
 func checkMSOTypes(inner []byte) ([]string, error) {
 	var generic map[string]any
 	if err := decMode.Unmarshal(inner, &generic); err != nil {
@@ -377,6 +401,14 @@ func checkMSOTypes(inner []byte) ([]string, error) {
 	if !present {
 		return nil, nil
 	}
+	return checkStatusTypes(status)
+}
+
+// checkStatusTypes checks the CBOR types of a status: a map whose status_list
+// is a map with an unsigned idx (draft-ietf-oauth-status-list section 6.3) and
+// whose identifier_list is a map with a byte string id (EAA-6.2.10.1-11.1). It
+// returns the names of the mechanisms, sorted.
+func checkStatusTypes(status any) ([]string, error) {
 	sm, ok := status.(map[any]any)
 	if !ok {
 		return nil, errors.New("mdoc: the MSO's status must be a map")
@@ -397,28 +429,46 @@ func checkMSOTypes(inner []byte) ([]string, error) {
 		mechanisms = append(mechanisms, k.(string))
 	}
 	slices.Sort(mechanisms)
-	if list, present := sm["status_list"]; present {
+	for _, name := range []string{"status_list", "identifier_list"} {
+		list, present := sm[name]
+		if !present {
+			continue
+		}
 		lm, ok := list.(map[any]any)
 		if !ok {
-			return nil, errors.New("mdoc: status_list must be a map")
+			return nil, fmt.Errorf("mdoc: %s must be a map", name)
 		}
-		if idx, present := lm["idx"]; present {
-			if _, ok := idx.(uint64); !ok {
-				return nil, errors.New("mdoc: the status idx must be an unsigned integer")
-			}
-		}
-		if uri, present := lm["uri"]; present {
-			if _, ok := uri.(string); !ok {
-				return nil, errors.New("mdoc: the status uri must be a text string")
-			}
-		}
-		if c, present := lm["certificate"]; present {
-			if _, ok := c.([]byte); !ok {
-				return nil, errors.New("mdoc: the status_list certificate must be a byte string")
-			}
+		if err := checkListTypes(name, lm); err != nil {
+			return nil, err
 		}
 	}
 	return mechanisms, nil
+}
+
+// checkListTypes checks the CBOR types of the members of a status_list or
+// identifier_list that are present.
+func checkListTypes(name string, list map[any]any) error {
+	if idx, present := list["idx"]; present && name == "status_list" {
+		if _, ok := idx.(uint64); !ok {
+			return errors.New("mdoc: the status idx must be an unsigned integer")
+		}
+	}
+	if id, present := list["id"]; present && name == "identifier_list" {
+		if _, ok := id.([]byte); !ok {
+			return errors.New("mdoc: the identifier_list id must be a byte string")
+		}
+	}
+	if uri, present := list["uri"]; present {
+		if _, ok := uri.(string); !ok {
+			return errors.New("mdoc: the status uri must be a text string")
+		}
+	}
+	if c, present := list["certificate"]; present {
+		if _, ok := c.([]byte); !ok {
+			return fmt.Errorf("mdoc: the %s certificate must be a byte string", name)
+		}
+	}
+	return nil
 }
 
 // checkDeviceKeyInfo checks the optional keyInfo of deviceKeyInfo, a map

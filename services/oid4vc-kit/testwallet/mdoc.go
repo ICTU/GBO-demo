@@ -8,11 +8,14 @@ import (
 	"encoding/base64"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/veraison/go-cose"
 
 	"gbo-demo/oid4vc-kit/mdoc"
+	"gbo-demo/oid4vc-kit/statuslist"
+	"gbo-demo/oid4vc-kit/testpki"
 )
 
 // MDocPresentation is what a wallet puts in a DeviceResponse for one mdoc
@@ -234,4 +237,36 @@ func encodeCBOR(t testing.TB, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// IdentifierList is an identifier list at uri with the identifiers revoked
+// (CIR 2024/2979 Annex II as amended by CIR 2026/1731, EAA-6.2.10.1-09 and
+// -10), valid for an hour from issued. No issuer of the demo writes one, so
+// only tests sign it.
+func IdentifierList(t testing.TB, uri string, issued time.Time, signer testpki.Cert, revoked ...[]byte) []byte {
+	t.Helper()
+	identifiers := map[cbor.ByteString]any{}
+	for _, id := range revoked {
+		identifiers[cbor.ByteString(id)] = map[string]any{}
+	}
+	payload, err := cbor.Marshal(map[int]any{2: uri, 6: issued.Unix(), 4: issued.Add(time.Hour).Unix(),
+		65530: map[string]any{"identifiers": identifiers}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := cose.NewSigner(cose.AlgorithmES256, signer.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := cose.Sign1Message{Headers: cose.Headers{Protected: cose.ProtectedHeader{
+		cose.HeaderLabelAlgorithm: cose.AlgorithmES256, cose.HeaderLabelType: statuslist.IdentifierListMediaType,
+		cose.HeaderLabelX5Chain: signer.Chain[0].Raw}}, Payload: payload}
+	if err := msg.Sign(rand.Reader, nil, s); err != nil {
+		t.Fatal(err)
+	}
+	out, err := msg.MarshalCBOR()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

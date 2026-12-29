@@ -38,15 +38,26 @@ const (
 	cwtTTL        = 65534
 )
 
+// cwtCommon are the claims that a status list and an identifier list in CWT
+// format share.
+type cwtCommon struct {
+	Sub string       `cbor:"2,keyasint"`
+	Aud any          `cbor:"3,keyasint,omitempty"`
+	Exp *numericDate `cbor:"4,keyasint,omitempty"`
+	Nbf *numericDate `cbor:"5,keyasint,omitempty"`
+	Iat *numericDate `cbor:"6,keyasint,omitempty"`
+	TTL uint64       `cbor:"65534,keyasint,omitempty"`
+}
+
+// ttl is the ttl claim as a duration, zero without one.
+func (c cwtCommon) ttl() time.Duration {
+	return time.Duration(min(c.TTL, uint64(maxTTL/time.Second))) * time.Second
+}
+
 // cwtClaims is the claims set of a Status List Token in CWT format.
 type cwtClaims struct {
-	Sub        string       `cbor:"2,keyasint"`
-	Aud        any          `cbor:"3,keyasint,omitempty"`
-	Exp        *numericDate `cbor:"4,keyasint,omitempty"`
-	Nbf        *numericDate `cbor:"5,keyasint,omitempty"`
-	Iat        *numericDate `cbor:"6,keyasint,omitempty"`
-	StatusList *cwtList     `cbor:"65533,keyasint,omitempty"`
-	TTL        uint64       `cbor:"65534,keyasint,omitempty"`
+	cwtCommon
+	StatusList *cwtList `cbor:"65533,keyasint,omitempty"`
 }
 
 // cwtList is the StatusList structure in CBOR: lst is the compressed
@@ -169,15 +180,16 @@ func SignCWT(t Token, key crypto.Signer, chain []*x509.Certificate) ([]byte, err
 	return msg.MarshalCBOR()
 }
 
-// FetchCWT retrieves the Status List Token in CWT format at uri
-// (section 8.1): the binary token, served as CWTMediaType.
-func FetchCWT(ctx context.Context, client *http.Client, uri string) ([]byte, error) {
-	body, contentType, err := fetch(ctx, client, uri, CWTMediaType)
+// FetchCWT retrieves the token in CWT format at uri (section 8.1), served as
+// mediaType: CWTMediaType for a status list, IdentifierListMediaType for an
+// identifier list.
+func FetchCWT(ctx context.Context, client *http.Client, uri, mediaType string) ([]byte, error) {
+	body, contentType, err := fetch(ctx, client, uri, mediaType)
 	if err != nil {
 		return nil, err
 	}
-	if mt, _, err := mime.ParseMediaType(contentType); err != nil || mt != CWTMediaType {
-		return nil, fmt.Errorf("statuslist: %s answered %q, not %s", uri, contentType, CWTMediaType)
+	if mt, _, err := mime.ParseMediaType(contentType); err != nil || mt != mediaType {
+		return nil, fmt.Errorf("statuslist: %s answered %q, not %s", uri, contentType, mediaType)
 	}
 	return body, nil
 }
@@ -195,55 +207,75 @@ func VerifyCWT(token []byte, uri string, anchors []x5c.Anchors, now time.Time) (
 // VerifyCWTSigner is VerifyCWT with ekus as the extended key usages of
 // which the leaf must carry one; nil requires none (see VerifySigner).
 func VerifyCWTSigner(token []byte, uri string, anchors []x5c.Anchors, now time.Time, ekus []asn1.ObjectIdentifier) (List, error) {
-	var msg cose.Sign1Message
-	if err := msg.UnmarshalCBOR(token); err != nil {
-		return List{}, fmt.Errorf("statuslist: not a tagged COSE_Sign1: %w", err)
-	}
-	if err := checkCWTCritical(msg.Headers.Protected); err != nil {
-		return List{}, err
-	}
-	if !cwtType(msg.Headers.Protected[cose.HeaderLabelType]) {
-		return List{}, fmt.Errorf("statuslist: typ must be %q", CWTMediaType)
-	}
-	alg, err := msg.Headers.Protected.Algorithm()
+	payload, leaf, err := openCWT(token, CWTMediaType, coapStatusListCWT, anchors, now, ekus)
 	if err != nil {
-		return List{}, fmt.Errorf("statuslist: %w", err)
-	}
-	if _, ok := msg.Headers.Unprotected[cose.HeaderLabelX5Chain]; ok {
-		return List{}, errors.New("statuslist: the x5chain must be in the protected header")
-	}
-	chain, err := cwtChain(msg.Headers.Protected)
-	if err != nil {
-		return List{}, err
-	}
-	leaf, err := verifySigner(ekus, func(eku asn1.ObjectIdentifier) (*x509.Certificate, string, error) {
-		return x5c.VerifyChain(chain, anchors, now, eku)
-	})
-	if err != nil {
-		return List{}, err
-	}
-	if err := verifyCWTSignature(&msg, alg, leaf); err != nil {
 		return List{}, err
 	}
 	var c cwtClaims
-	if err := cwtDecMode.Unmarshal(msg.Payload, &c); err != nil {
+	if err := cwtDecMode.Unmarshal(payload, &c); err != nil {
 		return List{}, fmt.Errorf("statuslist: claims: %w", err)
 	}
 	if err := c.check(uri, now); err != nil {
 		return List{}, err
 	}
+	if c.StatusList == nil {
+		return List{}, errors.New("statuslist: the status list claim is missing")
+	}
+	switch c.StatusList.Bits {
+	case 1, 2, 4, 8:
+	default:
+		return List{}, errors.New("statuslist: bits must be 1, 2, 4 or 8")
+	}
 	lst, err := decompress(c.StatusList.Lst)
 	if err != nil {
 		return List{}, errors.New("statuslist: lst does not decode")
 	}
-	return List{Signer: leaf, TTL: time.Duration(min(c.TTL, uint64(maxTTL/time.Second))) * time.Second, Expires: c.Exp.Time,
-		bits: c.StatusList.Bits, lst: lst}, nil
+	return List{Signer: leaf, TTL: c.ttl(), Expires: c.Exp.Time, bits: c.StatusList.Bits, lst: lst}, nil
+}
+
+// openCWT checks what a status list and an identifier list in CWT format
+// share (EAA-6.2.10.1-08) and returns the claims and the signer: a tagged
+// COSE_Sign1 whose typ is mediaType, or its CoAP Content-Format ID coap when
+// it has one, with the x5chain in the protected header, the chain against
+// anchors and the signature.
+func openCWT(token []byte, mediaType string, coap int64, anchors []x5c.Anchors, now time.Time, ekus []asn1.ObjectIdentifier) ([]byte, *x509.Certificate, error) {
+	var msg cose.Sign1Message
+	if err := msg.UnmarshalCBOR(token); err != nil {
+		return nil, nil, fmt.Errorf("statuslist: not a tagged COSE_Sign1: %w", err)
+	}
+	if err := checkCWTCritical(msg.Headers.Protected); err != nil {
+		return nil, nil, err
+	}
+	if !cwtType(msg.Headers.Protected[cose.HeaderLabelType], mediaType, coap) {
+		return nil, nil, fmt.Errorf("statuslist: typ must be %q", mediaType)
+	}
+	alg, err := msg.Headers.Protected.Algorithm()
+	if err != nil {
+		return nil, nil, fmt.Errorf("statuslist: %w", err)
+	}
+	if _, ok := msg.Headers.Unprotected[cose.HeaderLabelX5Chain]; ok {
+		return nil, nil, errors.New("statuslist: the x5chain must be in the protected header")
+	}
+	chain, err := cwtChain(msg.Headers.Protected)
+	if err != nil {
+		return nil, nil, err
+	}
+	leaf, err := verifySigner(ekus, func(eku asn1.ObjectIdentifier) (*x509.Certificate, string, error) {
+		return x5c.VerifyChain(chain, anchors, now, eku)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := verifyCWTSignature(&msg, alg, leaf); err != nil {
+		return nil, nil, err
+	}
+	return msg.Payload, leaf, nil
 }
 
 // check checks the claims of a token fetched from uri at now: sub equal to
-// uri, iat and exp present, no audience, nbf and exp within ExpiryLeeway,
-// and a status list of 1, 2, 4 or 8 bits per entry.
-func (c cwtClaims) check(uri string, now time.Time) error {
+// uri, iat and exp present, no audience, and nbf and exp within
+// ExpiryLeeway.
+func (c cwtCommon) check(uri string, now time.Time) error {
 	if c.Sub != uri {
 		return errors.New("statuslist: sub is not the uri it was fetched from")
 	}
@@ -264,28 +296,20 @@ func (c cwtClaims) check(uri string, now time.Time) error {
 	if now.After(c.Exp.Add(ExpiryLeeway)) {
 		return errors.New("statuslist: token has expired")
 	}
-	if c.StatusList == nil {
-		return errors.New("statuslist: the status list claim is missing")
-	}
-	switch c.StatusList.Bits {
-	case 1, 2, 4, 8:
-		return nil
-	default:
-		return errors.New("statuslist: bits must be 1, 2, 4 or 8")
-	}
+	return nil
 }
 
 // coapStatusListCWT is the CoAP Content-Format ID of CWTMediaType, which
 // the typ header may carry instead (section 5.2).
 const coapStatusListCWT = 279
 
-// cwtType reports whether typ names a Status List Token in CWT format.
-func cwtType(typ any) bool {
+// cwtType reports whether typ is mediaType, or coap when that is not zero.
+func cwtType(typ any, mediaType string, coap int64) bool {
 	switch v := typ.(type) {
 	case string:
-		return v == CWTMediaType
+		return v == mediaType
 	case int64: // go-cose decodes header integers as int64
-		return v == coapStatusListCWT
+		return coap != 0 && v == coap
 	}
 	return false
 }

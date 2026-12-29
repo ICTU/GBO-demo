@@ -135,3 +135,30 @@ func TestMDocStatusUnavailable(t *testing.T) {
 		t.Errorf("event = %+v", e)
 	}
 }
+
+// An mdoc whose only status is an identifier list is presented as valid, or
+// as revoked once its identifier is on the list; without the list it is
+// rejected.
+func TestMDocIdentifierListStatus(t *testing.T) {
+	f := newFixture(t)
+	key := testpki.NewKey(t)
+	id := []byte{0xa1, 0xb2}
+	present := func(uri string) rp.Event {
+		t.Helper()
+		r, _ := fetch(t, f.createMDoc(t, "a", "family_name"))
+		presentMDoc(t, r, testwallet.ResignMSO(t, f.mdocPID(t, key, 3), f.ds.Key, f.ds.Chain, func(m map[string]any) {
+			m["status"] = map[string]any{"identifier_list": map[string]any{"id": id, "uri": uri}}
+		}), key, "family_name")
+		return last(t, f)
+	}
+	if e := present(mdocIdentifiersURI); e.Kind != rp.EventPresented || e.Status != oid4vp.StatusValid {
+		t.Errorf("not on the list: %+v", e)
+	}
+	f.revokedIDs = [][]byte{id}
+	if e := present(mdocIdentifiersURI); e.Kind != rp.EventPresented || e.Status != oid4vp.StatusRevoked {
+		t.Errorf("on the list: %+v", e)
+	}
+	if e := present("https://issuer.test/identifiers/elsewhere"); e.Kind != rp.EventRejected {
+		t.Errorf("unreachable: %+v", e)
+	}
+}
