@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Pending}}<meta http-equiv="refresh" content="10">{{end}}
+<title>Aangetekend bericht versturen - GBO-demo</title>
+<style>
+:root { --blauw: #154273; --rand: #c9d5e2; --tekst: #1d2530; --grijs: #55606e; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--tekst); background: #fff; }
+header { background: var(--blauw); color: #fff; padding: 20px 24px; }
+header h1 { margin: 0; font-size: 1.35rem; }
+header p { margin: 4px 0 0; max-width: 62ch; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px; }
+h2 { font-size: 1.1rem; margin: 0 0 12px; }
+form { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-bottom: 32px; }
+label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-width: 100%; }
+select, button { font: inherit; max-width: 100%; border-radius: 6px; padding: 9px 12px; border: 1px solid var(--blauw); }
+button { cursor: pointer; background: var(--blauw); color: #fff; padding: 9px 16px; }
+ul { list-style: none; margin: 0 0 24px; padding: 0; }
+li { border: 1px solid var(--rand); border-left: 5px solid var(--grijs); border-radius: 6px; padding: 12px 16px; margin-bottom: 12px; }
+li.goed { border-left-color: #2a7a3b; } li.fout { border-left-color: #a8480f; }
+li span { display: block; color: var(--grijs); font-size: .92rem; }
+.melding { border-left: 5px solid #a8480f; background: #fdf3ec; padding: 12px 16px; margin: 0 0 20px; }
+.uitleg { color: var(--grijs); font-size: .92rem; max-width: 72ch; }
+</style>
+</head>
+<body>
+<header>
+<h1>Testoverheid: aangetekend bericht versturen</h1>
+<p>Een verzonnen overheid stuurt een besluit naar de postbus van een bedrijf. Losse test van aangetekende digitale bezorging (QERDS), geen onderdeel van GBO.</p>
+</header>
+<main>
+{{if .Stale}}<p class="melding" role="alert">De laatste stand is nu niet op te vragen. Hieronder staat wat het laatst bekend was.</p>{{end}}
+<h2>Besluit versturen</h2>
+<form method="post" action="/messages">
+<label>Aan <select name="recipient">
+{{range .Companies}}<option value="{{.EUID}}">{{.Name}}</option>
+{{end}}<option value="{{.Unknown}}">Onbekend bedrijf ({{.Unknown}})</option>
+</select></label>
+<label>Van <select name="sender">
+<option value="authority">Testoverheid</option>
+<option value="impostor">Onbekende afzender die zich Testoverheid noemt</option>
+</select></label>
+<button>Verstuur aangetekend</button>
+</form>
+<h2>Verstuurd</h2>
+<ul>
+{{range .Lines}}<li class="{{if .Good}}goed{{else if .Bad}}fout{{end}}"><strong>{{.Outcome}}</strong>
+<span>Aan {{.To}}, op {{.At.Format "02-01-2006 15:04:05"}}. Van: {{.From}}.</span></li>
+{{else}}<li>Er is nog niets verstuurd.</li>
+{{end}}</ul>
+<p class="uitleg">"Ontvangen" betekent dat de server van het bedrijf een ontvangstbevestiging heeft ondertekend. Of iemand het bericht heeft gelezen, is niet bekend. Weigert die server een afzender, of is hij niet bereikbaar, dan ziet de afzender hetzelfde: er volgen nog vijf pogingen in vijf minuten en daarna "Niet bezorgd". Dat betekent dat er geen bevestiging kwam. Gaat alleen de bevestiging steeds verloren, dan kan het bericht toch zijn aangekomen.</p>
+<p class="uitleg">Een server opstarten duurt een paar minuten. Die van de onbekende afzender start apart, met <code>make qerds-impostor-up</code>.</p>
+<p class="uitleg">De certificaten zijn testcertificaten: dit is geen gekwalificeerde dienst.</p>
+</main>
+</body>
+</html>

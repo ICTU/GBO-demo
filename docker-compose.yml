@@ -2458,6 +2458,8 @@ services:
       EBW_ISSUER_ADDR: eudi-credential-issuer:8080
       EBW_ADAPTER_URL: http://eudi-adapter:4009
       EBW_REGISTER_DIR: /register
+      # The mailbox of services/qerds-demo; make demo-qerds sets it.
+      EBW_MAILBOX_URL: ${EBW_MAILBOX_URL:-}
     volumes:
       - business-wallet-runtime:/register:ro
     depends_on:
@@ -2485,6 +2487,73 @@ services:
       business-wallet-demo:
         condition: service_started
     network_mode: service:business-wallet-demo
+
+  # Registered delivery to a business (services/qerds-demo): a test authority
+  # sends a formal message over two access points of the European Commission's
+  # Domibus to a mailbox next to the business wallet. A separate test tool:
+  # nothing in the GBO chain calls it. The access points publish no port, as
+  # their administration keeps its default password (demo shortcut).
+  qerds-keys:
+    image: &domibus-image code.europa.eu:4567/edelivery/docker/domibus-tomcat10:5.2.2.1-JEE10@sha256:9f729e2bb5564ad77b8484a22e2c3316cc47e0dee3e58dfb930cdee532d0bc9b
+    profiles: [qerds]
+    user: "0"
+    entrypoint: ["bash", "/access-point/keys.sh"]
+    volumes: &access-point-volumes
+      - ./services/qerds-demo/access-point:/access-point:ro
+      - qerds-keys:/keys
+    network_mode: none
+
+  qerds-authority-access-point: &access-point
+    image: *domibus-image
+    profiles: [qerds]
+    entrypoint: ["bash", "/access-point/start.sh", "authority", "authority"]
+    volumes: *access-point-volumes
+    depends_on:
+      qerds-keys:
+        condition: service_completed_successfully
+    networks: [qerds]
+
+  qerds-company-access-point:
+    <<: *access-point
+    entrypoint: ["bash", "/access-point/start.sh", "company", "company"]
+
+  # Says it is the authority, with a key the company side does not know.
+  qerds-impostor-access-point:
+    <<: *access-point
+    profiles: [qerds-impostor]
+    entrypoint: ["bash", "/access-point/start.sh", "impostor", "authority"]
+
+  qerds-sender:
+    build: ./services/qerds-demo
+    profiles: [qerds]
+    command: ["./qerds-demo", "sender"]
+    ports:
+      - "${GBO_PUBLIC_BIND_ADDRESS:+${GBO_PUBLIC_BIND_ADDRESS}:}${GBO_PORT_QERDS_SENDER:-9435}:8080"
+    environment:
+      QERDS_AUTHORITY_URL: http://qerds-authority-access-point:8080
+      QERDS_IMPOSTOR_URL: http://qerds-impostor-access-point:8080
+    volumes:
+      - qerds-sent:/data
+    healthcheck: &qerds-healthcheck
+      # Healthy once its access point runs, which takes minutes.
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/healthz"]
+      <<: *healthcheck-timing
+      start_period: 600s
+      timeout: 3s
+      retries: 5
+    networks: [qerds]
+
+  # Has no login: only business-wallet-demo reaches it.
+  qerds-mailbox:
+    build: ./services/qerds-demo
+    profiles: [qerds]
+    command: ["./qerds-demo", "mailbox"]
+    environment:
+      QERDS_COMPANY_URL: http://qerds-company-access-point:8080
+    volumes:
+      - qerds-mailbox:/data
+    healthcheck: *qerds-healthcheck
+    networks: [qerds, eudi]
 
   # The Cloudflare named tunnel lives in docker-compose.cloudflare-tunnel.yml:
   # a separate file, so the CLOUDFLARE_TUNNEL_TOKEN guard only evaluates when
@@ -2591,6 +2660,8 @@ networks:
   backend:
   dvtp-onboarding:
   eudi:
+  # The access points of services/qerds-demo and what uses them.
+  qerds:
   # What serves a source, one network per source organisation: its
   # sidecar, its source API and the logbooks they write to. No service
   # provider is on them, and no organisation is on another's (#700). The
@@ -2631,6 +2702,9 @@ networks:
 volumes:
   business-wallet-runtime:
   business-wallet-config:
+  qerds-keys:
+  qerds-mailbox:
+  qerds-sent:
   eudi-wallet-verifier-runtime:
   jaeger-badger:
   ldv-outbox-bron-sidecar:

@@ -57,7 +57,8 @@ register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and run
 - A person would open the issuer's page after sharing and press its button; the
   service follows that page itself.
 - The attestation comes straight over OpenID4VCI, not over a qualified
-  electronic registered delivery service.
+  electronic registered delivery service. [qerds-demo](../qerds-demo/README.md)
+  tries such a service apart from GBO, with a mailbox on this page.
 - A local issuer cannot be on port 8080 or 7006: this service and the wallet use
   those in their own container.
 - There is no login on the page: whoever reaches port 9434 acts for the made-up
@@ -73,6 +74,7 @@ register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and run
 | `EBW_WALLET_URL`    | `http://localhost:7006` | the Wallet API; it has no login, so only this service may reach it                                     |
 | `EBW_STATUS_URL`    | `https://kvk.test`      | base URL of the register's status list in an EBWOID; the issuer maps it with `ISSUER_STATUS_URL_MAP`   |
 | `EBW_REGISTER_DIR`  | `/register`             | what `provision` wrote                                                                                 |
+| `EBW_MAILBOX_URL`   |                         | the mailbox of [qerds-demo](../qerds-demo/README.md); empty leaves it off the page                     |
 | `EBW_LISTEN_ADDR`   | `:8080`                 |                                                                                                        |
 
 Two more commands prepare a run: `provision` makes the register's certificates

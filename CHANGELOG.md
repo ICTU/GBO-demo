@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **Registered delivery to a business, as a separate test.** `make demo-qerds`
+  starts a page of a made-up authority that sends a decision over two access
+  points of the European Commission's Domibus, and shows the mailbox it arrives
+  in next to the business wallet. It is no part of the GBO chain and needs about
+  3 GB of memory. See [its README](services/qerds-demo/README.md).
 - **A business wallet to try it with.** `make demo-business-wallet` starts a
   page where a made-up company gets its VAT number in a business wallet, next to
   `make demo-eudi` or `make demo-full`. The wallet is walt.id's, the EBWOID

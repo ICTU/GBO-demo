@@ -11,9 +11,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"time"
+	_ "time/tzdata" // the image has none
 
 	"gbo-demo/business-wallet-demo/internal/demo"
 	"gbo-demo/business-wallet-demo/internal/kvk"
+	"gbo-demo/business-wallet-demo/internal/mailbox"
 	"gbo-demo/oid4vc-kit/statuslist"
 )
 
@@ -32,8 +35,25 @@ type Demo interface {
 	RevokeEBWOID(company string) error
 }
 
+// Mailbox is where registered deliveries for companies arrive
+// (services/qerds-demo). It is apart from the wallet, which has no such thing.
+type Mailbox interface {
+	Messages(ctx context.Context, euid string) ([]mailbox.Message, error)
+	// Document returns mailbox.ErrUnknown for a message of another company.
+	Document(ctx context.Context, euid, id string) ([]byte, error)
+}
+
+var amsterdam = func() *time.Location {
+	l, err := time.LoadLocation("Europe/Amsterdam")
+	if err != nil {
+		panic(err)
+	}
+	return l
+}()
+
 type handler struct {
 	demo       Demo
+	mailbox    Mailbox
 	statusList func() (string, error)
 	log        *slog.Logger
 	page       *template.Template
@@ -65,8 +85,9 @@ var messages = map[string]struct {
 	"error":    {false, "Het ophalen is niet gelukt. Probeer het later opnieuw."},
 }
 
-func New(d Demo, statusList func() (string, error), log *slog.Logger) http.Handler {
-	h := &handler{demo: d, statusList: statusList, log: log}
+// New serves the page. Without a mailbox (nil) the page does not show one.
+func New(d Demo, box Mailbox, statusList func() (string, error), log *slog.Logger) http.Handler {
+	h := &handler{demo: d, mailbox: box, statusList: statusList, log: log}
 	h.page = template.Must(template.New("page.html").Funcs(template.FuncMap{
 		"claim": func(name string) string {
 			if s, ok := claimNames[name]; ok {
@@ -83,6 +104,13 @@ func New(d Demo, statusList func() (string, error), log *slog.Logger) http.Handl
 			}
 			return v
 		},
+		"sender": func(id string) string {
+			if id == "demo-authority" {
+				return "Testoverheid"
+			}
+			return id
+		},
+		"moment": func(t time.Time) string { return t.In(amsterdam).Format("02-01-2006 15:04") },
 		"title": func(card demo.Card, offers []demo.Offer) string {
 			if card.Type == kvk.Type {
 				return "EBWOID"
@@ -110,6 +138,7 @@ func New(d Demo, statusList func() (string, error), log *slog.Logger) http.Handl
 	mux.HandleFunc("POST /companies/{company}/offers/{offer}/decline", h.act("declined", func(r *http.Request, company string) error {
 		return d.Decline(r.Context(), company, r.PathValue("offer"))
 	}))
+	mux.HandleFunc("GET /companies/{company}/messages/{id}", h.document)
 	mux.HandleFunc("GET "+StatusPath, h.status)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	return http.NewCrossOriginProtection().Handler(mux)
@@ -121,6 +150,12 @@ type view struct {
 	Asked     *demo.Offer
 	Message   any
 	Down      bool
+	Mailbox   *mailboxView
+}
+
+type mailboxView struct {
+	Messages []mailbox.Message
+	Down     bool
 }
 
 func (h *handler) render(w http.ResponseWriter, code int, v view) {
@@ -152,7 +187,7 @@ func (h *handler) company(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	v := view{State: &state}
+	v := view{State: &state, Mailbox: h.messages(r.Context(), state.Company.EUID)}
 	if c, err := r.Cookie(outcomeCookie); err == nil {
 		setOutcome(w, r, r.URL.Path, "", -1)
 		if m, ok := messages[c.Value]; ok {
@@ -170,6 +205,43 @@ func (h *handler) company(w http.ResponseWriter, r *http.Request) {
 		v.Down, code = true, http.StatusBadGateway
 	}
 	h.render(w, code, v)
+}
+
+// messages is the mailbox on the page of a company. One that does not answer
+// leaves the rest of the page as it is.
+func (h *handler) messages(ctx context.Context, euid string) *mailboxView {
+	if h.mailbox == nil {
+		return nil
+	}
+	found, err := h.mailbox.Messages(ctx, euid)
+	if err != nil {
+		h.log.Warn("mailbox", "error", err)
+	}
+	return &mailboxView{Messages: found, Down: err != nil}
+}
+
+// document hands out a message as a download: its content came from outside.
+func (h *handler) document(w http.ResponseWriter, r *http.Request) {
+	c, ok := demo.Find(r.PathValue("company"))
+	if !ok || h.mailbox == nil {
+		http.NotFound(w, r)
+		return
+	}
+	pdf, err := h.mailbox.Document(r.Context(), c.EUID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, mailbox.ErrUnknown):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		h.log.Warn("mailbox", "error", err)
+		http.Error(w, "De postbus is nu niet bereikbaar. Probeer het later opnieuw.", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="bericht.pdf"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(pdf)
 }
 
 // act runs one step for a company and returns to its page.
