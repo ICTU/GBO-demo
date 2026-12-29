@@ -91,9 +91,6 @@ type rawDeviceSigned struct {
 // elements: only issuer-signed elements count, so the MSO's key
 // authorizations are not needed.
 func VerifyDeviceResponse(raw []byte, docType string, sessionTranscript []byte, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier) (Verified, error) {
-	if err := noSelfDescribedTag(raw); err != nil {
-		return Verified{}, err
-	}
 	if majorType(raw) != cborMap {
 		return Verified{}, errors.New("mdoc: DeviceResponse must be a map")
 	}
