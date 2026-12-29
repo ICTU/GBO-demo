@@ -24,8 +24,6 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -557,81 +555,11 @@ func privateMatchesPublic(key *ecdsa.PrivateKey) bool {
 
 // httpsURI reports whether s is an https URI with a host, as a status
 // list reference and an x5u need to be resolvable
-// (draft-ietf-oauth-status-list section 6.3, RFC 9360, RFC 3986).
+// (draft-ietf-oauth-status-list section 6.3, RFC 9360).
 func httpsURI(s string) bool {
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c == '%':
-			if i+2 >= len(s) || !isHex(s[i+1]) || !isHex(s[i+2]) {
-				return false
-			}
-		case !strings.ContainsRune(uriChars, rune(c)):
-			return false
-		}
-	}
-	// Brackets only enclose an IP literal in the authority, and there is
-	// one fragment at most.
-	_, afterScheme, ok := strings.Cut(s, "://")
-	if !ok || strings.Count(s, "#") > 1 {
-		return false
-	}
-	authority, rest := afterScheme, ""
-	if end := strings.IndexAny(afterScheme, "/?#"); end >= 0 {
-		authority, rest = afterScheme[:end], afterScheme[end:]
-	}
-	if strings.ContainsAny(rest, "[]") || !validAuthority(authority) {
-		return false
-	}
 	u, err := url.Parse(s)
 	// https: the status list fetchers of the demo refuse other schemes.
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.Opaque == ""
-}
-
-// validAuthority checks [userinfo "@"] host [":" port] of RFC 3986
-// section 3.2: one "@" at most, no brackets in the userinfo, and brackets in
-// the host only around an IP literal.
-func validAuthority(a string) bool {
-	if strings.Count(a, "@") > 1 {
-		return false
-	}
-	userinfo, host, found := strings.Cut(a, "@")
-	if !found {
-		userinfo, host = "", a
-	}
-	if strings.ContainsAny(userinfo, "[]") {
-		return false
-	}
-	port := ""
-	if strings.HasPrefix(host, "[") {
-		end := strings.IndexByte(host, ']')
-		if end < 2 || strings.ContainsAny(host[1:end], "[") {
-			return false
-		}
-		host, port = host[:end+1], host[end+1:]
-		if port != "" && port[0] != ':' {
-			return false
-		}
-	} else if i := strings.IndexByte(host, ':'); i >= 0 {
-		host, port = host[:i], host[i:]
-	}
-	// A reg-name host has no colon or bracket; a port is digits.
-	if !strings.HasPrefix(host, "[") && strings.ContainsAny(host, ":[]") {
-		return false
-	}
-	port = strings.TrimPrefix(port, ":")
-	if port == "" {
-		return true
-	}
-	n, err := strconv.Atoi(port)
-	return err == nil && strings.Trim(port, "0123456789") == "" && n >= 1 && n <= 65535
-}
-
-// uriChars are the characters RFC 3986 allows in a URI besides a percent
-// escape: unreserved, gen-delims and sub-delims.
-const uriChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;="
-
-func isHex(c byte) bool {
-	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+	return err == nil && u.Scheme == "https" && u.Hostname() != ""
 }
 
 // seconds is t in UTC, truncated to whole seconds as a tdate holds it.
