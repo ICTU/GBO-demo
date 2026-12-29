@@ -1539,7 +1539,8 @@ func (m *model) build() {
 		oidcAuthority := m.configOr("Gbo:FtvOidcAuthority", publicURL(9284)+"/realms/gbo")
 		managerURL := m.configOr("Gbo:FtvManagerUrl", publicURL(9280))
 
-		keycloak := m.container("keycloak", "quay.io/keycloak/keycloak", "26.0.7").
+		keycloak := m.container("keycloak", "quay.io/keycloak/keycloak", "26.8.4").
+			WithImageSHA256("d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165").
 			WithHttpEndpoint(aspire.HttpEndpointPort(9284), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
 			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/realms/gbo")).
 			WithArgs([]string{"start-dev", "--import-realm", "--http-port=8080"}).

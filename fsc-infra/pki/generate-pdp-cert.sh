@@ -21,6 +21,12 @@ if [[ -f "${DEST}/pdp-service.pem" ]]; then
     exit 0
 fi
 
+# Run on its own, without the FSC stack, it gets here before anything else
+# has built the image.
+echo ">>> Building pki-tools image (${IMAGE_TAG})"
+docker build -f Dockerfile.pki -t "${IMAGE_TAG}" .
+
+echo
 echo ">>> Generating self-signed cert for openftv-pdp"
 
 docker run --rm \
