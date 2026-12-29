@@ -41,6 +41,10 @@ neer.
 | Variabelen en defaults coërceren, met herkomst per waarde (§6.5)                                              | `coerce.go`: `origin` is `literal`, `variable:<naam>` of `schema-default` |
 | Limieten per stap (§6.7)                                                                                      | `Limits` in `mapper.go`                                                   |
 
+Buiten het profiel weigert `transport.go` ook een `Connection`-header met iets
+anders dan `close` of `keep-alive`: de Inway haalt elke daar genoemde header weg
+nadat de PDP besliste (zie [toestemmingsflow](consent-flow.md)).
+
 De testvectoren van Appendix A staan in `vectors_test.go`.
 
 ## Schema (§7)
