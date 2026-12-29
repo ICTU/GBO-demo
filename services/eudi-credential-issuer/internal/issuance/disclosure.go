@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -58,9 +59,7 @@ func (s *Service) DisclosureRequest(ctx context.Context, t Target, offerKey stri
 		return "", err
 	}
 	o, ok := s.disclosureOffers[t.Provider+"/"+offerKey]
-	// Disclosure-based issuance runs on the nl and eudi profiles only: the
-	// wallets read the registration certificate in verifier_info differently.
-	if !ok || prov.requestSigner == nil || p.Kind == KindCombined {
+	if !ok || prov.requestSigner == nil {
 		return "", ErrUnknownOffer
 	}
 	if _, err := s.pidVerifier(ctx); err != nil {
@@ -117,7 +116,8 @@ type DisclosureForm struct {
 
 // DisclosureResponse ends the session and handles the wallet's answer. For
 // a verified PID it fetches the documents for its BSN and returns the
-// redirect_uri with the Credential Offer. A wallet error ends the session
+// redirect_uri: the Credential Offer, or on a KindEUDI profile the page
+// whose button opens it (OfferPage). A wallet error ends the session
 // without one: the redirect_uri is empty and the error nil.
 //
 // Refusals: an unknown, expired or used session and a response the
@@ -193,6 +193,9 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 	if err != nil {
 		return "", err
 	}
+	if p.Kind == KindEUDI {
+		return s.offerPage(t, o.Key, preAuthorizedCode(offer)), nil
+	}
 	return offer.Links["openid-credential-offer"], nil
 }
 
@@ -220,6 +223,63 @@ func (e *NoDataError) Error() string { return ErrNoData.Error() }
 
 func (e *NoDataError) Unwrap() error { return ErrNoData }
 
+// offerPage is the page a wallet of a KindEUDI profile is sent to with an
+// offer. The EUDI wallets open a redirect_uri only as an https link in the
+// browser, so an openid-credential-offer link there is dropped without a
+// message. The page's address holds the offer's pre-authorized code, as the
+// link itself would: it works once and as long as the offer.
+func (s *Service) offerPage(t Target, offerKey, code string) string {
+	return s.Identifier(t) + "/vp/" + offerKey + "/card/" + code
+}
+
+// preAuthorizedCode returns the code of an offer createOffer made.
+func preAuthorizedCode(o Offer) string {
+	grant, _ := o.CredentialOffer.Grants[oid4vci.GrantPreAuthorizedCode].(oid4vci.PreAuthorizedCodeGrant)
+	return grant.PreAuthorizedCode
+}
+
+// OfferPage is what the offer page shows: the organization of the provider,
+// the name of the attestation and the link that opens the wallet with the
+// Credential Offer.
+type OfferPage struct {
+	Organization string
+	Attestation  string
+	// Link is empty once the offer has expired or was used.
+	Link string
+}
+
+// OfferPage describes the page of the offer behind code, or returns
+// ErrUnknownOffer. It does not use the code up, so the page may be reloaded.
+func (s *Service) OfferPage(ctx context.Context, t Target, offerKey, code string) (OfferPage, error) {
+	names, err := s.NoDataPage(t, offerKey)
+	if err != nil {
+		return OfferPage{}, err
+	}
+	page := OfferPage{Organization: names.Organization, Attestation: names.Attestation}
+	now := s.now()
+	session, err := s.sessions.UnusedCode(ctx, t.Provider, t.Profile, hash(code), s.timers(now))
+	if errors.Is(err, ErrNotFound) {
+		return page, nil
+	}
+	if err != nil {
+		return OfferPage{}, err
+	}
+	// As at the token endpoint, a session has expired once either clock has
+	// passed, and nothing is left to issue once its credentials have expired.
+	// The code of another offer has no page here.
+	ids := s.disclosureOffers[t.Provider+"/"+offerKey].ConfigurationIDs
+	if !now.Before(session.RealExpiresAt) || allExpired(session, now) || !sessionFor(session, ids) {
+		return page, nil
+	}
+	links, err := offerLinks(s.profiles[t.Profile], s.preAuthorizedOffer(t, ids,
+		oid4vci.PreAuthorizedCodeGrant{PreAuthorizedCode: code}))
+	if err != nil {
+		return OfferPage{}, err
+	}
+	page.Link = links["openid-credential-offer"]
+	return page, nil
+}
+
 // noDataPage is the page a wallet is sent to after a disclosure the source
 // has no data for. It names the offer only, not the citizen.
 func (s *Service) noDataPage(t Target, offerKey string) string {
@@ -245,6 +305,12 @@ func (s *Service) NoDataPage(t Target, offerKey string) (NoData, error) {
 		return NoData{}, ErrUnknownOffer
 	}
 	return NoData{Organization: issuerName(prov.AccessChain[0]), Attestation: displayName(s.configs[o.ConfigurationIDs[0]].Display)}, nil
+}
+
+// sessionFor reports whether every document of the session is of one of the
+// configurations ids.
+func sessionFor(session Session, ids []string) bool {
+	return !slices.ContainsFunc(session.Documents, func(d Document) bool { return !slices.Contains(ids, d.ConfigurationID) })
 }
 
 // displayName prefers the Dutch name of a credential.

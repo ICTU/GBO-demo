@@ -121,7 +121,7 @@ func TestPersonalVerificationDoesNotIssueForAPartialMatch(t *testing.T) {
 	evidence := personalEvidence()
 	evidence[1].Outcome = "NoMatch"
 	store := NewStore(time.Now)
-	if ref := store.Add(Request{Identity: frouke, Operation: "verify", VCT: PersonalDataVCT, Source: "Verification source", Evidence: evidence}); ref != "" || store.Take(frouke) != nil {
+	if ref := store.Add(Request{Identity: frouke, Operation: "verify", VCT: PersonalDataVCT, Source: "Verification source", Evidence: evidence}); ref != "" || len(store.pending) != 0 {
 		t.Fatal("a partially successful verification was accepted")
 	}
 }

@@ -149,8 +149,9 @@ func (f *ConsentFlow) handleComplete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, completeResponse{Outcome: done.Outcome, ConsentID: done.ConsentID, Scopes: done.Scopes})
 }
 
-// refusalStatus maps a portal refusal: 503 temporarily_unavailable, 502 the
-// portal's own server_error, 500 a fault in the provider's registration, else 400.
+// refusalStatus maps temporarily_unavailable to 503, server_error to 502
+// and provider registration faults to 500. Other refusals, including
+// UNKNOWN_SCOPE and SCOPE_NOT_REGISTERED, map to 400.
 func refusalStatus(refusal *consentrequest.Refusal) int {
 	switch {
 	case refusal.Code == "temporarily_unavailable":

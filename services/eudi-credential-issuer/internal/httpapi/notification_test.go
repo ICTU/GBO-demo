@@ -49,10 +49,8 @@ func TestNotificationMetadataAndID(t *testing.T) { // N-1, N-6
 	if md := f.metadata(t, "tax", "eudi"); md["notification_endpoint"] != f.id("eudi")+"/notification" {
 		t.Errorf("eudi notification_endpoint = %v", md["notification_endpoint"])
 	}
-	for _, profile := range []string{"nl", "wallet"} {
-		if md := f.metadata(t, "tax", profile); md["notification_endpoint"] != nil {
-			t.Errorf("%s publishes a notification_endpoint", profile)
-		}
+	if md := f.metadata(t, "tax", "nl"); md["notification_endpoint"] != nil {
+		t.Error("nl publishes a notification_endpoint")
 	}
 	_, _, body := issuedOnEUDI(t, f)
 	if id, _ := body["notification_id"].(string); id == "" {

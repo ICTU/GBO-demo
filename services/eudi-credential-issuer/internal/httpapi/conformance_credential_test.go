@@ -28,13 +28,12 @@ import (
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
-// credentialProfiles are the profiles with the wallets they serve; the
-// combined profile serves both.
+// credentialProfiles are the profiles with the wallets they serve; eudi
+// serves both.
 var credentialProfiles = []struct{ name, profile, as string }{
 	{"nl", "nl", "nl"},
 	{"eudi", "eudi", "eudi"},
-	{"wallet as nl", "wallet", "nl"},
-	{"wallet as eudi", "wallet", "eudi"},
+	{"eudi with the NL Wallet", "eudi", "nl"},
 }
 
 // credentialCase is a fresh offer redeemed by a wallet of kind as on a
@@ -57,22 +56,18 @@ func newCredentialCase(t *testing.T, f *fixture, profile, as string) *credential
 // aud is the credential issuer identifier the case's proofs are for.
 func (c *credentialCase) aud() string { return c.f.idOf(c.w.issuer, c.w.profile) }
 
-// proofs returns valid proofs for one fresh key with a fresh c_nonce: a
-// plain jwt proof from the NL Wallet, an attestation proof from an EUDI
-// wallet.
+// proofs returns a valid attestation proof for one fresh key with a fresh
+// c_nonce.
 func (c *credentialCase) proofs(t *testing.T) *oid4vci.Proofs {
 	t.Helper()
-	if c.as == "eudi" {
-		return &oid4vci.Proofs{Attestation: []string{c.keyAttestation(t, []*ecdsa.PrivateKey{testpki.NewKey(t)}, c.w.nonce())}}
-	}
-	return &oid4vci.Proofs{JWT: []string{testwallet.JWTProof(t, testpki.NewKey(t), c.aud(), c.w.nonce(), "")}}
+	return c.w.attestation(testpki.NewKey(t))
 }
 
-// keyAttestation is a valid key attestation from the EUDI wallet provider
-// at the levels the profiles require.
+// keyAttestation is a valid key attestation from the wallet's provider at
+// the levels the profiles require.
 func (c *credentialCase) keyAttestation(t *testing.T, keys []*ecdsa.PrivateKey, nonce string) string {
 	t.Helper()
-	return c.f.eudiWallet.KeyAttestation(t, keys, nonce, time.Now().Add(time.Hour))
+	return c.w.provider.KeyAttestation(t, keys, nonce, time.Now().Add(time.Hour))
 }
 
 func (c *credentialCase) request(req oid4vci.CredentialRequest) (int, map[string]any) {
@@ -255,9 +250,6 @@ func TestCredentialRequestUnknownParameters(t *testing.T) {
 			if status, resp := c.requestJSON(body); status != http.StatusOK || len(credentialsOf(resp)) != 1 {
 				t.Fatalf("plain request: %d %v", status, resp)
 			}
-			if p.profile == "nl" {
-				return
-			}
 			c = newCredentialCase(t, f, p.profile, p.as)
 			status, _, resp := c.w.postJWT(t, c.at, testwallet.EncryptRequest(t, withUnknown(t, c), f.requestKey(t, "tax"), jose.A256GCM, nil))
 			if status != http.StatusOK || !strings.Contains(resp, `"credentials"`) {
@@ -268,14 +260,10 @@ func TestCredentialRequestUnknownParameters(t *testing.T) {
 }
 
 // OID4VCI-8.2-10: the wallet's credential_response_encryption has no zip,
-// so the encrypted response is not compressed. Only the profiles that
-// publish encryption; nl refuses it (E9).
+// so the encrypted response is not compressed.
 func TestEncryptedResponseIsNotCompressed(t *testing.T) {
 	f := newFixture(t)
 	for _, p := range credentialProfiles {
-		if p.profile == "nl" {
-			continue
-		}
 		t.Run(p.name, func(t *testing.T) {
 			c := newCredentialCase(t, f, p.profile, p.as)
 			walletKey, params := testwallet.ResponseEncryption(t, "A256GCM")
@@ -366,7 +354,7 @@ func TestCredentialAlgorithmMetadata(t *testing.T) {
 					t.Errorf("F.1-21 %s: jwt proof_signing_alg_values_supported %v", id, types["jwt"])
 				}
 				attestation, ok := types["attestation"].(map[string]any)
-				if ok != (p.profile != "nl") || (ok && !es256(attestation["proof_signing_alg_values_supported"])) {
+				if !ok || !es256(attestation["proof_signing_alg_values_supported"]) {
 					t.Errorf("F.3-02 %s: attestation proof type %v", id, types["attestation"])
 				}
 			}
@@ -398,10 +386,8 @@ func TestKeyProofRefusals(t *testing.T) {
 			// header, drop removes a claim.
 			proof := func(alg jose.SignatureAlgorithm, signer any, key *ecdsa.PrivateKey, change map[jose.HeaderKey]any, drop string) string {
 				nonce := c.w.nonce()
-				h := map[jose.HeaderKey]any{jose.HeaderType: oid4vci.ProofType, "jwk": jose.JSONWebKey{Key: &key.PublicKey}}
-				if c.as == "eudi" {
-					h["key_attestation"] = c.keyAttestation(t, []*ecdsa.PrivateKey{key}, nonce)
-				}
+				h := map[jose.HeaderKey]any{jose.HeaderType: oid4vci.ProofType, "jwk": jose.JSONWebKey{Key: &key.PublicKey},
+					"key_attestation": c.keyAttestation(t, []*ecdsa.PrivateKey{key}, nonce)}
 				for k, v := range change {
 					if v == nil {
 						delete(h, k)
@@ -438,19 +424,15 @@ func TestKeyProofRefusals(t *testing.T) {
 }
 
 // OID4VCI-D.1-01 to D.1-05, D.1-08, F.1-09, F.3-01, F.3-04: key
-// attestations, in a jwt proof and as the attestation proof type, on the
-// profiles that take them from EUDI wallets. A key attestation with one
+// attestations, in a jwt proof and as the attestation proof type. A key attestation with one
 // element wrong is an invalid_proof; an unknown c_nonce is an
 // invalid_nonce (section 8.3.1.2).
 func TestKeyAttestationRefusals(t *testing.T) {
 	f := newFixture(t)
 	for _, p := range credentialProfiles {
-		if p.as != "eudi" {
-			continue
-		}
 		t.Run(p.name, func(t *testing.T) {
 			c := newCredentialCase(t, f, p.profile, p.as)
-			signer := f.eudiWallet.Signer
+			signer := c.w.provider.Signer
 			// attestation is a key attestation of keys with nonce, signed
 			// with alg by the wallet provider's key unless alg needs
 			// another; typ nil leaves typ out, drop removes a claim.

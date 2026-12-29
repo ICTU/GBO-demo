@@ -16,7 +16,7 @@ const POLL_MS = 3000
 
 type Mode = 'card' | 'self'
 
-// The credential lifecycle of the own credential issuer, per attestation
+// The credential lifecycle of the credential issuer, per attestation
 // type: (1) how the issuer issues the type, (2) a test card or testing by
 // hand, (3) what happened, per wallet session. The type is chosen in the
 // header, next to the test clock. Hidden when the backend has neither the

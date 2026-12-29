@@ -16,7 +16,7 @@ _feed := [
 		"name": "Demo Integrator BV",
 		"active": false,
 		"allowed_source_peer_ids": [],
-		"acts_for": [{"peer_id": "99999999900000000300", "rules": ["DVT0001"]}],
+		"acts_for": [{"peer_id": "99999999900000000300"}],
 	},
 ]
 
@@ -34,7 +34,7 @@ test_participants_are_keyed_by_peer_id if {
 	p := register.participants with http.send as _ok
 	object.keys(p) == {"99999999900000000300", "99999999900000001100"}
 	p["99999999900000001100"].active == false
-	p["99999999900000001100"].acts_for[0].rules == ["DVT0001"]
+	p["99999999900000001100"].acts_for == [{"peer_id": "99999999900000000300"}]
 }
 
 test_an_empty_register_is_available if {

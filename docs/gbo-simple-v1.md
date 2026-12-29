@@ -136,14 +136,14 @@ Ook bedragen worden ongewijzigd gekopieerd:
 ```
 
 Een bronwaarde `43000.50` blijft binnen het generieke mappingprofiel dus
-`43000.50`; GBO rondt niet af en kiest geen schaal. De huidige EUDI-capability
-gebruikt echter nl-wallet v0.5, dat geen niet-integrale attribuutwaarden kan
-representeren. EUDI-onboarding accepteert daarom voorlopig alleen `integer` voor
-bedragen; de inkomensdemo gebruikt gehele euro's. Een eenheid zoals `EUR` is
-geen onderdeel van het contract; de wallet toont haar via de claim-`description`
-(bijvoorbeeld "Bedrag in euro's"). Als een productiebron decimalen nodig heeft,
-moet eerst expliciet worden gekozen voor bijvoorbeeld een tekstrepresentatie of
-minor units; GBO voert die conversie niet stilzwijgend uit.
+`43000.50`; GBO rondt niet af en kiest geen schaal. De NL Wallet (v0.7.2) kan
+echter geen niet-integrale attribuutwaarden representeren. EUDI-onboarding
+accepteert daarom voorlopig alleen `integer` voor bedragen; de inkomensdemo
+gebruikt gehele euro's. Een eenheid zoals `EUR` is geen onderdeel van het
+contract; de wallet toont haar via de claim-`description` (bijvoorbeeld "Bedrag
+in euro's"). Als een productiebron decimalen nodig heeft, moet eerst expliciet
+worden gekozen voor bijvoorbeeld een tekstrepresentatie of minor units; GBO
+voert die conversie niet stilzwijgend uit.
 
 ## Datatypes
 

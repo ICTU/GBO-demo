@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -415,11 +416,53 @@ func testOptions(t *testing.T) Options {
 	return options
 }
 
+// The adapter before migration 003 reads the check times and the ETag of a
+// candidate from its snapshot. Without them it drops a source it cannot reach
+// just after going back, although the source is still within its grace.
+func TestAnEarlierVersionFindsTheCheckTimesOfACandidate(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	candidate := postgresTestCandidate("a", "a1", time.Now().UTC().Truncate(time.Second))
+	if err := store.PutCandidate(ctx, candidate); err != nil {
+		t.Fatal(err)
+	}
+	var body []byte
+	if err := store.pool.QueryRow(ctx, `SELECT snapshot FROM source_candidates WHERE source_id = 'a'`).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	var earlier struct {
+		CheckedAt    time.Time `json:"checked_at"`
+		FreshUntil   time.Time `json:"fresh_until"`
+		StaleUntil   time.Time `json:"stale_until"`
+		MetadataETag string    `json:"metadata_etag"`
+	}
+	if err := json.Unmarshal(body, &earlier); err != nil {
+		t.Fatal(err)
+	}
+	if !earlier.CheckedAt.Equal(candidate.CheckedAt) || !earlier.FreshUntil.Equal(candidate.FreshUntil) ||
+		!earlier.StaleUntil.Equal(candidate.StaleUntil) || earlier.MetadataETag != candidate.MetadataETag {
+		t.Fatalf("snapshot for an earlier version: %s", body)
+	}
+
+	// This version must not see them: a release copies the snapshot.
+	loaded, _, err := store.Candidate(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got any
+	if err := errors.Join(json.Unmarshal(candidate.Snapshot, &want), json.Unmarshal(loaded.Snapshot, &got)); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("snapshot %s, want %s", loaded.Snapshot, candidate.Snapshot)
+	}
+}
+
 func postgresTestCandidate(sourceID, offerKey string, now time.Time) onboarding.SourceCandidate {
 	metadataBytes := []byte(`{"name":"example"}`)
 	metadataDigest := sha256.Sum256(metadataBytes)
 	certificates := make([]onboarding.PublicCertificate, 0, 5)
-	for _, role := range []string{"issuer", "reader", "status", "issuer_ca", "reader_ca"} {
+	for _, role := range []string{"issuer", "status", "issuer_ca", "reader_ca"} {
 		certificates = append(certificates, onboarding.PublicCertificate{
 			Role: role, Subject: "CN=" + sourceID + " " + role, SHA256: strings.Repeat("c", 64), NotAfter: now.AddDate(1, 0, 0),
 		})

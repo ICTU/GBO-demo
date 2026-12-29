@@ -128,6 +128,14 @@ func TestRefreshTokenRefusals(t *testing.T) { // F-3, F-4, F-5, F-6
 			t.Fatalf("refresh = %d %v, want invalid_grant", status, body)
 		}
 	})
+	t.Run("F-3: the same client_id from another wallet provider", func(t *testing.T) {
+		w := f.wallet("eudi")
+		rt := refreshOf(t, w, f.preAuthCode("eudi"))
+		w.wia = f.nlWallet.WIA(t, w.clientID, w.wiaKey, time.Now().Add(time.Hour))
+		if status, body := w.refresh(rt, nil); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+			t.Fatalf("refresh = %d %v, want invalid_grant", status, body)
+		}
+	})
 	t.Run("F-5: the offer was revoked", func(t *testing.T) {
 		w := f.wallet("eudi")
 		rt := refreshOf(t, w, f.preAuthCodeRef("eudi", "case-refresh"))

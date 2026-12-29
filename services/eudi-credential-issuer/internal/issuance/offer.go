@@ -135,16 +135,20 @@ func (s *Service) createOffer(ctx context.Context, t Target, p Profile, ids []st
 	if txCode != "" {
 		grant.TxCode = &oid4vci.TxCode{InputMode: "numeric", Length: txCodeLength, Description: txCodeDescription}
 	}
-	offer := oid4vci.CredentialOffer{
-		CredentialIssuer:           s.Identifier(t),
-		CredentialConfigurationIDs: ids,
-		Grants:                     map[string]any{oid4vci.GrantPreAuthorizedCode: grant},
-	}
+	offer := s.preAuthorizedOffer(t, ids, grant)
 	links, err := offerLinks(p, offer)
 	if err != nil {
 		return Offer{}, err
 	}
 	return Offer{CredentialOffer: offer, Links: links, TxCodeValue: txCode}, nil
+}
+
+func (s *Service) preAuthorizedOffer(t Target, ids []string, grant oid4vci.PreAuthorizedCodeGrant) oid4vci.CredentialOffer {
+	return oid4vci.CredentialOffer{
+		CredentialIssuer:           s.Identifier(t),
+		CredentialConfigurationIDs: ids,
+		Grants:                     map[string]any{oid4vci.GrantPreAuthorizedCode: grant},
+	}
 }
 
 // sessionOptions are what a session holds besides its documents: the
@@ -237,7 +241,7 @@ func checkSourceDocument(p Profile, c CredentialConfiguration, d SourceDocument)
 			return fmt.Errorf("%w: attribute %q is PID metadata, which the issuer sets", ErrBadSourceData, name)
 		}
 	}
-	if p.servesNL() {
+	if p.Kind == KindNL {
 		if err := wholeNumbers(d.Attributes); err != nil {
 			return fmt.Errorf("%w: %v", ErrBadSourceData, err)
 		}
@@ -328,12 +332,9 @@ func offerLinks(p Profile, offer oid4vci.CredentialOffer) (map[string]string, er
 		return nil, err
 	}
 	query := url.Values{"credential_offer": {string(raw)}}.Encode()
-	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?" + query}
-	if p.servesNL() && p.UniversalLinkBase != "" {
+	links := map[string]string{"openid-credential-offer": "openid-credential-offer://?" + query, "haip-vci": "haip-vci://?" + query}
+	if p.Kind == KindNL && p.UniversalLinkBase != "" {
 		links["universal_link"] = strings.TrimRight(p.UniversalLinkBase, "/") + "/credential-offer?" + query
-	}
-	if p.servesEUDI() {
-		links["haip-vci"] = "haip-vci://?" + query
 	}
 	return links, nil
 }

@@ -121,6 +121,72 @@ func TestPromotionIsolatesFailingSources(t *testing.T) {
 	})
 }
 
+// Earlier versions stored a reader certificate with each source. Releases that
+// name it stay valid; a source leaves it out from its next reconciliation on.
+func TestPromotionFromReleasesWithAReaderCertificate(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	setup := func(t *testing.T) (*memoryRegistry, PromotionResult) {
+		registry := newMemoryRegistry()
+		putCandidates(t, registry, withReaderCertificate(registryTestCandidate("a", "a-offer", now)), withReaderCertificate(registryTestCandidate("b", "b-offer", now)))
+		return registry, promoteRun(t, registry, now, activeResult("a"), activeResult("b"))
+	}
+	hasReader := func(t *testing.T, registry *memoryRegistry) map[string]bool {
+		t.Helper()
+		release, err := registry.ActiveRelease(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := release.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, source := range release.Sources {
+			got[source.SourceID] = slices.ContainsFunc(source.CertificateSet.Certificates, func(c PublicCertificate) bool { return c.Role == "reader" })
+		}
+		return got
+	}
+
+	t.Run("one new release without it, and none after", func(t *testing.T) {
+		registry, earlier := setup(t)
+		putCandidates(t, registry, registryTestCandidate("a", "a-offer", now), registryTestCandidate("b", "b-offer", now))
+		updated := promoteRun(t, registry, now, rolloutResult("a"), rolloutResult("b"))
+		if !updated.Activated || updated.Release.ID == earlier.Release.ID {
+			t.Fatalf("promotion = %+v, want a new release", updated)
+		}
+		if got := hasReader(t, registry); got["a"] || got["b"] {
+			t.Fatalf("reader certificates in the release: %v", got)
+		}
+		if again := promoteRun(t, registry, now, activeResult("a"), activeResult("b")); again.Release.ID != updated.Release.ID {
+			t.Fatalf("a second run made release %s after %s", again.Release.ID, updated.Release.ID)
+		}
+	})
+
+	t.Run("a source that could not be reached goes in as it was", func(t *testing.T) {
+		registry, _ := setup(t)
+		putCandidates(t, registry, registryTestCandidate("b", "b-offer", now))
+		if result := promoteRun(t, registry, now, staleResult("a"), rolloutResult("b")); !result.Activated {
+			t.Fatalf("promotion = %+v", result)
+		}
+		if got := hasReader(t, registry); !got["a"] || got["b"] {
+			t.Fatalf("reader certificates in the release: %v, want only that of a", got)
+		}
+	})
+
+	t.Run("an operator goes back to it and it stays", func(t *testing.T) {
+		registry, earlier := setup(t)
+		putCandidates(t, registry, registryTestCandidate("a", "a-offer", now), registryTestCandidate("b", "b-offer", now))
+		promoteRun(t, registry, now, rolloutResult("a"), rolloutResult("b"))
+		if err := registry.ActivateRelease(ctx, earlier.Release.ID); err != nil {
+			t.Fatal(err)
+		}
+		result, err := PromoteUsableSources(ctx, registry, runReport(now, activeResult("a"), activeResult("b")).Usable(), now)
+		if err != nil || result.Activated || registry.active != earlier.Release.ID {
+			t.Fatalf("promotion = %+v, err = %v, active release %s, want %s to stay", result, err, registry.active, earlier.Release.ID)
+		}
+	})
+}
+
 func TestReportUsableTakesTheLastResultOfASource(t *testing.T) {
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	pendingWriteFailed := Result{SourceID: "a", Status: Status{SourceID: "a", State: StatePending}, Err: errors.New("record pending status")}

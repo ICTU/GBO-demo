@@ -15,15 +15,15 @@ the infrastructure. Static, no backend of its own; its one proxied path is
   container start), then `VITE_*`, then a localhost default; a value still
   `${VAR}` counts as unset. These are browser-side URLs: published host ports
   and `GBO_PUBLIC_HOST`, never Compose service names.
-- The wallet link is built client-side (`walletUniversalLink` in `src/eudi.ts`),
-  deliberately duplicated in the developer portal's `src/eudi.ts`
-  (`walletUniversalLinkFor`); change both. Its `client_id` is derived from
-  `EUDI_PUBLIC_URL` because the issuance server derives it the same way; without
-  that URL the page shows why there is no QR.
+- The wallet links come from `walletLinkFor` in `src/eudi.ts`, deliberately
+  duplicated in the developer portal's `src/eudi.ts` (`walletLinksFor`); change
+  both. They are the NL Wallet links the credential issuer
+  (`OWN_ISSUER_PUBLIC_URL`) lists at `/disclosure-offers`; without that URL or
+  an answer the page shows why there is no QR.
 - The offers come from the active source release (`eudi-adapter`'s
-  `/eudi-offers.json`); an offer's `key` is a disclosure usecase of the issuance
-  server. `walletOfferOrder` in `src/eudi.ts` sets the display order by source
-  and optional offer key. Offers in the same group and unlisted offers sort
+  `/eudi-offers.json`); an offer's `key` is its key at the credential issuer.
+  `walletOfferOrder` in `src/eudi.ts` sets the display order by source and
+  optional offer key. Offers in the same group and unlisted offers sort
   alphabetically in Dutch, with numbers compared numerically. Source suffixes
   are presentation-only. In the image `15-configure-eudi-offers.sh` writes that
   location at start from `EUDI_API_TARGET` (an origin, no path); unset, it

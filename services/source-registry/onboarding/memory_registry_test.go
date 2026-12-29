@@ -9,12 +9,13 @@ import (
 )
 
 type memoryRegistry struct {
-	mu          sync.RWMutex
-	candidates  map[string]SourceCandidate
-	statuses    map[string]Status
-	releases    map[string]SourceRelease
-	active      string
-	failPromote error
+	mu             sync.RWMutex
+	candidates     map[string]SourceCandidate
+	statuses       map[string]Status
+	releases       map[string]SourceRelease
+	active         string
+	rolledBackFrom string
+	failPromote    error
 }
 
 func newMemoryRegistry() *memoryRegistry {
@@ -53,11 +54,11 @@ func (m *memoryRegistry) Promote(_ context.Context, release SourceRelease) (bool
 	if m.failPromote != nil {
 		return false, m.failPromote
 	}
-	if _, exists := m.releases[release.ID]; exists && m.active != "" && m.active != release.ID {
+	m.releases[release.ID] = release
+	if m.rolledBackFrom == release.ID {
 		return false, nil
 	}
-	m.releases[release.ID] = release
-	m.active = release.ID
+	m.active, m.rolledBackFrom = release.ID, ""
 	return true, nil
 }
 
@@ -102,6 +103,12 @@ func (m *memoryRegistry) ActivateRelease(_ context.Context, releaseID string) er
 	defer m.mu.Unlock()
 	if _, found := m.releases[releaseID]; !found {
 		return ErrReleaseNotFound
+	}
+	if m.rolledBackFrom == "" {
+		m.rolledBackFrom = m.active
+	}
+	if m.rolledBackFrom == releaseID {
+		m.rolledBackFrom = ""
 	}
 	m.active = releaseID
 	return nil

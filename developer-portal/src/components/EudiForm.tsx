@@ -45,7 +45,7 @@ export default function EudiForm({ payload, setPayload, citizens, offers, offers
       <div className="hint" style={{ fontSize: 12, color: 'var(--mute)', marginTop: 8 }}>
         De <b>bron</b> publiceert query, parameters, concrete aanbiedingen,
         mapping en Type Metadata. Onboarding genereert hieruit zowel de
-        issuance-serverconfiguratie als deze keuzelijst; de PDP blijft de
+        configuratie van de uitgever als deze keuzelijst; de PDP blijft de
         daadwerkelijk gevraagde velden en parameterwaarden autoriseren.
       </div>
 

@@ -97,6 +97,9 @@ type Sessions interface {
 	// one, a code sent returns ErrTxCodeUnexpected and leaves the code as
 	// it was.
 	RedeemCode(ctx context.Context, provider, profile, codeHash, txCodeHash string, now time.Time) (Session, error)
+	// UnusedCode returns the session RedeemCode would find for the code, or
+	// ErrNotFound, and leaves the code as it is.
+	UnusedCode(ctx context.Context, provider, profile, codeHash string, now time.Time) (Session, error)
 	SaveToken(ctx context.Context, t AccessToken) error
 	// Session returns a session by id, or ErrNotFound.
 	Session(ctx context.Context, id string) (Session, error)
@@ -255,9 +258,11 @@ type PendingSource struct {
 // CodeBinding binds an authorization code to the pushed authorization
 // request it was issued for.
 type CodeBinding struct {
-	ClientID      string `json:"client_id"`
-	RedirectURI   string `json:"redirect_uri"`
-	CodeChallenge string `json:"code_challenge"`
+	ClientID string `json:"client_id"`
+	// WalletProvider names the anchor set that accepted the client's WIA.
+	WalletProvider string `json:"wallet_provider,omitempty"`
+	RedirectURI    string `json:"redirect_uri"`
+	CodeChallenge  string `json:"code_challenge"`
 	// DPoPJKT is the thumbprint of the DPoP key of the pushed request, if
 	// it had one (RFC 9449 section 10).
 	DPoPJKT string `json:"dpop_jkt,omitempty"`
@@ -272,7 +277,8 @@ type Document struct {
 	NotBefore       time.Time
 	Expires         time.Time
 	// WithoutStatus: the credentials carry no status reference, as they are
-	// valid for 24 hours or less (ValidityShort, ValidityMinutes).
+	// valid for 24 hours or less (ValidityShort, ValidityMinutes). The NL
+	// Wallet gets the reference all the same.
 	WithoutStatus bool `json:",omitempty"`
 }
 

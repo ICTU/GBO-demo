@@ -10,7 +10,7 @@ type WatchEvent = { trace_id: string; service: string; shared?: boolean }
 function modeForService(service: string): Tab | null {
   if (service === 'consent-portal-backend') return 'issuance'
   if (service === 'dienstverlener-backend') return 'use'
-  // Wallet-side (wallet/demo-issuer/issuance-server) has no OTel; the first
+  // Wallet-side (wallet, QR, credential issuer) has no OTel; the first
   // GBO-side span for an EUDI-flow is always eudi-adapter.
   if (service === 'eudi-adapter') return 'eudi-issuance'
   // ASI: a QTSP's verify or retrieve at the ASIP; the QTSP is outside the

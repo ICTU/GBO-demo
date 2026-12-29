@@ -13,7 +13,6 @@ const (
 	testAddressVCT          = "https://gbo.ictu.nl/credentials/qtsp-address-verification/v1"
 	testPermitVCT           = "https://gbo.ictu.nl/credentials/qtsp-market-stall-permit-verification/v1"
 	testPersonalDataVCT     = "https://gbo.ictu.nl/credentials/qtsp-personal-data-verification/v1"
-	testLegacyQTSPVCT       = "https://gbo.ictu.nl/credentials/qtsp-attestation/v1"
 	testAddressMetadataFile = "qtsp-address-verification-v1.json"
 	testOtherQTSPVCT        = "https://gbo.ictu.nl/credentials/qtsp-fixture/v1"
 )
