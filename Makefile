@@ -191,7 +191,7 @@ md-fmt:
 md-check:
 	./scripts/md-format.sh check
 
-up: policy-check require-ftv-postgres fsc-networks
+up: policy-check require-ftv-postgres fsc-networks fsc-pdp-cert
 	docker compose up --build -d
 
 down:
@@ -210,7 +210,7 @@ down:
 
 demo: demo-dvtp
 
-demo-minimal: policy-check require-ftv-postgres fsc-networks
+demo-minimal: policy-check require-ftv-postgres fsc-networks fsc-pdp-cert
 	@echo "-> Base stack (no profile)"
 	docker compose up --build -d
 	@echo ""
@@ -225,7 +225,7 @@ demo-minimal: policy-check require-ftv-postgres fsc-networks
 # The PDP pulls its bundle once, at boot, so the Manager is seeded first.
 MANAGER_COMPOSE = GBO_BUNDLE_MANAGER=http://openftv-manager:9443/v1/bundle/gbo-pdp docker compose --profile manager
 
-demo-manager: policy-check require-ftv-postgres fsc-networks
+demo-manager: policy-check require-ftv-postgres fsc-networks fsc-pdp-cert
 	@test -n "$(KEYCLOAK_ADMIN_PASSWORD)" || (echo "KEYCLOAK_ADMIN_PASSWORD is required" >&2; exit 1)
 	@test -n "$(FTV_MANAGER_AUDITOR_PASSWORD)" || (echo "FTV_MANAGER_AUDITOR_PASSWORD is required" >&2; exit 1)
 	@test -n "$(FTV_MANAGER_DEPLOY_PASSWORD)" || (echo "FTV_MANAGER_DEPLOY_PASSWORD is required" >&2; exit 1)
@@ -258,7 +258,7 @@ demo-dvtp: policy-check require-ftv-postgres fsc-all-up fsc-seed-bri fsc-seed-br
 	@printf "  %-21s http://localhost:%s\n" "DvTP toelatingsregister:" "$(PORT_DVTP_ONBOARDING_REGISTER)"
 	$(call banner,Jaeger:,$(PORT_JAEGER))
 
-source-metadata-up: policy-check
+source-metadata-up: policy-check fsc-pdp-cert
 	docker compose up --build --force-recreate -d openftv-pdp graphql-server brp-graphql-server unsecured-graphql-server bron-sidecar brp-sidecar
 
 onboarding-directories:
@@ -611,8 +611,8 @@ fsc-down:
 fsc-test: fsc-up
 	bash fsc-infra/test/request-org-cert.sh
 
-# Files fsc-clean removes. Containers write them as root or uid 1001. Under
-# rootful Docker, and under rootless Docker (where uid 1001 maps to a subuid),
+# Files fsc-clean removes. Containers write them as root or uid 10001. Under
+# rootful Docker, and under rootless Docker (where uid 10001 maps to a subuid),
 # the host user cannot delete them without sudo, so fsc-clean always
 # deletes them from a container of the pki-tools image that wrote them.
 # The certificate directories of every party in the party table:

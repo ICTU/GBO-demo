@@ -42,13 +42,17 @@ config := {
 }
 
 # ── The token ───────────────────────────────────────────────────────────────
-# X-GBO-Consent-Token, in any header-name case. Two tokens are rejected, not
-# resolved by picking one: which consent was judged would be ambiguous.
+# Authorization: Bearer <token> (RFC 6750), name and scheme in any case. Any
+# Bearer token puts the request under the consent regime and must verify below.
+# services/bron-sidecar (consentTokenFrom) reads it alike; both run _token_cases.
 
 _token_values contains value if {
-	some name, value in object.get(input.context, "headers", {})
-	lower(name) == "x-gbo-consent-token"
-	is_string(value)
+	some name, header in object.get(input.context, "headers", {})
+	lower(name) == "authorization"
+	is_string(header)
+	parts := split(trim_space(header), " ")
+	lower(parts[0]) == "bearer"
+	value := concat(" ", array.slice(parts, 1, count(parts)))
 	value != ""
 }
 
