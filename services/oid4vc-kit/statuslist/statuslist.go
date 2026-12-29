@@ -32,25 +32,35 @@ const Type = "statuslist+jwt"
 // given indices are revoked: the bits, least significant first within each
 // byte, zlib-compressed and base64url encoded.
 func Encode(size int, revoked []int) (string, error) {
+	raw, err := compress(size, revoked)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+// compress returns the zlib-compressed bits of a list of size entries in
+// which the given indices are revoked: the lst of a CWT.
+func compress(size int, revoked []int) ([]byte, error) {
 	bits := make([]byte, (size+7)/8)
 	for _, i := range revoked {
 		if i < 0 || i >= size {
-			return "", errors.New("statuslist: index out of range")
+			return nil, errors.New("statuslist: index out of range")
 		}
 		bits[i/8] |= 1 << (i % 8)
 	}
 	var buf bytes.Buffer
 	w, err := zlib.NewWriterLevel(&buf, zlib.BestCompression)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if _, err := w.Write(bits); err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := w.Close(); err != nil {
-		return "", err
+		return nil, err
 	}
-	return base64.RawURLEncoding.EncodeToString(buf.Bytes()), nil
+	return buf.Bytes(), nil
 }
 
 // maxListSize bounds a decompressed list: 64 million one-bit entries.
@@ -62,6 +72,11 @@ func Decode(lst string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decompress(raw)
+}
+
+// decompress returns the status bits of zlib-compressed lst bytes.
+func decompress(raw []byte) ([]byte, error) {
 	r, err := zlib.NewReader(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
@@ -124,27 +139,37 @@ const maxTokenSize = 1 << 20
 
 // Fetch retrieves the Status List Token at uri (section 8.1).
 func Fetch(ctx context.Context, client *http.Client, uri string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+	body, _, err := fetch(ctx, client, uri, MediaType)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Accept", MediaType)
+	return strings.TrimSpace(string(body)), nil
+}
+
+// fetch GETs uri asking for accept and returns the body and its
+// Content-Type.
+func fetch(ctx context.Context, client *http.Client, uri, accept string) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Accept", accept)
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("statuslist: %s answered %d", uri, resp.StatusCode)
+		return nil, "", fmt.Errorf("statuslist: %s answered %d", uri, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTokenSize+1))
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if len(body) > maxTokenSize {
-		return "", errors.New("statuslist: token too large")
+		return nil, "", errors.New("statuslist: token too large")
 	}
-	return strings.TrimSpace(string(body)), nil
+	return body, resp.Header.Get("Content-Type"), nil
 }
 
 // ExpiryLeeway is allowed on the exp of a Status List Token.

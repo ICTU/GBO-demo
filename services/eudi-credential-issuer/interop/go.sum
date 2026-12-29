@@ -6,5 +6,7 @@ github.com/idfoundry/fapigo v0.65.1 h1:CX0EdE3NjF7nwBrhNoho8XqPiX5jdTf+YgpGXVLI8
 github.com/idfoundry/fapigo v0.65.1/go.mod h1:CFRkuTwKWsHWiULO7grDhH8iqOcczGmey+lgqp+Sn+k=
 github.com/idfoundry/oid4vcgo v0.56.0 h1:nlguX83Exyf21XXkG1u7hq8HG1eAMGN40FsQP5SjWrU=
 github.com/idfoundry/oid4vcgo v0.56.0/go.mod h1:jebbMzCWvRO/8XfR0IkGZD+uzESviAESxwEqDKq0XMM=
+github.com/veraison/go-cose v1.3.0 h1:2/H5w8kdSpQJyVtIhx8gmwPJ2uSz1PkyWFx0idbd7rk=
+github.com/veraison/go-cose v1.3.0/go.mod h1:df09OV91aHoQWLmy1KsDdYiagtXgyAwAl8vFeFn1gMc=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
