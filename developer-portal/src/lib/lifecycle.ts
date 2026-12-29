@@ -414,9 +414,14 @@ const CAPPED_BY: Record<string, string> = { wia: 'WIA-status', ka: 'KA-status', 
 
 const FORMATS: Record<string, string> = { 'dc+sd-jwt': 'SD-JWT VC', mso_mdoc: 'mdoc' }
 
+/** The name of a credential format; '' when it is unknown. */
+export function formatText(format: string | undefined): string {
+  return format ? FORMATS[format] ?? format : ''
+}
+
 /** The configuration of an event, with its format when the issuer named it. */
 function configurationText(e: LifecycleEvent): string {
-  const format = e.format ? FORMATS[e.format] ?? e.format : ''
+  const format = formatText(e.format)
   return format ? `${e.configuration} (${format})` : e.configuration ?? ''
 }
 
@@ -624,7 +629,7 @@ export function answerText(e: RPEvent): string {
 
 /** What a presentation event says, in one line. */
 export function describeRP(e: RPEvent, origin: CopyOrigin | null): string {
-  const format = e.format ? FORMATS[e.format] ?? e.format : ''
+  const format = formatText(e.format)
   const what = `${e.configuration} (${format ? `${format}: ` : ''}${e.claims.join(', ')})`
   switch (e.kind) {
     case 'presented':

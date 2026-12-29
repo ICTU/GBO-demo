@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { claimLabel, claimText, type RPCatalog, type RPEvent } from '../lib/lifecycle'
+import { claimLabel, claimText, formatText, type RPCatalog, type RPEvent } from '../lib/lifecycle'
 import { OfferQr, PresentQr } from './WalletQr'
 
 type Catalog = Extract<RPCatalog, { enabled: true }>
@@ -31,6 +31,9 @@ export default function TestRelyingPartyForm({ catalog, events, configuration, p
 
   return (
     <div className="lc-self">
+      <div className="lc-note">
+        Kaart: <b>{label}</b>{cred?.format && ` · formaat ${formatText(cred.format)}`}. Een andere kaart kies je bovenaan dit blok.
+      </div>
       {provider !== null && (
         <div className="lc-self-part">
           <div className="lc-sub">Ophalen</div>
