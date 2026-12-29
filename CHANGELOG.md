@@ -8,8 +8,28 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **ISO mdoc in the kit** (#743). `oid4vc-kit/mdoc` issues and verifies an
+  `mso_mdoc` credential: the data elements per namespace, each with a random and
+  a digest in the Mobile Security Object, the MSO signed as a COSE_Sign1 with
+  ES256 and its certificate chain, the holder key as a COSE_Key, and an optional
+  status list reference. An issuer can add `x5u` next to `x5t` in the protected
+  header, as the PID annex of CIR 2024/2977 (as amended by CIR 2026/1731) asks.
+  The MSO's status may hold other mechanisms, such as `identifier_list`, and a
+  `certificate` in `status_list`: only `status_list` is read, the verifier names
+  the mechanisms it found and returns the certificate as the trust anchor of the
+  status list. A status that names no mechanism is refused. The issuer does not
+  use it yet.
+
 ### Changed
 
+- **Certificate chains of issuers and status lists** (#743). A chain is refused
+  when an intermediate CA restricts its extended key usages and leaves out the
+  one required of the signer, also for a usage such as the SD-JWT VC issuer or
+  status list signer that the certificate library does not know. An anchor set
+  without root certificates accepts nothing, and a signing certificate whose key
+  usage leaves out digitalSignature is refused.
 - **OpenFSC v2.10.1** (#865). The FSC components move from v2.4.0 to v2.10.1.
   Their images run as uid 10001 instead of 1001, so an existing checkout needs,
   once, either `make demo-down` and `make fsc-clean`, or this from the
