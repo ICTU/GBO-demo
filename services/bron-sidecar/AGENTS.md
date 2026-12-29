@@ -29,6 +29,11 @@ forwarded.
   portal's `CONSENT_SOURCES` names and the key files are for
   (`config/demo-keys/README.md`). Without `SUBJECT_KEYS_DIR` every request under
   a token fails.
+- `consentTokenFrom` (the `Authorization: Bearer` token) must read the token
+  `consent.token` in `policies/gbo/consent.rego` reads, from the values joined
+  with `,` as the Inway joins them for the PDP: a token only the sidecar sees
+  would act unverified. Both suites run `_token_cases` in
+  `policies/gbo/consent_test.rego`; change both at once.
 - The placeholders are shared with `dienstverlener-backend`
   (`consumer/token.go`), `policies/gbo/lib.rego` and the developer portal;
   rename them everywhere at once.

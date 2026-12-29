@@ -72,8 +72,8 @@ func withDeliveries(index *fakeIndex, deliveryLogbook *ldvtest.Logbook) func(*co
 func consentHeaders(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"Fsc-Authorization":   callerToken(t),
-		"X-GBO-Consent-Token": consentToken(t, ownOIN),
+		"Fsc-Authorization": callerToken(t),
+		"Authorization":     "Bearer " + consentToken(t, ownOIN),
 	}
 }
 

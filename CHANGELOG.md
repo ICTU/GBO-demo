@@ -17,6 +17,18 @@ and this project adheres to
   `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local sh -c 'chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki'`.
   `ldv-client` reads `act.sub` first, so the source's LDV record names the
   integrator of a delegated connection as the processor.
+- **Sources take the consent proof as `Authorization: Bearer`** (#794), as the
+  NL GOV OAuth profile (§4.2) requires, and the demo consumers send it that way.
+  Any Bearer token puts the request under the consent regime, so a Bearer token
+  that is not a valid consent proof is refused (for example with
+  `CONSENT_SIGNATURE_INVALID`) instead of being judged without consent.
+
+### Removed
+
+- **The `X-GBO-Consent-Token` header** (#794). Sources no longer read it: a
+  request that carries the consent proof only there is judged without consent,
+  and a query with the `consent:identity` placeholder is refused. Send the proof
+  as `Authorization: Bearer <token>`.
 
 ## [0.12.1] - 2026-12-28
 
