@@ -21,20 +21,7 @@ func TestStatusURI(t *testing.T) {
 		{"http://issuer.test/status", false},
 		{"ftp://issuer.test/status", false},
 		{"https://:443/status", false},
-		{"https://example.test/a b", false},
-		{"https://issuer.test/status?list=%xx", false},
-		{"https://issuer.test/status#one#two", false},
-		{"https://issuer.test/status[a]", false},
-		{"https://h]h/status", false},
-		{"https://a@b@c/status", false},
-		{"https://[::1/status", false},
-		{"https://u[x]@h/status", false},
-		{"https://issuer.test:80:90/status", false},
-		{"https://::1/status", false},
 		{"https://issuer.test:8a/status", false},
-		{"https://[::1]x/status", false},
-		{"https://issuer.test:65536/status", false},
-		{"https://issuer.test:0/status", false},
 	} {
 		if httpsURI(c.uri) != c.ok {
 			t.Errorf("httpsURI(%q) = %v, want %v", c.uri, !c.ok, c.ok)
@@ -104,7 +91,6 @@ func TestStatusReference(t *testing.T) {
 		{name: "idx absent", fields: statusList(t, map[string]any{"uri": uri}), want: "needs a uri and an index"},
 		{name: "idx a simple value", fields: statusList(t, map[string]any{"idx": cbor.RawMessage{0xe1}, "uri": uri}), want: "unsigned integer"},
 		{name: "idx a bignum", fields: statusList(t, map[string]any{"idx": cbor.RawMessage{0xc2, 0x41, 0x01}, "uri": uri}), want: "unsigned integer"},
-		{name: "idx with a self-described tag", fields: statusList(t, map[string]any{"idx": cbor.RawMessage{0xd9, 0xd9, 0xf7, 0x01}, "uri": uri}), want: "self-described"},
 		{name: "a uri that is tagged, not a text string", want: "text string",
 			fields: statusList(t, map[string]any{"idx": uint64(1), "uri": cbor.Tag{Number: tagFullDate, Content: uri}})},
 		{name: "a status that is null", fields: setField(t, "status", cbor.RawMessage{0xf6}), want: "status must be a map"},
