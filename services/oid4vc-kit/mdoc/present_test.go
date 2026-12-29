@@ -2,12 +2,15 @@ package mdoc
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/go-jose/go-jose/v4"
 )
 
 // The SessionTranscript of OpenID4VP 1.0 appendix B.2.6.1: null device
@@ -37,6 +40,33 @@ func TestOpenID4VPSessionTranscript(t *testing.T) {
 	}
 	if _, err := OpenID4VPSessionTranscript("", "nonce-1", nil, "https://verifier.test/response/1"); err == nil {
 		t.Error("a transcript without a client_id must be refused")
+	}
+}
+
+// The example of OpenID4VP 1.0 appendix B.2.6.1, from the response
+// encryption key to the SessionTranscript. The other tests build both sides
+// of a presentation with this package; this one holds it to the standard.
+func TestOpenID4VPSessionTranscriptExample(t *testing.T) {
+	var key jose.JSONWebKey
+	if err := key.UnmarshalJSON([]byte(`{
+		"kty": "EC", "crv": "P-256", "use": "enc", "alg": "ECDH-ES", "kid": "1",
+		"x": "DxiH5Q4Yx3UrukE2lWCErq8N8bqC9CHLLrAwLz5BmE0",
+		"y": "XtLM4-3h5o3HUH0MHVJV0kyq0iBlrBwlh8qEDMZ4-Pc"
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	thumbprint, err := key.Thumbprint(crypto.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := OpenID4VPSessionTranscript("x509_san_dns:example.com", "exc7gBkxjx1rdc9udRrveKvSsJIq80avlXeLHhGwqtA", thumbprint, "https://example.com/response")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "83f6f682714f70656e494434565048616e646f7665725820048bc053c00442af9b8e" +
+		"ed494cefdd9d95240d254b046b11b68013722aad38ac"
+	if hex.EncodeToString(got) != want {
+		t.Errorf("SessionTranscript %x, want %s", got, want)
 	}
 }
 
