@@ -337,7 +337,7 @@ export default function TestCards({ configuration, configurations, providers, pa
               </div>
               {live && openStep === i && (
                 <div className="lc-step-qr">
-                  {step.do === 'fetch' && <OfferQr provider={here?.provider ?? ''} label={here?.name || configuration} />}
+                  {step.do === 'fetch' && <OfferQr key={configuration} provider={here?.provider ?? ''} label={here?.name || configuration} configuration={configuration} />}
                   {(step.do === 'a' || step.do === 'b') && (
                     <PresentQr autoStart party={step.do} partyName={partyName(step.do)} credential={configuration} claims={claims}
                       events={presentations} label="Nieuwe QR" />

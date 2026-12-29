@@ -24,8 +24,9 @@ export function QrBlock({ link, lines }: { link: string; lines: React.ReactNode[
 
 // An offer of the attestation type for a wallet. The portal makes offers
 // itself for the test PID only; any other type comes from its source and
-// takes the EUDI request at the top of the page.
-export function OfferQr({ provider, label }: { provider: string; label: string }) {
+// takes the EUDI request at the top of the page. With a configuration the
+// offer has only that type, as a test card that follows one type needs.
+export function OfferQr({ provider, label, configuration }: { provider: string; label: string; configuration?: string }) {
   const [persons, setPersons] = useState<TestPersons>({ enabled: false })
   const [bsn, setBsn] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,7 +52,7 @@ export function OfferQr({ provider, label }: { provider: string; label: string }
   const make = async () => {
     setBusy(true)
     setOffer(null)
-    const made = await createTestPidOffer(bsn)
+    const made = await createTestPidOffer(bsn, configuration)
     setOffer(made)
     setBusy(false)
     if ('reference' in made) window.dispatchEvent(new Event(OFFERS_CHANGED))

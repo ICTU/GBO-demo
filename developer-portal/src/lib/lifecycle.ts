@@ -60,6 +60,8 @@ export type LifecycleEvent = {
   grant_type?: string
   wallet_provider?: string
   configuration?: string
+  /** The configuration's format: dc+sd-jwt or mso_mdoc. */
+  format?: string
   proof_type?: string
   keys_offered?: number
   batch_size?: number
@@ -85,7 +87,8 @@ export type LifecycleEvent = {
   /** credential_issued: the status of the key storage, as wia_status. */
   ka_status?: string
   ka_status_refs?: StatusRef[]
-  /** credential_issued: the entry, wia or ka, that shortened a PID. */
+  /** credential_issued: what shortened a PID: the wia or ka entry, or
+      the document_signer certificate of an mdoc. */
   expires_capped_by?: string
   /** credential_revoked: wallet_instance_revoked or key_storage_revoked. */
   reason?: string
@@ -407,7 +410,15 @@ function walletStatusText(what: 'WIA' | 'KA', status: string | undefined): strin
   return status ? `${what}-status ${STATUS_TEXT[status] ?? status}` : ''
 }
 
-const CAPPED_BY: Record<string, string> = { wia: 'WIA-status', ka: 'KA-status' }
+const CAPPED_BY: Record<string, string> = { wia: 'WIA-status', ka: 'KA-status', document_signer: 'Document Signer-certificaat' }
+
+const FORMATS: Record<string, string> = { 'dc+sd-jwt': 'SD-JWT VC', mso_mdoc: 'mdoc' }
+
+/** The configuration of an event, with its format when the issuer named it. */
+function configurationText(e: LifecycleEvent): string {
+  const format = e.format ? FORMATS[e.format] ?? e.format : ''
+  return format ? `${e.configuration} (${format})` : e.configuration ?? ''
+}
 
 const REVOKED_FOR: Record<string, string> = {
   wallet_instance_revoked: 'Wallet Instance ingetrokken door de wallet provider',
@@ -440,15 +451,15 @@ export function describe(e: LifecycleEvent): string {
         e.wia_status === 'valid' && walletStatusText('WIA', e.wia_status)]
         .filter(Boolean).join(' · ')
     case 'credential_issued':
-      return [`${e.credentials ?? 0} ${e.credentials === 1 ? 'exemplaar' : 'exemplaren'} van ${e.configuration}`,
+      return [`${e.credentials ?? 0} ${e.credentials === 1 ? 'exemplaar' : 'exemplaren'} van ${configurationText(e)}`,
         `${e.keys_offered ?? 0} sleutels aangeboden`, batchText(e), PROOFS[e.proof_type ?? ''] ?? e.proof_type,
         e.ka_status === 'valid' && walletStatusText('KA', e.ka_status),
         e.expires_capped_by && `geldigheid afgekapt vóór einde ${CAPPED_BY[e.expires_capped_by] ?? e.expires_capped_by}`]
         .filter(Boolean).join(' · ')
     case 'credential_revoked':
-      return `${copies(e.credentials)} van ${e.configuration} ingetrokken: ${REVOKED_FOR[e.reason ?? ''] ?? e.reason}`
+      return `${copies(e.credentials)} van ${configurationText(e)} ingetrokken: ${REVOKED_FOR[e.reason ?? ''] ?? e.reason}`
     case 'wallet_status_unavailable':
-      return [`statuslijst niet te lezen, ${copies(e.credentials)} van ${e.configuration}`, 'volgende ronde opnieuw',
+      return [`statuslijst niet te lezen, ${copies(e.credentials)} van ${configurationText(e)}`, 'volgende ronde opnieuw',
         e.error_description].filter(Boolean).join(' · ')
     case 'token_refused':
       return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
@@ -457,11 +468,13 @@ export function describe(e: LifecycleEvent): string {
     case 'credential_deferred':
       // At the deferred request the issuer also waits for a wallet
       // provider status list it cannot read.
-      return [`${e.configuration}: ${e.error === 'temporarily_unavailable' ? 'wallet-status niet te lezen' : 'de bron antwoordde nog niet'}`,
+      return [`${configurationText(e)}: ${e.error === 'temporarily_unavailable' ? 'wallet-status niet te lezen' : 'de bron antwoordde nog niet'}`,
         `${e.keys_offered ?? 0} sleutels aangeboden`]
         .join(' · ')
     case 'credential_refused':
-      return [`${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
+      // Events from before the issuer named the format name no
+      // configuration here.
+      return [e.format && configurationText(e), `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
         e.keys_offered ? `${e.keys_offered} sleutels aangeboden` : '', batchText(e),
         e.ka_status === 'revoked' && walletStatusText('KA', e.ka_status)]
         .filter(Boolean).join(' · ')
