@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { claimLabel, type RPCatalog, type RPEvent } from '../lib/lifecycle'
+import { claimLabel, claimText, formatText, type RPCatalog, type RPEvent } from '../lib/lifecycle'
 import { OfferQr, PresentQr } from './WalletQr'
 
 type Catalog = Extract<RPCatalog, { enabled: true }>
@@ -31,6 +31,9 @@ export default function TestRelyingPartyForm({ catalog, events, configuration, p
 
   return (
     <div className="lc-self">
+      <div className="lc-note">
+        Kaart: <b>{label}</b>{cred?.format && ` · formaat ${formatText(cred.format)}`}. Een andere kaart kies je bovenaan dit blok.
+      </div>
       {provider !== null && (
         <div className="lc-self-part">
           <div className="lc-sub">Ophalen</div>
@@ -53,10 +56,10 @@ export default function TestRelyingPartyForm({ catalog, events, configuration, p
             <div className="lc-claims" role="group" aria-label="claims">
               {cred.claims.map((p) => {
                 const l = claimLabel(p)
-                return <button key={l} className={chosen.includes(l) ? 'lc-claim on' : 'lc-claim'} aria-pressed={chosen.includes(l)} onClick={() => toggle(l)}>{l}</button>
+                return <button key={l} className={chosen.includes(l) ? 'lc-claim on' : 'lc-claim'} aria-pressed={chosen.includes(l)} onClick={() => toggle(l)}>{claimText(p, cred.format)}</button>
               })}
             </div>
-            <PresentQr party={party} partyName={partyName} credential={cred.id} claims={claims} events={events} label="Presentatie-QR" />
+            <PresentQr party={party} partyName={partyName} credential={cred.id} format={cred.format} claims={claims} events={events} label="Presentatie-QR" />
           </>)}
         </div>
       )}

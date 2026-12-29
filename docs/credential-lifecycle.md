@@ -165,9 +165,10 @@ Part **2 · Testen**, **Zelf testen** ("test yourself"), with the settings of
 part 1 as they are. **Ophalen** has the offer QR of the type. **Tonen aan een
 testpartij** ("show to a test relying party") asks a wallet for the type on
 behalf of test relying party A or B, for the claims you choose; the request is
-valid for 5 minutes. The test relying party keeps no claim values: it records
-which copy was presented, to whom, and with which status (`valid`, `revoked`,
-`expired`, `short_lived`).
+valid for 5 minutes. For the mdoc of the test PID the claims are its data
+elements, such as `family_name`. The test relying party keeps no claim values:
+it records which copy was presented, to whom, and with which status (`valid`,
+`revoked`, `expired`, `short_lived`).
 
 ## 6. Reading the timeline
 
@@ -189,7 +190,7 @@ follows is tagged **testkaart**.
 | **uitgesteld**                | deferred: the source had not answered yet                                                                                                                                                                                                                                                                                             |
 | **geweigerd**                 | a credential request refused, with the error: also an access token that has expired, by the test clock or in real time                                                                                                                                                                                                                |
 | **notificatie**               | the wallet's notification about a copy, for example `credential_accepted`                                                                                                                                                                                                                                                             |
-| **getoond**                   | a presentation to a test relying party: which copy (by colour and key fingerprint) and its status                                                                                                                                                                                                                                     |
+| **getoond**                   | a presentation to a test relying party: the type and format (**SD-JWT VC** or **mdoc**) with the claims asked, which copy (by colour and key fingerprint) and its status                                                                                                                                                              |
 | **geweigerd** / **afgewezen** | the wallet declined a presentation request, or the test relying party could not verify the answer                                                                                                                                                                                                                                     |
 
 **WIA-status niet te controleren** or **KA-status niet te controleren** in
@@ -240,10 +241,11 @@ relying party keeps its own for 50 minutes in memory.
 - **No step gets a tick after the offer.** The wallet did not finish the
   issuance: look for **geweigerd** in the timeline, then see
   [Debugging the EUDI wallet flow](debugging-eudi-wallet.md).
-- **A presentation does not count.** It must be of the card's type, by the
-  followed wallet, after the step before it. For card R, step 4 counts only a
-  presentation after the card moved the clock; with the clock moved by the clock
-  bar, the presentation after the previous step counts.
+- **A presentation does not count.** It must be of the card's type (an SD-JWT VC
+  by its vct, an mdoc by its doctype), by the followed wallet, after the step
+  before it. For card R, step 4 counts only a presentation after the card moved
+  the clock; with the clock moved by the clock bar, the presentation after the
+  previous step counts.
 - **No new batch.** The wallet fetches new copies on its own schedule; in the
   last run the GBO wallet did so on a background round about every 5 minutes.
   Wait a round before you call it failed.

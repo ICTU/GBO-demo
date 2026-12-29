@@ -40,7 +40,7 @@ async function send(configuration: string, steps: SettingStep[]): Promise<string
 // what it expects. The type is the one the block shows; a run on another
 // type is shown with the way there. The run is kept in the browser, so a
 // reload keeps it.
-export default function TestCards({ configuration, configurations, providers, parties, claims, clockOffset, events, timelineAt,
+export default function TestCards({ configuration, configurations, providers, parties, claims, format, clockOffset, events, timelineAt,
   presentations, vctOf, onChanged, onPickType, onRun }: {
   /** The attestation type the block shows. */
   configuration: string
@@ -48,8 +48,9 @@ export default function TestCards({ configuration, configurations, providers, pa
   providers: ProviderSettings[]
   /** The test relying parties; none without the test relying party. */
   parties: RPParty[]
-  /** The claims a step asks a party for. */
+  /** The claims a step asks a party for, of a credential of format. */
   claims: string[][]
+  format?: string
   /** null when the issuer has no test clock. */
   clockOffset: number | null
   events: LifecycleEvent[]
@@ -339,7 +340,7 @@ export default function TestCards({ configuration, configurations, providers, pa
                 <div className="lc-step-qr">
                   {step.do === 'fetch' && <OfferQr key={configuration} provider={here?.provider ?? ''} label={here?.name || configuration} configuration={configuration} />}
                   {(step.do === 'a' || step.do === 'b') && (
-                    <PresentQr autoStart party={step.do} partyName={partyName(step.do)} credential={configuration} claims={claims}
+                    <PresentQr autoStart party={step.do} partyName={partyName(step.do)} credential={configuration} format={format} claims={claims}
                       events={presentations} label="Nieuwe QR" />
                   )}
                 </div>

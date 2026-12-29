@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { createTestPidOffer, loadTestPersons, requestPresentation } from '../api/devClient'
-import { answerText, requestState, type RPEvent, type RPRequest } from '../lib/lifecycle'
+import { answerText, claimText, requestState, type RPEvent, type RPRequest } from '../lib/lifecycle'
 import { personLabel, type TestPersons, type TestPidOffer } from '../lib/testPid'
 import { OFFERS_CHANGED } from '../lib/revocation'
 
@@ -77,12 +77,14 @@ export function OfferQr({ provider, label, configuration }: { provider: string; 
 
 // A presentation request of a test relying party. The request is answered
 // once; then the timeline shows what the wallet did.
-export function PresentQr({ party, partyName, credential, claims, events, label, autoStart }: {
+export function PresentQr({ party, partyName, credential, format, claims, events, label, autoStart }: {
   /** Ask for a presentation at once, as a step's button already did. */
   autoStart?: boolean
   party: string
   partyName: string
   credential: string
+  /** The format of the credential, so an mdoc's claims show as elements. */
+  format?: string
   claims: string[][]
   events: RPEvent[]
   label?: string
@@ -121,7 +123,7 @@ export function PresentQr({ party, partyName, credential, claims, events, label,
         )}
         {state?.state === 'expired' && <div className="lc-note">Verlopen zonder antwoord. Vraag een nieuwe.</div>}
         {state?.state === 'open' && result && 'link' in result && (
-          <QrBlock link={result.link} lines={[`${partyName} vraagt ${claims.map((c) => c.join('.')).join(', ')}.`,
+          <QrBlock link={result.link} lines={[`${partyName} vraagt ${claims.map((c) => claimText(c, format)).join(', ')}.`,
             `Geldig tot ${new Date(result.expires_at).toLocaleTimeString('nl-NL')}.`]} />
         )}
       </div>

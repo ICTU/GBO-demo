@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/oid4vp"
+	"gbo-demo/oid4vc-kit/sdjwtvc"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -36,13 +38,38 @@ type PartyFile struct {
 }
 
 // Credential is an attestation type the relying parties are registered
-// for, with the claims they may ask for.
+// for, with the claims they may ask for: an SD-JWT VC named by its vct, or
+// an mdoc (format mso_mdoc) named by its doctype, whose claims are
+// [namespace, element] paths.
 type Credential struct {
 	// ID is the credential configuration of the issuer.
-	ID     string     `json:"id"`
-	Name   string     `json:"name"`
-	VCT    string     `json:"vct"`
-	Claims [][]string `json:"claims"`
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Format  string     `json:"format,omitempty"`
+	VCT     string     `json:"vct,omitempty"`
+	DocType string     `json:"doctype,omitempty"`
+	Claims  [][]string `json:"claims"`
+}
+
+// IsMDoc reports whether c is an mdoc.
+func (c Credential) IsMDoc() bool { return c.Format == mdoc.Format }
+
+// validate checks the type and the claim paths of c.
+func (c Credential) validate() error {
+	switch {
+	case c.IsMDoc() && (c.DocType == "" || c.VCT != ""):
+		return errors.New("an mdoc has a doctype and no vct")
+	case !c.IsMDoc() && c.Format != "" && c.Format != sdjwtvc.Type:
+		return fmt.Errorf("format %q is not supported", c.Format)
+	case !c.IsMDoc() && (c.VCT == "" || c.DocType != ""):
+		return errors.New("an SD-JWT VC has a vct and no doctype")
+	}
+	for _, p := range c.Claims {
+		if len(p) == 0 || (c.IsMDoc() && len(p) != 2) {
+			return errors.New("a claim path is empty, or for an mdoc not [namespace, element]")
+		}
+	}
+	return nil
 }
 
 // AnchorsFile names the roots of the issuers whose credentials are
@@ -121,8 +148,11 @@ func Load(path string) (Config, error) {
 	}
 	seen = map[string]bool{}
 	for _, c := range f.Credentials {
-		if !idPattern.MatchString(c.ID) || seen[c.ID] || c.VCT == "" || len(c.Claims) == 0 {
-			return Config{}, fmt.Errorf("credential %q needs a unique id, a vct and claims", c.ID)
+		if !idPattern.MatchString(c.ID) || seen[c.ID] || len(c.Claims) == 0 {
+			return Config{}, fmt.Errorf("credential %q needs a unique id and claims", c.ID)
+		}
+		if err := c.validate(); err != nil {
+			return Config{}, fmt.Errorf("credential %q: %w", c.ID, err)
 		}
 		seen[c.ID] = true
 	}

@@ -10,6 +10,15 @@ and this project adheres to
 
 ### Added
 
+- **The test relying parties ask for the mdoc PID** (#743).
+  `make provision-test-relying-parties` registers them for the mdoc
+  configurations of the issuer by doctype (`mso_mdoc` with `doctype_value` in
+  the WRPRC). The test relying party asks for an mdoc with
+  `[namespace, element]` paths, reads its status list in CWT form, and records
+  `format` and `doctype` per event; the key fingerprint is that of the mdoc's
+  device key, as the issuer names the copy. The developer portal shows the
+  format of a presentation, the element identifiers in the form, and links an
+  mdoc presentation to its issuance by doctype.
 - **mdoc presentations in `oid4vc-kit`** (#743). `oid4vp.Verifier` verifies a
   presentation of an ISO mdoc (`mso_mdoc`, OpenID4VP 1.0 appendix B.2): the
   DeviceResponse with one document of the requested doctype, its device
