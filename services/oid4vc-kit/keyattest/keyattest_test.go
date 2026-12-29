@@ -35,3 +35,31 @@ func TestVerify(t *testing.T) {
 		}
 	}
 }
+
+// The key_storage_status of a key attestation (TS3 section 2.4.1): read
+// when there, nil when not, refused when malformed.
+func TestKeyStorageStatus(t *testing.T) {
+	provider := testwallet.NewProvider(t, "provider")
+	anchors := []x5c.Anchors{provider.Anchors("p")}
+	keys := []*ecdsa.PrivateKey{testpki.NewKey(t)}
+	now := time.Now()
+	until := now.Add(48 * time.Hour).Truncate(time.Second)
+	verify := func(status any) (keyattest.Verified, error) {
+		claims := map[string]any{"exp": now.Add(time.Hour).Unix(), "nonce": "n",
+			"key_storage": []string{"iso_18045_high"}, "user_authentication": []string{"iso_18045_high"}}
+		if status != nil {
+			claims["key_storage_status"] = status
+		}
+		return keyattest.Verify(provider.KeyAttestationClaims(t, keys, claims), anchors, now, true)
+	}
+	v, err := verify(testwallet.StatusClaim("https://wp.test/ka", 6, until))
+	if err != nil || v.Status == nil || v.Status.Reference.Index != 6 || !v.Status.Until.Equal(until) {
+		t.Fatalf("with: %+v %v", v.Status, err)
+	}
+	if v, err := verify(nil); err != nil || v.Status != nil {
+		t.Fatalf("without: %+v %v", v.Status, err)
+	}
+	if _, err := verify(map[string]any{"status": map[string]any{}}); err == nil {
+		t.Fatal("malformed: accepted")
+	}
+}

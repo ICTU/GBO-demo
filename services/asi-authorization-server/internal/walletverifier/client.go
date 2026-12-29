@@ -15,19 +15,24 @@ import (
 	"gbo-demo/asi-authorization-server/internal/authorization"
 )
 
-// Means is the name the core gives the NL Wallet: in the identity, and so in
-// the token's acr and amr.
-const Means = "nl-wallet"
+// Means is the name the core gives a wallet: in the identity, and so in the
+// token's acr and amr. It does not say which wallet: the NL Wallet and the
+// EUDI wallets answer the same request, and the PID names its issuer only.
+const Means = "wallet"
 
-// EUDIMeans is the name the core gives an EUDI wallet, logged in through
-// eudi-wallet-verifier, which offers the same API.
-const EUDIMeans = "eudi-wallet"
+// Usecase is the verifier's usecase of the ASI login.
+const Usecase = "asi-login"
 
-// Client is the adapter of the core's SessionIdentifier port for a wallet
-// verifier with the API of nl-wallet's verification_server: the NL
-// Wallet's, or eudi-wallet-verifier for the EUDI wallets. It opens a
-// disclosure session at the verifier, follows it, and takes the disclosed
-// PID as the identity of the user.
+// PIDType is the NL PID the authorization server asks the wallet for.
+const PIDType = "urn:eudi:pid:nl:1"
+
+// PIDClaims are the claims requested from the PID: the BSN and the
+// mandatory PID attributes the NL PID has. It has no place of birth.
+var PIDClaims = []string{"bsn", "family_name", "given_name", "birthdate", "nationalities"}
+
+// Client is the adapter of the core's SessionIdentifier port for
+// eudi-wallet-verifier. It opens a disclosure session at the verifier,
+// follows it, and takes the disclosed PID as the identity of the user.
 type Client struct {
 	// Internal is the verifier's internal API (sessions, disclosed
 	// attributes); Public its wallet API, where the session status is.

@@ -48,10 +48,8 @@ func TestAnOfferWithATransactionCode(t *testing.T) { // X-1, X-2
 	if strings.Contains(body["links"].(map[string]any)["openid-credential-offer"].(string), code) {
 		t.Error("the code is in the offer link")
 	}
-	for _, profile := range []string{"nl", "wallet"} {
-		if status, body := f.txOffer(profile); status != http.StatusBadRequest || body["error"] != "tx_code_unsupported" {
-			t.Errorf("X-2: offer with tx_code on %s = %d %v", profile, status, body)
-		}
+	if status, body := f.txOffer("nl"); status != http.StatusBadRequest || body["error"] != "tx_code_unsupported" {
+		t.Errorf("X-2: offer with tx_code on nl = %d %v", status, body)
 	}
 }
 

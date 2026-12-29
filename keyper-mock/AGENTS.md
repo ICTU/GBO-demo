@@ -22,12 +22,21 @@ installer), which is not GBO's. The ownership check is the real chain, through
   `services/dvtp-onboarding-register/config/demo.json`. `PortalTerug` clears the
   code and completes once, as in the dienstverlener-mock;
   `src/lib/consentFlow.ts` is a copy of that app's; change both.
+- A start that fails shows `StartFailed` next to each of the four buttons that
+  start the request: one sentence, with "Probeer het later opnieuw" only when
+  `startFailure` says trying again can help. Demo shortcut: when the backend's
+  answer carries the consent portal's `reason` or `error_description`, a closed
+  `<details>` marked "Alleen voor de demo" shows the status and those fields,
+  untranslated and as text. A real provider chooses its own message and keeps
+  the reason in its own log.
 - `ownershipConsentRequest` asks `lvg:vbo:eigendom`, the scope rule LVG0001
   pins.
 - `outcomeOf`: only the requested VBO-id is "owner", only `null` without errors
-  is "not owner"; anything else is "unconfirmed" and IR releases nothing.
-- The VBO-ids in `BUILDINGS` must exist in
-  `services/lvg-graphql-server/mockdata/owners.json`.
+  is "not owner", `consent_ended` is "consent-ended"; anything else is
+  "unconfirmed". IR releases data only to the owner.
+- A VBO-id in `BUILDINGS` that is not in
+  `services/lvg-graphql-server/mockdata/owners.json` (Meidoornhof 12B) has no
+  owner, so it always gives "not owner".
 - Runtime configuration is only `CONSENT_PORTAL_URL`, for the "Mijn
   toestemmingen" link (`portalBase`); a value still `${VAR}` counts as unset,
   and the Dockerfile declares every template variable empty
@@ -60,7 +69,7 @@ installer), which is not GBO's. The ownership check is the real chain, through
   and npm policy shared by the frontends; open before adding a proxy route or a
   runtime variable.
 - [../docs/lvg-ir.md](../docs/lvg-ir.md) (Dutch): the two consents, the
-  components and the three outcomes; open before changing the flow.
+  components and the four outcomes; open before changing the flow.
 - [../docs/consent-flow.md](../docs/consent-flow.md) (Dutch): the consent flow
   and its refusals.
 - [ictu-gbo tenant](https://gitlab.com/datastelsel.nl/federatief/simulation/tenants/ictu-gbo):

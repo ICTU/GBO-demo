@@ -44,6 +44,7 @@ func Public(svc *issuance.Service, log *slog.Logger) http.Handler {
 	// of an offer by reference and posts its response (direct_post.jwt).
 	mux.HandleFunc("GET /{provider}/{profile}/vp/{offer}/request", h.disclosureRequest)
 	mux.HandleFunc("GET /{provider}/{profile}/vp/{offer}/no-data", h.noDataPage)
+	mux.HandleFunc("GET /{provider}/{profile}/vp/{offer}/card/{code}", h.offerPage)
 	mux.HandleFunc("POST /{provider}/{profile}"+issuance.DisclosureResponsePath+"{session}", h.disclosureResponse)
 	mux.HandleFunc("GET /disclosure-offers", h.disclosureOffers)
 	// The authorization code flow with a login at GBO's authorization
@@ -397,6 +398,10 @@ func (h *handler) fail(w http.ResponseWriter, err error) {
 			status = http.StatusUnauthorized
 		case oid4vci.ErrServerError:
 			status = http.StatusInternalServerError
+		case issuance.ErrTemporarilyUnavailable:
+			// The wallet provider's status list could not be read: the
+			// wallet may try again later.
+			status = http.StatusServiceUnavailable
 		}
 		if pe.Challenge != "" {
 			w.Header().Set(clientattest.ChallengeHeader, pe.Challenge)
@@ -441,8 +446,9 @@ func (h *handler) disclosureOffers(w http.ResponseWriter, _ *http.Request) {
 }
 
 // disclosureResponse answers the wallet's direct_post.jwt: the
-// redirect_uri with the Credential Offer, {} after a wallet error, the
-// redirect_uri of the no-data page on the eudi profile, or an error object
+// redirect_uri with the Credential Offer (on the eudi profile that of the
+// page that opens it), {} after a wallet error, the redirect_uri of the
+// no-data page on the eudi profile, or an error object
 // the wallet shows (no_issuable_attestations as the NL Wallet expects it).
 func (h *handler) disclosureResponse(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
@@ -520,6 +526,46 @@ h1 { font-size: 1.4rem; margin-top: 0; }
 </body>
 </html>
 `))
+
+// offerPage has the button that opens the wallet with the offer, or says that
+// the offer can no longer be used. Its address holds the offer's code, so the
+// page is not stored and sends no referrer.
+func (h *handler) offerPage(w http.ResponseWriter, r *http.Request) {
+	page, err := h.svc.OfferPage(r.Context(), target(r), r.PathValue("offer"), r.PathValue("code"))
+	switch {
+	case errors.Is(err, issuance.ErrUnknownProvider), errors.Is(err, issuance.ErrUnknownProfile), errors.Is(err, issuance.ErrUnknownOffer):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		h.log.Error("offer page failed", "error", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	tmpl := offerTemplate
+	if page.Link == "" {
+		tmpl = offerGoneTemplate
+		w.WriteHeader(http.StatusGone)
+	}
+	// The link is one this issuer made, so its scheme may be the wallet's.
+	data := map[string]any{"Organization": page.Organization, "Attestation": page.Attestation, "Link": template.URL(page.Link)}
+	if err := tmpl.Execute(w, data); err != nil {
+		h.log.Error("offer page failed", "error", err)
+	}
+}
+
+var offerTemplate = template.Must(template.New("offer").Parse(`{{define "title"}}Kaart ophalen{{end}}` + pageHead + `<h1>Uw kaart staat klaar</h1>
+<p>{{.Organization}} heeft uw gegevens gevonden voor: <strong>{{.Attestation}}</strong>.</p>
+<p>Open uw wallet om de kaart toe te voegen.</p>
+<a class="button" href="{{.Link}}">Kaart ophalen</a>
+` + pageFoot))
+
+var offerGoneTemplate = template.Must(template.New("offer-gone").Parse(`{{define "title"}}Aanbod niet meer geldig{{end}}` + pageHead + `<h1>Dit aanbod is niet meer geldig</h1>
+<p>Het aanbod voor <strong>{{.Attestation}}</strong> van {{.Organization}} is verlopen of al gebruikt.</p>
+<p>Staat de kaart nog niet in uw wallet? Scan dan de QR-code opnieuw.</p>
+` + pageFoot))
 
 // errNoIssuableAttestations is the error the NL Wallet reads as "nothing
 // to issue" after a disclosure.

@@ -44,12 +44,28 @@ func (p Provider) Anchors(name string) x5c.Anchors {
 // WIA returns a Wallet Instance Attestation for clientID binding key.
 func (p Provider) WIA(t testing.TB, clientID string, key *ecdsa.PrivateKey, exp time.Time) string {
 	t.Helper()
-	return Sign(t, p.Signer.Key, "oauth-client-attestation+jwt", map[jose.HeaderKey]any{"x5c": x5c.Header(p.Signer.Chain)}, false, map[string]any{
+	return p.WIAClaims(t, clientID, key, exp, nil)
+}
+
+// WIAClaims is WIA with extra claims, such as client_status.
+func (p Provider) WIAClaims(t testing.TB, clientID string, key *ecdsa.PrivateKey, exp time.Time, extra map[string]any) string {
+	t.Helper()
+	claims := map[string]any{
 		"sub": clientID,
 		"iat": time.Now().Unix(),
 		"exp": exp.Unix(),
 		"cnf": map[string]any{"jwk": jose.JSONWebKey{Key: &key.PublicKey}},
-	})
+	}
+	for k, v := range extra {
+		claims[k] = v
+	}
+	return Sign(t, p.Signer.Key, "oauth-client-attestation+jwt", map[jose.HeaderKey]any{"x5c": x5c.Header(p.Signer.Chain)}, false, claims)
+}
+
+// StatusClaim is a client_status or key_storage_status claim: entry idx of
+// the list at uri, maintained until until.
+func StatusClaim(uri string, idx int, until time.Time) map[string]any {
+	return map[string]any{"status": map[string]any{"status_list": map[string]any{"idx": idx, "uri": uri}}, "exp": until.Unix()}
 }
 
 // KeyAttestation returns a key attestation for keys with nonce, asserting

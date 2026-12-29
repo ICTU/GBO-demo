@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,7 +57,7 @@ func writeLoadFixture(t *testing.T) (string, string) {
 	      "source_url": "https://src.test/a", "status_list": "income",
 	      "claims": [{"path": ["year"], "mandatory": true}], "display": [{"name": "Income", "locale": "en"}]}]}],
 	  "profiles": [{"name": "eudi", "kind": "eudi", "wallet_provider_roots_file": "roots.pem",
-	    "key_attestation_roots_file": "roots.pem",
+	    "key_attestation_roots_file": "roots.pem", "wallet_status_roots_file": "roots.pem",
 	    "key_storage": ["iso_18045_high"], "user_authentication": ["iso_18045_high"]}],
 	  "disclosure_offers": [{"key": "income-2025", "provider": "tax", "credential_configuration_ids": ["income"], "parameters": {"jaar": "2025"}}],
 	  "pid_trust_anchors": [{"name": "test-pid", "roots_file": "roots.pem"}],
@@ -76,7 +77,8 @@ func checkLoaded(t *testing.T, loaded config.Loaded) {
 	if loaded.SourceEndpoints["income"] != "https://src.test/a" {
 		t.Fatalf("source endpoints %v", loaded.SourceEndpoints)
 	}
-	if len(cfg.Profiles) != 1 || cfg.Profiles[0].Kind != issuance.KindEUDI || len(cfg.Profiles[0].KeyAttestationProviders) != 1 || cfg.Profiles[0].KeyStorage[0] != "iso_18045_high" {
+	if len(cfg.Profiles) != 1 || cfg.Profiles[0].Kind != issuance.KindEUDI || len(cfg.Profiles[0].KeyAttestationProviders) != 1 ||
+		len(cfg.Profiles[0].WalletStatusProviders) != 1 || cfg.Profiles[0].KeyStorage[0] != "iso_18045_high" {
 		t.Fatalf("profiles %+v", cfg.Profiles)
 	}
 	if len(cfg.Providers) != 1 || cfg.Providers[0].Name != "tax" || string(cfg.Providers[0].RegistrationCertificate) != "wrprc" ||
@@ -182,9 +184,9 @@ func checkDisclosureLoaded(t *testing.T, cfg issuance.Config) {
 	}
 }
 
-// A combined profile trusts a second set of wallet providers whose wallets
-// may skip key attestation; a root in both files is refused.
-func TestLoadCombinedProfile(t *testing.T) {
+// A profile may trust other wallet providers, each with its own key
+// attestations; a root of two providers is refused.
+func TestLoadOtherWalletProviders(t *testing.T) {
 	dir := t.TempDir()
 	root := testpki.NewRoot(t, "root")
 	nlRoot := testpki.NewRoot(t, "nl wallet provider")
@@ -201,34 +203,53 @@ func TestLoadCombinedProfile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	file := func(plain string) string {
+	file := func(primary, other, keyAttestation string) string {
 		return `{"providers": [{"name": "tax",
 		    "access": {"key_file": "key.pem", "chain_file": "chain.pem"}, "issuer": {"key_file": "key.pem", "chain_file": "chain.pem"},
 		    "status": {"key_file": "key.pem", "chain_file": "chain.pem"},
 		    "credential_configurations": [{"id": "income", "scope": "income", "vct": "https://x.test/income", "valid_days": 1,
 		      "source_url": "https://src.test/a", "status_list": "income", "source_ca_file": "roots.pem"}]}],
-		  "profiles": [{"name": "wallet", "kind": "combined", "wallet_provider_roots_file": "roots.pem",
-		    "plain_jwt_wallet_providers_file": "` + plain + `", "key_attestation_roots_file": "roots.pem"}]}`
+		  "profiles": [{"name": "eudi", "kind": "eudi", "wallet_provider_roots_file": "` + primary + `",
+		    "other_wallet_provider_roots_files": [` + other + `], "nl_wallet_provider_roots_files": [` + other + `], "key_attestation_roots_file": "` + keyAttestation + `"}]}`
 	}
 	path := filepath.Join(dir, "issuer.json")
-	if err := os.WriteFile(path, []byte(file("nl-roots.pem")), 0o600); err != nil {
-		t.Fatal(err)
+	load := func(primary, other, keyAttestation string) (config.Loaded, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(file(primary, other, keyAttestation)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return config.Load(path, "https://issuer.test")
 	}
-	loaded, err := config.Load(path, "https://issuer.test")
+	loaded, err := load("roots.pem", `"nl-roots.pem"`, "roots.pem")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := loaded.Issuer.Profiles[0]
-	if len(p.WalletProviders) != 2 || len(p.PlainJWTWalletProviders) != 1 || p.PlainJWTWalletProviders[0] != p.WalletProviders[1].Name {
+	if len(p.WalletProviders) != 2 || len(p.KeyAttestationProviders) != 2 || p.WalletProviders[0].Name == p.WalletProviders[1].Name ||
+		p.WalletProviders[0].Name != p.KeyAttestationProviders[0].Name || p.WalletProviders[1].Name != p.KeyAttestationProviders[1].Name {
 		t.Fatalf("profile %+v", p)
+	}
+	if !slices.Equal(p.NLWalletProviders, []string{p.WalletProviders[1].Name}) {
+		t.Fatalf("NL Wallet providers %v", p.NLWalletProviders)
 	}
 	if loaded.SourceRoots["income"] == nil {
 		t.Fatal("the source CA of the configuration is not loaded")
 	}
-	if err := os.WriteFile(path, []byte(file("roots.pem")), 0o600); err != nil {
+	// Tokens in the store name the provider: it keeps its name when another
+	// provider is added in front of it.
+	alone, err := load("nl-roots.pem", "", "nl-roots.pem")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := config.Load(path, "https://issuer.test"); err == nil || !strings.Contains(err.Error(), "also a wallet provider that must attest") {
-		t.Fatalf("a root in both files: %v", err)
+	if got, want := alone.Issuer.Profiles[0].WalletProviders[0].Name, p.WalletProviders[1].Name; got != want {
+		t.Fatalf("the provider is %q alone and %q next to another", got, want)
+	}
+	for name, files := range map[string][2]string{
+		"a wallet root":          {`"roots.pem"`, "roots.pem"},
+		"a key attestation root": {`"nl-roots.pem"`, "nl-roots.pem"},
+	} {
+		if _, err := load("roots.pem", files[0], files[1]); err == nil || !strings.Contains(err.Error(), "already the root of another wallet provider") {
+			t.Errorf("%s of two providers: %v", name, err)
+		}
 	}
 }

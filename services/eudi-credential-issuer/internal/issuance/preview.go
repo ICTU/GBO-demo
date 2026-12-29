@@ -25,23 +25,18 @@ type CredentialPreview struct {
 }
 
 // CredentialPreview returns the previews for a Bearer access token. Only
-// KindNL and KindCombined profiles have this endpoint; the NL Wallet calls it without DPoP.
+// KindNL profiles have this endpoint; the NL Wallet calls it without DPoP.
 func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization string) (Preview, error) {
 	prov, p, err := s.resolve(t)
 	if err != nil {
 		return Preview{}, err
 	}
-	if !p.servesNL() {
+	if p.Kind != KindNL {
 		return Preview{}, ErrUnknownProfile
 	}
 	token, session, err := s.authorize(ctx, t, authorization, "Bearer")
 	if err != nil {
 		return Preview{}, err
-	}
-	// On a combined profile only the NL Wallet asks for a preview; another
-	// wallet's token stays bound to DPoP.
-	if p.Kind == KindCombined && p.requiresKeyAttestation(token.WalletProvider) {
-		return Preview{}, refuse(oid4vci.ErrInvalidToken, "the preview is for the NL Wallet")
 	}
 	// The preview accepts the DPoP-bound token without DPoP, because the NL
 	// Wallet calls it so; that makes the token a bearer token here (RFC
@@ -55,6 +50,14 @@ func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization
 	out := Preview{CredentialPreviews: []CredentialPreview{}}
 	for _, d := range session.Documents {
 		c := s.configs[d.ConfigurationID]
+		// The PID's expiry as the credential request will set it: the NL
+		// Wallet refuses a credential that differs from its preview. Only
+		// the WIA can shorten it here: the key attestation comes with the
+		// credential request. A PID (the test PID) that a key attestation
+		// shortens further is refused by the wallet.
+		if d.Expires, _, err = s.pidExpiry(c, d.NotBefore, d.Expires, token.WIAStatus, nil, s.now()); err != nil {
+			return Preview{}, err
+		}
 		payload := map[string]any{
 			"vct": c.VCT,
 			"nbf": d.NotBefore.Unix(),

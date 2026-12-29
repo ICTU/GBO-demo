@@ -31,6 +31,7 @@ import (
 	"gbo-demo/eudi-credential-issuer/internal/testlogin"
 	"gbo-demo/eudi-credential-issuer/internal/testloginhttp"
 	"gbo-demo/eudi-credential-issuer/internal/testpersons"
+	"gbo-demo/eudi-credential-issuer/internal/walletstatus"
 	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/statuslist"
 )
@@ -81,6 +82,7 @@ type store interface {
 	issuance.Sessions
 	issuance.OneTime
 	issuance.StatusLists
+	issuance.WalletChecks
 }
 
 func serve(ctx context.Context, log *slog.Logger) error {
@@ -134,10 +136,22 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	}
 	timeline := democontrol.NewEventLog(timelineStore, time.Now, log)
 	cfg.Events = timeline
+	// The wallet provider's status of the Wallet Instance and the key
+	// storage, checked at issuance and, for a PID, again every interval.
+	// Demo shortcut: the developer portal can mark an entry as revoked.
+	walletStatus := democontrol.NewWalletStatusOverrides(&walletstatus.Checker{
+		Fetch: walletstatus.HTTPFetcher(&http.Client{Timeout: 10 * time.Second}), Now: time.Now})
+	cfg.WalletStatus, cfg.WalletChecks = walletStatus, st
+	if v := os.Getenv("ISSUER_WALLET_STATUS_INTERVAL"); v != "" {
+		if cfg.WalletStatusInterval, err = time.ParseDuration(v); err != nil || cfg.WalletStatusInterval <= 0 {
+			return fmt.Errorf("ISSUER_WALLET_STATUS_INTERVAL: %q is not a positive duration", v)
+		}
+	}
 	svc, err := issuance.New(cfg, src, st, st, st, time.Now)
 	if err != nil {
 		return err
 	}
+	go checkWallets(ctx, log, svc)
 
 	mux := http.NewServeMux()
 	mux.Handle("/", httpapi.Public(svc, log))
@@ -147,6 +161,11 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	internalMux := http.NewServeMux()
 	internalMux.Handle("/", httpapi.Internal(svc, log))
 	internalMux.Handle("/demo/", democontrol.Handler(overrides, timeline))
+	walletStatusAPI := democontrol.WalletStatusHandler(walletStatus, timeline, func(ctx context.Context) (issuance.WalletRound, error) {
+		return svc.CheckWallets(ctx, true)
+	})
+	internalMux.Handle("/demo/wallet-status", walletStatusAPI)
+	internalMux.Handle("/demo/wallet-status/", walletStatusAPI)
 	public := &http.Server{Addr: env("ISSUER_LISTEN_ADDR", ":8080"), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	internal := &http.Server{Addr: env("ISSUER_INTERNAL_ADDR", ":8081"), Handler: internalMux, ReadHeaderTimeout: 10 * time.Second}
 	errs := make(chan error, 2)
@@ -235,6 +254,26 @@ func pidStatusFetcher(base *http.Client) oid4vp.StatusFetcher {
 			return "", fmt.Errorf("status list %q is not an https URL", uri)
 		}
 		return statuslist.Fetch(ctx, &client, uri)
+	}
+}
+
+// checkWallets runs the round of wallet checks every minute; a round
+// checks only the PID copies that are due. Every replica may run it: a
+// revocation is idempotent.
+func checkWallets(ctx context.Context, log *slog.Logger, svc *issuance.Service) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if round, err := svc.CheckWallets(ctx, false); err != nil {
+				log.Warn("wallet status round failed", "error", err)
+			} else if round.Checked > 0 {
+				log.Info("wallet status round", "checked", round.Checked, "revoked", round.Revoked, "failed", round.Failed)
+			}
+		}
 	}
 }
 

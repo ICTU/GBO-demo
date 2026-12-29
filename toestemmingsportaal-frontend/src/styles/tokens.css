@@ -537,6 +537,12 @@ a:focus-visible, button:focus-visible, input:focus-visible {
   font-weight: 700;
   color: var(--ink-900);
 }
+.summary-note {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--mute);
+  margin-top: 4px;
+}
 
 /* ---------- Guidance ---------- */
 .guidance {

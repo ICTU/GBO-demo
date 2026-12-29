@@ -18,7 +18,7 @@ Read assignments from one or more files:
 
 Or pass them literally, or mix both:
 
-  python3 scripts/update-env.py readers.env --set EUDI_PUBLIC_URL=https://eudi-is.example.nl/
+  python3 scripts/update-env.py readers.env --set ISSUER_PUBLIC_URL=https://eudi-issuer.example.nl
 
 Preview without writing:
 
@@ -125,7 +125,7 @@ def main():
 
     env_path.write_text("\n".join(kept) + ("\n" if ends_with_newline else ""))
     print(f"wrote:  {env_path}  ({len(wanted)} keys set, {len(removed)} duplicates removed)")
-    print("next:   make onboard-demo-sources && make eudi-config")
+    print("next:   make onboard-demo-sources && make credential-issuer-up")
 
 
 if __name__ == "__main__":

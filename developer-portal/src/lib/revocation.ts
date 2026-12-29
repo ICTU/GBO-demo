@@ -1,4 +1,4 @@
-/* The revocation block: the offers the portal had the own credential issuer
+/* The revocation block: the offers the portal had the credential issuer
    make carry a reference, by which the issuer revokes the credentials it
    issued for them. The block lists those offers with a revoke button, has a
    form to revoke a single status list entry, and shows the public status

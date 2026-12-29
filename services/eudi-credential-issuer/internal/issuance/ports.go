@@ -3,8 +3,10 @@ package issuance
 import (
 	"context"
 	"errors"
-	"gbo-demo/oid4vc-kit/x5c"
 	"time"
+
+	"gbo-demo/oid4vc-kit/statuslist"
+	"gbo-demo/oid4vc-kit/x5c"
 )
 
 // PIDTrust supplies the current PID issuer roots. An unavailable source
@@ -95,6 +97,9 @@ type Sessions interface {
 	// one, a code sent returns ErrTxCodeUnexpected and leaves the code as
 	// it was.
 	RedeemCode(ctx context.Context, provider, profile, codeHash, txCodeHash string, now time.Time) (Session, error)
+	// UnusedCode returns the session RedeemCode would find for the code, or
+	// ErrNotFound, and leaves the code as it is.
+	UnusedCode(ctx context.Context, provider, profile, codeHash string, now time.Time) (Session, error)
 	SaveToken(ctx context.Context, t AccessToken) error
 	// Session returns a session by id, or ErrNotFound.
 	Session(ctx context.Context, id string) (Session, error)
@@ -105,9 +110,10 @@ type Sessions interface {
 	// doc's credential id; once every document has its claims, the session
 	// is no longer pending. ErrNotFound for an unknown session or document.
 	CompleteDocument(ctx context.Context, id string, doc Document) error
-	// Token returns an unexpired access token and its session, or
-	// ErrNotFound.
-	Token(ctx context.Context, tokenHash string, now time.Time) (AccessToken, Session, error)
+	// Token returns an access token and its session, also once the token
+	// has expired, for as long as the store keeps it; ErrNotFound for a
+	// token it does not have. The caller checks the expiry.
+	Token(ctx context.Context, tokenHash string) (AccessToken, Session, error)
 	// ReserveIssue reserves a credential of the session for owner until the
 	// given time, atomically, and reports whether it got the reservation.
 	// It does not when the credential has been issued, or is reserved by
@@ -187,7 +193,9 @@ type StatusLists interface {
 	// Allocate reserves a random free index in list, linked to reference
 	// when it is not empty.
 	Allocate(ctx context.Context, list string, size int, reference string) (int, error)
-	Revoke(ctx context.Context, list string, index int) error
+	// Revoke revokes an entry, and reports whether it was valid until now:
+	// false for an entry already revoked.
+	Revoke(ctx context.Context, list string, index int) (bool, error)
 	// RevokeReference revokes every entry linked to reference, records the
 	// reference as revoked for good, and returns how many entries it
 	// revoked.
@@ -250,9 +258,11 @@ type PendingSource struct {
 // CodeBinding binds an authorization code to the pushed authorization
 // request it was issued for.
 type CodeBinding struct {
-	ClientID      string `json:"client_id"`
-	RedirectURI   string `json:"redirect_uri"`
-	CodeChallenge string `json:"code_challenge"`
+	ClientID string `json:"client_id"`
+	// WalletProvider names the anchor set that accepted the client's WIA.
+	WalletProvider string `json:"wallet_provider,omitempty"`
+	RedirectURI    string `json:"redirect_uri"`
+	CodeChallenge  string `json:"code_challenge"`
 	// DPoPJKT is the thumbprint of the DPoP key of the pushed request, if
 	// it had one (RFC 9449 section 10).
 	DPoPJKT string `json:"dpop_jkt,omitempty"`
@@ -267,7 +277,8 @@ type Document struct {
 	NotBefore       time.Time
 	Expires         time.Time
 	// WithoutStatus: the credentials carry no status reference, as they are
-	// valid for 24 hours or less (ValidityShort, ValidityMinutes).
+	// valid for 24 hours or less (ValidityShort, ValidityMinutes). The NL
+	// Wallet gets the reference all the same.
 	WithoutStatus bool `json:",omitempty"`
 }
 
@@ -280,7 +291,10 @@ type AccessToken struct {
 	ClientID string
 	// WalletProvider names the anchor set that accepted the client's WIA.
 	WalletProvider string
-	ExpiresAt      time.Time
+	// WIAStatus is the client_status of that WIA, when it had one and the
+	// issuer checks it: the PID copies issued under the token depend on it.
+	WIAStatus *statuslist.Maintained
+	ExpiresAt time.Time
 	// RealExpiresAt is the expiry in real time; ExpiresAt is by the test
 	// clock (TimerClock), which a demo can move. A record has expired once
 	// either has passed, so a reset or a restart of the clock cannot make

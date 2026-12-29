@@ -158,6 +158,10 @@ var SignerEKU = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 127}
 type List struct {
 	// Signer is the certificate that signed the token.
 	Signer *x509.Certificate
+	// TTL is how long the token may be cached, zero when it says nothing.
+	TTL time.Duration
+	// Expires is the token's exp, zero when it has none.
+	Expires time.Time
 
 	bits int
 	lst  []byte
@@ -170,6 +174,14 @@ type List struct {
 // than ExpiryLeeway, as the NL Wallet allows. The
 // list may use 1, 2, 4 or 8 bits per entry.
 func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, error) {
+	return VerifySigner(token, uri, anchors, now, SignerEKU)
+}
+
+// VerifySigner is Verify with eku as the extended key usage the leaf must
+// carry; nil requires none. For lists of an ecosystem whose signers do not
+// carry SignerEKU: the draft defines the EKU as the way an issuer delegates
+// signing (section 10), the anchors still decide who may sign.
+func VerifySigner(token, uri string, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier) (List, error) {
 	tok, err := jwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
 	if err != nil {
 		return List{}, fmt.Errorf("statuslist: %w", err)
@@ -178,7 +190,7 @@ func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, erro
 	if !jwttyp.Is(h, Type) {
 		return List{}, fmt.Errorf("statuslist: typ must be %q", Type)
 	}
-	leaf, _, err := x5c.Verify(h, anchors, now, SignerEKU)
+	leaf, _, err := x5c.Verify(h, anchors, now, eku)
 	if err != nil {
 		return List{}, err
 	}
@@ -186,6 +198,7 @@ func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, erro
 		Sub        string `json:"sub"`
 		IssuedAt   *int64 `json:"iat"`
 		Expires    *int64 `json:"exp"`
+		TTL        int64  `json:"ttl"`
 		StatusList struct {
 			Bits int    `json:"bits"`
 			Lst  string `json:"lst"`
@@ -214,7 +227,15 @@ func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, erro
 	if err != nil {
 		return List{}, errors.New("statuslist: lst does not decode")
 	}
-	return List{Signer: leaf, bits: c.StatusList.Bits, lst: lst}, nil
+	var ttl time.Duration
+	if c.TTL > 0 {
+		ttl = time.Duration(c.TTL) * time.Second
+	}
+	var exp time.Time
+	if c.Expires != nil {
+		exp = time.Unix(*c.Expires, 0)
+	}
+	return List{Signer: leaf, TTL: ttl, Expires: exp, bits: c.StatusList.Bits, lst: lst}, nil
 }
 
 // Status returns the status of entry idx: 0 is valid (section 7). An

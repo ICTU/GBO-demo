@@ -1,10 +1,11 @@
 # oid4vc-kit — OpenID4VC building blocks (Go library)
 
 Protocol building blocks for services that issue or verify credentials for EUDI
-wallets. The protocol packages hold no state and do no I/O; callers keep replay
-state, nonces and keys. The separate `lote` adapter fetches and caches signed
-GBO PID trust lists. Used by `eudi-credential-issuer`, `eudi-wallet-verifier`
-and host provisioning.
+wallets. The protocol packages hold no state and, apart from `statuslist.Fetch`,
+do no I/O; callers keep replay state, nonces and keys. The separate `lote`
+adapter fetches and caches signed GBO PID trust lists. Used by
+`eudi-credential-issuer`, `eudi-wallet-verifier`, `test-relying-party` and host
+provisioning.
 
 | Package                 |                                                                                                                                                             |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

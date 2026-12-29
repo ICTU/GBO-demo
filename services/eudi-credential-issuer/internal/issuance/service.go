@@ -139,6 +139,9 @@ func setDefaults(cfg *Config) {
 	if cfg.StatusListSize == 0 {
 		cfg.StatusListSize = DefaultStatusListSize
 	}
+	if cfg.WalletStatusInterval == 0 {
+		cfg.WalletStatusInterval = DefaultWalletStatusInterval
+	}
 	if cfg.DisclosureTTL == 0 {
 		cfg.DisclosureTTL = DefaultDisclosureTTL
 	}

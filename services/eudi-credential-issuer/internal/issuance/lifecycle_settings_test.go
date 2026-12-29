@@ -210,6 +210,36 @@ func TestValidityPerConfiguration(t *testing.T) {
 	})
 }
 
+// The NL Wallet refuses a credential without a status reference, so on nl a
+// short-lived one carries it too, with the same validity.
+func TestShortLivedCredentialForTheNLWallet(t *testing.T) {
+	for name, tc := range map[string]struct {
+		validity issuance.Validity
+		unit, d  time.Duration
+	}{
+		"short":   {issuance.Validity{Kind: issuance.ValidityShort}, time.Hour, 24 * time.Hour},
+		"minutes": {issuance.Validity{Kind: issuance.ValidityMinutes, Minutes: 15}, time.Minute, 15 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, settings, _, _ := lifecycleEnv(t)
+			settings.setValidity("income", tc.validity)
+			resp, err := issueKeys(t, e, "nl", "income", func(target issuance.Target) *oid4vci.Proofs { return attestedKeys(t, e, target, 2) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resp.Credentials) != 2 {
+				t.Fatalf("%d credentials, want 2", len(resp.Credentials))
+			}
+			for _, c := range resp.Credentials {
+				wantWindow(t, "income", c.Credential, tc.unit, tc.d)
+				if !hasStatus(t, c.Credential) {
+					t.Error("the NL Wallet needs a status reference")
+				}
+			}
+		})
+	}
+}
+
 // G4: what a validity may be.
 func TestValidityValidation(t *testing.T) {
 	valid := []issuance.Validity{
@@ -607,6 +637,97 @@ func TestTestClockKeepsRealExpiry(t *testing.T) {
 		}
 		if n := len(events.ofKind(issuance.EventTokenRefused)); n != 2 {
 			t.Errorf("%d refusals in the timeline, want 2", n)
+		}
+	})
+}
+
+// E1-E5: a credential request with an access token that has expired, by the
+// test clock or in real time, is refused as before (401 invalid_token, the
+// same answer as for an unknown token) and goes in the timeline of the
+// token's session. A token the issuer does not know, or of another
+// profile, stays out of the timeline: it is nobody's session.
+func TestRefusalOfAnExpiredToken(t *testing.T) {
+	refusals := func(events *recordedEvents) []issuance.Event { return events.ofKind(issuance.EventCredentialRefused) }
+	inSession := func(t *testing.T, events *recordedEvents) {
+		t.Helper()
+		got := refusals(events)
+		if len(got) != 1 {
+			t.Fatalf("%d refusals in the timeline, want 1", len(got))
+		}
+		issued := events.ofKind(issuance.EventTokenIssued)
+		if got[0].Session == "" || got[0].Session != issued[0].Session {
+			t.Errorf("refusal in session %q, want the token's session %q", got[0].Session, issued[0].Session)
+		}
+		if got[0].Error != oid4vci.ErrInvalidToken || got[0].Provider != "tax" || got[0].Profile != "eudi" {
+			t.Errorf("refusal %+v, want invalid_token of tax/eudi", got[0])
+		}
+	}
+
+	t.Run("E1 expired by the test clock: refused, in the token's session", func(t *testing.T) {
+		e, _, events, clock := lifecycleEnv(t)
+		_, c := code(t, e, "eudi", "case-e1", "income")
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clock.set(issuance.DefaultTokenTTL + time.Minute)
+		_, err = credentialAt(t, e, tax("eudi"), tok, dpopKey, attestedKeys(t, e, tax("eudi"), 1))
+		refusedWith(t, err, oid4vci.ErrInvalidToken)
+		inSession(t, events)
+		if got := refusals(events)[0].ClockOffsetSeconds; got != int64((issuance.DefaultTokenTTL+time.Minute)/time.Second) {
+			t.Errorf("clock offset in the event = %d", got)
+		}
+	})
+	t.Run("E2 expired in real time, still in the store: refused, in the token's session", func(t *testing.T) {
+		r := time.Now()
+		short := func(cfg *issuance.Config) { cfg.TokenTTL, cfg.OfferTTL = time.Minute, time.Minute }
+		e, _, events, _, at := lifecycleEnvAt(t, short)
+		at.set(r.Add(-50 * time.Second))
+		_, c := code(t, e, "eudi", "case-e2", "income")
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at.set(r.Add(20 * time.Second))
+		refusedWith(t, credentialFor(t, e, tok, 0, dpopKey), oid4vci.ErrInvalidToken)
+		inSession(t, events)
+	})
+	t.Run("E3 an unknown token: refused, not in the timeline", func(t *testing.T) {
+		e, _, events, _ := lifecycleEnv(t)
+		_, c := code(t, e, "eudi", "case-e3", "income")
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tok.AccessToken = "not-a-token-of-this-issuer"
+		_, err = credentialAt(t, e, tax("eudi"), tok, dpopKey, attestedKeys(t, e, tax("eudi"), 1))
+		refusedWith(t, err, oid4vci.ErrInvalidToken)
+		if n := len(refusals(events)); n != 0 {
+			t.Errorf("%d refusals in the timeline, want none", n)
+		}
+	})
+	t.Run("E4 a token of another profile: refused, not in the timeline", func(t *testing.T) {
+		e, _, events, clock := lifecycleEnv(t)
+		_, c := code(t, e, "eudi", "case-e4", "income")
+		tok, dpopKey, err := token(t, e, "eudi", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, offset := range []time.Duration{0, issuance.DefaultTokenTTL + time.Minute} {
+			clock.set(offset)
+			_, err = credentialAt(t, e, tax("nl"), tok, dpopKey, attestedKeys(t, e, tax("nl"), 1))
+			refusedWith(t, err, oid4vci.ErrInvalidToken)
+		}
+		if n := len(refusals(events)); n != 0 {
+			t.Errorf("%d refusals in the timeline, want none", n)
+		}
+	})
+	t.Run("E5 a valid token: issued, no refusal", func(t *testing.T) {
+		e, _, events, clock := lifecycleEnv(t)
+		clock.set(issuance.DefaultTokenTTL / 2)
+		issueOne(t, e, "case-e5", "income")
+		if n := len(refusals(events)); n != 0 {
+			t.Errorf("%d refusals in the timeline, want none", n)
 		}
 	})
 }

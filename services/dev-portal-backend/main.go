@@ -79,7 +79,7 @@ type config struct {
 	// QtspURL reaches the reference QTSP's request API (asi.go). Empty
 	// leaves the ASI tab without its form.
 	QtspURL string
-	// TestPIDOffersURL is the own credential issuer's internal offer
+	// TestPIDOffersURL is the credential issuer's internal offer
 	// endpoint (testpid.go). Empty, the default, leaves the portal without
 	// its test PID block: anyone who reaches the portal could otherwise get
 	// a test PID for any test person.
@@ -87,7 +87,7 @@ type config struct {
 	// TestPIDPersonsFile holds the BRP mock persons the issuer's
 	// test-pid-source maps to PIDs.
 	TestPIDPersonsFile string
-	// CredentialIssuerInternalURL is the own credential issuer's internal
+	// CredentialIssuerInternalURL is the credential issuer's internal
 	// API (revocation.go), where the portal makes offers with a reference
 	// and revokes them. Empty, the default, leaves the portal without its
 	// revocation panel: the API lets anyone revoke anything.
@@ -1146,8 +1146,14 @@ func newLifecycleService(cfg config) *lifecycle.Service {
 	if cfg.CredentialIssuerInternalURL == "" {
 		return nil
 	}
-	return lifecycle.New(demoapi.New(cfg.CredentialIssuerInternalURL, 10*time.Second))
+	return lifecycle.New(demoapi.New(cfg.CredentialIssuerInternalURL, 10*time.Second)).
+		WithRound(demoapi.New(cfg.CredentialIssuerInternalURL, roundTimeout))
 }
+
+// roundTimeout bounds "Nu controleren": the issuer gives each status list
+// 10 seconds, so a round of several lists takes longer than other calls.
+// It stays under the 60 seconds nginx waits for the backend by default.
+const roundTimeout = 50 * time.Second
 
 // newRevocationService is nil without CREDENTIAL_ISSUER_INTERNAL_URL. With
 // it, the status list and offer addresses are required.

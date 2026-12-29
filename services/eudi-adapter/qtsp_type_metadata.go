@@ -32,9 +32,7 @@ type qtspTypeMetadata struct {
 		} `json:"display"`
 	} `json:"claims"`
 
-	filename        string
 	configurationID string
-	body            []byte
 }
 
 // Derive names from the demo's per-product VCTs.
@@ -92,12 +90,10 @@ func readQTSPTypeMetadata(path string) (qtspTypeMetadata, error) {
 		return qtspTypeMetadata{}, fmt.Errorf("VCT %q must have display and claims", metadata.VCT)
 	}
 	typeName, version := parts[1], parts[3]
-	metadata.filename = "type-qtsp-" + typeName + "-" + version + ".json"
 	metadata.configurationID = qtspCertificateSetID + "-" + typeName
 	if version != "v1" {
 		metadata.configurationID += "-" + version
 	}
-	metadata.body = body
 	return metadata, nil
 }
 

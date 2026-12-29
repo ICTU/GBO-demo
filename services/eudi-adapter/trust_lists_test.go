@@ -15,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -51,6 +52,19 @@ type loteFixture struct {
 	config   map[string]any
 }
 
+func loteRoot(t *testing.T, name string, now time.Time) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	if err := createDevelopmentRoot(dir, "fixture", pkix.Name{CommonName: name}, now, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := lotefiles.ReadCertificate(filepath.Join(dir, "fixture-ca-cert.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
 func newLoTEFixture(t *testing.T) *loteFixture {
 	t.Helper()
 	f := newWalletRegistrationFixture(t)
@@ -62,17 +76,7 @@ func newLoTEFixture(t *testing.T) *loteFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := func(name string) []byte {
-		dir := t.TempDir()
-		if err := createDevelopmentRoot(dir, "fixture", pkix.Name{CommonName: name}, f.now, rand.Reader); err != nil {
-			t.Fatal(err)
-		}
-		cert, err := lotefiles.ReadCertificate(filepath.Join(dir, "fixture-ca-cert.pem"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return cert
-	}
+	root := func(name string) []byte { return loteRoot(t, name, f.now) }
 	gbo := map[trustlists.Role][]byte{trustlists.PID: root("GBO test-PID root"), trustlists.PubEAA: root("ca.gbo-issuer"),
 		trustlists.WRPAC: f.caCert(t, "reader").Raw, trustlists.WRPRC: f.caCert(t, "registrar").Raw}
 	for role, name := range map[trustlists.Role]string{trustlists.PID: "test-pid", trustlists.PubEAA: "issuer", trustlists.WRPAC: "reader", trustlists.WRPRC: "registrar"} {
@@ -89,7 +93,7 @@ func newLoTEFixture(t *testing.T) *loteFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nlPID, nlIssuer, nlReader := root("issuance-ca.nonprod.wallet.edi.bzk.nl"), root("NL attestation test CA"), root("NL reader test CA")
+	nlPID, nlIssuer, nlReader := root("ca.issuance"), root("NL attestation test CA"), root("NL reader test CA")
 	b64 := base64.StdEncoding.EncodeToString
 	config := map[string]any{"version": 49, "environment": "preproductie", "issuer_trust_anchors": []string{b64(nlPID), b64(nlIssuer), b64(gbo[trustlists.PubEAA])},
 		"disclosure": map[string]any{"rp_trust_anchors": []string{b64(nlReader), b64(gbo[trustlists.WRPAC])}}}
@@ -389,6 +393,59 @@ func TestLoTENLSignatureAndV06Anchors(t *testing.T) {
 	s.PIDFingerprints = []string{strings.Repeat("0", 64)}
 	if _, err := s.Verify(f.signed(t, f.nlKey)); err == nil {
 		t.Fatal("unreviewed PID CA accepted")
+	}
+}
+
+// A second PID CA next to the pinned one is a replacement that nobody
+// reviewed: it must stop the publication, not end up among the PubEAA anchors.
+func TestLoTENLPIDCAReplacement(t *testing.T) {
+	f := newLoTEFixture(t)
+	replacement := loteRoot(t, "ca.issuance", f.now)
+	f.config["issuer_trust_anchors"] = append(f.config["issuer_trust_anchors"].([]string), base64.StdEncoding.EncodeToString(replacement))
+	if _, err := f.nlSource().Verify(f.signed(t, f.nlKey)); err == nil || !strings.Contains(err.Error(), "review its fingerprint") {
+		t.Fatalf("unreviewed replacement: %v", err)
+	}
+	s := f.nlSource()
+	s.PIDFingerprints = append(s.PIDFingerprints, trustlists.Fingerprint(replacement))
+	got, err := s.Verify(f.signed(t, f.nlKey))
+	if err != nil || len(got.NL[trustlists.PID]) != 2 {
+		t.Fatalf("reviewed replacement: %d PID anchors, %v", len(got.NL[trustlists.PID]), err)
+	}
+}
+
+// The PID CA of NL Wallet versions before v0.7 has another name. While both
+// are in the configuration, the one that is not pinned stops the publication
+// too, and the lists published before stay as they are.
+func TestLoTENLEarlierPIDCANextToThePinnedOne(t *testing.T) {
+	f := newLoTEFixture(t)
+	if _, err := f.publish(nil, false, f.now); err != nil {
+		t.Fatal(err)
+	}
+	before := f.files(t)
+	earlier := loteRoot(t, "issuance-ca.nonprod.wallet.edi.bzk.nl", f.now)
+	f.config["issuer_trust_anchors"] = append(f.config["issuer_trust_anchors"].([]string), base64.StdEncoding.EncodeToString(earlier))
+	source := loteSourceFunc(func(context.Context) (trustlists.Snapshot, error) {
+		snapshot, err := f.nlSource().Verify(f.signed(t, f.nlKey))
+		snapshot.GBO = f.snapshot.GBO
+		return snapshot, err
+	})
+	if _, err := f.publish(source, false, f.now); err == nil || !strings.Contains(err.Error(), "review its fingerprint") {
+		t.Fatalf("earlier PID CA, not pinned: %v", err)
+	}
+	if !reflect.DeepEqual(before, f.files(t)) {
+		t.Fatal("refusal changed publication")
+	}
+}
+
+func TestLoTENLConfigurationExpiry(t *testing.T) {
+	f := newLoTEFixture(t)
+	f.config["exp"] = time.Now().Add(time.Hour).Unix()
+	if _, err := f.nlSource().Verify(f.signed(t, f.nlKey)); err != nil {
+		t.Fatalf("configuration still valid: %v", err)
+	}
+	f.config["exp"] = time.Now().Add(-time.Minute).Unix()
+	if _, err := f.nlSource().Verify(f.signed(t, f.nlKey)); err == nil {
+		t.Fatal("expired configuration accepted")
 	}
 }
 
@@ -747,5 +804,122 @@ func TestLoTETrustHost(t *testing.T) {
 		if response.StatusCode != 404 {
 			t.Fatalf("internal publication exposed: %s %d", path, response.StatusCode)
 		}
+	}
+}
+
+// On a new checkout no source has been provisioned yet, so nothing has put the
+// issuer and reader CA certificates among the public ones. What is there stays
+// when either certificate cannot be published.
+func TestProjectSourceCARoots(t *testing.T) {
+	const issuerFile, readerFile = "issuer-ca-cert.pem", "reader-ca-cert.pem"
+	now := time.Now()
+	encode := func(der []byte) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	root := func(name string) string { return encode(loteRoot(t, name, now)) }
+	type files map[string]string
+	managed := files{issuerFile: root("ca.gbo-eaa"), readerFile: root("ca.gbo-wrpac")}
+	earlier := files{issuerFile: root("ca.gbo-issuer"), readerFile: root("ca.gbo-reader")}
+	with := func(name, body string) files {
+		out := files{issuerFile: managed[issuerFile], readerFile: managed[readerFile]}
+		out[name] = body
+		return out
+	}
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("private")}))
+	withHeader := strings.Replace(managed[issuerFile], "CERTIFICATE-----\n", "CERTIFICATE-----\nNote: internal\n\n", 1)
+	for name, tc := range map[string]struct {
+		managed, public, want files
+		refused               string
+	}{
+		"no public certificates yet":         {managed: managed, want: managed},
+		"a replaced CA":                      {managed: managed, public: earlier, want: managed},
+		"only the public certificates":       {public: earlier, want: earlier},
+		"no certificates at all":             {refused: "issuer CA certificate"},
+		"text around the certificate":        {managed: with(issuerFile, "internal note\n"+withHeader), public: earlier, want: managed},
+		"a damaged issuer certificate":       {managed: with(issuerFile, "damaged"), public: earlier, want: earlier, refused: "issuer CA certificate"},
+		"a damaged reader certificate":       {managed: with(readerFile, "damaged"), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"a private key after a certificate":  {managed: with(readerFile, managed[readerFile]+key), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"a private key before a certificate": {managed: with(readerFile, key+managed[readerFile]), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"the certificate of another role":    {managed: with(readerFile, managed[issuerFile]), public: earlier, want: earlier, refused: "reader CA certificate"},
+		"another role's certificate among the public ones": {managed: files{issuerFile: managed[issuerFile]},
+			public: files{issuerFile: earlier[issuerFile], readerFile: earlier[issuerFile]},
+			want:   files{issuerFile: earlier[issuerFile], readerFile: earlier[issuerFile]}, refused: "reader CA certificate"},
+		"a damaged one on a new checkout": {managed: with(readerFile, "damaged"), refused: "reader CA certificate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := trustListOptions{secretsDir: t.TempDir(), publicDir: t.TempDir()}
+			dir := filepath.Join(options.publicDir, "development-ca")
+			for root, content := range map[string]files{options.secretsDir: tc.managed, options.publicDir: tc.public} {
+				if err := os.MkdirAll(filepath.Join(root, "development-ca"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for file, body := range content {
+					if err := os.WriteFile(filepath.Join(root, "development-ca", file), []byte(body), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			err := projectSourceCARoots(options)
+			if tc.refused == "" && err != nil || tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused)) {
+				t.Errorf("%v, want %q", err, tc.refused)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := files{}
+			for _, entry := range entries {
+				body, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got[entry.Name()] = string(body)
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("public certificates %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A host may mount the public certificates read-only: publication writes
+// there only what differs.
+func TestProjectSourceCARootsWithReadOnlyPublicCertificates(t *testing.T) {
+	now := time.Now()
+	current := map[string][]byte{"issuer-ca-cert.pem": loteRoot(t, "ca.gbo-eaa", now), "reader-ca-cert.pem": loteRoot(t, "ca.gbo-wrpac", now)}
+	replaced := map[string][]byte{"issuer-ca-cert.pem": loteRoot(t, "ca.gbo-eaa", now), "reader-ca-cert.pem": current["reader-ca-cert.pem"]}
+	for name, tc := range map[string]struct {
+		managed map[string][]byte
+		refused bool
+	}{
+		"the same certificates":        {managed: current},
+		"only the public certificates": {},
+		"a replaced CA":                {managed: replaced, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := trustListOptions{secretsDir: t.TempDir(), publicDir: t.TempDir()}
+			dir := filepath.Join(options.publicDir, "development-ca")
+			for root, certificates := range map[string]map[string][]byte{options.secretsDir: tc.managed, options.publicDir: current} {
+				if err := os.MkdirAll(filepath.Join(root, "development-ca"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for file, der := range certificates {
+					if err := os.WriteFile(filepath.Join(root, "development-ca", file), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o444); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := os.Chmod(dir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+			if probe, err := os.CreateTemp(dir, "probe"); err == nil {
+				_ = probe.Close()
+				t.Skip("this user can write to a read-only directory")
+			}
+			if err := projectSourceCARoots(options); (err != nil) != tc.refused {
+				t.Fatalf("refused = %t, want %t: %v", err != nil, tc.refused, err)
+			}
+		})
 	}
 }

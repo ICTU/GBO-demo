@@ -12,6 +12,10 @@ function formatValidUntil(iso?: string): string {
   return d.toLocaleDateString('nl-NL', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
+// NL GOV OAuth profile §3.1.4: tell the user how the client is registered. All
+// demo clients are admitted statically, so this is fixed plain-language text.
+const CLIENT_ADMISSION_NOTE = 'Vooraf gecontroleerde organisatie'
+
 type Props = {
   request: ConsentRequest
   deciding: boolean
@@ -50,6 +54,7 @@ export default function ToestemmingConsent({ request, deciding, onGrant, onDeny 
           <div>
             <div className="summary-label">Wie vraagt</div>
             <div className="summary-value">{request.client_name}</div>
+            <div className="summary-note">{CLIENT_ADMISSION_NOTE}</div>
           </div>
           <div>
             <div className="summary-label">Doel</div>

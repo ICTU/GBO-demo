@@ -6,9 +6,12 @@ import {
   type AttestationOffer, type RevocationOffers, type RevokeOutcome, type StatusListView,
 } from '../lib/revocation'
 import {
-  lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, rpCatalogFrom, rpEventsFrom, rpRequestFrom,
-  type LifecycleEvent, type LifecycleSettings, type Refresh, type ReusePolicy, type Validity, type RPCatalog, type RPEvent, type RPRequest,
+  lifecycleEventsFrom, lifecycleMessage, lifecycleSettingsFrom, rpCatalogFrom, rpEventsFrom, rpRequestFrom, skewFrom,
+  type LifecycleEvent, type LifecycleSettings, type Refresh, type ReusePolicy, type Validity, type RPCatalog, type RPEvent, type RPRequest, type StatusRef,
 } from '../lib/lifecycle'
+import {
+  liftEntries, overrideSessions, walletOverridesFrom, walletRoundFrom, type Attestation, type WalletOverride, type WalletRound, type OverrideResult,
+} from '../lib/walletStatus'
 
 const BASE = '/api/dev'
 
@@ -96,6 +99,17 @@ export async function revokeEntry(provider: string, list: string, index: number)
   return revokeEntryErrorFrom(answer.status, answer.body)
 }
 
+// How far the server's clock is ahead of the browser's, from the Date header
+// of its last answer: the test cards compare times with the issuer's.
+// The header is the portal backend's, or behind nginx nginx's; on the one
+// host they share with the issuer, the issuer's clock.
+let serverSkewMs = 0
+
+/** Now by the server's clock, to the second. */
+export function serverNow(): Date {
+  return new Date(Date.now() + serverSkewMs)
+}
+
 async function sendJson(method: string, path: string, body?: unknown): Promise<{ status: number | null; body: unknown }> {
   try {
     const res = await fetch(BASE + path, {
@@ -104,6 +118,7 @@ async function sendJson(method: string, path: string, body?: unknown): Promise<{
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
+    serverSkewMs = skewFrom(res.headers.get('Date'), Date.now(), serverSkewMs)
     return { status: res.status, body: await readJson(res) }
   } catch {
     return { status: null, body: undefined }
@@ -151,6 +166,31 @@ export async function changeTestClock(offsetSeconds: number | null): Promise<str
 export async function loadLifecycleEvents(): Promise<LifecycleEvent[] | { error: string }> {
   const answer = await sendJson('GET', '/credential-lifecycle/events')
   return lifecycleEventsFrom(answer.status, answer.body)
+}
+
+/** The WIA and key attestation entries the issuer treats as revoked. */
+export async function loadWalletOverrides(): Promise<WalletOverride[] | { error: string }> {
+  const answer = await sendJson('GET', '/credential-lifecycle/wallet-status')
+  return walletOverridesFrom(answer.status, answer.body)
+}
+
+/** Marks the entries of attestation in sessions as revoked, or lifts the
+    marks. A demo shortcut: the issuer cannot revoke them at the wallet
+    provider. */
+export async function setWalletOverride(sessions: string[], attestation: Attestation, revoked: boolean): Promise<OverrideResult> {
+  return overrideSessions((body) => sendJson('PUT', '/credential-lifecycle/wallet-status/overrides', body), sessions, attestation, revoked)
+}
+
+/** Lifts the marks on entries, each on its own. */
+export async function liftWalletEntries(entries: StatusRef[]): Promise<OverrideResult> {
+  return liftEntries((body) => sendJson('PUT', '/credential-lifecycle/wallet-status/overrides', body), entries)
+}
+
+/** Has the issuer check every PID copy against the wallet provider status
+    lists now. */
+export async function checkWalletsNow(): Promise<WalletRound | { error: string }> {
+  const answer = await sendJson('POST', '/credential-lifecycle/wallet-status/check')
+  return walletRoundFrom(answer.status, answer.body)
 }
 
 export async function loadRPCatalog(): Promise<RPCatalog> {

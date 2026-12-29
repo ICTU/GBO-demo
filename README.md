@@ -30,21 +30,20 @@ For every mode:
   [TROUBLESHOOTING.md](TROUBLESHOOTING.md#healthcheckstart_interval-requires-docker-engine-v25));
 - Git, Make, Bash, `curl`, `jq`, OpenSSL and Python 3.9 or newer;
 - a local `.env` copied from `.env.example`;
-- non-empty `FTV_POSTGRES_PASSWORD`, `FTV_ADL_READER_PASSWORD`,
-  `EUDI_POSTGRES_PASSWORD`, `SOURCE_REGISTRY_PASSWORD` and
-  `SOURCE_REGISTRY_READER_PASSWORD` values in `.env`.
+- non-empty `FTV_POSTGRES_PASSWORD` and `FTV_ADL_READER_PASSWORD` values in
+  `.env`.
 
 The complete EUDI flow additionally requires:
 
-- the pinned nl-wallet v0.5.0 submodule;
 - Go 1.26 or newer on the host: the provisioning targets (`demo-eudi`,
   `demo-full` and every `provision-*` target) sign with `go run` on the host, so
   the CA keys never enter a container;
-- two public HTTPS URLs: one for the issuance server and one for the EUDI
-  adapter (the own credential issuer and the ASI route need more; see
+- three public HTTPS URLs: for the credential issuer, the trust host and the
+  EUDI adapter (the ASI route needs more; see
   [the port table](#public-urls-and-ports));
-- a compatible test wallet with a valid `urn:eudi:pid:nl:1` credential;
-- issuer and reader trust anchors already trusted by that wallet.
+- a wallet with a valid `urn:eudi:pid:nl:1` credential: the NL Wallet v0.7.2 or
+  an EUDI wallet, and the certificate roots of its wallet provider;
+- issuer, reader and registrar trust anchors already trusted by that wallet.
 
 The test persona that works with all included wallet offers has mock BSN
 `999991772`. The repository configures the issuance side; it does not install
@@ -52,25 +51,21 @@ the wallet app or issue its PID.
 
 ## Quick start
 
-Clone the repository with its nl-wallet submodule and create the local
-configuration:
+Clone the repository and create the local configuration:
 
 ```bash
-git clone --recurse-submodules https://github.com/ICTU/GBO-demo.git
+git clone https://github.com/ICTU/GBO-demo.git
 cd GBO-demo
 cp .env.example .env
 ```
 
-Every mode needs these five values in `.env`. Any non-empty random value works
-on the local demo network, for example from `openssl rand -hex 16`; use a
-different value for each:
+Every mode needs these two values in `.env`. Any non-empty random value works on
+the local demo network, for example from `openssl rand -hex 16`; use a different
+value for each:
 
 ```dotenv
 FTV_POSTGRES_PASSWORD=
 FTV_ADL_READER_PASSWORD=
-EUDI_POSTGRES_PASSWORD=
-SOURCE_REGISTRY_PASSWORD=
-SOURCE_REGISTRY_READER_PASSWORD=
 ```
 
 Start the DvTP demo. It needs no public URLs, trust anchors or wallet:
@@ -119,42 +114,49 @@ containers.
 
 ### The complete demo, with EUDI
 
-`make demo-full` adds the EUDI wallet flow to DvTP. It additionally needs the
-public URLs in `.env`:
+`make demo-full` adds the EUDI wallet flow to DvTP. It additionally needs these
+settings in `.env`:
 
 ```dotenv
-EUDI_PUBLIC_URL=https://eudi-is.example.org/
+ISSUER_PUBLIC_URL=https://eudi-issuer.example.org
+EUDI_TRUST_PUBLIC_URL=https://eudi-trust.example.org
 EUDI_BRI_URL=https://eudi-bri.example.org/
+ISSUER_EUDI_KEY_STORAGE=iso_18045_high
+ISSUER_EUDI_USER_AUTHENTICATION=iso_18045_high
+EUDI_POSTGRES_PASSWORD=
+CREDENTIAL_ISSUER_DB_PASSWORD=
+SOURCE_REGISTRY_PASSWORD=
+SOURCE_REGISTRY_READER_PASSWORD=
 ```
+
+The two `ISSUER_EUDI_*` levels are what a wallet's key attestation must assert.
+The four passwords are of the local EUDI database; any random value works.
 
 #### Public URLs and ports
 
 Each public URL routes to one published host port. `make demo-full` needs the
-first two; the others serve the
-[own credential issuer](#own-credential-issuer-for-eudi-wallets) and the ASI
-route (`make demo-asi`). Set the ones you use in `.env`.
+first three; the others serve the ASI route (`make demo-asi`). Set the ones you
+use in `.env`.
 
-| Setting                               | Host port  | Needed for                                                        |
-| ------------------------------------- | ---------- | ----------------------------------------------------------------- |
-| `EUDI_PUBLIC_URL`                     | 18001      | NL Wallet issuance (issuance server)                              |
-| `EUDI_BRI_URL`                        | 9409       | EUDI adapter: the issuance server's data source and type metadata |
-| `ISSUER_PUBLIC_URL`                   | 9429       | own credential issuer                                             |
-| `EUDI_TRUST_PUBLIC_URL`               | 9430       | trust host: LoTE lists, CRL, status lists                         |
-| `ASI_PROVIDER_PUBLIC_URL`             | 9424       | ASI provider                                                      |
-| `ASI_AUTHORIZATION_SERVER_PUBLIC_URL` | 9425       | ASI login and consent in the browser                              |
-| `QTSP_PUBLIC_URL`                     | 9427       | reference QTSP                                                    |
-| `ASI_WALLET_VERIFIER_PUBLIC_URL`      | 9428       | NL Wallet PID presentation in the ASI route                       |
-| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` | 9432       | EUDI wallet PID presentation in the ASI route                     |
-| `GBO_PUBLIC_HOST`                     | 9000, 9003 | landing page, developer portal                                    |
+| Setting                               | Host port  | Needed for                                                    |
+| ------------------------------------- | ---------- | ------------------------------------------------------------- |
+| `ISSUER_PUBLIC_URL`                   | 9429       | credential issuer                                             |
+| `EUDI_TRUST_PUBLIC_URL`               | 9430       | trust host: LoTE lists, CRL, status lists                     |
+| `EUDI_BRI_URL`                        | 9409       | EUDI adapter: the issuer's data source and type metadata      |
+| `ASI_PROVIDER_PUBLIC_URL`             | 9424       | ASI provider                                                  |
+| `ASI_AUTHORIZATION_SERVER_PUBLIC_URL` | 9425       | ASI login and consent in the browser                          |
+| `QTSP_PUBLIC_URL`                     | 9427       | reference QTSP                                                |
+| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` | 9432       | PID presentation in the ASI route, NL Wallet and EUDI wallets |
+| `GBO_PUBLIC_HOST`                     | 9000, 9003 | landing page, developer portal                                |
 
-Never publish port 9431: it is the own issuer's internal offer API, which has no
+Never publish port 9431: it is the issuer's internal offer API, which has no
 authentication. Compose binds it to `127.0.0.1`; keep it out of the proxy too.
 
 Before starting an EUDI demo, provide the issuer and reader CA material that the
 test wallet already trusts. The setup deliberately never generates trust
-anchors, apart from the registrar root described below, which it creates only on
-request. By default it loads these four files from
-`.local/secrets/development-ca/`:
+anchors, apart from the registrar root, the test PID root and the trust list
+root described below, which it creates only on request. By default it loads
+these four files from `.local/secrets/development-ca/`:
 
 ```text
 issuer-ca-key.pem
@@ -164,8 +166,8 @@ reader-ca-cert.pem
 ```
 
 These files are managed material and are not part of the repository. Published
-wallet builds trust only these managed CAs; a CA of your own works only with a
-wallet you build yourself against your own trust lists.
+wallet builds trust only these managed CAs. To work without them, create your
+own and [build the GBO demo wallet with them](docs/build-gbo-wallet.md).
 
 Keep the private keys outside version control. To load the same managed CA
 material from another location, set `ONBOARDING_SECRETS_DIR` to the absolute
@@ -173,25 +175,22 @@ path of that secrets root; both the provisioning command and Compose use it.
 Setup fails before onboarding when any required CA file is absent.
 
 Those CA private keys are provisioning input, not application runtime input.
-After the issuer, reader and status leaf certificates have been provisioned, the
-source reconciler receives only their public certificates and the two public CA
-certificates. Leaf private keys are mounted exclusively into the issuance
-materializer. A Kubernetes runtime Secret must not contain `issuer-ca-key.pem`
-or `reader-ca-key.pem`.
+After the issuer and status leaf certificates have been provisioned, the source
+reconciler receives only their public certificates and the two public CA
+certificates. Leaf private keys are mounted exclusively into the step that
+writes the issuer's configuration. A Kubernetes runtime Secret must not contain
+`issuer-ca-key.pem` or `reader-ca-key.pem`.
 
 The [GBO trust lists](docs/gbo-trust-lists.md) combine NL pre-production anchors
 with the GBO roots in four role-specific LoTE files. The temporary demo mode
 trusts the fixed official HTTPS source; configuring its public key enables
 mandatory JWT signature verification. Internal PID consumers verify our signed
 list against the independently provisioned LoTE root; the Go services refresh on
-use hourly, and the upstream NL verifier uses a verified provisioning snapshot
-plus restart. See the [trust-host runbook](trust-host/README.md) for host-only
+use hourly. See the [trust-host runbook](trust-host/README.md) for host-only
 signing and publication.
 
-The own credential issuer (`services/eudi-credential-issuer`, Compose profile
-`credential-issuer`, started with `make credential-issuer-up`; see
-[below](#own-credential-issuer-for-eudi-wallets)) also needs per source an
-access certificate (WRPAC) and a registration certificate (WRPRC).
+The credential issuer (`services/eudi-credential-issuer`) also needs per source
+an access certificate (WRPAC) and a registration certificate (WRPRC).
 `make create-development-registrar-root` creates the registrar root that signs
 the registration certificates, once, in `development-ca/`
 (`registrar-ca-key.pem`, `registrar-ca-cert.pem`); it is a trust anchor of its
@@ -210,12 +209,12 @@ and the WRPRC is `NTRNL-<KvK number>`, because ETSI EN 319 412-1 section 5.1.4
 defines no identity type for an OIN. The number is recorded per source; a
 different one for a registered source is refused. The demo sources use fictional
 numbers: `99990200` for `belastingdienst`, `99990300` for `rvig` and `99990900`
-for `demo-unsecured`. The CRL and the status list are valid for a year at most
-and never outlive the reader root (the pre-provisioned one expires on
-2027-04-30); nothing renews them, and revocation is not supported: every run
-publishes both afresh. The trust URL is recorded in
-`development-ca/wallet-registration.json`; to change it, remove that file and
-provision every source again.
+for `demo-unsecured`; `make demo-eudi` and `make demo-full` register all three
+(`make provision-demo-wallet-registrations`). The CRL and the status list are
+valid for a year at most and never outlive the reader root; nothing renews them,
+and revocation is not supported: every run publishes both afresh. The trust URL
+is recorded in `development-ca/wallet-registration.json`; to change it, remove
+that file and provision every source again.
 
 For disclosure-based issuance (the wallet discloses the BSN from its PID, then
 gets the offer), the same command also issues a WRPRC for the source as a
@@ -227,23 +226,22 @@ registration); the materializer refuses a source without them. It turns every
 offer of the source's activated types into a disclosure offer under the same id,
 and trusts the PIDs of the NL PID issuer CAs in `PID_TRUST_ANCHORS_FILE`
 (default: the pre-production CA in
-`services/asi-wallet-verifier/pid-issuer-anchors.txt`) and, once provisioned, of
+`services/eudi-adapter/config/pid-issuer-anchors.txt`) and, once provisioned, of
 the test PID.
 
 `make provision-qtsp-wallet-registration` registers the reference QTSP as a
-provider of the own issuer, after `make provision-qtsp-issuance-certificates`: a
+provider of the issuer, after `make provision-qtsp-issuance-certificates`: a
 WRPAC and a WRPRC with the `QEAA_Provider` entitlement for its test statement
 (fictional KvK number `99991300`, not a public body). The materializer then adds
 the QTSP, with its statement valid for 30 days and its internal HTTPS callback
 as bronpoort, trusted through the development issuer CA that signs the
-callback's certificate; without the registration it leaves the QTSP out. Next to
-`nl` and `eudi` the issuer then also has the combined profile `wallet`, under
-which one offer serves both wallets; the NL Wallet joins it once its wallet
-providers are mounted.
+callback's certificate; without the registration it leaves the QTSP out. Its
+offers run on profile `eudi`, where one offer serves the NL Wallet and the EUDI
+wallets, for each once its wallet providers are mounted.
 
-`make provision-test-pid` adds a test PID provider to the own issuer: a PID of
-the NL type (`urn:eudi:pid:nl:1`) for wallets without a real one, such as the
-EUDI reference wallet, so the disclosure-based route can be shown with them. Its
+`make provision-test-pid` adds a test PID provider to the issuer: a PID of the
+NL type (`urn:eudi:pid:nl:1`) for wallets without a real one, such as the EUDI
+reference wallet, so the disclosure-based route can be shown with them. Its
 credentials chain to a development root of its own (`.local/test-pid-root/`,
 outside every container mount, created once, its certificate copied to
 `.local/public-certificates/development-ca/`), which only the demo's wallet
@@ -252,10 +250,36 @@ builds and verifier trust. It is registered like a source, with the
 `test-pid-source` from the BRP mock persons. It is a test fixture, not a PID
 Provider.
 
-`EUDI_PUBLIC_URL` must route to the issuance server and its hostname must be in
-the reader-certificate DNS SAN. `EUDI_BRI_URL` must route to the EUDI adapter.
-See [source onboarding](docs/source-onboarding.md) for the local certificate and
+`EUDI_BRI_URL` must route to the EUDI adapter: the issuer asks it for the data,
+and it is the base of the attestation types, which the wallets resolve. See
+[source onboarding](docs/source-onboarding.md) for the local certificate and
 activation model.
+
+#### Once per checkout
+
+These steps create the roots that `make demo-full` does not create by itself.
+They need the CA files above and the URLs in `.env`, not a running stack:
+
+```bash
+make create-development-registrar-root   # refuses to replace an existing one
+make provision-test-pid
+make provision-trust-list-signer
+make publish-trust-lists
+```
+
+The trust list signer keys stay in `.local/lote-signer/`
+(`GBO_LOTE_SIGNER_DIR`); losing them invalidates every wallet build that embeds
+their root. A published list is valid for at most 30 days; run
+`make publish-trust-lists` again before it ends. See the
+[trust-host runbook](trust-host/README.md).
+
+Put the certificate roots of the wallet providers you trust in
+`.local/wallet-roots/` (`WALLET_ROOTS_DIR`): `nl-wallet-providers.pem` for the
+NL Wallet and `eudi-wallet-providers.pem` for the EUDI wallets. One of the two
+is enough; the files are described in
+[the issuer's README](services/eudi-credential-issuer/README.md#run).
+
+#### Start
 
 With an existing reverse proxy or externally managed tunnel, start everything
 with:
@@ -264,8 +288,10 @@ with:
 make demo-full
 ```
 
-To use the bundled Cloudflare connector, also set `CLOUDFLARE_TUNNEL_TOKEN` and
-run:
+It first checks the settings, the registrar root, the trust list signer and the
+wallet providers, and stops with a list of all that is missing before it starts
+anything. To use the bundled Cloudflare connector, also set
+`CLOUDFLARE_TUNNEL_TOKEN` and run:
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.cloudflare-tunnel.yml make demo-full
@@ -273,49 +299,28 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.cloudflare-tunnel.yml make demo-f
 
 Configure these Cloudflare Public Hostnames:
 
-| Public hostname             | Tunnel service                      |
-| --------------------------- | ----------------------------------- |
-| Host from `EUDI_PUBLIC_URL` | `http://eudi-issuance-server:18001` |
-| Host from `EUDI_BRI_URL`    | `http://eudi-adapter:4009`          |
+| Public hostname                   | Tunnel service                       |
+| --------------------------------- | ------------------------------------ |
+| Host from `ISSUER_PUBLIC_URL`     | `http://eudi-credential-issuer:8080` |
+| Host from `EUDI_TRUST_PUBLIC_URL` | `http://trust-host:8080`             |
+| Host from `EUDI_BRI_URL`          | `http://eudi-adapter:4009`           |
 
-Add a final hostname-wide **Bypass cache** rule for `EUDI_PUBLIC_URL` and purge
-that hostname once. Issuer metadata and QR sessions must not be cached.
+Add a final hostname-wide **Bypass cache** rule for `ISSUER_PUBLIC_URL` and
+purge that hostname once. Issuer metadata and QR sessions must not be cached.
 
-The first EUDI build can take several minutes. `make demo-full` performs the
-complete idempotent bootstrap: FSC setup, contracts, source onboarding,
-development certificates, EUDI configuration and application startup.
+The first build takes several minutes. `make demo-full` performs the complete
+idempotent bootstrap: FSC setup, contracts, source onboarding, development
+certificates, the wallet registrations of the demo sources and the reference
+QTSP, the issuer's configuration and application startup.
 
-### Own credential issuer for EUDI wallets
-
-The own credential issuer runs beside the issuance server, under the Compose
-profile `credential-issuer`. It needs `ISSUER_PUBLIC_URL`,
-`EUDI_TRUST_PUBLIC_URL` and `CREDENTIAL_ISSUER_DB_PASSWORD` in `.env`, and the
-trusted wallet providers in `WALLET_ROOTS_DIR` (see the credential-issuer block
-in `docker-compose.yml`). After `make demo-full`, run in this order:
+The issuer reads its configuration only at start. After a change of the active
+source release, a wallet registration, the wallet providers or the issuer's
+settings, run `make credential-issuer-up`. The ASI route comes on top:
 
 ```bash
-# The registrar root is created once and never replaced; skip it on a rerun.
-test -f "${ONBOARDING_SECRETS_DIR:-.local/secrets}/development-ca/registrar-ca-key.pem" \
-  || make create-development-registrar-root
-make provision-wallet-registration SOURCE_ID=belastingdienst KVK_NUMBER=99990200
-make provision-wallet-registration SOURCE_ID=rvig KVK_NUMBER=99990300
-make provision-wallet-registration SOURCE_ID=demo-unsecured KVK_NUMBER=99990900
-make provision-test-pid
-make provision-qtsp-wallet-registration
-make provision-trust-list-signer
-make publish-trust-lists
-docker compose --profile eudi --profile credential-issuer up -d trust-host
-# Check that the four $EUDI_TRUST_PUBLIC_URL/lote/*.jwt return 200, then:
-make credential-issuer-up
 make provision-asi-eudi-wallet-verifier
 make demo-asi
 ```
-
-The trust host must serve the lists before the issuer starts: its materializer
-and the EUDI wallet verifier fetch the PID list from it. The LoTE signer keys
-stay in `.local/lote-signer/` (`GBO_LOTE_SIGNER_DIR`); losing them invalidates
-every wallet build that embeds their root. See the
-[trust-host runbook](trust-host/README.md) for the publication details.
 
 ## Other modes
 
@@ -391,9 +396,9 @@ for the component boundaries and the grant, use and revocation flows.
 A service provider can also query through an integrator: a processor with an FSC
 peer of its own that connects on the provider's behalf over a delegated
 connection. The consent then binds the provider, the FSC delegator, and the
-integrator needs a mandate in the DvTP onboarding register. The demo uses the
-direct path by default; `make demo-integrator` adds the integrator to a running
-demo. See [docs/integrator.md](docs/integrator.md).
+integrator needs a mandate for that provider in the DvTP onboarding register.
+The demo uses the direct path by default; `make demo-integrator` adds the
+integrator to a running demo. See [docs/integrator.md](docs/integrator.md).
 
 A qualified trust service provider (QTSP) can verify attributes of a citizen
 against the BRP through the ASIP mock of the ETSI TS 119 478 route
@@ -405,9 +410,9 @@ reference QTSP (`services/qtsp-reference`, http://localhost:9427) is where a
 user starts. The developer portal's ASI tab lays a request down at that QTSP,
 with scenarios for each verification result, and shows the outcome next to the
 chain. After a successful result, the QTSP offers a clearly marked,
-non-qualified test statement to the same citizen's NL Wallet. The existing
-central issuance server uses a separate QTSP usecase and certificate set and
-fetches the pending statement over internal HTTPS. See
+non-qualified test statement to the same citizen's wallet. The credential issuer
+issues it with the QTSP's own certificate set and fetches the pending statement
+over internal HTTPS. See
 [services/asi-provider/README.md](services/asi-provider/README.md), and
 [docs/asi-route.md](docs/asi-route.md) for what in this route is real, stubbed
 or a GBO interpretation.
@@ -454,9 +459,11 @@ carries `response_type=code`, `client_id` (the provider's own Peer ID),
 `service`, `scope` (space-separated data sets), `redirect_uri`, `state` and an
 S256 `code_challenge`; `valid_until`, `client_name` and `purpose` are optional.
 The portal checks it against the provider's registration in the DvTP onboarding
-register and answers `201` with a `request_uri` and `expires_in`
-(`PAR_REQUEST_LIFETIME`, default 10 minutes), or refuses it with an OAuth error
-and the reason code in `reason`.
+register, including the data sets registered for the requested service, and
+answers `201` with a `request_uri` and `expires_in` (`PAR_REQUEST_LIFETIME`,
+default 10 minutes), or refuses it with an OAuth error and the reason code in
+`reason`. A data set that is known but not registered for that service is
+`SCOPE_NOT_REGISTERED`.
 
 The provider then sends the citizen's browser to the portal with only its
 `client_id` and the `request_uri`. Behind the portal login,
@@ -500,13 +507,13 @@ and the demo shortcuts of this flow in the consent-flow document.
 2. Select income 2024, income 2025, the BRP/RvIG death certificate or the
    explicitly labelled unsecured demo credential.
 3. Scan the newly generated QR code with the compatible test wallet.
-4. Share the PID for mock BSN `999991772`, review the credential preview and
-   accept issuance.
+4. Share the BSN from the PID for mock BSN `999991772` and accept issuance. The
+   NL Wallet shows a preview of the card first.
 5. Inspect the resulting policy decision and trace in the
    [developer portal](http://localhost:9003).
 
-QR sessions are stateful. Generate and scan a new QR after restarting the
-issuance server or changing activated source metadata.
+A QR code holds a fixed link, and each scan starts a session of its own. Scan
+again after restarting the issuer or changing activated source metadata.
 
 ## How the demo works
 
@@ -515,7 +522,7 @@ identifier resolution and source access. Belastingdienst and BRP/RvIG are
 separate logical sources with their own metadata, data services, policies and
 certificate sets; this demo publishes both through one FSC participant. The EUDI
 adapter contains no hard-coded source or offer catalog: active source metadata
-generates the issuance-server products and the frontend offer list.
+generates the issuer's products and the frontend offer list.
 
 The demo combines production-grade components with deliberate test doubles:
 
@@ -553,16 +560,16 @@ stays technical text for logs and the developer portal. A code the frontend does
 not know falls through to the generic message rather than being shown, so a code
 added to the policy later cannot surface on a citizen's screen by default.
 
+A refused start is a different answer: the consent portal tells the provider
+itself what is wrong with its request. Demo shortcut: both demo providers show
+that `reason` and `error_description` under their own message, in a closed block
+marked "Alleen voor de demo", so the cause is visible without the browser's
+developer tools. A real provider chooses its own message and keeps the reason in
+its own log.
+
 The citizen screen shows the trace-id, which is something to quote to a
 helpdesk, and not the reason code, which is operator detail. The developer
 portal is where the full decision, its reason and the policy path are shown.
-
-One caveat while running this demo: the FSC Inway drops the PDP's reason before
-it reaches the consumer
-([OpenFSC #308](https://gitlab.com/rinis-oss/fsc/open-fsc/-/issues/308)), so
-until that fix lands upstream every denial degrades to the generic message. The
-backend handles both cases; the specific messages appear once the Inway forwards
-the reason.
 
 ## Testing
 
@@ -608,9 +615,11 @@ Common fixes:
 - use `make demo-full` or the matching `demo-*` target instead of starting
   individual containers;
 - after changing source metadata, rerun `make onboard-demo-sources`; the adapter
-  observes the promoted release live. Run `make eudi-config` to rematerialize
-  and restart the issuance-server;
-- scan a fresh QR after a restart or metadata change;
+  observes the promoted release live. Run
+  `make provision-demo-wallet-registrations` when an attestation type or claim
+  changed, and `make credential-issuer-up` to bring the release to the
+  credential issuer;
+- scan again after a restart or metadata change;
 - if Cloudflare reports `HIT` or an increasing `Age` for issuer metadata,
   correct the cache-bypass rule and purge the issuance hostname;
 - use `make demo-down` to stop both stacks, or `make fsc-clean` only when you
@@ -627,6 +636,8 @@ activation, wallet trust and cached QR sessions is in
 - [Source configuration and onboarding](docs/source-onboarding.md)
 - [Source metadata cache and Type Metadata](docs/source-metadata-cache.md)
 - [`gbo-simple-v1` mapping profile](docs/gbo-simple-v1.md)
+- [Build the GBO demo wallet with your own CAs](docs/build-gbo-wallet.md)
+- [Credential lifecycle in the demo: settings, test cards, timeline](docs/credential-lifecycle.md)
 - [How GBO implements the FTV GraphQL profile](docs/ftv-graphql-profile.md)
 - [Logboek Dataverwerkingen](services/ldv-logboek/README.md)
 - [Following an LDV chain across logbooks](docs/ldv/README.md)
