@@ -77,7 +77,8 @@ type Event struct {
 	GrantType      string `json:"grant_type,omitempty"`
 	WalletProvider string `json:"wallet_provider,omitempty"`
 	// Configuration to KeyFingerprints: credential requests; Configuration
-	// and Format also credential_revoked and wallet_status_unavailable.
+	// and Format also notification_received, credential_revoked and
+	// wallet_status_unavailable.
 	// Format is the configuration's: dc+sd-jwt or mso_mdoc.
 	Configuration   string   `json:"configuration,omitempty"`
 	Format          string   `json:"format,omitempty"`
@@ -149,7 +150,7 @@ func KeyFingerprint(k jose.JSONWebKey) string {
 }
 
 func (s *Service) record(ctx context.Context, e Event) {
-	if c, ok := s.configs[e.Configuration]; ok {
+	if c, ok := s.configs[e.Configuration]; ok && e.Format == "" {
 		e.Format = c.format()
 	}
 	e.At = s.now()

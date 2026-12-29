@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **A notification names what it is about** (#851). The issuer keeps the
+  credential configuration with each `notification_id`, so the
+  `notification_received` event names its `configuration` and `format`. The
+  timeline of the developer portal shows them: in a session with both formats a
+  notification says **mdoc** or **SD-JWT VC**.
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to

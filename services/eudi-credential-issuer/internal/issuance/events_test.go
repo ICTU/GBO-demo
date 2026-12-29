@@ -196,7 +196,8 @@ func TestCredentialIssuedAndNotificationEvents(t *testing.T) {
 	}
 	notify(t, e, target, tok, dpopKey, resp.NotificationID, oid4vci.EventCredentialAccepted)
 	notes := events.ofKind(issuance.EventNotificationReceived)
-	if len(notes) != 1 || notes[0].Session != session || notes[0].Notification != oid4vci.EventCredentialAccepted {
+	if len(notes) != 1 || notes[0].Session != session || notes[0].Notification != oid4vci.EventCredentialAccepted ||
+		notes[0].Configuration != "income" || notes[0].Format != "dc+sd-jwt" {
 		t.Errorf("notification_received = %+v", notes)
 	}
 }

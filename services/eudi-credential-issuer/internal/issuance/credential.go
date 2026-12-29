@@ -240,11 +240,11 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 		resp, indices, err = s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
 	}
 	// The eudi profile tells the wallet where to notify (section 11); the
-	// id is good for one notification about this session.
+	// id is good for one notification about this configuration's copies.
 	if err == nil && p.Kind == KindEUDI {
 		resp.NotificationID, err = randomToken()
 		if err == nil {
-			err = s.onetime.Put(ctx, scoped(kindNotification, session.ID), resp.NotificationID, now.Add(s.cfg.TokenTTL))
+			err = s.onetime.Put(ctx, notificationKind(session.ID, c.ID), resp.NotificationID, now.Add(s.cfg.TokenTTL))
 		}
 	}
 	out := CredentialResult{Response: resp}

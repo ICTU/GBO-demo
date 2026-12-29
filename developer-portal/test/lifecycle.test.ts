@@ -81,6 +81,13 @@ test('C1: an issuance says how many copies, keys and which batch size, and where
   )
 })
 
+test('a notification names the type and format of the copies it is about', () => {
+  const note = { configuration: 'test-pid-pid', notification: 'credential_accepted' }
+  assert.equal(describe(event(0, 'notification_received', 'a', { ...note, format: 'mso_mdoc' })), 'test-pid-pid (mdoc): credential_accepted')
+  assert.equal(describe(event(0, 'notification_received', 'a', { ...note, format: 'dc+sd-jwt' })), 'test-pid-pid (SD-JWT VC): credential_accepted')
+  assert.equal(describe(event(0, 'notification_received', 'a', { notification: 'credential_accepted' })), 'credential_accepted')
+})
+
 test('#737: a backend without the test relying party hides its form', async () => {
   const { rpCatalogFrom } = await import('../src/lib/lifecycle.ts')
   assert.deepEqual(rpCatalogFrom(404, {}), { enabled: false })
