@@ -175,9 +175,36 @@ func fetch(ctx context.Context, client *http.Client, uri, accept string) ([]byte
 // ExpiryLeeway is allowed on the exp of a Status List Token.
 const ExpiryLeeway = time.Minute
 
-// SignerEKU is the extended key usage of a Status List Token signer
-// (id-kp-oauthStatusSigning, draft-ietf-oauth-status-list section 10.2).
+// SignerEKU is the extended key usage our own Status List Token signers
+// carry: the NL Wallet's placeholder for id-kp-oauthStatusSigning
+// (draft-ietf-oauth-status-list section 10), the only one it accepts.
 var SignerEKU = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 127}
+
+// RegisteredSignerEKU is id-kp-oauthStatusSigning as IANA registered it (SMI
+// Security for PKIX Extended Key Purpose, value 45).
+var RegisteredSignerEKU = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 45}
+
+// signerEKUs are the extended key usages Verify and VerifyCWT accept.
+var signerEKUs = []asn1.ObjectIdentifier{SignerEKU, RegisteredSignerEKU}
+
+// verifySigner returns the leaf of a chain that verify accepts for one of
+// ekus, or without an extended key usage when there are none. One usage
+// holds for the whole path: a CA that allows the one does not vouch for a
+// leaf with the other.
+func verifySigner(ekus []asn1.ObjectIdentifier, verify func(asn1.ObjectIdentifier) (*x509.Certificate, string, error)) (*x509.Certificate, error) {
+	if len(ekus) == 0 {
+		leaf, _, err := verify(nil)
+		return leaf, err
+	}
+	var err error
+	for _, eku := range ekus {
+		var leaf *x509.Certificate
+		if leaf, _, err = verify(eku); err == nil {
+			return leaf, nil
+		}
+	}
+	return nil, err
+}
 
 // List is a verified Status List Token.
 type List struct {
@@ -194,19 +221,18 @@ type List struct {
 
 // Verify checks a Status List Token in JWT format that was fetched from
 // uri (section 8.3): the typ, the x5c chain against anchors with SignerEKU
-// on the leaf, the signature,
-// sub equal to uri, iat present and exp, when present, not passed by more
+// or RegisteredSignerEKU on the leaf, the signature, sub equal to uri, iat present and exp, when present, not passed by more
 // than ExpiryLeeway, as the NL Wallet allows. The
 // list may use 1, 2, 4 or 8 bits per entry.
 func Verify(token, uri string, anchors []x5c.Anchors, now time.Time) (List, error) {
-	return VerifySigner(token, uri, anchors, now, SignerEKU)
+	return VerifySigner(token, uri, anchors, now, signerEKUs)
 }
 
-// VerifySigner is Verify with eku as the extended key usage the leaf must
-// carry; nil requires none. For lists of an ecosystem whose signers do not
-// carry SignerEKU: the draft defines the EKU as the way an issuer delegates
+// VerifySigner is Verify with ekus as the extended key usages of which the
+// leaf must carry one; nil requires none. For lists of an ecosystem whose
+// signers carry neither: the draft defines the EKU as the way an issuer delegates
 // signing (section 10), the anchors still decide who may sign.
-func VerifySigner(token, uri string, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier) (List, error) {
+func VerifySigner(token, uri string, anchors []x5c.Anchors, now time.Time, ekus []asn1.ObjectIdentifier) (List, error) {
 	tok, err := jwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
 	if err != nil {
 		return List{}, fmt.Errorf("statuslist: %w", err)
@@ -215,7 +241,9 @@ func VerifySigner(token, uri string, anchors []x5c.Anchors, now time.Time, eku a
 	if !jwttyp.Is(h, Type) {
 		return List{}, fmt.Errorf("statuslist: typ must be %q", Type)
 	}
-	leaf, _, err := x5c.Verify(h, anchors, now, eku)
+	leaf, err := verifySigner(ekus, func(eku asn1.ObjectIdentifier) (*x509.Certificate, string, error) {
+		return x5c.Verify(h, anchors, now, eku)
+	})
 	if err != nil {
 		return List{}, err
 	}

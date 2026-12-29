@@ -185,16 +185,16 @@ func FetchCWT(ctx context.Context, client *http.Client, uri string) ([]byte, err
 // VerifyCWT checks a Status List Token in CWT format that was fetched from
 // uri: a tagged COSE_Sign1 with typ CWTMediaType and the x5chain in the
 // protected header (EAA-6.2.10.1-08), the chain against anchors with
-// SignerEKU on the leaf, the signature, sub equal to uri, iat present and
+// SignerEKU or RegisteredSignerEKU on the leaf, the signature, sub equal to uri, iat present and
 // exp present and not passed by more than ExpiryLeeway. The list may use
 // 1, 2, 4 or 8 bits per entry.
 func VerifyCWT(token []byte, uri string, anchors []x5c.Anchors, now time.Time) (List, error) {
-	return VerifyCWTSigner(token, uri, anchors, now, SignerEKU)
+	return VerifyCWTSigner(token, uri, anchors, now, signerEKUs)
 }
 
-// VerifyCWTSigner is VerifyCWT with eku as the extended key usage the leaf
-// must carry; nil requires none (see VerifySigner).
-func VerifyCWTSigner(token []byte, uri string, anchors []x5c.Anchors, now time.Time, eku asn1.ObjectIdentifier) (List, error) {
+// VerifyCWTSigner is VerifyCWT with ekus as the extended key usages of
+// which the leaf must carry one; nil requires none (see VerifySigner).
+func VerifyCWTSigner(token []byte, uri string, anchors []x5c.Anchors, now time.Time, ekus []asn1.ObjectIdentifier) (List, error) {
 	var msg cose.Sign1Message
 	if err := msg.UnmarshalCBOR(token); err != nil {
 		return List{}, fmt.Errorf("statuslist: not a tagged COSE_Sign1: %w", err)
@@ -216,7 +216,9 @@ func VerifyCWTSigner(token []byte, uri string, anchors []x5c.Anchors, now time.T
 	if err != nil {
 		return List{}, err
 	}
-	leaf, _, err := x5c.VerifyChain(chain, anchors, now, eku)
+	leaf, err := verifySigner(ekus, func(eku asn1.ObjectIdentifier) (*x509.Certificate, string, error) {
+		return x5c.VerifyChain(chain, anchors, now, eku)
+	})
 	if err != nil {
 		return List{}, err
 	}

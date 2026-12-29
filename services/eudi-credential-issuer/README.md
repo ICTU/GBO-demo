@@ -77,8 +77,9 @@ profile that handed it out.
   PID certificate names its identifiers now. This follows the NL Wallet and
   Token Status List section 11.3 (a Status Issuer certificate from the same CA).
   The NL Wallet also wants that certificate to have the issuer's subject and EKU
-  `1.3.6.1.5.5.7.3.127`, its placeholder for `id-kp-oauthStatusSigning`, whose
-  OID the draft still has as TBD. Wallets that find the status signer through
+  `1.3.6.1.5.5.7.3.127`, its placeholder for `id-kp-oauthStatusSigning`. IANA
+  registered `1.3.6.1.5.5.7.3.45` for it; the issuer keeps the placeholder as
+  long as the NL Wallet asks for it. Wallets that find the status signer through
   `iss`, such as OID4VCgo, cannot check these status lists. The spec leaves key
   resolution to the ecosystem.
 - **A wallet that does not read `credential_reuse_policy` gets nothing when it
