@@ -31,7 +31,10 @@ and this project adheres to
     the source, reconciles and promotes, and then runs
     `make provision-wallet-registration SOURCE_ID=belastingdienst` and
     `make provision-test-pid` again. Until then the issuer configuration is
-    refused. `make demo` does this itself.
+    refused. `make demo-eudi` and `make demo-full` do this themselves, except
+    `make provision-test-pid`: run that first when the test PID is set up.
+  - A promotion with one doctype for two sources is refused, and the active
+    release stays.
   - On Kubernetes the init container `materialize-credential-issuer` needs
     `ISSUER_PUBLIC_URL` too, as the Helm example now has.
 - **The registered certificate number for status lists in the kit** (#902).

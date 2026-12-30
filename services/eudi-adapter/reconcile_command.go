@@ -139,7 +139,7 @@ func runReconcileCommand(ctx context.Context, arguments []string, dependencies r
 				for index, source := range usable {
 					sourceIDs[index] = source.SourceID
 				}
-				if err := registryBackend.RequireLoadableCandidates(sourceIDs); err != nil {
+				if err := registryBackend.RequirePromotable(sourceIDs); err != nil {
 					return err
 				}
 				promotion, err := onboardingcore.PromoteUsableSources(ctx, registry, usable, now)

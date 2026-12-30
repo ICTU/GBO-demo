@@ -122,10 +122,12 @@ func (b *registryActivationBackend) CurrentCandidate(sourceID string) (*sourceAc
 	return activation, err
 }
 
-// RequireLoadableCandidates refuses a promotion that would activate a
-// candidate this adapter cannot load, such as one stored under an older
-// snapshot schema whose source could not be fetched again.
-func (b *registryActivationBackend) RequireLoadableCandidates(sourceIDs []string) error {
+// RequirePromotable refuses a promotion that would activate a candidate this
+// adapter cannot load, such as one stored under an older snapshot schema whose
+// source could not be fetched again, or two sources with one doctype, for
+// which the issuer would refuse its configuration.
+func (b *registryActivationBackend) RequirePromotable(sourceIDs []string) error {
+	docTypes := map[string]string{}
 	for _, sourceID := range sourceIDs {
 		candidate, found, err := b.registry.Candidate(b.ctx, sourceID)
 		if err != nil {
@@ -134,8 +136,20 @@ func (b *registryActivationBackend) RequireLoadableCandidates(sourceIDs []string
 		if !found {
 			continue
 		}
-		if _, err := activationFromRegistryCandidate(candidate); err != nil {
+		activation, err := activationFromRegistryCandidate(candidate)
+		if err != nil {
 			return fmt.Errorf("source %q candidate cannot be loaded: %w", sourceID, err)
+		}
+		for _, t := range activation.Types {
+			docType := t.Definition.mdocDocType()
+			if docType == "" {
+				continue
+			}
+			origin := sourceID + "/" + t.TypeID
+			if earlier, ok := docTypes[docType]; ok {
+				return fmt.Errorf("doctype %s is used by both %s and %s", docType, earlier, origin)
+			}
+			docTypes[docType] = origin
 		}
 	}
 	return nil

@@ -137,6 +137,65 @@ func TestMaterializeSourceMDoc(t *testing.T) {
 	})
 }
 
+// A doctype is of one source. The issuer refuses a configuration with two,
+// so the release with both is not promoted.
+func TestPromotionWithOneDocTypeForTwoSources(t *testing.T) {
+	document := unsecuredDocument(t)
+	raw, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeSourceMetadataDocument(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := func(sourceID, docType string) onboarding.SourceCandidate {
+		definition := decoded.eudiAttestations()[0]
+		definition.MDoc = nil
+		if docType != "" {
+			definition.MDoc = &sourceMDoc{DocType: docType}
+		}
+		snapshot, err := registrySnapshotFromActivation(&sourceActivation{
+			Source: sourceRegistration{SourceID: sourceID},
+			Types: []activatedType{{TypeID: definition.TypeID, TypeVersion: definition.TypeVersion, VCT: "https://issuer.example/" + sourceID,
+				VCTIntegrity: "sha256-" + strings.Repeat("A", 43) + "=", Offers: definition.Offers, Definition: definition}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return onboarding.SourceCandidate{SourceID: sourceID, Snapshot: raw}
+	}
+	for name, c := range map[string]struct {
+		first, second string
+		refused       bool
+	}{
+		"the same doctype":  {testIncomeDocType, testIncomeDocType, true},
+		"another doctype":   {testIncomeDocType, "nl.example.death.1", false},
+		"one has no mdoc":   {testIncomeDocType, "", false},
+		"both have no mdoc": {"", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			backend := newRegistryActivationBackend(t.Context(), candidateOnlyRegistry{candidates: map[string]onboarding.SourceCandidate{
+				"one": candidate("one", c.first), "two": candidate("two", c.second),
+			}})
+			err := backend.RequirePromotable([]string{"one", "two"})
+			if !c.refused {
+				if err != nil {
+					t.Fatalf("err = %v, want accepted", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), testIncomeDocType) || !strings.Contains(err.Error(), "one/") || !strings.Contains(err.Error(), "two/") {
+				t.Fatalf("err = %v, want a refusal that names the doctype and both sources", err)
+			}
+		})
+	}
+}
+
 func TestMaterializeSourceMDocRefuses(t *testing.T) {
 	t.Run("a wallet registration from before the doctype", func(t *testing.T) {
 		f := newMDocSourceFixture(t)

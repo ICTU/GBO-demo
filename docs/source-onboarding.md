@@ -400,9 +400,11 @@ Met `mdoc` geeft GBO een attestation ook uit als ISO mdoc, naast de SD-JWT VC:
 ```
 
 - De bron kiest het `doctype`: een omgekeerde domeinnaam met een eigen
-  toevoeging. Het moet uniek zijn; de doctypes van de PID zijn niet toegestaan.
-  Het cijfer aan het eind gaat alleen omhoog als bestaande lezers de mdoc niet
-  meer begrijpen, los van `type_version`.
+  toevoeging. Het moet uniek zijn, ook over bronnen heen: hebben twee bronnen
+  hetzelfde `doctype`, dan wordt de promotie geweigerd en blijft de actieve
+  release staan. De doctypes van de PID zijn niet toegestaan. Het cijfer aan het
+  eind gaat alleen omhoog als bestaande lezers de mdoc niet meer begrijpen, los
+  van `type_version`.
 - De mdoc heeft dezelfde claims, met dezelfde namen, in de namespace met de naam
   van het `doctype`. Een claim met datatype `date` wordt een `full-date`.
 - Iedere offer van het type krijgt een tweede configuratie en een tweede
