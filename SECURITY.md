@@ -31,9 +31,11 @@ for more information.
 
 ## What is intentionally exposed
 
-- **Self-signed certificates** under `fsc-infra/**/pki/` — used only by the demo
-  containers on localhost. Private-key files (`*-key.pem`) are git-ignored and
-  regenerated per-user via the `make fsc-*-certs` targets.
+- **Self-signed certificates** under `fsc-infra/**/pki/` and
+  `services/openftv-pdp/certs/` — used only by the demo containers on localhost.
+  Private-key files (`*-key.pem`) are git-ignored and regenerated per user by
+  the AppHost's `<peer>-certs` steps (`fsc-infra/pki/bootstrap-peer.sh`, one row
+  per party in `fsc-infra/peers.txt`).
 - **Synthetic OIN's** (mostly `9999...` and `0000...` prefixes) — reserved for
   demo, do not correspond to real Dutch organizations.
 - **Mock BSN's** in `services/graphql-server/mockdata/citizens.json` —
@@ -51,14 +53,15 @@ live under `.local/` (`ONBOARDING_SECRETS_DIR`), which is git-ignored. The
 credential issuer's runtime configuration, with the keys of every provider, is
 written to a Docker volume from the active Source Release.
 
-`make onboard-demo-sources` validates every configured source and promotes the
-usable candidates to active; a source that fails stays out, or goes in on its
-previous version within grace. `make credential-issuer-up` then writes the
-issuer's configuration and restarts it. Local development certificates are
-created only by the explicit `provision-*` steps, which the EUDI demo targets
-run. Production must supply pre-managed certificate references.
+Start the AppHost with the `eudi` profile: its `source-reconciler` step
+validates every configured source and promotes the usable candidates to active;
+a source that fails stays out, or goes in on its previous version within grace.
+Its `credential-issuer-materialize` step then writes the issuer's configuration
+before the issuer starts. Local development certificates are created only by the
+AppHost's explicit `provision-*` steps and `aspire/scripts/provision.sh`.
+Production must supply pre-managed certificate references.
 
-The safety audit (`scripts/check-safety.sh`, `make check-safety`) fails on
-inline `private_key = "…"` / `certificate = "…"` values, other secrets, real
-OINs (organisatie-identificatienummers) and internal hostnames in any tracked
-file. CI runs it on every change.
+The safety audit (`scripts/check-safety.sh`) fails on inline `private_key = "…"`
+/ `certificate = "…"` values, other secrets, real OINs
+(organisatie-identificatienummers) and internal hostnames in any tracked file.
+CI runs it on every change.

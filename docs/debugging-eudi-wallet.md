@@ -13,7 +13,7 @@ The credential issuer logs what a wallet sends, and its timeline lists the
 sessions:
 
 ```bash
-docker compose logs --timestamps --no-log-prefix eudi-credential-issuer | tail -40
+docker logs --timestamps "$(docker ps -q --filter label=com.docker.compose.service=eudi-credential-issuer)" 2>&1 | tail -40
 curl -s http://localhost:9431/demo/events \
   | jq -r '.events[] | [.at,.kind,.provider,.profile,.wallet_provider // "",.error // "",.error_description // ""] | @tsv' | tail -20
 ```
@@ -37,7 +37,8 @@ Take the link the QR code holds and fetch the signed request the way the wallet
 does, over the public URL. No phone needed:
 
 ```bash
-set -a; . ./.env; set +a
+ISSUER_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:issuer-public-url --non-interactive | tail -1)
+EUDI_TRUST_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:eudi-trust-public-url --non-interactive | tail -1)
 curl -s "${ISSUER_PUBLIC_URL%/}/disclosure-offers" \
   | jq '.[] | {provider, key, profiles: (.profiles | map_values(.request_uri))}'
 JWT=$(curl -sS "${ISSUER_PUBLIC_URL%/}/belastingdienst/eudi/vp/inkomensverklaring_2024/request")
@@ -58,7 +59,7 @@ PY
 A `503` with `server_error` instead of a request means that the issuer has no
 valid PID trust list: it fetches the list from `EUDI_TRUST_PUBLIC_URL`, over the
 public route, and does not log that this failed. Check §3, and that
-`make publish-trust-lists` ran in the last 30 days.
+`aspire/scripts/provision.sh publish-trust-lists` ran in the last 30 days.
 
 What must hold:
 
@@ -79,11 +80,11 @@ Both must answer `200`. `530` is Cloudflare for "tunnel not connected". The
 trust host matters as much as the issuer: the wallet fetches the revocation list
 of the access certificate there.
 
-The tunnel is **not** started by `make demo-full`; it lives in a separate
-compose file. Use:
+The tunnel is **not** started by default. Turn it on (in `aspire/`, with the
+token in the AppHost secrets as `Parameters:cloudflare-tunnel-token`):
 
 ```bash
-COMPOSE_FILE=docker-compose.yml:docker-compose.cloudflare-tunnel.yml make demo-full
+Gbo__Profiles=full aspire run -- --Gbo:CloudflareTunnel=true
 ```
 
 ## 4. The silent failure: a certificate the wallet does not trust
@@ -179,47 +180,15 @@ What the NL Wallet does not support yet is listed in
 
 ## 7. Traps that cost real time
 
-**The issuer reads its configuration only at start.** A new source release,
-wallet registration, certificate or wallet provider reaches it with
-
-```bash
-make credential-issuer-up
-```
-
-`docker compose restart` starts it with the old configuration.
-
-**Frontend variables need `up -d`, not `restart`.** `restart` does not re-read
-`.env`.
-
-**Hand-editing `.env`.** Appending leaves the previous assignment above the new
-one; last-wins hides it. Use `scripts/update-env.py`, which replaces in place,
-removes later duplicates and backs up first.
-
-**Single-file bind mounts break on `git checkout`.** The frontends mount
-individual files (`vite.config.ts`, `index.html`, `tsconfig.json`), and a bind
-mount of a _file_ binds the inode. `git checkout` unlinks and recreates rather
-than editing in place, so after a branch switch the container sees
-`No such file or directory` while `docker inspect` still lists the mount. Vite
-then restarts without any proxy configuration and every `/api/dev/*` request
-falls through to the SPA fallback — the browser reports _"Unexpected token '<',
-"<!doctype "... is not valid JSON"_, which reads like a backend failure but is a
-stale mount. Confirm and fix:
-
-```bash
-docker compose exec -T developer-portal ls -l /app/vite.config.ts   # missing?
-docker compose --profile eudi up -d --force-recreate developer-portal
-```
-
-Plain `up -d` will not do it: nothing in the service definition changed, so
-compose sees no reason to recreate. The same applies to any frontend after a
-branch switch.
-
-**`docker compose logs --since` is unreliable here.** Filter on the container
-timestamp yourself:
-
-```bash
-docker compose logs --timestamps --no-log-prefix <svc> | awk '$1 >= "2026-08-03T09:00:00"'
-```
+**Restarting a resource versus restarting the AppHost.** The issuer reads its
+configuration only at start, and certificates and wallet registrations arrive
+through _bind-mounted_ files, so a running resource does not see the change. A
+new source release, wallet registration, certificate or wallet provider reaches
+the issuer when you restart `credential-issuer-materialize` and then
+`eudi-credential-issuer` from the dashboard; restarting the issuer alone starts
+it with the old configuration. Parameters and settings are the opposite: the
+AppHost reads them when it starts, so a changed `aspire secret set` value or
+`Gbo:*` setting needs the AppHost restarted.
 
 **Services log in different timezones.** Compare on the Docker timestamp, not
 the application's own.

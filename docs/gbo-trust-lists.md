@@ -119,13 +119,14 @@ source:
 
 The URL defaults to `EUDI_TRUST_PUBLIC_URL` plus `/lote/PIDProviders.jwt`;
 `GBO_PID_TRUST_LIST_URL` can override it. The public signing root comes from
-`GBO_LOTE_SIGNER_ROOT_FILE` on the provisioning host (Make defaults to the
-public certificate projection's `development-ca/lote-ca-cert.pem`). Compose
-mounts the public projection read-only into the materializer; provisioning
-copies that pin into each consumer's runtime configuration. The scheme's private
-keys never enter these containers. External consumers must likewise obtain and
-trust this public signing root through an independent channel. Fetching a list
-or its embedded `x5c` certificate does not establish trust.
+`GBO_LOTE_SIGNER_ROOT_FILE` on the provisioning host
+(`aspire/scripts/provision.sh` defaults to the public certificate projection's
+`development-ca/lote-ca-cert.pem`). The AppHost mounts the public projection
+read-only into the materializer; provisioning copies that pin into each
+consumer's runtime configuration. The scheme's private keys never enter these
+containers. External consumers must likewise obtain and trust this public
+signing root through an independent channel. Fetching a list or its embedded
+`x5c` certificate does not establish trust.
 
 `oid4vc-kit/lote` verifies ES256, the signer chain to that pin, current list
 validity, the PID list role, and the PID issuance service before accepting CA
@@ -152,10 +153,11 @@ mode for separate deployments/tests. Configuring both static and LoTE trust is
 rejected. A configured LoTE source never falls back to a PEM roots file.
 
 Publish and serve the signed lists at the configured HTTPS sim host before using
-the PID flows. Then run the existing verifier provisioning targets and
-`make credential-issuer-up` for the credential issuer. The normal `demo-asi`
-recreation path applies changed verifier config. No URL is tied to the local
-review hostname.
+the PID flows. Then run the verifier provisioning steps of
+`aspire/scripts/provision.sh` and `Gbo__Profiles=eudi aspire run` for the
+credential issuer. Restart `eudi-wallet-verifier-runtime` and then
+`eudi-wallet-verifier` in the dashboard to apply changed verifier config. No URL
+is tied to the local review hostname.
 
 This change covers PID issuer trust only. Wallet-provider and key-attestation
 trust, TLS/FSC roots, and QTSP software-statement/seal trust serve different

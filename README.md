@@ -6,7 +6,7 @@ evaluated by an OpenFTV policy before the source returns data. The EUDI demo
 also contains one deliberately unsecured HTTP source to prove that onboarding is
 not technically coupled to FSC; that source is not a security example.
 
-The unsecured source is mounted only by the local Compose setup and is not part
+The unsecured source runs only locally, with the EUDI profiles, and is not part
 of the deployable source configuration used by simulation environments.
 
 The demo contains two ways to start that request:
@@ -26,18 +26,23 @@ consumer → FSC Outway → FSC Inway → OpenFTV PDP → source sidecar → Gra
 
 For every mode:
 
-- Docker Engine 25 or newer with the Compose plugin (Docker API 1.44; see
-  [TROUBLESHOOTING.md](TROUBLESHOOTING.md#healthcheckstart_interval-requires-docker-engine-v25));
-- Git, Make, Bash, `curl`, `jq`, OpenSSL and Python 3.9 or newer;
-- a local `.env` copied from `.env.example`;
-- non-empty `FTV_POSTGRES_PASSWORD` and `FTV_ADL_READER_PASSWORD` values in
-  `.env`.
+- the [Aspire CLI](https://aspire.dev) 17 and Go 1.26 or newer (the AppHost is
+  written in Go);
+- Docker (Docker Desktop, OrbStack or Docker Engine);
+- Node.js 24 or newer with npm 11, for the Vite frontends; it must be the first
+  `node` on PATH (the AppHost checks and says where a newer one is);
+- Go 1.26 or newer, for the host-side certificate steps;
+- Git, Bash, `curl`, `jq` and OpenSSL; Python 3.9 or newer for the OpenFTV
+  Manager seed.
+
+The demo's database passwords are generated on the first run and kept in the
+AppHost's user secrets (`aspire secret list` in `aspire/`).
 
 The complete EUDI flow additionally requires:
 
-- Go 1.26 or newer on the host: the provisioning targets (`demo-eudi`,
-  `demo-full` and every `provision-*` target) sign with `go run` on the host, so
-  the CA keys never enter a container;
+- Go 1.26 or newer on the host (the AppHost needs it anyway): the AppHost's
+  provisioning steps and `aspire/scripts/provision.sh` sign with `go run` on the
+  host, so the CA keys never enter a container;
 - three public HTTPS URLs: for the credential issuer, the trust host and the
   EUDI adapter (the ASI route needs more; see
   [the port table](#public-urls-and-ports));
@@ -51,43 +56,47 @@ the wallet app or issue its PID.
 
 ## Quick start
 
-Clone the repository and create the local configuration:
+Clone the repository:
 
 ```bash
 git clone https://github.com/ICTU/GBO-demo.git
 cd GBO-demo
-cp .env.example .env
 ```
 
-Every mode needs these two values in `.env`. Any non-empty random value works on
-the local demo network, for example from `openssl rand -hex 16`; use a different
-value for each:
-
-```dotenv
-FTV_POSTGRES_PASSWORD=
-FTV_ADL_READER_PASSWORD=
-```
-
-Start the DvTP demo. It needs no public URLs, trust anchors or wallet:
+Start the DvTP demo from the AppHost directory. It needs no public URLs, trust
+anchors or wallet:
 
 ```bash
-make demo
+cd aspire
+aspire run
 ```
 
-The first run builds every image and takes a few minutes. Open the demo at:
+The [AppHost](aspire/apphost.go) builds every image, creates the FSC
+certificates and contracts and starts the demo in dependency order. The first
+run takes a few minutes. The Aspire dashboard (<http://localhost:15126>) lists
+every resource with its state, logs and URLs, and holds the traces, logs and
+metrics. Open the demo at:
 
-| Entry point       | URL                     |
-| ----------------- | ----------------------- |
-| Demo landing page | <http://localhost:9000> |
-| Consumer mock     | <http://localhost:9001> |
-| Consent portal    | <http://localhost:9002> |
-| Developer portal  | <http://localhost:9003> |
-| Jaeger (traces)   | <http://localhost:9686> |
+| Entry point                                | URL                      |
+| ------------------------------------------ | ------------------------ |
+| Demo landing page                          | <http://localhost:9000>  |
+| Consumer mock                              | <http://localhost:9001>  |
+| Consent portal                             | <http://localhost:9002>  |
+| Developer portal                           | <http://localhost:9003>  |
+| Aspire dashboard (traces, logs, resources) | <http://localhost:15126> |
 
 Then follow the [DvTP consent walkthrough](#dvtp-consent).
 
-To open the demo from another machine, set `GBO_PUBLIC_HOST` in `.env` to the IP
-address or DNS name that browser uses and run `make demo` again.
+Stop it with Ctrl+C. See [aspire/README.md](aspire/README.md) for the profiles,
+settings and secrets.
+
+The AppHost publishes its ports on localhost. To open the demo from another
+machine, put a reverse proxy in front (next section) and set the host name that
+browser uses, then start again:
+
+```bash
+aspire run -- --Gbo:PublicHost=demo.example.org
+```
 
 ### HTTPS behind a reverse proxy
 
@@ -95,62 +104,62 @@ Off localhost, some pages need https: the OpenFTV Manager login and the
 reference QTSP. Put a TLS-terminating reverse proxy (for example
 `tailscale serve` or Caddy) in front of each port the browser opens, on the same
 port number, forwarding to `http://127.0.0.1:<port>`. It must pass WebSocket
-upgrades and `X-Forwarded-*` headers. Then set in `.env` and run `make demo`
-again:
+upgrades and `X-Forwarded-*` headers. Then start again with the public host and
+scheme:
 
-```dotenv
-GBO_PUBLIC_HOST=demo.example.org
-GBO_PUBLIC_SCHEME=https
-GBO_PUBLIC_BIND_ADDRESS=127.0.0.1
+```bash
+aspire run -- --Gbo:PublicHost=demo.example.org --Gbo:PublicScheme=https
 ```
 
-`GBO_PUBLIC_BIND_ADDRESS` keeps the plain http ports on the loopback interface,
-so only the proxy reaches them.
+The plain http ports stay on the loopback interface, so only the proxy reaches
+them.
 
 For the EUDI flows some containers call the public URLs themselves
-(`EUDI_BRI_URL` and `EUDI_TRUST_PUBLIC_URL`), so those hostnames must also
+(`eudi-bri-url` and `eudi-trust-public-url`), so those hostnames must also
 resolve to the proxy, and the proxy must be reachable, from inside the
 containers.
 
 ### The complete demo, with EUDI
 
-`make demo-full` adds the EUDI wallet flow to DvTP. It additionally needs these
-settings in `.env`:
+The `full` profile adds the EUDI wallet flow to DvTP. It additionally needs
+three public URLs, which the AppHost asks for as parameters. Set them once, in
+`aspire/`:
 
-```dotenv
-ISSUER_PUBLIC_URL=https://eudi-issuer.example.org
-EUDI_TRUST_PUBLIC_URL=https://eudi-trust.example.org
-EUDI_BRI_URL=https://eudi-bri.example.org/
-ISSUER_EUDI_KEY_STORAGE=iso_18045_high
-ISSUER_EUDI_USER_AUTHENTICATION=iso_18045_high
-EUDI_POSTGRES_PASSWORD=
-CREDENTIAL_ISSUER_DB_PASSWORD=
-SOURCE_REGISTRY_PASSWORD=
-SOURCE_REGISTRY_READER_PASSWORD=
+```bash
+aspire secret set Parameters:issuer-public-url https://eudi-issuer.example.org
+aspire secret set Parameters:eudi-trust-public-url https://eudi-trust.example.org
+aspire secret set Parameters:eudi-bri-url https://eudi-bri.example.org/
 ```
 
-The two `ISSUER_EUDI_*` levels are what a wallet's key attestation must assert.
-The four passwords are of the local EUDI database; any random value works.
+The key attestation levels a wallet must assert are `iso_18045_high` by default;
+set others with `Gbo:IssuerEudiKeyStorage` and
+`Gbo:IssuerEudiUserAuthentication`. The passwords of the local EUDI database are
+generated on the first run.
 
 #### Public URLs and ports
 
-Each public URL routes to one published host port. `make demo-full` needs the
-first three; the others serve the ASI route (`make demo-asi`). Set the ones you
-use in `.env`.
+Each public URL routes to one published host port. The `full` profile needs the
+first three; the others serve the ASI route (`Gbo__Profiles=full,asi`) and the
+test relying party. Set the ones you use: parameters with
+`aspire secret set Parameters:<name> <url>`, settings with
+`aspire secret set Gbo:<name> <url>` (or after `--`), and the `provision.sh`
+variables as `NAME=value` arguments of that script.
 
-| Setting                               | Host port  | Needed for                                                    |
-| ------------------------------------- | ---------- | ------------------------------------------------------------- |
-| `ISSUER_PUBLIC_URL`                   | 9429       | credential issuer                                             |
-| `EUDI_TRUST_PUBLIC_URL`               | 9430       | trust host: LoTE lists, CRL, status lists                     |
-| `EUDI_BRI_URL`                        | 9409       | EUDI adapter: the issuer's data source and type metadata      |
-| `ASI_PROVIDER_PUBLIC_URL`             | 9424       | ASI provider                                                  |
-| `ASI_AUTHORIZATION_SERVER_PUBLIC_URL` | 9425       | ASI login and consent in the browser                          |
-| `QTSP_PUBLIC_URL`                     | 9427       | reference QTSP                                                |
-| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` | 9432       | PID presentation in the ASI route, NL Wallet and EUDI wallets |
-| `GBO_PUBLIC_HOST`                     | 9000, 9003 | landing page, developer portal                                |
+| Setting                                                                         | Host port  | Needed for                                                    |
+| ------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------- |
+| `Parameters:issuer-public-url`                                                  | 9429       | credential issuer                                             |
+| `Parameters:eudi-trust-public-url`                                              | 9430       | trust host: LoTE lists, CRL, status lists                     |
+| `Parameters:eudi-bri-url`                                                       | 9409       | EUDI adapter: the issuer's data source and type metadata      |
+| `Gbo:AsiProviderPublicUrl`                                                      | 9424       | ASI provider                                                  |
+| `Gbo:AsiAuthorizationServerPublicUrl`                                           | 9425       | ASI login and consent in the browser                          |
+| `Gbo:QtspPublicUrl`                                                             | 9427       | reference QTSP                                                |
+| `ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL` (`provision.sh asi-eudi-wallet-verifier`) | 9432       | PID presentation in the ASI route, NL Wallet and EUDI wallets |
+| `TEST_RP_PUBLIC_URL` (`provision.sh test-relying-parties`)                      | 9433       | test relying party of the developer portal                    |
+| `Gbo:PublicHost`                                                                | 9000, 9003 | landing page, developer portal                                |
 
 Never publish port 9431: it is the issuer's internal offer API, which has no
-authentication. Compose binds it to `127.0.0.1`; keep it out of the proxy too.
+authentication. The AppHost binds it to `127.0.0.1`; keep it out of the proxy
+too.
 
 Before starting an EUDI demo, provide the issuer and reader CA material that the
 test wallet already trusts. The setup deliberately never generates trust
@@ -170,9 +179,13 @@ wallet builds trust only these managed CAs. To work without them, create your
 own and [build the GBO demo wallet with them](docs/build-gbo-wallet.md).
 
 Keep the private keys outside version control. To load the same managed CA
-material from another location, set `ONBOARDING_SECRETS_DIR` to the absolute
-path of that secrets root; both the provisioning command and Compose use it.
-Setup fails before onboarding when any required CA file is absent.
+material from another location, set `Gbo:SecretsDir` to the absolute path of
+that secrets root (`aspire run -- --Gbo:SecretsDir=/path`); the AppHost and
+`aspire/scripts/provision.sh` (`ONBOARDING_SECRETS_DIR`) both use it. When a
+required CA file is absent, the AppHost leaves the EUDI parts out and starts
+everything else; the `eudi-not-configured` step in the dashboard names the
+missing files. The same holds for the credential issuer while a wallet
+registration, the trust lists or the wallet providers are missing.
 
 Those CA private keys are provisioning input, not application runtime input.
 After the issuer and status leaf certificates have been provisioned, the source
@@ -191,58 +204,60 @@ signing and publication.
 
 The credential issuer (`services/eudi-credential-issuer`) also needs per source
 an access certificate (WRPAC) and a registration certificate (WRPRC).
-`make create-development-registrar-root` creates the registrar root that signs
-the registration certificates, once, in `development-ca/`
+`aspire/scripts/provision.sh development-registrar-root` creates the registrar
+root that signs the registration certificates, once, in `development-ca/`
 (`registrar-ca-key.pem`, `registrar-ca-cert.pem`); it is a trust anchor of its
 own and is never replaced. Its certificate is copied to
 `.local/public-certificates/development-ca/` for the wallets' trust lists.
-`make provision-wallet-registration SOURCE_ID=<source_id>` then issues the WRPAC
-under the reader root and the WRPRC for the types of the active Source Release,
-creates the source's key for encrypted credential requests once
+`aspire/scripts/provision.sh wallet-registration SOURCE_ID=<source_id>` then
+issues the WRPAC under the reader root and the WRPRC for the types of the active
+Source Release, creates the source's key for encrypted credential requests once
 (`request-encryption-key.pem`, kept on later runs), and writes the reader-root
-CRL and the WRPRC status list to `.local/public-trust/` for the trust host. A
-container reads the source from the Source Registry; the signing runs on the
-host, so the CA keys never enter a container. It needs `EUDI_TRUST_PUBLIC_URL`
-(the public root URL of that host, which goes into the certificates) and, the
-first time for a source, `KVK_NUMBER`: the organizationIdentifier in the WRPAC
-and the WRPRC is `NTRNL-<KvK number>`, because ETSI EN 319 412-1 section 5.1.4
-defines no identity type for an OIN. The number is recorded per source; a
-different one for a registered source is refused. The demo sources use fictional
-numbers: `99990200` for `belastingdienst`, `99990300` for `rvig` and `99990900`
-for `demo-unsecured`; `make demo-eudi` and `make demo-full` register all three
-(`make provision-demo-wallet-registrations`). The CRL and the status list are
-valid for a year at most and never outlive the reader root; nothing renews them,
-and revocation is not supported: every run publishes both afresh. The trust URL
-is recorded in `development-ca/wallet-registration.json`; to change it, remove
-that file and provision every source again.
+CRL and the WRPRC status list to `.local/public-trust/` for the trust host. It
+reads the source from the running Source Registry (start the AppHost with an
+EUDI profile first); the signing runs on the host, so the CA keys never enter a
+container. It needs `EUDI_TRUST_PUBLIC_URL` (the public root URL of that host,
+which goes into the certificates) and, the first time for a source,
+`KVK_NUMBER`: the organizationIdentifier in the WRPAC and the WRPRC is
+`NTRNL-<KvK number>`, because ETSI EN 319 412-1 section 5.1.4 defines no
+identity type for an OIN. The number is recorded per source; a different one for
+a registered source is refused. The demo sources use fictional numbers:
+`99990200` for `belastingdienst`, `99990300` for `rvig` and `99990900` for
+`demo-unsecured`; `aspire/scripts/provision.sh demo-wallet-registrations`
+registers all three. The CRL and the status list are valid for a year at most
+and never outlive the reader root; nothing renews them, and revocation is not
+supported: every run publishes both afresh. The trust URL is recorded in
+`development-ca/wallet-registration.json`; to change it, remove that file and
+provision every source again.
 
 For disclosure-based issuance (the wallet discloses the BSN from its PID, then
 gets the offer), the same command also issues a WRPRC for the source as a
 relying party (`wrprc-verifier.jwt`): entitlement `Service_Provider`,
 authorizing the `bsn` of `urn:eudi:pid:nl:1`, with the purpose the wallet shows
 and a status entry of its own. Run it again for sources provisioned before, and
-`make provision-test-pid` too (it now also puts the test PID root next to its
-registration); the materializer refuses a source without them. It turns every
-offer of the source's activated types into a disclosure offer under the same id,
-and trusts the PIDs of the NL PID issuer CAs in `PID_TRUST_ANCHORS_FILE`
-(default: the pre-production CA in
-`services/eudi-adapter/config/pid-issuer-anchors.txt`) and, once provisioned, of
-the test PID.
+`aspire/scripts/provision.sh test-pid` too (it now also puts the test PID root
+next to its registration); the materializer refuses a source without them. It
+turns every offer of the source's activated types into a disclosure offer under
+the same id, and trusts the PIDs of the NL PID issuer CAs in
+`PID_TRUST_ANCHORS_FILE` (`Gbo:PidTrustAnchorsFile`; default: the pre-production
+CA in `services/eudi-adapter/config/pid-issuer-anchors.txt`) and, once
+provisioned, of the test PID.
 
-`make provision-qtsp-wallet-registration` registers the reference QTSP as a
-provider of the issuer, after `make provision-qtsp-issuance-certificates`: a
-WRPAC and a WRPRC with the `QEAA_Provider` entitlement for its test statement
-(fictional KvK number `99991300`, not a public body). The materializer then adds
-the QTSP, with its statement valid for 30 days and its internal HTTPS callback
-as bronpoort, trusted through the development issuer CA that signs the
-callback's certificate; without the registration it leaves the QTSP out. Its
-offers run on profile `eudi`, where one offer serves the NL Wallet and the EUDI
-wallets, for each once its wallet providers are mounted.
+`aspire/scripts/provision.sh qtsp-wallet-registration` registers the reference
+QTSP as a provider of the issuer, after the AppHost's
+`provision-qtsp-issuance-certificates` step has run: a WRPAC and a WRPRC with
+the `QEAA_Provider` entitlement for its test statement (fictional KvK number
+`99991300`, not a public body). The materializer then adds the QTSP, with its
+statement valid for 30 days and its internal HTTPS callback as bronpoort,
+trusted through the development issuer CA that signs the callback's certificate;
+without the registration it leaves the QTSP out. Its offers run on profile
+`eudi`, where one offer serves the NL Wallet and the EUDI wallets, for each once
+its wallet providers are mounted.
 
-`make provision-test-pid` adds a test PID provider to the issuer: a PID of the
-NL type (`urn:eudi:pid:nl:1`) for wallets without a real one, such as the EUDI
-reference wallet, so the disclosure-based route can be shown with them. Its
-credentials chain to a development root of its own (`.local/test-pid-root/`,
+`aspire/scripts/provision.sh test-pid` adds a test PID provider to the issuer: a
+PID of the NL type (`urn:eudi:pid:nl:1`) for wallets without a real one, such as
+the EUDI reference wallet, so the disclosure-based route can be shown with them.
+Its credentials chain to a development root of its own (`.local/test-pid-root/`,
 outside every container mount, created once, its certificate copied to
 `.local/public-certificates/development-ca/`), which only the demo's wallet
 builds and verifier trust. It is registered like a source, with the
@@ -261,24 +276,25 @@ activation model.
 
 #### Once per checkout
 
-These steps create the roots that `make demo-full` does not create by itself.
-They need the CA files above and the URLs in `.env`, not a running stack:
+These steps create the roots that the AppHost does not create by itself. They
+need the CA files above and the public URLs set as parameters (the script reads
+them from the AppHost secrets), not a running stack. From the repository root:
 
 ```bash
-make create-development-registrar-root   # refuses to replace an existing one
-make provision-test-pid
-make provision-trust-list-signer
-make publish-trust-lists
+aspire/scripts/provision.sh development-registrar-root   # refuses to replace an existing one
+aspire/scripts/provision.sh test-pid
+aspire/scripts/provision.sh trust-list-signer
+aspire/scripts/provision.sh publish-trust-lists
 ```
 
 The trust list signer keys stay in `.local/lote-signer/`
 (`GBO_LOTE_SIGNER_DIR`); losing them invalidates every wallet build that embeds
 their root. A published list is valid for at most 30 days; run
-`make publish-trust-lists` again before it ends. See the
+`aspire/scripts/provision.sh publish-trust-lists` again before it ends. See the
 [trust-host runbook](trust-host/README.md).
 
 Put the certificate roots of the wallet providers you trust in
-`.local/wallet-roots/` (`WALLET_ROOTS_DIR`): `nl-wallet-providers.pem` for the
+`.local/wallet-roots/` (`Gbo:WalletRootsDir`): `nl-wallet-providers.pem` for the
 NL Wallet and `eudi-wallet-providers.pem` for the EUDI wallets. One of the two
 is enough; the files are described in
 [the issuer's README](services/eudi-credential-issuer/README.md#run).
@@ -289,16 +305,17 @@ With an existing reverse proxy or externally managed tunnel, start everything
 with:
 
 ```bash
-make demo-full
+Gbo__Profiles=full aspire run
 ```
 
-It first checks the settings, the registrar root, the trust list signer and the
-wallet providers, and stops with a list of all that is missing before it starts
-anything. To use the bundled Cloudflare connector, also set
-`CLOUDFLARE_TUNNEL_TOKEN` and run:
+Without the registrar root, the trust lists, the wallet providers or the wallet
+registrations, the AppHost leaves the credential issuer out, starts everything
+else, and the `eudi-not-configured` step names all that is missing. To use the
+bundled Cloudflare connector, set its token once and start with the tunnel on:
 
 ```bash
-COMPOSE_FILE=docker-compose.yml:docker-compose.cloudflare-tunnel.yml make demo-full
+aspire secret set Parameters:cloudflare-tunnel-token <token>
+Gbo__Profiles=full aspire run -- --Gbo:CloudflareTunnel=true
 ```
 
 Configure these Cloudflare Public Hostnames:
@@ -312,35 +329,52 @@ Configure these Cloudflare Public Hostnames:
 Add a final hostname-wide **Bypass cache** rule for `ISSUER_PUBLIC_URL` and
 purge that hostname once. Issuer metadata and QR sessions must not be cached.
 
-The first build takes several minutes. `make demo-full` performs the complete
+The first build takes several minutes. The AppHost performs the complete
 idempotent bootstrap: FSC setup, contracts, source onboarding, development
-certificates, the wallet registrations of the demo sources and the reference
-QTSP, the issuer's configuration and application startup.
+certificates, the issuer's configuration and application startup. The wallet
+registrations of the demo sources and the reference QTSP need the running Source
+Registry and the QTSP's certificates, so on a first run, with
+`Gbo__Profiles=full aspire run` up, run once from the repository root:
+
+```bash
+aspire/scripts/provision.sh demo-wallet-registrations
+aspire/scripts/provision.sh qtsp-wallet-registration
+```
+
+and start the AppHost again. The issuer fetches the PID list from the trust host
+when it first checks a PID, not at start. If it refuses a PID because it cannot
+fetch the list, check that the four `<eudi-trust-public-url>/lote/*.jwt` return
+200; it tries again after a minute.
 
 The issuer reads its configuration only at start. After a change of the active
 source release, a wallet registration, the wallet providers or the issuer's
-settings, run `make credential-issuer-up`. The ASI route comes on top:
+settings, restart `credential-issuer-materialize` and then
+`eudi-credential-issuer` from the dashboard. The ASI route comes on top:
 
 ```bash
-make provision-asi-eudi-wallet-verifier
-make demo-asi
+aspire/scripts/provision.sh asi-eudi-wallet-verifier
+(cd aspire && Gbo__Profiles=full,asi aspire run)
 ```
 
 ## Other modes
 
-| Command             | Starts                                                 |
-| ------------------- | ------------------------------------------------------ |
-| `make demo-minimal` | Core services and observability only                   |
-| `make demo`         | DvTP consent flow over OpenFSC                         |
-| `make demo-eudi`    | EUDI wallet flow over OpenFSC                          |
-| `make demo-full`    | DvTP and EUDI flows together                           |
-| `make demo-manager` | Core services with OpenFTV Manager policy distribution |
-| `make demo-down`    | Stops the application and FSC stacks                   |
+A profile picks which parts run, as the compose profiles did. Pick one with
+`Gbo__Profiles`, comma-separated:
 
-`make demo-manager` needs the additional variables documented in
-[its component README](services/openftv-manager-ui/README.md). Prefer the
-`demo-*` targets over starting Compose directly; they create certificates,
-contracts and generated configuration in the required order.
+| Command (in `aspire/`)                            | Starts                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| `Gbo__Profiles=core aspire run`                   | Core services only: sources, PDP, logbooks, developer portal |
+| `aspire run` (or `Gbo__Profiles=dvtp aspire run`) | DvTP consent flow over OpenFSC                               |
+| `Gbo__Profiles=eudi aspire run`                   | EUDI wallet flow over OpenFSC                                |
+| `Gbo__Profiles=full aspire run`                   | DvTP and EUDI flows together                                 |
+| `Gbo__Profiles=dvtp,integrator aspire run`        | DvTP plus the integrator path                                |
+| `Gbo__Profiles=full,asi aspire run`               | Everything plus the ASI route                                |
+| `Gbo__Profiles=manager aspire run`                | Core services with OpenFTV Manager policy distribution       |
+
+Stop with Ctrl+C. `aspire/scripts/fsc-clean.sh` wipes the FSC certificates and
+contracts for a fresh bootstrap. One-off host provisioning (wallet registration,
+trust lists, test PID, wallet verifiers) is `aspire/scripts/provision.sh`; see
+[aspire/README.md](aspire/README.md).
 
 ## Walkthroughs
 
@@ -378,8 +412,9 @@ shows consents that already exist.
    with the same consent. The PDP now denies it. The consumer is told only
    `FIELD_NOT_PERMITTED`, so the consumer mock offers to consent again without
    naming a cause. The developer portal's history lists the request as `DENY`;
-   the field's own reason, `CONSENT_WITHDRAWN`, is in the PDP decision log
-   (`docker compose logs openftv-pdp`).
+   the field's own reason, `CONSENT_WITHDRAWN`, is in the PDP decision log: the
+   developer portal's decision view, or the `openftv-pdp` logs in the Aspire
+   dashboard.
 
 Starting again from the consumer mock's home page begins a new consent request.
 
@@ -401,17 +436,18 @@ A service provider can also query through an integrator: a processor with an FSC
 peer of its own that connects on the provider's behalf over a delegated
 connection. The consent then binds the provider, the FSC delegator, and the
 integrator needs a mandate for that provider in the DvTP onboarding register.
-The demo uses the direct path by default; `make demo-integrator` adds the
-integrator to a running demo. See [docs/integrator.md](docs/integrator.md).
+The demo uses the direct path by default; the `integrator` profile adds the
+integrator (`Gbo__Profiles=dvtp,integrator aspire run`). See
+[docs/integrator.md](docs/integrator.md).
 
 A qualified trust service provider (QTSP) can verify attributes of a citizen
 against the BRP through the ASIP mock of the ETSI TS 119 478 route
 (`services/asi-provider`, `services/asi-authorization-server`). The ASIP is an
-FSC consumer peer of its own (...1200). `make demo-asi` adds it to a running
-`demo-eudi` or `demo-full`; a stub of the Discover Interface
-(`services/asi-discovery-stub`) finds its data services per attribute, and a
-reference QTSP (`services/qtsp-reference`, http://localhost:9427) is where a
-user starts. The developer portal's ASI tab lays a request down at that QTSP,
+FSC consumer peer of its own (...1200). The `asi` profile adds it, next to
+`eudi` or `full` (`Gbo__Profiles=full,asi aspire run`); a stub of the Discover
+Interface (`services/asi-discovery-stub`) finds its data services per attribute,
+and a reference QTSP (`services/qtsp-reference`, http://localhost:9427) is where
+a user starts. The developer portal's ASI tab lays a request down at that QTSP,
 with scenarios for each verification result, and shows the outcome next to the
 chain. After a successful result, the QTSP offers a clearly marked,
 non-qualified test statement to the same citizen's wallet. The credential issuer
@@ -424,7 +460,7 @@ or a GBO interpretation.
 `S01` is the architecture role identifier used in the demo diagrams for the
 consent-register; it is not a separate service. The demo consent token is a
 bearer JWT. The consent-register keeps consents in memory with
-`CONSENT_STORE=memory` (the compose demo) and in PostgreSQL with
+`CONSENT_STORE=memory` (the AppHost) and in PostgreSQL with
 `CONSENT_STORE=postgres` and `DATABASE_URL`; without `CONSENT_STORE` it uses
 PostgreSQL when `DATABASE_URL` is set. It generates an ephemeral P-256 key when
 `CONSENT_SIGNING_KEY_PATH` is empty, which only the in-memory store allows. A
@@ -457,8 +493,8 @@ providers, so set both when you run on your own host.
 A service provider starts a consent flow by pushing its request to the consent
 portal over FSC, as a pushed authorization request (RFC 9126): `POST /par` on
 the FSC service `consent-authorization` of the consent register's peer, which
-both demo providers reach through their Outway at `/consent-authorization`
-(`make fsc-seed-consent-authorization`, part of `make demo`). The request
+both demo providers reach through their Outway at `/consent-authorization` (the
+`fsc-seed-consent-authorization-hv` and `-ir` steps of the AppHost). The request
 carries `response_type=code`, `client_id` (the provider's own Peer ID),
 `service`, `scope` (space-separated data sets), `redirect_uri`, `state` and an
 S256 `code_challenge`; `valid_until`, `client_name` and `purpose` are optional.
@@ -506,7 +542,7 @@ and the demo shortcuts of this flow in the consent-flow document.
 
 ### EUDI wallet issuance
 
-1. Start `make demo-full` or `make demo-eudi` and open the
+1. Start the `full` or `eudi` profile and open the
    [landing page](http://localhost:9000).
 2. Select income 2024, income 2025, the BRP/RvIG death certificate or the
    explicitly labelled unsecured demo credential.
@@ -535,7 +571,7 @@ The demo combines production-grade components with deliberate test doubles:
 | Transport         | OpenFSC managers, controllers, Inways and Outways                                                                         |
 | Authorization     | OpenFTV v0.1.0 PDP with OPA/Rego policies                                                                                 |
 | Source access     | Go GraphQL services behind source-side sidecars                                                                           |
-| Observability     | OpenTelemetry, Jaeger, Loki and Grafana                                                                                   |
+| Observability     | OpenTelemetry and the Aspire dashboard locally; Jaeger and Loki in the simulation deployment                              |
 | Processing logs   | `ldv-logboek` per Verantwoordelijke — Belastingdienst, RvIG and GBO (LDV v1.0.0), alongside the PDP's ADL and FSC-Logging |
 | Identity and data | Synthetic citizens, deterministic BSNk and mock DigiD                                                                     |
 | Consent           | In-memory demo register                                                                                                   |
@@ -584,49 +620,51 @@ check in the affected component, for example:
 ```bash
 (cd services/eudi-adapter && go test -timeout 60s ./...)
 
-make policy-test   # opa check, format diff and Rego unit tests, same image as CI
+scripts/policy-check.sh --test   # opa check, format diff and Rego unit tests, same image as CI
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull-request checklist.
 
 ### Editing policies
 
-The PDP in the default stack loads `policies/` from disk and hot-reloads on
-save. A module that does not compile is not rejected loudly: OpenFTV still logs
+The PDP under the AppHost loads `policies/` from disk and hot-reloads on save. A
+module that does not compile is not rejected loudly: OpenFTV still logs
 `policy added/replaced`, stays healthy and keeps answering with the previous
 rules ([#151](https://github.com/ICTU/GBO-demo/issues/151)). A rule whose change
 has no effect is therefore often a rule that never compiled. Run
 
 ```bash
-make policy-check
+scripts/policy-check.sh
 ```
 
 after every edit. It reports a syntax error with file and line in a second or
-two, without the stack running. Every `make` target that starts the PDP runs it
-first.
+two, without the stack running. The AppHost runs it before it starts the PDP
+(the `policy-check` resource), so a broken module stops the start.
 
 ## Troubleshooting
 
-Start by checking container state and logs:
+Start in the Aspire dashboard (<http://localhost:15126>): it shows every
+resource's state, the run-once steps' exit codes and each resource's console
+logs. From a terminal in `aspire/`:
 
 ```bash
-docker compose ps
-docker compose logs --tail=200
+aspire describe                       # resources and their state
+aspire logs <resource>                # one resource's console log
 ```
 
 Common fixes:
 
-- use `make demo-full` or the matching `demo-*` target instead of starting
-  individual containers;
-- after changing source metadata, rerun `make onboard-demo-sources`; the adapter
-  observes the promoted release live. Run
-  `make provision-demo-wallet-registrations` when an attestation type or claim
-  changed, and `make credential-issuer-up` to bring the release to the
-  credential issuer;
+- start the demo with a profile rather than individual containers: the AppHost
+  orders certificates, contracts and configuration;
+- after changing source metadata, restart `source-reconciler` from the
+  dashboard; the adapter observes the promoted release live. Run
+  `aspire/scripts/provision.sh demo-wallet-registrations` when an attestation
+  type or claim changed, and restart `credential-issuer-materialize` and then
+  `eudi-credential-issuer` to bring the release to the credential issuer;
 - scan again after a restart or metadata change;
 - if Cloudflare reports `HIT` or an increasing `Age` for issuer metadata,
   correct the cache-bypass rule and purge the issuance hostname;
-- use `make demo-down` to stop both stacks, or `make fsc-clean` only when you
+- stop with Ctrl+C; run `aspire/scripts/fsc-clean.sh` only when you
   intentionally want to remove disposable local FSC state.
 
 The detailed diagnosis for port conflicts, certificates, FSC contracts, source

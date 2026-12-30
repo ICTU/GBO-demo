@@ -43,7 +43,7 @@ type config struct {
 	FSCPort    string
 	LookupPort string
 	// FSCListenHost is the host both listeners bind to. Empty: every
-	// interface. In compose it names this container on the network it shares
+	// interface. The AppHost names this container on the network it shares
 	// only with cr-inway, so nothing but the Inway reaches them
 	// (docs/fsc-service-isolation.md).
 	FSCListenHost string
