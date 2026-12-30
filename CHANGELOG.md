@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **https on localhost, next to http**: the frontends also answer on
+  <https://localhost:19000> to 19004 (their http port with a 1 in front) and the
+  Aspire dashboard on <https://localhost:19005>, with Aspire's development
+  certificate. The first `aspire run` asks you to trust it; `aspire certs trust`
+  does so on its own. The http ports and everything that names them are
+  unchanged.
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
   take the caller's `traceparent` over.
 - **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the

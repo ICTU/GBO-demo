@@ -8,7 +8,7 @@
   },
   "profiles": {
     "http": {
-      "applicationUrl": "http://localhost:15126",
+      "applicationUrl": "http://localhost:15126;https://localhost:19005",
       "environmentVariables": {
         "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "http://localhost:19025",
         "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:20111",

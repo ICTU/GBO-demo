@@ -15,6 +15,9 @@ the simulation deployment has its own charts in `deploy/`.
 - Ports a URL, certificate or wallet registration names are fixed
   (`HttpEndpointPort`, unproxied); the rest are assigned per run. Change a fixed
   port together with everything that names it.
+- Every URL in the model is the http one. `https-proxy` serves the frontends
+  over https on localhost too and rewrites their origins in responses; a new
+  browser-facing frontend goes through `frontend`, which adds it there.
 - Secrets are generated on the first run into the AppHost user secrets; never
   put a fixed secret value in `apphost.go`. Former `.env` settings are `Gbo:*`
   settings, read once at start.

@@ -191,6 +191,14 @@ func (m *model) build() {
 	// onboarding register holds the providers' return locations and the
 	// landing page shows the URLs.
 	const landingPort, dvMockPort, consentPortalPort, devPortalPort, keyperPort = 9000, 9001, 9002, 9003, 9004
+	// On localhost every frontend is served over https as well, on its own
+	// port with a 1 in front (see "https on localhost"), and the dashboard on
+	// the port after theirs (aspire.config.json). No browser accepts the
+	// development certificate for another public host, and an https public
+	// scheme means that a TLS-terminating proxy is there already.
+	localHTTPS := m.runMode && publicHost == "localhost" && publicScheme == "http"
+	httpsURL := func(port int) string { return fmt.Sprintf("https://localhost:%d", 10000+port) }
+	var frontendPorts []int
 
 	// ── Secrets ──────────────────────────────────────────────────────────
 	// Passwords, tokens and keys are generated on first run and kept in the
@@ -234,7 +242,7 @@ func (m *model) build() {
 	// Under `aspire run` the dashboard listens on the host; in a published
 	// compose file it is the compose environment's dashboard container.
 	var dashboardAPI any = "http://compose-dashboard:18888"
-	dashboardPublicURL := "http://localhost:18888"
+	dashboardPublicURL, dashboardHTTPS := "http://localhost:18888", ""
 	if m.runMode {
 		raw := m.config("ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL")
 		if raw == "" {
@@ -244,6 +252,8 @@ func (m *model) build() {
 		if err != nil || otlp.Scheme != "http" {
 			log.Fatal("The collector forwards to the dashboard over plaintext gRPC; keep the http profile in aspire.config.json (and no https one).")
 		}
+		// The dashboard has an http and an https URL; the http one is first.
+		// dev-portal-backend and a reverse proxy need plain http.
 		frontend, err := url.Parse(strings.Split(m.configOr("ASPNETCORE_URLS", "http://localhost:15126"), ";")[0])
 		if err != nil {
 			log.Fatalf("ASPNETCORE_URLS: %v", err)
@@ -266,6 +276,11 @@ func (m *model) build() {
 			WithHttpEndpoint(aspire.HttpEndpointTargetPort(port), aspire.HttpEndpointName("http")).
 			GetEndpoint("http")
 		dashboardPublicURL = fmt.Sprintf("%s://%s:%s", publicScheme, publicHost, frontend.Port())
+		for _, u := range strings.Split(m.config("ASPNETCORE_URLS"), ";") {
+			if strings.HasPrefix(u, "https://") {
+				dashboardHTTPS = u
+			}
+		}
 	}
 
 	otelCollector := m.container("otel-collector", "otel/opentelemetry-collector-contrib", "0.96.0").
@@ -1655,6 +1670,10 @@ func (m *model) build() {
 				e.SetIsProxied(&proxied)
 			}).
 			WithEnvironment("__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS", allowedHosts)
+		if localHTTPS {
+			app.WithUrl(httpsURL(port))
+			frontendPorts = append(frontendPorts, port)
+		}
 		m.register(name, app, ownBuild,
 			func(p aspire.Resource) { app.WithParentRelationship(p) },
 			func(tags []string, order int) { app.WithTags(tags).WithDisplayOrder(order) })
@@ -1737,6 +1756,39 @@ func (m *model) build() {
 	if issuerPublicURL != nil {
 		developerPortal.WithEnvironment("VITE_OWN_ISSUER_PUBLIC_URL", issuerPublicURL)
 		landingPage.WithEnvironment("VITE_OWN_ISSUER_PUBLIC_URL", issuerPublicURL)
+	}
+
+	// ── https on localhost ───────────────────────────────────────────────
+	// One process serves the frontends over https too, with the development
+	// certificate that `aspire run` creates and trusts. The rest of the model
+	// knows the http URLs only: https-proxy replaces them in what it passes
+	// on, so that a browser stays on https through the consent redirects.
+	// Without a trusted certificate Aspire does not call the certificate
+	// callback; https-proxy then stops with a hint and http is unaffected.
+	if localHTTPS {
+		args := []string{"run", "./https-proxy"}
+		if dashboardHTTPS != "" {
+			args = append(args, "-link", dashboardPublicURL+"="+dashboardHTTPS)
+		}
+		for _, port := range frontendPorts {
+			args = append(args, publicURL(port)+"="+httpsURL(port))
+		}
+		proxy := m.executable("https-proxy", "go", m.repo("aspire"), args...).
+			WithHttpsDeveloperCertificate().
+			WithHttpsCertificateConfiguration(func(ctx aspire.HttpsCertificateConfigurationCallbackAnnotationContext) {
+				for name, path := range map[string]*aspire.ReferenceExpression{
+					"TLS_CERT_FILE": ctx.CertificatePath(), "TLS_KEY_FILE": ctx.KeyPath(),
+				} {
+					if err := ctx.Environment().Set(name, path); err != nil {
+						panic(aspire.FormatError(err))
+					}
+				}
+			})
+		for _, port := range frontendPorts {
+			proxy.WithHttpsEndpoint(aspire.HttpsEndpointPort(10000+port), aspire.HttpsEndpointTargetPort(10000+port),
+				aspire.HttpsEndpointName(fmt.Sprintf("https-%d", port)), aspire.HttpsEndpointIsProxied(false))
+		}
+		m.classify("https-proxy", ownBuild)
 	}
 
 	// ── Grouping in the dashboard ────────────────────────────────────────
