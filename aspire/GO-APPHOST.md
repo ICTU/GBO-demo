@@ -159,9 +159,12 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
 
 `full,asi` ran on 2026-12-30 with the managed CAs and public URLs. A GBO demo
 wallet in the iOS simulator got the test PID, two income statements (one by
-sharing the BSN, one by logging in) and logged in on the ASI route. The NL
-Wallet has not been tried with this AppHost. The `manager` profile was checked
-through `aspire publish` only.
+sharing the BSN, one by logging in) and logged in on the ASI route. On an iPhone
+it got the test PID and an income statement.
+
+`dvtp,manager` ran on the same day on Apple Silicon, with the Manager images
+pulled for amd64 (aspire/README.md): the PDP decided the DvTP flow on the bundle
+of the Manager. The NL Wallet has not been tried with this AppHost.
 
 ## Upstream issues
 

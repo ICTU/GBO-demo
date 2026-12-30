@@ -67,6 +67,18 @@ comma-separated:
 
 For example: `Gbo__Profiles=dvtp,integrator aspire run`.
 
+The OpenFTV Manager and its UI are published for amd64 only. On an arm64
+machine, such as a Mac with Apple Silicon, `openftv-manager` fails to start with
+"no matching manifest". Pull both images once before you start the `manager`
+profile:
+
+```sh
+for image in manager management-interface; do
+  docker pull --platform linux/amd64 \
+    "registry.gitlab.com/digilab.overheid.nl/ecosystem/ftv/open-ftv/$image:v0.1.0"
+done
+```
+
 ### Settings
 
 Settings are configuration keys. Pass them after `--`

@@ -25,12 +25,11 @@ must not contain personal data, tokens or secrets. The Manager API enforces the
 same permissions with Cedar, so bypassing the UI does not bypass the read-only
 restriction.
 
-Set `KEYCLOAK_ADMIN_PASSWORD`, `FTV_MANAGER_AUDITOR_PASSWORD` and
-`FTV_MANAGER_DEPLOY_PASSWORD` before running `Gbo__Profiles=manager aspire run`
-(`FTV_POSTGRES_PASSWORD` is needed by every demo target, not just this one).
-Store them as CI/CD secrets; none belongs in frontend configuration. The
-deployment identity uses a short-lived OIDC access token and is only intended
-for `scripts/seed-openftv-manager.py`.
+The AppHost generates these passwords and Keycloak's admin password on the first
+run; read one with `aspire secret get Parameters:ftv-manager-auditor-password`.
+A deployment stores them as CI/CD secrets; none belongs in frontend
+configuration. The deployment identity uses a short-lived OIDC access token and
+is only intended for `scripts/seed-openftv-manager.py`.
 
 ## Demo-only shortcuts
 
