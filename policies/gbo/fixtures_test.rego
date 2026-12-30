@@ -90,6 +90,17 @@ income_fields(bsn, years_arg) := [person(bsn), declarations(years_arg), year, bo
 
 income(actor, bsn, years, headers) := request(actor, "bri", income_fields(bsn, literal(years)), headers)
 
+# ── BD VAT registration ──────────────────────────────────────────────────
+#   query($kvkNummer: KvkNummer!) { btwRegistratie(kvkNummer: $kvkNummer) {
+#     btwIdentificatienummer } }
+
+vat_fields(kvk_nummer) := vat_fields_about(variable("kvkNummer", kvk_nummer))
+
+vat_fields_about(argument) := [
+	{"path": ["btwRegistratie"], "parentType": "Query", "field": "btwRegistratie", "leaf": false, "args": {"kvkNummer": argument}},
+	{"path": ["btwRegistratie", "btwIdentificatienummer"], "parentType": "BtwRegistratie", "field": "btwIdentificatienummer", "leaf": true},
+]
+
 # ── BRP death certificate ────────────────────────────────────────────────
 #   query($bsn: BSN!) { akteVanOverlijden(bsn: $bsn) { verklaring_tekst } }
 

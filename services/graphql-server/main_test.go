@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 )
@@ -26,7 +27,7 @@ func TestPublishesSourceMetadata(t *testing.T) {
 		t.Fatalf("loadMockData: %v", err)
 	}
 	tracer := otel.Tracer("graphql-server-test")
-	schema, err := buildSchema(tracer, store)
+	schema, err := buildSchema(tracer, store, nil, time.Now)
 	if err != nil {
 		t.Fatalf("buildSchema: %v", err)
 	}
@@ -84,7 +85,7 @@ func TestGraphQLHappyPath(t *testing.T) {
 		t.Fatalf("loadMockData: %v", err)
 	}
 	tracer := otel.Tracer("graphql-server-test")
-	schema, err := buildSchema(tracer, store)
+	schema, err := buildSchema(tracer, store, nil, time.Now)
 	if err != nil {
 		t.Fatalf("buildSchema: %v", err)
 	}
@@ -154,7 +155,7 @@ func TestGraphQLBelastingjarenFilter(t *testing.T) {
 		t.Fatalf("loadMockData: %v", err)
 	}
 	tracer := otel.Tracer("graphql-server-test")
-	schema, err := buildSchema(tracer, store)
+	schema, err := buildSchema(tracer, store, nil, time.Now)
 	if err != nil {
 		t.Fatalf("buildSchema: %v", err)
 	}
@@ -262,7 +263,7 @@ func testMux(t *testing.T) *http.ServeMux {
 		t.Fatalf("loadMockData: %v", err)
 	}
 	tracer := otel.Tracer("graphql-server-test")
-	schema, err := buildSchema(tracer, store)
+	schema, err := buildSchema(tracer, store, nil, time.Now)
 	if err != nil {
 		t.Fatalf("buildSchema: %v", err)
 	}
@@ -390,7 +391,7 @@ func TestGraphQLHealth(t *testing.T) {
 		t.Fatalf("loadMockData: %v", err)
 	}
 	tracer := otel.Tracer("graphql-server-test")
-	schema, err := buildSchema(tracer, store)
+	schema, err := buildSchema(tracer, store, nil, time.Now)
 	if err != nil {
 		t.Fatalf("buildSchema: %v", err)
 	}

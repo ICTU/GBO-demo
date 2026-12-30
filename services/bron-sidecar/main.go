@@ -38,6 +38,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"gbo-demo/bron-sidecar/decryption"
 	"gbo-demo/bron-sidecar/substitution"
@@ -53,6 +54,8 @@ import (
 	"time"
 
 	"errors"
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/lexer"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/filters"
 	"go.opentelemetry.io/otel"
@@ -107,6 +110,12 @@ type config struct {
 	// each bron's register names its activities in its own terms.
 	LDVDecryptionActivity string
 	LDVForwardActivity    string
+	// CompanyVar names the GraphQL variable that names a company, and
+	// LDVCompanyForwardActivity the activity its forward is logged under:
+	// both, or neither for a source that knows citizens only. The sidecar
+	// never fills this variable in.
+	CompanyVar                string
+	LDVCompanyForwardActivity string
 	// GraphQLPath is the one path GraphQL is served on (transport.go).
 	GraphQLPath string
 	// Deliveries under a consent. After a 200 on a request with
@@ -143,13 +152,16 @@ func loadConfig() config {
 
 		LDVDecryptionActivity: getEnv("LDV_DECRYPTION_ACTIVITY", ""),
 		LDVForwardActivity:    getEnv("LDV_FORWARD_ACTIVITY", ""),
+		CompanyVar:            os.Getenv("LDV_COMPANY_VAR"),
 		GraphQLPath:           getEnv("GRAPHQL_PATH", defaultGraphQLPath),
-		UsageIndexURL:         os.Getenv("DATA_USAGE_INDEX_URL"),
-		UsageLogbookID:        os.Getenv("DATA_USAGE_LOGBOOK_ID"),
-		DeliveryLogbookURL:    os.Getenv("DELIVERY_LOGBOOK_URL"),
-		DeliveryActivity:      os.Getenv("DELIVERY_ACTIVITY"),
-		LDVWriteToken:         os.Getenv("LDV_WRITE_TOKEN"),
-		LDVPseudonymKey:       os.Getenv("LDV_SUBJECT_PSEUDONYM_KEY"),
+
+		LDVCompanyForwardActivity: os.Getenv("LDV_COMPANY_FORWARD_ACTIVITY"),
+		UsageIndexURL:             os.Getenv("DATA_USAGE_INDEX_URL"),
+		UsageLogbookID:            os.Getenv("DATA_USAGE_LOGBOOK_ID"),
+		DeliveryLogbookURL:        os.Getenv("DELIVERY_LOGBOOK_URL"),
+		DeliveryActivity:          os.Getenv("DELIVERY_ACTIVITY"),
+		LDVWriteToken:             os.Getenv("LDV_WRITE_TOKEN"),
+		LDVPseudonymKey:           os.Getenv("LDV_SUBJECT_PSEUDONYM_KEY"),
 	}
 }
 
@@ -385,7 +397,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 		// process. The record goes to the local outbox, which delivers it to
 		// the logbook later; the caller gets an error instead of data only
 		// when that outbox write fails, not when a logbook does not confirm.
-		if err := logForward(r.Context(), logbook, cfg, forward, result.Subject, resp.StatusCode); err != nil {
+		if err := logForward(r.Context(), logbook, cfg, forward, result.Subject, companyNamed(body, cfg.CompanyVar), resp.StatusCode); err != nil {
 			ldv.LogFailure("dataverwerking.bronquery-doorgifte", err)
 			http.Error(w, "the forward could not be logged; withholding the response", http.StatusInternalServerError)
 			return
@@ -450,7 +462,8 @@ func logDecryption(ctx context.Context, logbook *ldv.Client, cfg config, forward
 // passSubject hands the source the sidecar's name for the Betrokkene. The
 // source receives a BSN or its own pseudonym and would otherwise derive a
 // reference of its own; passing this one on keeps both components naming the
-// Betrokkene alike.
+// Betrokkene alike. Only a citizen's: the source cannot tell whose reference
+// it gets, and derives a company's itself.
 func passSubject(header http.Header, logbook *ldv.Client, subject string) {
 	if subject == "" {
 		return
@@ -461,26 +474,82 @@ func passSubject(header http.Header, logbook *ldv.Client, subject string) {
 	}
 }
 
-// logForward spools the forward record before the response leaves. A
-// request without a subject has no Betrokkene to record.
-func logForward(ctx context.Context, logbook *ldv.Client, cfg config, forward ldvOperation, subject string, statusCode int) error {
-	if logbook == nil || subject == "" {
+// companyNamed is the company the request names in its variable, or empty.
+// The PDP lets a company through only in that variable (EUD0003). A value the
+// query does not use names nobody: a caller may send the same variables with
+// every query.
+func companyNamed(body []byte, variable string) string {
+	if variable == "" {
+		return ""
+	}
+	var request struct {
+		Query     string                     `json:"query"`
+		Variables map[string]json.RawMessage `json:"variables"`
+	}
+	var company string
+	if json.Unmarshal(body, &request) == nil && usesVariable(request.Query, variable) {
+		_ = json.Unmarshal(request.Variables[variable], &company)
+	}
+	return company
+}
+
+// usesVariable reports whether query names $variable. The PDP refuses a query
+// that declares a variable without using it. It reads tokens, as GraphQL
+// allows spaces and comments inside `$variable`. A query it cannot read counts
+// as one that does: a record too many, never one too few.
+func usesVariable(query, variable string) bool {
+	tokens := lexer.New(&ast.Source{Input: query})
+	for afterDollar := false; ; {
+		token, err := tokens.ReadToken()
+		switch {
+		case err != nil:
+			return true
+		case token.Kind == lexer.EOF:
+			return false
+		case token.Kind == lexer.Comment:
+			continue
+		case afterDollar && token.Kind == lexer.Name && token.Value == variable:
+			return true
+		}
+		afterDollar = token.Kind == lexer.Dollar
+	}
+}
+
+// logForward spools the forward record before the response leaves: one per
+// Betrokkene, the citizen and the company each under their own activity. LDV
+// counts a legal person as a Betrokkene. A request that names neither has
+// nothing to record.
+func logForward(ctx context.Context, logbook *ldv.Client, cfg config, forward ldvOperation, citizen, company string, statusCode int) error {
+	if logbook == nil {
 		return nil
 	}
-	subjectID, err := logbook.LocalPseudonym(subject)
-	if err != nil {
-		return err
+	spanID, parentSpanID := forward.spanID, forward.parentSpanID
+	for _, about := range []struct{ activity, subject string }{
+		{cfg.LDVForwardActivity, citizen}, {cfg.LDVCompanyForwardActivity, company},
+	} {
+		if about.subject == "" {
+			continue
+		}
+		subjectID, err := logbook.LocalPseudonym(about.subject)
+		if err != nil {
+			return err
+		}
+		if err := logbook.Write(ctx, ldv.Record{
+			TraceID:      forward.traceID,
+			SpanID:       spanID,
+			ParentSpanID: parentSpanID,
+			Name:         "dataverwerking.bronquery-doorgifte",
+			Status:       ldv.StatusFromHTTP(statusCode),
+			StartTime:    forward.startTime,
+			EndTime:      time.Now().UTC(),
+			Attributes:   ldv.Attributes(about.activity, subjectID, ldv.SubjectTypePseudonym, forward.processor, map[string]any{}),
+		}); err != nil {
+			return err
+		}
+		// A second record has its own span, below the forward.
+		spanID, parentSpanID = ldv.SpanID(), forward.spanID
 	}
-	return logbook.Write(ctx, ldv.Record{
-		TraceID:      forward.traceID,
-		SpanID:       forward.spanID,
-		ParentSpanID: forward.parentSpanID,
-		Name:         "dataverwerking.bronquery-doorgifte",
-		Status:       ldv.StatusFromHTTP(statusCode),
-		StartTime:    forward.startTime,
-		EndTime:      time.Now().UTC(),
-		Attributes:   ldv.Attributes(cfg.LDVForwardActivity, subjectID, ldv.SubjectTypePseudonym, forward.processor, map[string]any{}),
-	})
+	return nil
 }
 
 // ldvOperation is the identity and timing of one Dataverwerking while it is
@@ -525,6 +594,12 @@ func newSubstituter(cfg config, client *http.Client) (substitution.Substituter, 
 	variable := strings.TrimSpace(cfg.PseudonymVars)
 	if !graphQLVariableName.MatchString(variable) {
 		return substitution.Substituter{}, errors.New("PSEUDONYM_VARS must contain exactly one GraphQL variable name")
+	}
+	if (cfg.CompanyVar == "") != (cfg.LDVCompanyForwardActivity == "") {
+		return substitution.Substituter{}, errors.New("LDV_COMPANY_VAR and LDV_COMPANY_FORWARD_ACTIVITY must be set together")
+	}
+	if cfg.CompanyVar != "" && (!graphQLVariableName.MatchString(cfg.CompanyVar) || cfg.CompanyVar == variable) {
+		return substitution.Substituter{}, errors.New("LDV_COMPANY_VAR must be one GraphQL variable name, other than that of PSEUDONYM_VARS")
 	}
 
 	component := decryption.Component{URL: cfg.DecryptionURL, Client: client}

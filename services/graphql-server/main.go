@@ -70,6 +70,7 @@ const ldvDeliveryInterval = 2 * time.Second
 type config struct {
 	Port               string
 	MockDataPath       string
+	CompaniesPath      string
 	SourceMetadataPath string
 	// LDVQuery describes how this bron names its verwerkingsactiviteiten.
 	// The same image serves BD and the deliberately unsecured demo source,
@@ -98,9 +99,11 @@ func loadConfig() (config, error) {
 		FSCListenHost:      os.Getenv("FSC_LISTEN_HOST"),
 		APIListenHost:      os.Getenv("API_LISTEN_HOST"),
 		MockDataPath:       getEnv("MOCKDATA_PATH", "mockdata/citizens.json"),
+		CompaniesPath:      getEnv("COMPANIES_PATH", "mockdata/companies.json"),
 		SourceMetadataPath: os.Getenv("GBO_SOURCE_METADATA_PATH"),
 		LDVQuery: ldvQueryConfig{
 			YearActivityTemplate: os.Getenv("LDV_YEAR_ACTIVITY_TEMPLATE"),
+			VATActivity:          os.Getenv("LDV_VAT_ACTIVITY"),
 		},
 	}, nil
 }
@@ -291,7 +294,7 @@ var ingeschrevenPersoonType = graphql.NewObject(graphql.ObjectConfig{
 	},
 })
 
-func buildSchema(tracer trace.Tracer, store map[string]Citizen) (graphql.Schema, error) {
+func buildSchema(tracer trace.Tracer, store map[string]Citizen, companies map[string]Company, now func() time.Time) (graphql.Schema, error) {
 	queryType := graphql.NewObject(graphql.ObjectConfig{
 		Name: "Query",
 		Fields: graphql.Fields{
@@ -318,6 +321,7 @@ func buildSchema(tracer trace.Tracer, store map[string]Citizen) (graphql.Schema,
 					return citizen, nil
 				},
 			},
+			"btwRegistratie": btwRegistratieField(tracer, companies, now),
 		},
 	})
 
@@ -470,7 +474,12 @@ func main() {
 		fatal("loading mock data", err)
 	}
 
-	schema, err := buildSchema(tracer, store)
+	companies, err := loadCompanies(cfg.CompaniesPath)
+	if err != nil {
+		fatal("loading mock companies", err)
+	}
+
+	schema, err := buildSchema(tracer, store, companies, time.Now)
 	if err != nil {
 		fatal("building schema", err)
 	}

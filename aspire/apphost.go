@@ -536,6 +536,7 @@ func (m *model) build() {
 		WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 		WithEnvironment("LDV_SUBJECT_PSEUDONYM_KEY", pseudonymKeyBd).
 		WithEnvironment("LDV_YEAR_ACTIVITY_TEMPLATE", activityBase+"/bd-ib-%d/v1").
+		WithEnvironment("LDV_VAT_ACTIVITY", activityBase+"/bd-btw-registratie/v1").
 		// The FSC service gbo-metadata-bd: a listener that serves only the
 		// source-metadata document. The source's own API (4000) is not
 		// published over FSC.
@@ -576,8 +577,8 @@ func (m *model) build() {
 	// its peer's Outway, then writes a delivery record in its delivery
 	// logbook. If either fails the data is withheld. The logbook ID is the
 	// peer ID plus the name of that logbook's read service.
-	sidecar := func(name, upstream, logbook string, pseudonymKey aspire.ParameterResource, activityPrefix string, source aspire.ContainerResource, outway, peerID, network string, inways ...string) {
-		m.isolate(name, goService(name, "services/bron-sidecar/Dockerfile", 4011, "", 0).
+	sidecar := func(name, upstream, logbook string, pseudonymKey aspire.ParameterResource, activityPrefix string, source aspire.ContainerResource, outway, peerID, network string, inways ...string) aspire.ContainerResource {
+		return m.isolate(name, goService(name, "services/bron-sidecar/Dockerfile", 4011, "", 0).
 			WithEnvironment("DATA_USAGE_INDEX_URL", fmt.Sprintf("http://%s:8080/data-usage-index", outway)).
 			WithEnvironment("DATA_USAGE_LOGBOOK_ID", fmt.Sprintf("%s/ldv-lezen-%s", peerID, activityPrefix)).
 			WithEnvironment("DELIVERY_LOGBOOK_URL", fmt.Sprintf("http://%s:4016", m.aliasOn(network, "logboek-levering-"+activityPrefix))).
@@ -601,7 +602,10 @@ func (m *model) build() {
 	}
 
 	sidecar("bron-sidecar", m.aliasOn(bdSource, "graphql-server")+":4000", "logboek-bd", pseudonymKeyBd,
-		"bd", graphqlServer, "bd-outway", "99999999900000000200", bdSource, bdInway)
+		"bd", graphqlServer, "bd-outway", "99999999900000000200", bdSource, bdInway).
+		// A query about a company is logged under an activity of its own.
+		WithEnvironment("LDV_COMPANY_VAR", "kvkNummer").
+		WithEnvironment("LDV_COMPANY_FORWARD_ACTIVITY", activityBase+"/bd-bronquery-doorgifte-bedrijf/v1")
 	// Published twice: by the Belastingdienst's Inway for the demo flows and
 	// by RvIG's own.
 	sidecar("brp-sidecar", m.aliasOn(brpSource, "brp-graphql-server")+":4001", "logboek-brp", pseudonymKeyBrp,

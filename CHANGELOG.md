@@ -10,6 +10,17 @@ and this project adheres to
 
 ### Added
 
+- **The mock Belastingdienst knows VAT registrations** (#889). `btwRegistratie`
+  answers the current VAT registration of a company by KvK number, for the VAT
+  number attestation of a business wallet that follows. Policy `EUD0003` grants
+  it to the designated issuers, without a consent token. Without a valid KvK
+  number it refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of a
+  company is recorded under the new activity `bd-btw-registratie`, and its
+  forward by the sidecar under `bd-bronquery-doorgifte-bedrijf`. A deployment
+  with a logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a
+  query about a company returns no data, and `LDV_COMPANY_VAR=kvkNummer` with
+  `LDV_COMPANY_FORWARD_ACTIVITY` on its `bron-sidecar`, without which the
+  forward is not recorded.
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
   take the caller's `traceparent` over.
 - **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
@@ -18,7 +29,6 @@ and this project adheres to
   registration, test relying parties and the ASI wallet verifier. The public
   URLs default to the AppHost's parameters.
 - **`aspire/scripts/fsc-clean.sh`**: replaces `make fsc-clean`.
-
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to

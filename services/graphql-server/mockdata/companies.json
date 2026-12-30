@@ -1,0 +1,29 @@
+[
+  {
+    "kvkNummer": "00000001",
+    "statutaireNaam": "Voorbeeld Installatietechniek B.V.",
+    "btwRegistratie": {
+      "btwIdentificatienummer": "NL900000001B01",
+      "naam": "Voorbeeld Installatietechniek",
+      "begindatum": "2019-04-01",
+      "einddatum": null,
+      "intracommunautaireTransacties": true
+    }
+  },
+  {
+    "kvkNummer": "00000002",
+    "statutaireNaam": "Voorbeeld Handelshuis B.V.",
+    "btwRegistratie": {
+      "btwIdentificatienummer": "NL900000002B01",
+      "naam": "Voorbeeld Handelshuis",
+      "begindatum": "2012-01-01",
+      "einddatum": "2025-06-30",
+      "intracommunautaireTransacties": false
+    }
+  },
+  {
+    "kvkNummer": "00000003",
+    "statutaireNaam": "Voorbeeld Beheer B.V.",
+    "btwRegistratie": null
+  }
+]

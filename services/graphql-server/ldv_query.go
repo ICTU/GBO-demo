@@ -8,9 +8,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	ldv "gbo-demo/ldv-client"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -24,13 +27,15 @@ type queryFacts struct {
 	mutex sync.Mutex
 	bsn   string
 	years map[int]bool
+	// companies are the KvK numbers of the companies the query looked up.
+	companies map[string]bool
 }
 
 type queryFactsKey struct{}
 
 // withQueryFacts attaches a fresh collector to the request context.
 func withQueryFacts(ctx context.Context) (context.Context, *queryFacts) {
-	facts := &queryFacts{years: map[int]bool{}}
+	facts := &queryFacts{years: map[int]bool{}, companies: map[string]bool{}}
 	return context.WithValue(ctx, queryFactsKey{}, facts), facts
 }
 
@@ -60,6 +65,27 @@ func (f *queryFacts) noteYears(years []int) {
 	for _, year := range years {
 		f.years[year] = true
 	}
+}
+
+// noteCompany records a company the query looked up. Nil-safe, as
+// noteSubject is.
+func (f *queryFacts) noteCompany(kvkNummer string) {
+	if f == nil {
+		return
+	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.companies[kvkNummer] = true
+}
+
+// sortedCompanies returns the companies the query looked up, in order.
+func (f *queryFacts) sortedCompanies() []string {
+	if f == nil {
+		return nil
+	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	return slices.Sorted(maps.Keys(f.companies))
 }
 
 // subject returns the BSN the query resolved, if any.
@@ -115,6 +141,9 @@ type ldvQueryConfig struct {
 	// Empty means this bron does not describe its verwerkingsactiviteiten per
 	// year.
 	YearActivityTemplate string
+	// VATActivity is the register reference for looking up the VAT
+	// registration of a company, the full activity URI.
+	VATActivity string
 }
 
 // activityForYear names the verwerkingsactiviteit of one processing.
@@ -165,40 +194,70 @@ func (b *bufferedResponse) flushTo(w http.ResponseWriter) {
 	_, _ = w.Write(b.body.Bytes())
 }
 
+// processing is one Dataverwerking of a query: an activity about a
+// Betrokkene.
+type processing struct{ activity, subjectID, subjectType string }
+
+// processings lists what the query did: per belastingjaar for the citizen,
+// and one per company.
+func (l *sourceLogbook) processings(r *http.Request, facts *queryFacts) ([]processing, error) {
+	var out []processing
+	if bsn := facts.subject(); bsn != "" {
+		// The reference the sidecar passes on is always a citizen's.
+		subjectID, subjectType, err := l.Subject(r.Header, bsn)
+		if err != nil {
+			return nil, err
+		}
+		years := facts.sortedYears()
+		if len(years) == 0 {
+			years = []int{0}
+		}
+		for _, year := range years {
+			// The belastingjaar is already in the activity this record names
+			// (bd-ib-2025/v1); repeating it as an attribute adds nothing.
+			out = append(out, processing{l.activityForYear(year), subjectID, subjectType})
+		}
+	}
+	for _, kvkNummer := range facts.sortedCompanies() {
+		if l.cfg.VATActivity == "" {
+			return nil, errors.New("no verwerkingsactiviteit is configured for VAT registrations")
+		}
+		// Derived like the sidecar's, from the KvK number, so both name the
+		// company alike. A BSN has nine digits, so the two never collide.
+		pseudonym, err := l.LocalPseudonym(kvkNummer)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, processing{l.cfg.VATActivity, pseudonym, ldv.SubjectTypePseudonym})
+	}
+	return out, nil
+}
+
 // logQuery writes one record per Dataverwerking the query performed: one per
 // Betrokkene per verwerkingsactiviteit. A multi-year query is several
 // activities and therefore several records, siblings under the sidecar's
 // forward span.
 //
-// A query that resolved no Betrokkene — an introspection query, or a BSN the
-// bron does not know — performed no processing of personal data and produces
-// no record.
+// A query that resolved no Betrokkene — an introspection query, or a BSN or
+// company the bron does not know — produces no record.
 func (l *sourceLogbook) logQuery(ctx context.Context, r *http.Request, facts *queryFacts, start time.Time, status int) error {
 	if l == nil {
 		return nil
 	}
-	bsn := facts.subject()
-	if bsn == "" {
-		return nil
-	}
-	subjectID, subjectType, err := l.Subject(r.Header, bsn)
+	processings, err := l.processings(r, facts)
 	if err != nil {
 		ldv.LogFailure("dataverwerking.bronbevraging", err)
 		return err
+	}
+	if len(processings) == 0 {
+		return nil
 	}
 	processor := l.ForeignProcessor(r)
 	traceID := ldv.TraceID(ctx, r.Header)
 	parentSpanID := ldv.ParentSpanFor(r.Header, traceID)
 	end := time.Now().UTC()
 
-	years := facts.sortedYears()
-	if len(years) == 0 {
-		years = []int{0}
-	}
-	for _, year := range years {
-		// The belastingjaar is already in the activity this record names
-		// (bd-ib-2025/v1); repeating it as an attribute adds nothing.
-		var attributes map[string]any
+	for _, p := range processings {
 		record := ldv.Record{
 			TraceID:      traceID,
 			SpanID:       ldv.SpanID(),
@@ -207,10 +266,7 @@ func (l *sourceLogbook) logQuery(ctx context.Context, r *http.Request, facts *qu
 			Status:       ldv.StatusFromHTTP(status),
 			StartTime:    start,
 			EndTime:      end,
-			Attributes: ldv.Attributes(
-				l.activityForYear(year),
-				subjectID, subjectType, processor, attributes,
-			),
+			Attributes:   ldv.Attributes(p.activity, p.subjectID, p.subjectType, processor, nil),
 		}
 		if err := l.Write(ctx, record); err != nil {
 			ldv.LogFailure(record.Name, err)

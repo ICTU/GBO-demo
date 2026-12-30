@@ -44,6 +44,26 @@
     },
     {
       "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-bronquery-doorgifte-bedrijf",
+      "versie": "v1",
+      "naam": "Ontvangen en doorgeven van een bronbevraging over een onderneming",
+      "doel": "Een geautoriseerde bevraging over een rechtspersoon aannemen en doorzetten naar de bronservice.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Attestatie-uitgifte waarvoor de onderneming zelf de opdracht geeft met haar business wallet (EUDI)."
+      },
+      "categorieen_betrokkenen": [
+        "Rechtspersonen waarvan de btw-registratie wordt opgevraagd"
+      ],
+      "categorieen_persoonsgegevens": [
+        "KVK-nummer"
+      ],
+      "ontvangers": [
+        "Bronservice Belastingdienst (bri)"
+      ]
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
       "activiteitcode": "bd-ib-2025",
       "versie": "v1",
       "naam": "Verstrekken inkomensgegevens inkomstenbelasting 2025",
@@ -88,6 +108,30 @@
       "ontvangers": [
         "De door de betrokkene aangewezen dienstverlener",
         "EUDI-wallet van de betrokkene"
+      ]
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-btw-registratie",
+      "versie": "v1",
+      "naam": "Verstrekken van de btw-registratie van een onderneming",
+      "doel": "Het verstrekken van de actuele btw-registratie van een rechtspersoon voor een attestatie in haar eigen business wallet.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Verstrekking op verzoek van de onderneming zelf, die zich met haar business wallet identificeert (EUDI)."
+      },
+      "categorieen_betrokkenen": [
+        "Rechtspersonen die de Belastingdienst kent, ook zonder actuele btw-registratie"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Btw-identificatienummer",
+        "Naam en statutaire naam van de onderneming",
+        "KVK-nummer en EUID",
+        "Begindatum van de btw-registratie",
+        "Registratie voor intracommunautaire transacties"
+      ],
+      "ontvangers": [
+        "De attestatie-uitgifte van GBO, voor de onderneming zelf"
       ]
     },
     {
