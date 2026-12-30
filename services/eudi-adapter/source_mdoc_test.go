@@ -197,21 +197,30 @@ func TestPromotionWithOneDocTypeForTwoSources(t *testing.T) {
 }
 
 func TestMaterializeSourceMDocRefuses(t *testing.T) {
-	t.Run("a wallet registration from before the doctype", func(t *testing.T) {
-		f := newMDocSourceFixture(t)
-		source, err := walletRegistrationSourceFromRelease(f.release, "belastingdienst")
-		if err != nil {
-			t.Fatal(err)
-		}
-		source.DocTypes = nil
-		if err := provisionWalletRegistration(f.registration, source); err != nil {
-			t.Fatal(err)
-		}
-		err = materializeCredentialIssuer(f.options, f.release)
-		if err == nil || !strings.Contains(err.Error(), testIncomeDocType) || !strings.Contains(err.Error(), "provision-wallet-registration") {
-			t.Fatalf("got %v, want a refusal that names the doctype and the command", err)
-		}
-	})
+	for name, c := range map[string]struct {
+		vcts, docTypes []string
+		missing        string
+	}{
+		"a wallet registration from before the doctype":    {[]string{testIncome}, nil, testIncomeDocType},
+		"a wallet registration with the doctype as a vct":  {[]string{testIncome, testIncomeDocType}, nil, testIncomeDocType},
+		"a wallet registration with the formats exchanged": {[]string{testIncomeDocType}, []string{testIncome}, testIncome},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMDocSourceFixture(t)
+			source, err := walletRegistrationSourceFromRelease(f.release, "belastingdienst")
+			if err != nil {
+				t.Fatal(err)
+			}
+			source.VCTs, source.DocTypes = c.vcts, c.docTypes
+			if err := provisionWalletRegistration(f.registration, source); err != nil {
+				t.Fatal(err)
+			}
+			err = materializeCredentialIssuer(f.options, f.release)
+			if err == nil || !strings.Contains(err.Error(), "activated type "+c.missing) || !strings.Contains(err.Error(), "provision-wallet-registration") {
+				t.Fatalf("got %v, want a refusal that names %s and the command", err, c.missing)
+			}
+		})
+	}
 	t.Run("an issuer certificate from before the countryName", func(t *testing.T) {
 		f := newCredentialIssuerFixtureOf(t, func(secrets string, now time.Time) onboarding.SourceRelease {
 			writeTestDevelopmentCAs(t, secrets, now)

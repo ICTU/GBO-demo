@@ -750,7 +750,8 @@ func checkWalletRegistration(dir string, vcts, docTypes []string, now time.Time)
 		Sub                  string `json:"sub"`
 		Exp                  int64  `json:"exp"`
 		ProvidesAttestations []struct {
-			Meta struct {
+			Format string `json:"format"`
+			Meta   struct {
 				VCTValues    []string `json:"vct_values"`
 				DocTypeValue string   `json:"doctype_value"`
 			} `json:"meta"`
@@ -765,13 +766,23 @@ func checkWalletRegistration(dir string, vcts, docTypes []string, now time.Time)
 	if !now.Before(time.Unix(rc.Exp, 0)) {
 		return errors.New("the registration certificate has expired")
 	}
-	var provided []string
+	// Per format, as the issuer checks it at startup.
+	var providedVCTs, providedDocTypes []string
 	for _, a := range rc.ProvidesAttestations {
-		provided = append(append(provided, a.Meta.VCTValues...), a.Meta.DocTypeValue)
+		if a.Format == mdocFormat {
+			providedDocTypes = append(providedDocTypes, a.Meta.DocTypeValue)
+		} else {
+			providedVCTs = append(providedVCTs, a.Meta.VCTValues...)
+		}
 	}
-	for _, name := range slices.Concat(vcts, docTypes) {
-		if !slices.Contains(provided, name) {
-			return fmt.Errorf("the registration certificate does not name the activated type %s", name)
+	for _, vct := range vcts {
+		if !slices.Contains(providedVCTs, vct) {
+			return fmt.Errorf("the registration certificate does not name the activated type %s", vct)
+		}
+	}
+	for _, docType := range docTypes {
+		if !slices.Contains(providedDocTypes, docType) {
+			return fmt.Errorf("the registration certificate does not name the activated type %s as an mdoc", docType)
 		}
 	}
 	return nil

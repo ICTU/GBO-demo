@@ -15,7 +15,7 @@ and this project adheres to
   https `ISSUER_PUBLIC_URL` it is then also issued as an mdoc, with the same
   claims and status list, to the EUDI wallets and the NL Wallet (`nl` gives a
   preview of it). Belastingdienst does so for `nl.ictu.gbo.inkomensverklaring.1`
-  (source metadata 2.5.0). `indieningsdatum` is a full-date (`full_dates` in the
+  (source metadata 2.6.0). `indieningsdatum` is a full-date (`full_dates` in the
   issuer configuration). The mdoc is an offer of its own, `<offer>-mdoc`, which
   `/eudi-offers.json` names as `mdoc_key`; only the developer portal shows it.
   - Every mdoc now encodes a data element as `digestID`, `random`,
