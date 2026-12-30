@@ -30,7 +30,7 @@ within() { # <seconds> <command...>
 }
 
 # The lines on the sender's page, last one first: "outcome|to|from".
-lines() { curl -fsS "${sender}/" | tr '\n' ' ' | sed 's/<li/\n<li/g' |
+lines() { { curl -fsS "${sender}/" | tr '\n' ' '; echo; } | sed 's/<li/\n<li/g' |
   sed -nE 's/^<li class[^>]*><strong>([^<]*)<\/strong> <span>Aan (.*), op [^V]*Van: ([^<]*)\.<\/span>.*/\1|\2|\3/p'; }
 send() { # <company> [impostor]: leaves a new line on the page
   local before
