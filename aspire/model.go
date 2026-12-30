@@ -187,13 +187,14 @@ const (
 	dockerNetworkPrefix = "gbo-demo-aspire_"
 )
 
-// createDockerNetworks adds the run-once step that creates them.
-func (m *model) createDockerNetworks() {
+// createDockerNetworks adds the run-once step that creates them, with those
+// only this run needs in extra.
+func (m *model) createDockerNetworks(extra ...string) {
 	if !m.runMode {
 		return
 	}
 	args := []string{"aspire/scripts/networks.sh"}
-	for _, n := range []string{bdInway, brpInway, crInway, bdSource, brpSource, lvgSource, qerdsTest} {
+	for _, n := range append([]string{bdInway, brpInway, crInway, bdSource, brpSource, lvgSource}, extra...) {
 		args = append(args, dockerNetworkPrefix+n)
 	}
 	m.dockerNetworks = m.executable("docker-networks", "bash", m.repoRoot, args...)

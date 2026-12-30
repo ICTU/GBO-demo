@@ -7,8 +7,11 @@ set -euo pipefail
 
 keys="/keys/$1"
 store="$(cat "${keys}/store")"
-sed -i "0,/<Connector port=\"8080\"/s//& address=\"${QERDS_LISTEN_HOST}\"/" /data/tomcat/conf/server.xml
-grep -q "address=\"${QERDS_LISTEN_HOST}\"" /data/tomcat/conf/server.xml
+# A restart of the container finds the address already there.
+listener="<Connector port=\"8080\" address=\"${QERDS_LISTEN_HOST}\""
+grep -qF "${listener}" /data/tomcat/conf/server.xml ||
+  sed -i "0,/<Connector port=\"8080\"/s//${listener}/" /data/tomcat/conf/server.xml
+grep -qF "${listener}" /data/tomcat/conf/server.xml
 exec env \
   DB_TYPE=H2 DB_USER=edelivery "DB_PASS_FILE=${keys}/database" \
   "ACTIVEMQ_PASSWORD_FILE=${keys}/queue" \

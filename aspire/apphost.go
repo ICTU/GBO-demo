@@ -329,7 +329,11 @@ func (m *model) build() {
 		return goServiceHealth("/health", name, dockerfile, port, context, hostPort)
 	}
 
-	m.createDockerNetworks()
+	if on("qerds") {
+		m.createDockerNetworks(qerdsTest)
+	} else {
+		m.createDockerNetworks()
+	}
 
 	// ── PKI tooling ──────────────────────────────────────────────────────
 	// The pki-tools image (cfssl, openssl, curl, jq, psql) signs the FSC
@@ -1460,8 +1464,9 @@ func (m *model) build() {
 				// business wallet. A separate test tool: nothing in the GBO
 				// chain calls it. The access points keep the default password
 				// of their administration and the mailbox has no login, so they
-				// publish no port and answer only on a network of their own.
-				if on("qerds") {
+				// publish no port and answer only on a network of their own. A
+				// published compose file has no such network: it leaves them out.
+				if on("qerds") && m.runMode {
 					accessPoint := func(name string, args ...string) aspire.ContainerResource {
 						return m.container(name, "code.europa.eu:4567/edelivery/docker/domibus-tomcat10", "5.2.2.1-JEE10").
 							WithImageSHA256("9f729e2bb5564ad77b8484a22e2c3316cc47e0dee3e58dfb930cdee532d0bc9b").
