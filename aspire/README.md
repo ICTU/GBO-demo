@@ -64,6 +64,7 @@ comma-separated:
 | `integrator`         | the integrator's FSC peer, seed and backend                                                                                                                                                                                                                                                                                                                                               | `make demo-integrator` |
 | `asi`                | the ASIP's FSC peer, authorization server, discovery stub, reference QTSP and the wallet verifier once provisioned                                                                                                                                                                                                                                                                        | `make demo-asi`        |
 | `business-wallet`    | `eudi` + a page where a made-up company gets its VAT number in a business wallet, once its test register is provisioned ([README](../services/business-wallet-demo/README.md))                                                                                                                                                                                                            |                        |
+| `qerds`              | `business-wallet` + a test of registered delivery to a company, apart from GBO; about 3 GB of memory ([README](../services/qerds-demo/README.md))                                                                                                                                                                                                                                         |                        |
 | `manager`            | Keycloak, the OpenFTV Manager and UI, and the policy seed                                                                                                                                                                                                                                                                                                                                 | `make demo-manager`    |
 
 For example: `Gbo__Profiles=dvtp,integrator aspire run`.
@@ -143,7 +144,7 @@ Fixed and not proxied:
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 9000–9004                  | the landing page, consumer mock, consent portal, developer portal and Installatie Register                                                         |
 | 8091–8102                  | certportal, the directory UI and the FSC Controllers; the EDI Outway on 8087 (the EDI Controller on 8094 and its Outway only with an EUDI profile) |
-| 9409, 9424–9427, 9429–9434 | the EUDI adapter, the ASI route, the credential issuer, trust host, test relying party and business wallet demo                                    |
+| 9409, 9424–9427, 9429–9435 | the EUDI adapter, the ASI route, the credential issuer, trust host, test relying party, business wallet demo and registered delivery test          |
 | 9280–9284                  | the OpenFTV Manager, its UI and Keycloak                                                                                                           |
 | 15126                      | the dashboard                                                                                                                                      |
 
@@ -174,11 +175,11 @@ Every resource that runs on an organisation's network carries a `network` trait
 (`WithTrait`), shown under Properties in its details: Belastingdienst, RvIG,
 LVG, Hypotheek-BV, Installatie Register, GBO toestemming, GBO PDP, BSNk, FSC
 directory, FSC CA, and with the other profiles EDI issuer, Demo unsecured
-source, ASIP, QTSP, Integrator, GBO trust lists and the company with a business
-wallet. `apphost.go` lists the mapping under "Networks". Demo tooling,
-monitoring and the demo shortcuts that serve several organisations
-(`fsc-postgres`, `decryption-component`, the `fsc-seed-*` steps) have none.
-Unlike a tag, a trait cannot be filtered on in the dashboard.
+source, ASIP, QTSP, Integrator, GBO trust lists the company with a business
+wallet and the registered delivery test. `apphost.go` lists the mapping under
+"Networks". Demo tooling, monitoring and the demo shortcuts that serve several
+organisations (`fsc-postgres`, `decryption-component`, the `fsc-seed-*` steps)
+have none. Unlike a tag, a trait cannot be filtered on in the dashboard.
 
 Filter on a tag under Filters, Tags. A resource takes its group from how it is
 added (Dockerfile, image or host process); `apphost.go` lists the exceptions

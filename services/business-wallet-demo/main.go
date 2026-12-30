@@ -20,6 +20,7 @@ import (
 	"gbo-demo/business-wallet-demo/internal/demo"
 	"gbo-demo/business-wallet-demo/internal/gbo"
 	"gbo-demo/business-wallet-demo/internal/kvk"
+	"gbo-demo/business-wallet-demo/internal/mailbox"
 	"gbo-demo/business-wallet-demo/internal/waltid"
 	"gbo-demo/business-wallet-demo/internal/web"
 )
@@ -94,8 +95,12 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	client := &http.Client{Timeout: 45 * time.Second}
 	wallet := waltid.Client{Base: env("EBW_WALLET_URL", fmt.Sprintf("http://localhost:%d", walletPort)), HTTP: client}
 	issuance := gbo.Client{Adapter: os.Getenv("EBW_ADAPTER_URL"), Issuer: issuer, HTTP: client}
+	var box web.Mailbox
+	if base := os.Getenv("EBW_MAILBOX_URL"); base != "" {
+		box = mailbox.Client{Base: base, HTTP: &http.Client{Timeout: 5 * time.Second}}
+	}
 	srv := &http.Server{Addr: env("EBW_LISTEN_ADDR", ":8080"), ReadHeaderTimeout: 10 * time.Second,
-		Handler: web.New(demo.New(wallet, register, issuance), register.StatusList, log)}
+		Handler: web.New(demo.New(wallet, register, issuance), box, register.StatusList, log)}
 	errs := make(chan error, 1)
 	go func() {
 		log.Info("listening", "addr", srv.Addr)

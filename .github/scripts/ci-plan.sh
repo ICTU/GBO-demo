@@ -76,6 +76,7 @@ ldv-logboek
 lvg-graphql-server
 oid4vc-kit
 openftv-pdp/logtee
+qerds-demo
 qtsp-reference
 source-registry
 test-pid-source
@@ -113,6 +114,11 @@ fi
 # The companies of the business wallet demo are those of the source.
 if matches_any 'services/graphql-server/mockdata/*'; then
   go="$(append_unique "${go}" 'business-wallet-demo')"
+fi
+
+# The registered delivery test has a mailbox for each of those companies.
+if matches_any 'services/business-wallet-demo/internal/demo/*'; then
+  go="$(append_unique "${go}" 'qerds-demo')"
 fi
 
 # The test PID stub's tests read the BRP mock persons.

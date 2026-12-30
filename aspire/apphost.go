@@ -71,6 +71,7 @@ func (m *model) build() {
 	//   asi         the ASI route: ASIP, authorization server, QTSP (with eudi or full)
 	//   business-wallet  eudi + a page where a company gets its VAT number in a
 	//               business wallet
+	//   qerds       business-wallet + a test of registered delivery to a company
 	//   manager     the OpenFTV Manager owning policy distribution
 	// One-off host provisioning (wallet registration, trust lists, test PID,
 	// wallet verifiers) is aspire/scripts/provision.sh.
@@ -86,6 +87,9 @@ func (m *model) build() {
 	}
 	if profiles["full"] {
 		profiles["dvtp"], profiles["eudi"] = true, true
+	}
+	if profiles["qerds"] {
+		profiles["business-wallet"] = true
 	}
 	if profiles["business-wallet"] {
 		profiles["eudi"] = true
@@ -198,6 +202,7 @@ func (m *model) build() {
 		}
 		if len(missing) > 0 {
 			delete(profiles, "business-wallet")
+			delete(profiles, "qerds")
 			eudiNotices = append(eudiNotices, "Left out: the business wallet. Missing: "+strings.Join(missing, ", ")+". Its README says where "+
 				"eudi-wallet-providers.pem comes from (services/business-wallet-demo/README.md); the others come from "+
 				"aspire/scripts/provision.sh business-wallet, while this AppHost runs. Then start it again.")
@@ -341,7 +346,11 @@ func (m *model) build() {
 		return goServiceHealth("/health", name, dockerfile, port, context, hostPort)
 	}
 
-	m.createDockerNetworks()
+	if on("qerds") && issuerOn {
+		m.createDockerNetworks(qerdsTest)
+	} else {
+		m.createDockerNetworks()
+	}
 
 	// ── PKI tooling ──────────────────────────────────────────────────────
 	// The pki-tools image (cfssl, openssl, curl, jq, psql) signs the FSC
@@ -1451,7 +1460,7 @@ func (m *model) build() {
 					WithArgs([]string{"./eudi-adapter", "project-runtime", "--from=/provisioned", "--to=/runtime", "--owner=1000"}).
 					WithBindMount(businessWalletDir, "/provisioned", aspire.BindMountIsReadOnly(true)).
 					WithVolume("/runtime", aspire.VolumeName("gbo-business-wallet-runtime"))
-				m.dockerfile("business-wallet-demo", "..", "services/business-wallet-demo/Dockerfile").
+				businessWallet := m.dockerfile("business-wallet-demo", "..", "services/business-wallet-demo/Dockerfile").
 					WithHttpEndpoint(aspire.HttpEndpointPort(9434), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
 					WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
 					WithEnvironment("ISSUER_PUBLIC_URL", issuerPublicURL).
@@ -1465,6 +1474,55 @@ func (m *model) build() {
 					WithVolume("/register", aspire.VolumeName("gbo-business-wallet-runtime"), aspire.VolumeIsReadOnly(true)).
 					WaitForCompletion(businessWalletRuntime).
 					WaitFor(eudiAdapter)
+
+				// Registered delivery to a company (services/qerds-demo): a
+				// test authority sends a formal message over two access points
+				// of the European Commission's Domibus to a mailbox next to the
+				// business wallet. A separate test tool: nothing in the GBO
+				// chain calls it. The access points keep the default password
+				// of their administration and the mailbox has no login, so they
+				// publish no port and answer only on a network of their own. A
+				// published compose file has no such network: it leaves them out.
+				if on("qerds") && m.runMode {
+					accessPoint := func(name string, args ...string) aspire.ContainerResource {
+						return m.container(name, "code.europa.eu:4567/edelivery/docker/domibus-tomcat10", "5.2.2.1-JEE10").
+							WithImageSHA256("9f729e2bb5564ad77b8484a22e2c3316cc47e0dee3e58dfb930cdee532d0bc9b").
+							WithEntrypoint("bash").
+							WithArgs(args).
+							WithBindMount(m.repo("services/qerds-demo/access-point"), "/access-point", aspire.BindMountIsReadOnly(true)).
+							WithVolume("/keys", aspire.VolumeName("gbo-qerds-keys"))
+					}
+					keys := accessPoint("qerds-keys", "/access-point/keys.sh").
+						WithContainerRuntimeArgs([]string{"--user", "0"})
+					party := func(name, directory, alias string) aspire.ContainerResource {
+						return m.join(name, accessPoint(name, "/access-point/start.sh", directory, alias), qerdsTest).
+							WithEnvironment("QERDS_LISTEN_HOST", m.aliasOn(qerdsTest, name)).
+							WaitForCompletion(keys)
+					}
+					party("qerds-authority-access-point", "authority", "authority")
+					party("qerds-company-access-point", "company", "company")
+					// Says it is the authority, with a key the company side does
+					// not know. Start it from the dashboard.
+					party("qerds-impostor-access-point", "impostor", "authority").
+						WithExplicitStart()
+
+					accessPointURL := func(name string) string { return "http://" + m.aliasOn(qerdsTest, name) + ":8080" }
+					m.join("qerds-sender", m.dockerfile("qerds-sender", "../services/qerds-demo", ""), qerdsTest).
+						WithArgs([]string{"./qerds-demo", "sender"}).
+						WithHttpEndpoint(aspire.HttpEndpointPort(9435), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
+						// Healthy once its access point runs, which takes minutes.
+						WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
+						WithEnvironment("QERDS_AUTHORITY_URL", accessPointURL("qerds-authority-access-point")).
+						WithEnvironment("QERDS_IMPOSTOR_URL", accessPointURL("qerds-impostor-access-point")).
+						WithVolume("/data", aspire.VolumeName("gbo-qerds-sent"))
+					m.join("qerds-mailbox", m.dockerfile("qerds-mailbox", "../services/qerds-demo", ""), qerdsTest).
+						WithArgs([]string{"./qerds-demo", "mailbox"}).
+						WithEnvironment("QERDS_LISTEN_ADDR", m.aliasOn(qerdsTest, "qerds-mailbox")+":8080").
+						WithEnvironment("QERDS_COMPANY_URL", accessPointURL("qerds-company-access-point")).
+						WithVolume("/data", aspire.VolumeName("gbo-qerds-mailbox"))
+					m.join("business-wallet-demo", businessWallet, qerdsTest).
+						WithEnvironment("EBW_MAILBOX_URL", accessPointURL("qerds-mailbox"))
+				}
 			}
 		}
 	}
@@ -1832,6 +1890,7 @@ func (m *model) build() {
 		{"eudi-wallet-verifier-runtime", "eudi-wallet-verifier"},
 		{"test-relying-party-runtime", "test-relying-party"},
 		{"business-wallet-runtime", "business-wallet-demo"},
+		{"qerds-keys", "qerds-sender"},
 		{"provision-asip-seal-certificate", "asi-provider"}, {"provision-asip-qtsp-certificate", "qtsp-reference"},
 		{"provision-qtsp-issuance-certificates", "qtsp-reference"},
 		{"manager-seed", "openftv-manager"}, {"openftv-manager-ui", "openftv-manager"},
@@ -1862,7 +1921,7 @@ func (m *model) build() {
 			m.classify(name, setup)
 		}
 	}
-	for _, name := range []string{"postgres-ftv-init", "source-reconciler", "eudi-wallet-verifier-runtime", "test-relying-party-runtime", "business-wallet-runtime"} {
+	for _, name := range []string{"postgres-ftv-init", "source-reconciler", "eudi-wallet-verifier-runtime", "test-relying-party-runtime", "business-wallet-runtime", "qerds-keys"} {
 		m.classify(name, setup)
 	}
 	// Setup steps hide once they succeed (labelAll), except the ones people
@@ -1913,6 +1972,7 @@ func (m *model) build() {
 		{org: "GBO trust lists", names: []string{"trust-host"}},
 		{org: "Test relying parties", names: []string{"test-relying-party", "test-relying-party-runtime"}},
 		{org: "Company with a business wallet", names: []string{"business-wallet-demo", "business-wallet-runtime"}},
+		{org: "Registered delivery test", prefixes: []string{"qerds-"}},
 	})
 	if len(conflicts) > 0 {
 		log.Fatalf("resources in more than one network: %s", strings.Join(conflicts, "; "))

@@ -70,7 +70,8 @@ checked.
 - A person would open the issuer's page after sharing and press its button; the
   service follows that page itself.
 - The attestation comes straight over OpenID4VCI, not over a qualified
-  electronic registered delivery service.
+  electronic registered delivery service. [qerds-demo](../qerds-demo/README.md)
+  tries such a service apart from GBO, with a mailbox on this page.
 - A local issuer (`localhost` or a loopback address) is reached over http, not
   https: this service passes its connections on and has no certificate.
 - A local issuer cannot be on port 8080 or 7006: the page and the wallet use
@@ -88,6 +89,7 @@ checked.
 | `EBW_WALLET_URL`    | `http://localhost:7006` | the Wallet API; it has no login, so only this service may reach it                                     |
 | `EBW_STATUS_URL`    | `https://kvk.test`      | base URL of the register's status list in an EBWOID; the issuer maps it with `ISSUER_STATUS_URL_MAP`   |
 | `EBW_REGISTER_DIR`  | `/register`             | what `provision` wrote                                                                                 |
+| `EBW_MAILBOX_URL`   |                         | the mailbox of [qerds-demo](../qerds-demo/README.md); empty leaves it off the page                     |
 | `EBW_READER_ROOTS`  |                         | PEM file with the roots of the access certificates the wallet accepts; read by `start.sh`              |
 | `EBW_LISTEN_ADDR`   | `:8080`                 |                                                                                                        |
 

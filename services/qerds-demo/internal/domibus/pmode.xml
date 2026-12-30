@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What the two access points agreed on (a PMode): who may send what to whom,
+     signed and encrypted, and how often a message is tried again. Both sides
+     load the same agreement, each under its own name (%[1]s). -->
+<db:configuration xmlns:db="http://domibus.eu/configuration" party="%[1]s">
+  <mpcs>
+    <!-- Retention in minutes. A message leaves the receiving access point once
+         it is fetched: the mailbox keeps it. -->
+    <mpc name="defaultMpc" qualifiedName="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/defaultMPC"
+         enabled="true" default="true" retention_downloaded="0" retention_undownloaded="14400"
+         retention_sent_success="14400" retention_sent_failure="14400" retention_metadata_offset="0"
+         delete_message_metadata="false" max_batch_delete="1000"/>
+  </mpcs>
+  <businessProcesses>
+    <roles>
+      <role name="senderRole" value="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/sender"/>
+      <role name="receiverRole" value="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/receiver"/>
+    </roles>
+    <parties>
+      <partyIdTypes>
+        <partyIdType name="unregistered" value="urn:oasis:names:tc:ebcore:partyid-type:unregistered"/>
+      </partyIdTypes>
+      <party name="authority" endpoint="http://qerds-authority-access-point.qerds:8080/domibus/services/msh">
+        <identifier partyId="demo-authority" partyIdType="unregistered"/>
+      </party>
+      <party name="company" endpoint="http://qerds-company-access-point.qerds:8080/domibus/services/msh">
+        <identifier partyId="demo-company" partyIdType="unregistered"/>
+      </party>
+    </parties>
+    <meps>
+      <mep name="oneway" value="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/oneWay"/>
+      <binding name="push" value="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/push"/>
+    </meps>
+    <properties>
+      <property name="originalSender" key="originalSender" datatype="string" required="true"/>
+      <property name="finalRecipient" key="finalRecipient" datatype="string" required="true"/>
+      <propertySet name="addresses">
+        <propertyRef property="finalRecipient"/>
+        <propertyRef property="originalSender"/>
+      </propertySet>
+    </properties>
+    <payloadProfiles>
+      <payload name="document" cid="cid:message" required="true" mimeType="application/pdf"/>
+      <payloadProfile name="oneDocument" maxSize="5242880">
+        <attachment name="document"/>
+      </payloadProfile>
+    </payloadProfiles>
+    <securities>
+      <security name="signedAndEncrypted" profile="rsa"/>
+    </securities>
+    <errorHandlings>
+      <errorHandling name="report" default="true" errorAsResponse="true" businessErrorNotifyProducer="true"
+                     businessErrorNotifyConsumer="true" deliveryFailureNotifyProducer="true"/>
+    </errorHandlings>
+    <agreements>
+      <agreement name="demo" value="gbo-demo" type="gbo-demo"/>
+    </agreements>
+    <services>
+      <service name="formalMessage" value="urn:gbo-demo:formal-message" type="urn:gbo-demo"/>
+    </services>
+    <actions>
+      <action name="deliver" value="Deliver"/>
+    </actions>
+    <as4>
+      <!-- Five more attempts in five minutes. -->
+      <receptionAwareness name="tryAgain" retry="5;5;CONSTANT" duplicateDetection="true"/>
+      <reliability name="signedReceipt" nonRepudiation="true" replyPattern="response"/>
+    </as4>
+    <legConfigurations>
+      <legConfiguration name="deliverFormalMessage" service="formalMessage" action="deliver" defaultMpc="defaultMpc"
+                        reliability="signedReceipt" security="signedAndEncrypted" receptionAwareness="tryAgain"
+                        propertySet="addresses" payloadProfile="oneDocument" errorHandling="report"
+                        compressPayloads="true"/>
+    </legConfigurations>
+    <process name="formalMessages" mep="oneway" binding="push" initiatorRole="senderRole" responderRole="receiverRole">
+      <initiatorParties>
+        <initiatorParty name="authority"/>
+      </initiatorParties>
+      <responderParties>
+        <responderParty name="company"/>
+      </responderParties>
+      <legs>
+        <leg name="deliverFormalMessage"/>
+      </legs>
+    </process>
+  </businessProcesses>
+</db:configuration>

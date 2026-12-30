@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gbo-demo/business-wallet-demo/internal/demo"
+	"gbo-demo/business-wallet-demo/internal/mailbox"
 	"gbo-demo/business-wallet-demo/internal/web"
 )
 
@@ -47,7 +49,12 @@ func (f *fake) RevokeEBWOID(company, wallet string) error {
 
 func request(t *testing.T, f *fake, method, path string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	h := web.New(f, func() (string, error) { return "list", nil }, slog.New(slog.DiscardHandler))
+	return requestWith(t, f, nil, method, path, headers)
+}
+
+func requestWith(t *testing.T, f *fake, box web.Mailbox, method, path string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	h := web.New(f, box, func() (string, error) { return "list", nil }, slog.New(slog.DiscardHandler))
 	r := httptest.NewRequest(method, path, nil)
 	for k, v := range headers {
 		r.Header.Set(k, v)
@@ -135,7 +142,7 @@ func TestEachFormActsOnTheWalletItShows(t *testing.T) {
 	for _, m := range form.FindAllStringSubmatch(page, -1) {
 		r := httptest.NewRequest(http.MethodPost, m[1], strings.NewReader("wallet="+m[2]))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		web.New(f, nil, slog.New(slog.DiscardHandler)).ServeHTTP(httptest.NewRecorder(), r)
+		web.New(f, nil, nil, slog.New(slog.DiscardHandler)).ServeHTTP(httptest.NewRecorder(), r)
 	}
 	slices.Sort(f.steps)
 	if want := []string{"decline installatie w1 vat", "get installatie w1 vat", "open installatie w1", "revoke installatie w1"}; !slices.Equal(f.steps, want) {
@@ -189,5 +196,48 @@ func TestAnOutageIsNotAnEmptyWallet(t *testing.T) {
 		if strings.Contains(page, wallet) == down || strings.Contains(page, offers) == down || strings.Contains(page, "niet bereikbaar") != down {
 			t.Errorf("down %v: the page mixes up an outage and an empty wallet", down)
 		}
+	}
+}
+
+// box has one message, for the first company.
+type box struct{ err error }
+
+func (b box) Messages(_ context.Context, euid string) ([]mailbox.Message, error) {
+	if b.err != nil || euid != demo.Companies[0].EUID {
+		return nil, b.err
+	}
+	return []mailbox.Message{{ID: "m1@domibus.eu", Sender: "demo-authority", Received: time.Date(2026, 12, 28, 14, 0, 0, 0, time.UTC)}}, nil
+}
+
+func (b box) Document(_ context.Context, euid, id string) ([]byte, error) {
+	if euid != demo.Companies[0].EUID || id != "m1@domibus.eu" {
+		return nil, mailbox.ErrUnknown
+	}
+	return []byte("%PDF"), b.err
+}
+
+func TestTheMailboxIsShownNextToTheWallet(t *testing.T) {
+	const title, link = "Postbus voor aangetekende berichten", "/companies/installatie/messages/m1@domibus.eu"
+	show := func(b web.Mailbox, path string) *httptest.ResponseRecorder {
+		return requestWith(t, &fake{state: demo.State{Open: true}}, b, http.MethodGet, path, nil)
+	}
+	if page := show(nil, "/companies/installatie").Body.String(); strings.Contains(page, title) {
+		t.Error("a mailbox without a mailbox service")
+	}
+	if page := show(box{}, "/companies/installatie").Body.String(); !strings.Contains(page, "Testoverheid") || !strings.Contains(page, "28-12-2026 15:00") || !strings.Contains(page, link) {
+		t.Error("the message is not on the page")
+	}
+	if page := show(box{}, "/companies/beheer").Body.String(); !strings.Contains(page, "nog geen berichten") {
+		t.Error("another company does not have an empty mailbox")
+	}
+	down := show(box{err: errors.New("unreachable")}, "/companies/installatie")
+	if page := down.Body.String(); down.Code != http.StatusOK || !strings.Contains(page, "De postbus is nu niet bereikbaar") || strings.Contains(page, "nog geen berichten") || !strings.Contains(page, "De wallet is leeg") {
+		t.Errorf("%d: an outage of the mailbox looks like an empty one, or takes the wallet along", down.Code)
+	}
+	if w := show(box{}, link); w.Code != http.StatusOK || w.Body.String() != "%PDF" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment") {
+		t.Errorf("document: %d %q %q", w.Code, w.Body, w.Header().Get("Content-Disposition"))
+	}
+	if w := show(box{}, "/companies/beheer/messages/m1@domibus.eu"); w.Code != http.StatusNotFound {
+		t.Errorf("the document of another company: %d", w.Code)
 	}
 }

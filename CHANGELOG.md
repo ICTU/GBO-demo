@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **Registered delivery to a business, as a separate test** (#898). The profile
+  `qerds` (`Gbo__Profiles=qerds aspire run`) starts a page of a made-up
+  authority that sends a decision over two access points of the European
+  Commission's Domibus, and shows the mailbox it arrives in next to the business
+  wallet. It is no part of the GBO chain and needs about 3 GB of memory. See
+  [its README](services/qerds-demo/README.md).
 - **A business wallet to try it with** (#892). The profile `business-wallet`
   (`Gbo__Profiles=business-wallet aspire run`, after
   `aspire/scripts/provision.sh business-wallet`) starts a page where a made-up

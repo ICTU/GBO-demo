@@ -25,6 +25,8 @@ the issuer treats it like any wallet and any EBWOID provider. How to run it:
 
 ## Dependencies
 
+- `internal/mailbox` reads `services/qerds-demo`, which is not part of the
+  wallet; without `EBW_MAILBOX_URL` the page has no mailbox.
 - `ISSUER_STATUS_URL_MAP` of `eudi-credential-issuer` maps the register's
   `https://kvk.test` to this service.
 - `gbo.CardOffer` reads the button of the issuer's card page

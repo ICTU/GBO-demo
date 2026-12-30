@@ -70,6 +70,13 @@ form { display: inline-block; margin: 8px 8px 0 0; }
 <a class="knop" href="{{$url}}?ask={{.Key}}">{{.Label}} ophalen</a>
 {{else}}{{if not $.Down}}<p>Er is nu geen aanbod voor bedrijven.</p>{{end}}{{end}}{{end}}
 </section>{{end}}
+{{with $.Mailbox}}<section>
+<h2>Postbus voor aangetekende berichten</h2>
+{{if .Down}}<p>De postbus is nu niet bereikbaar.</p>
+{{else}}{{range .Messages}}<p><strong>Bericht van {{sender .Sender}}</strong><br>Ontvangen op {{moment .Received}}<br><a href="{{$url}}/messages/{{.ID}}">Download het bericht (pdf)</a></p>
+{{else}}<p>Er zijn nog geen berichten.</p>{{end}}{{end}}
+<p class="uitleg">Dit is een aparte testpostbus, geen deel van de wallet: walt.id kan geen aangetekende berichten (QERDS) ontvangen. De berichten komen van een verzonnen overheid, niet van GBO.</p>
+</section>{{end}}
 </div>{{end}}
 </main>
 </body>

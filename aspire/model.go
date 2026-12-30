@@ -167,7 +167,8 @@ func (m *model) setTrait(name string, trait func(name, value string)) {
 
 // The Docker networks next to Aspire's own (docs/fsc-service-isolation.md):
 // one per Inway between it and the services it publishes, one per source
-// organisation between its sidecar, its source API and its delivery logbook.
+// organisation between its sidecar, its source API and its delivery logbook. The
+// last one is of the registered delivery test (services/qerds-demo).
 //
 // TODO(go-apphost/run-networks, microsoft/aspire#850): Aspire puts every
 // container on one network of its own and has no networks per resource under
@@ -181,17 +182,19 @@ const (
 	bdSource  = "bd-source"
 	brpSource = "brp-source"
 	lvgSource = "lvg-source"
+	qerdsTest = "qerds"
 
 	dockerNetworkPrefix = "gbo-demo-aspire_"
 )
 
-// createDockerNetworks adds the run-once step that creates them.
-func (m *model) createDockerNetworks() {
+// createDockerNetworks adds the run-once step that creates them, with those
+// only this run needs in extra.
+func (m *model) createDockerNetworks(extra ...string) {
 	if !m.runMode {
 		return
 	}
 	args := []string{"aspire/scripts/networks.sh"}
-	for _, n := range []string{bdInway, brpInway, crInway, bdSource, brpSource, lvgSource} {
+	for _, n := range append([]string{bdInway, brpInway, crInway, bdSource, brpSource, lvgSource}, extra...) {
 		args = append(args, dockerNetworkPrefix+n)
 	}
 	m.dockerNetworks = m.executable("docker-networks", "bash", m.repoRoot, args...)
