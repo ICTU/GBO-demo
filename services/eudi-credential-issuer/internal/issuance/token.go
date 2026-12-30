@@ -126,18 +126,16 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	if !now.Before(session.RealExpiresAt) {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
 	}
-	if limit != nil {
-		session.Documents = LimitDocuments(session.Documents, limit)
-	}
-	if allExpired(session, now) {
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the credentials of the offer have expired; ask for a new offer")
-	}
 	// The code is used up, so the session is this token's alone: limited to
 	// the same configurations, so are its credential requests and refreshes.
 	if limit != nil {
+		session.Documents = LimitDocuments(session.Documents, limit)
 		if err := s.sessions.LimitSession(ctx, session.ID, limit); err != nil {
 			return oid4vci.TokenResponse{}, err
 		}
+	}
+	if allExpired(session, now) {
+		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the credentials of the offer have expired; ask for a new offer")
 	}
 
 	resp, err := s.grant(ctx, req.Target, p, session, att, wia, proof.JKT, now, nil, "")

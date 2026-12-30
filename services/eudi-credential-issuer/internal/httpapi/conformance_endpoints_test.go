@@ -234,6 +234,9 @@ func TestTokenParameterSentTwice(t *testing.T) {
 		if status, body := w.tokenRequestForm(code, url.Values{"authorization_details": {detail, detail}}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidRequest {
 			t.Errorf("%s: token = %d %v, want invalid_request", profile, status, body)
 		}
+		if status, body := w.tokenRequestForm(code, url.Values{"scope": {"a", "a"}}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidRequest {
+			t.Errorf("%s, scope: token = %d %v, want invalid_request", profile, status, body)
+		}
 		if status, body := w.tokenRequestForm(code, url.Values{"authorization_details": {detail}, "resource": {"a", "b"}}); status != http.StatusOK {
 			t.Errorf("%s: the code after the refusal = %d %v, want a token", profile, status, body)
 		}
@@ -306,6 +309,34 @@ func TestConformanceAuthorizationDetailsType(t *testing.T) {
 	}
 	if status, body := par(`[` + valid + `]`); status != http.StatusCreated {
 		t.Fatalf("type openid_credential: PAR = %d %v, want 201", status, body)
+	}
+}
+
+// The issuer_state decides what a pushed authorization request is for: details
+// that name another configuration of the issuer do not change it.
+func TestAuthorizationDetailsOutsideTheOffer(t *testing.T) {
+	const second = incomeConfig + "-second"
+	f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) {
+		c := cfg.Configurations[0]
+		c.ID, c.Scope = second, second
+		cfg.Configurations = append(cfg.Configurations, c)
+	})
+	w := f.acfWallet()
+	form := w.parForm()
+	form.Set("authorization_details", `[{"type":"openid_credential","credential_configuration_id":"`+second+`"}]`)
+	status, body := w.par(form, nil)
+	if status != http.StatusCreated {
+		t.Fatalf("PAR = %d %v, want 201", status, body)
+	}
+	_, location, _ := w.login(w.authorize(body["request_uri"].(string)))
+	u, err := url.Parse(location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, body = w.tokenForCode(u.Query().Get("code"), nil, nil)
+	got, _ := body["authorization_details"].([]any)
+	if status != http.StatusOK || len(got) != 1 || got[0].(map[string]any)["credential_configuration_id"] != incomeConfig {
+		t.Errorf("token = %d %v, want %s alone", status, body, incomeConfig)
 	}
 }
 

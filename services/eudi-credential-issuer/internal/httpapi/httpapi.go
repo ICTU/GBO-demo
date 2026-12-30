@@ -134,7 +134,7 @@ func (h *handler) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := sentOnce(r.PostForm, "grant_type", "pre-authorized_code", "tx_code", "code", "code_verifier",
-		"redirect_uri", "refresh_token", "client_id", "authorization_details"); err != nil {
+		"redirect_uri", "refresh_token", "scope", "client_id", "authorization_details"); err != nil {
 		h.fail(w, err)
 		return
 	}

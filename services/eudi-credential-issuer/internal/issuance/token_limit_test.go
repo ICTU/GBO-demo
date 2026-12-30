@@ -89,8 +89,9 @@ func TestLimitedTokenRefresh(t *testing.T) {
 	if tok.RefreshToken == "" {
 		t.Fatal("no refresh token for the configuration with refresh")
 	}
-	for range 2 {
-		next, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantRefreshToken, tok.RefreshToken, nil, dpopKey)
+	// A refresh ignores authorization_details, also for another configuration.
+	for _, details := range []string{"", "[" + incomeDetail + "]"} {
+		next, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantRefreshToken, tok.RefreshToken, nil, dpopKey, limitedTo(details))
 		if err != nil {
 			t.Fatal(err)
 		}

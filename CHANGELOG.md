@@ -21,8 +21,8 @@ and this project adheres to
   path that does not fit the format, or with repeated or contradictory paths
   (appendices B.3 and C), is refused in the same way. A pushed authorization
   request checks its details like this too, also next to an `issuer_state`. Both
-  endpoints refuse a parameter that is sent twice with `invalid_request` (RFC
-  6749 section 3.2).
+  endpoints refuse a parameter they read that is sent twice with
+  `invalid_request` (RFC 6749 section 3.2).
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
   take the caller's `traceparent` over.
 - **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
