@@ -43,9 +43,9 @@ and this project adheres to
   copy whose only status is an identifier list is refused. The request object
   asks for `doctype_value` and namespaced elements. `testwallet` presents an
   mdoc.
-- **The test PID as an ISO mdoc** (#743). `aspire/scripts/provision.sh test-pid` also issues
-  a Document Signer certificate under the test PID root. Behind an https
-  `ISSUER_PUBLIC_URL`, with `eudi-wallet-providers.pem` mounted, the
+- **The test PID as an ISO mdoc** (#743). `aspire/scripts/provision.sh test-pid`
+  also issues a Document Signer certificate under the test PID root. Behind an
+  https `ISSUER_PUBLIC_URL`, with `eudi-wallet-providers.pem` mounted, the
   materialized issuer configuration then has `test-pid-pid-mdoc`
   (`eu.europa.ec.eudi.pid.1`, status list `pid-mdoc`) on the `eudi` profile, and
   the developer portal's test PID offer takes it next to the SD-JWT VC.
