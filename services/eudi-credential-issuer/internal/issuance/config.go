@@ -1,6 +1,7 @@
 package issuance
 
 import (
+	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/x509"
@@ -129,6 +130,9 @@ const (
 	// in its business wallet.
 	SubjectOrganisation = "organisation"
 )
+
+// subject is who c is about, SubjectPerson when it does not say.
+func (c CredentialConfiguration) subject() string { return cmp.Or(c.Subject, SubjectPerson) }
 
 // CredentialConfiguration is one credential a provider offers.
 type CredentialConfiguration struct {

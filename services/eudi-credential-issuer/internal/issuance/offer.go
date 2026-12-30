@@ -201,6 +201,7 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 				WithoutStatus:   withoutStatus,
 				Format:          c.format(),
 				AttestationType: c.attestationType(),
+				Subject:         c.subject(),
 			})
 		}
 	}

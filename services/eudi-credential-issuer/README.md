@@ -297,6 +297,12 @@ is a statement anyone may copy, so whoever receives one asks for the EBWOID too.
 `nl` does not issue such a configuration, and the reuse policy does not apply to
 it.
 
+A session keeps who its claims are about, next to their format and type. When
+its credential configuration is about someone else by the time the wallet asks
+for the credential, or no longer exists, the request gets
+`unknown_credential_identifier` and the token no refresh token. A session from
+before the issuer kept this is refused as well: the wallet starts again.
+
 A root that is trusted for EBWOIDs may not be trusted for PIDs as well: a PID
 issuer could then say which company someone acts for. The issuer checks this at
 the start and, with a PID trust list, at each EBWOID, so an EBWOID needs that

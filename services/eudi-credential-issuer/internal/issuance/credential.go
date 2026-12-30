@@ -1,7 +1,6 @@
 package issuance
 
 import (
-	"cmp"
 	"context"
 	"crypto"
 	"encoding/base64"
@@ -678,15 +677,15 @@ func findDocument(s Session, credentialID string) (Document, bool) {
 // documentConfiguration is the configuration doc is issued under on
 // profile p. After a configuration change it may belong to another
 // provider, which this provider then no longer offers, not be offered on
-// p any more, or have another format or type than the claims were checked
-// against, which would sign them unchecked.
+// p any more, have another format or type than the claims were checked
+// against, which would sign them unchecked, or be about someone else than
+// was established for them.
 func (s *Service) documentConfiguration(prov *provider, p Profile, doc Document) (CredentialConfiguration, error) {
 	c, ok := s.configs[doc.ConfigurationID]
 	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
 	}
-	// A document from before they were kept was checked as an SD-JWT VC.
-	if format := cmp.Or(doc.Format, sdjwtvc.Type); format != c.format() || (doc.AttestationType != "" && doc.AttestationType != c.attestationType()) {
+	if doc.Format != c.format() || doc.AttestationType != c.attestationType() || doc.Subject != c.subject() {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration has changed since the offer")
 	}
 	return c, nil

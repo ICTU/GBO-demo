@@ -15,6 +15,14 @@ test('a backend without the lifecycle routes hides the block', () => {
   assert.deepEqual(lifecycleSettingsFrom(404, {}), { enabled: false })
 })
 
+test('an attestation about a company is no type to set or test here', () => {
+  const settings = lifecycleSettingsFrom(200, { providers: [], configurations: [
+    { id: 'btw', subject: 'organisation' }, { id: 'inkomen', subject: 'person' }, { id: 'pid' },
+  ] })
+  assert.ok(settings.enabled)
+  assert.deepEqual(settings.configurations.map((c) => c.id), ['inkomen', 'pid'])
+})
+
 test('the settings fill the block; a failure shows the block with the reason', () => {
   const body = { providers: [{ name: 'test-pid', batch_size: 4, overridden: false }], configurations: [] }
   assert.deepEqual(lifecycleSettingsFrom(200, body), { enabled: true, error: '', clock: null, ...body })

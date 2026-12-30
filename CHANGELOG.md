@@ -109,6 +109,11 @@ and this project adheres to
 
 ### Changed
 
+- **An issuance session keeps who it is about.** `eudi-credential-issuer` stores
+  the subject with the claims of a session and issues nothing when the
+  credential configuration is about someone else, or gone, by the time the
+  wallet asks. Sessions and refresh tokens from before this version issue
+  nothing any more; the wallet fetches the attestation again.
 - **Certificate chains of issuers and status lists** (#743). A chain is refused
   when an intermediate CA restricts its extended key usages and leaves out the
   one required of the signer, also for a usage such as the SD-JWT VC issuer or

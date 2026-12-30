@@ -1,3 +1,4 @@
+import { citizenOffers } from './lib/citizenOffers'
 import { issuerLinksFrom, type IssuerLinks } from './lib/issuerLinks'
 
 export type IssuanceOffer = {
@@ -16,12 +17,7 @@ export type IssuanceOffer = {
 export async function loadIssuanceOffers(): Promise<IssuanceOffer[]> {
   const response = await fetch('/eudi-offers.json', { cache: 'no-store' })
   if (!response.ok) throw new Error(`issuance-aanbod is niet beschikbaar (HTTP ${response.status})`)
-  const offers = (await response.json()) as IssuanceOffer[]
-  if (!Array.isArray(offers) || offers.length === 0) {
-    throw new Error('issuance-aanbod bevat geen producten')
-  }
-  // The portal asks as a citizen, by BSN.
-  return offers.filter((offer) => offer.subject !== 'organisation')
+  return citizenOffers<IssuanceOffer>(await response.json())
 }
 
 export function adapterPathFor(offer: IssuanceOffer): string {

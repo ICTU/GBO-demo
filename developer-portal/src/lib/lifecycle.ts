@@ -30,6 +30,8 @@ export type ConfigurationSettings = {
   id: string
   provider: string
   name: string
+  /** 'organisation' for an attestation about a company. */
+  subject?: string
   reuse_policy: ReusePolicy | null
   /** The batch size an EUDI wallet is held to: the policy's or the provider's. */
   batch_size: number
@@ -137,7 +139,9 @@ export function lifecycleSettingsFrom(status: number | null, body: unknown): Lif
     return {
       enabled: true, error: '',
       providers: answer.providers as ProviderSettings[],
-      configurations: (answer.configurations as ConfigurationSettings[]).map((c) => ({ ...c, reuse_policy: reusePolicyFrom(c.reuse_policy) })),
+      // The portal plays a citizen's wallet. A company has none here, and its
+      // attestation has no refresh or reuse, which the test cards need.
+      configurations: (answer.configurations as ConfigurationSettings[]).filter((c) => c.subject !== 'organisation').map((c) => ({ ...c, reuse_policy: reusePolicyFrom(c.reuse_policy) })),
       clock: typeof offset === 'number' ? { offset_seconds: offset } : null,
     }
   }
