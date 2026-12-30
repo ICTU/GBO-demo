@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -51,8 +52,12 @@ func (d sourceMetadataDocument) eudiAttestations() []sourceAttestationDefinition
 }
 
 type sourceAttestationDefinition struct {
-	TypeID         string         `json:"type_id"`
-	TypeVersion    string         `json:"type_version"`
+	TypeID      string `json:"type_id"`
+	TypeVersion string `json:"type_version"`
+	// Subject is whom the attestation is about, and so what
+	// graphql.subject_variable receives: subjectPerson (the default when
+	// absent) a BSN, subjectOrganisation a KvK number.
+	Subject        string         `json:"subject,omitempty"`
 	Offers         []sourceOffer  `json:"offers"`
 	GraphQL        sourceGraphQL  `json:"graphql"`
 	MappingProfile string         `json:"mapping_profile"`
@@ -105,8 +110,17 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 	if !numericVersionPattern.MatchString(definition.TypeVersion) {
 		return fmt.Errorf("type_version has an invalid format")
 	}
+	switch definition.Subject {
+	case "", subjectPerson, subjectOrganisation:
+	default:
+		return fmt.Errorf("subject must be %q or %q", subjectPerson, subjectOrganisation)
+	}
 	if definition.GraphQL.SubjectVariable == "" {
 		return fmt.Errorf("graphql.subject_variable is required")
+	}
+	// An offer's parameter by that name would replace the established subject.
+	if _, taken := definition.GraphQL.Parameters[definition.GraphQL.SubjectVariable]; taken {
+		return fmt.Errorf("graphql.parameters must not name the subject variable %q", definition.GraphQL.SubjectVariable)
 	}
 	if definition.GraphQL.ResultPointer == "" {
 		return fmt.Errorf("graphql.result_pointer is required")
@@ -134,10 +148,48 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 			if operation.Operation != ast.OperationTypeQuery {
 				return fmt.Errorf("GraphQL document must contain a query operation")
 			}
+			if err := asksAboutTheSubject(operation, definition); err != nil {
+				return err
+			}
 		}
 	}
 	if operationCount != 1 {
 		return fmt.Errorf("GraphQL document must contain exactly one query operation")
+	}
+	return nil
+}
+
+// subjectArgument is the argument in which a source takes the subject of a
+// lookup, the one the policies read it from.
+func (d sourceAttestationDefinition) subjectArgument() string {
+	if d.Subject == subjectOrganisation {
+		return "kvkNummer"
+	}
+	return "bsn"
+}
+
+// asksAboutTheSubject checks that every lookup of the query is about the
+// subject the wallet disclosed: another argument may name someone else.
+// Otherwise the source would answer about whomever the query or an offer
+// names, under the disclosed subject.
+func asksAboutTheSubject(query *ast.OperationDefinition, definition sourceAttestationDefinition) error {
+	name, variable := definition.subjectArgument(), definition.GraphQL.SubjectVariable
+	// The policies take a company from the variable of that name only, so any
+	// other would be refused at every issuance.
+	if definition.Subject == subjectOrganisation && variable != name {
+		return fmt.Errorf("graphql.subject_variable of an attestation about an organisation must be %q, not %q", name, variable)
+	}
+	for _, selection := range query.SelectionSet.Selections {
+		field, ok := selection.(*ast.Field)
+		if !ok {
+			return fmt.Errorf("the GraphQL query must name its lookups itself, not in a fragment")
+		}
+		if !slices.ContainsFunc(field.Arguments, func(argument *ast.Argument) bool {
+			value, ok := argument.Value.(*ast.Variable)
+			return ok && argument.Name.Value == name && value.Name.Value == variable
+		}) {
+			return fmt.Errorf("the lookup %q does not take the subject variable $%s as its argument %q", field.Name.Value, variable, name)
+		}
 	}
 	return nil
 }
@@ -269,8 +321,8 @@ func (s *activeSourceMetadata) current(_ time.Time) (*activeSourceMetadata, erro
 	return s, nil
 }
 
-func (s *activeSourceMetadata) queryPlan(bsn string, supplied map[string][]string) (sourceQueryPlan, error) {
-	variables := map[string]any{s.Definition.GraphQL.SubjectVariable: bsn}
+func (s *activeSourceMetadata) queryPlan(subject string, supplied map[string][]string) (sourceQueryPlan, error) {
+	variables := map[string]any{s.Definition.GraphQL.SubjectVariable: subject}
 	for name, parameter := range s.Definition.GraphQL.Parameters {
 		values, configured := supplied[name]
 		if configured && len(values) != 1 {

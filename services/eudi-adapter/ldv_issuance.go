@@ -21,6 +21,7 @@ const (
 	pidExtractionActivity    = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1"
 	subjectReceiptActivity   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-ontvangst-aanvrager/v1"
 	loginSubjectActivity     = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-uit-inloggen/v1"
+	ebwoidExtractionActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-ebwoid-kvk-extractie/v1"
 	attestationBuildActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-attestatie-samenstellen/v1"
 )
 
@@ -127,13 +128,21 @@ func (l *issuanceLogbook) logLoginSubject(ctx context.Context, r *http.Request, 
 	return l.logSubject(ctx, r, bsn, start, sourceID, typeID, loginSubjectActivity, "dataverwerking.bsn-uit-inloggen")
 }
 
+// logEBWOIDExtraction records reading the KvK number out of the disclosed
+// EBWOID: the step that establishes which company the business wallet belongs
+// to. LDV counts a legal person as a Betrokkene, so it is named by a
+// logbook-local pseudonym like a citizen.
+func (l *issuanceLogbook) logEBWOIDExtraction(ctx context.Context, r *http.Request, kvkNumber string, start time.Time, sourceID, typeID string) (issuanceRecording, error) {
+	return l.logSubject(ctx, r, kvkNumber, start, sourceID, typeID, ebwoidExtractionActivity, "dataverwerking.ebwoid-kvk-extractie")
+}
+
 // logSubject writes the first record of an issuance: the step that
 // establishes whose attestation this is.
-func (l *issuanceLogbook) logSubject(ctx context.Context, r *http.Request, bsn string, start time.Time, sourceID, typeID, activity, name string) (issuanceRecording, error) {
+func (l *issuanceLogbook) logSubject(ctx context.Context, r *http.Request, subject string, start time.Time, sourceID, typeID, activity, name string) (issuanceRecording, error) {
 	if l == nil {
 		return issuanceRecording{}, nil
 	}
-	subjectID, subjectType, err := l.Subject(r.Header, bsn)
+	subjectID, subjectType, err := l.Subject(r.Header, subject)
 	if err != nil {
 		ldv.LogFailure(name, err)
 		return issuanceRecording{}, err

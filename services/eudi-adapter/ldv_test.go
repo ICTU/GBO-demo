@@ -109,7 +109,7 @@ func issue(t *testing.T, url string) *http.Response {
 }
 
 func allGBOActivities() []string {
-	return []string{pidExtractionActivity, subjectReceiptActivity, loginSubjectActivity, attestationBuildActivity}
+	return []string{pidExtractionActivity, subjectReceiptActivity, loginSubjectActivity, ebwoidExtractionActivity, attestationBuildActivity}
 }
 
 // One issuance is two Dataverwerkingen of the voorziening: reading the BSN

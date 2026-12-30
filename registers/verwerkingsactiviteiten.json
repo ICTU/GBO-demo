@@ -587,13 +587,31 @@
     },
     {
       "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-ebwoid-kvk-extractie",
+      "versie": "v1",
+      "naam": "Uitlezen van het KVK-nummer uit een gepresenteerde EBWOID",
+      "doel": "Het vaststellen van welk bedrijf de business wallet is, door het KVK-nummer uit de gepresenteerde EBWOID te halen, zodat de juiste bron bevraagd kan worden voor de attestatie die het bedrijf aanvraagt.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Het bedrijf geeft zelf de opdracht tot uitgifte en presenteert daarvoor de EBWOID."
+      },
+      "categorieen_betrokkenen": [
+        "Bedrijven die een attestatie voor hun business wallet aanvragen"
+      ],
+      "categorieen_persoonsgegevens": [
+        "KVK-nummer uit de EBWOID"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
       "activiteitcode": "gbo-attestatie-samenstellen",
       "versie": "v1",
       "naam": "Samenstellen van een attestatie uit brongegevens",
       "doel": "Het omzetten van het antwoord van de bron naar de attestatie die aan de wallet wordt uitgegeven, volgens het gepubliceerde mappingprofiel van de bron.",
       "grondslag": {
         "soort": "algemeen_belang_of_openbaar_gezag",
-        "toelichting": "De burger geeft zelf de opdracht tot uitgifte."
+        "toelichting": "De houder van de wallet, een burger of een bedrijf, geeft zelf de opdracht tot uitgifte."
       },
       "categorieen_betrokkenen": [
         "Wallethouders die een attestatie aanvragen"
