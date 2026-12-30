@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"errors"
@@ -77,14 +78,14 @@ type config struct {
 	// MetadataPort, when set, serves only the source-metadata document, on
 	// a listener of its own: the endpoint of the FSC metadata service behind
 	// the Inway. FSCListenHost is the host it binds to; empty is every
-	// interface. In compose it names this container on the network it
+	// interface. The AppHost names this container on the network it
 	// shares only with that Inway, so the source's own API (Port) is not an
 	// FSC endpoint and the metadata listener is reachable only through the
 	// Inway (docs/fsc-service-isolation.md).
 	MetadataPort  string
 	FSCListenHost string
 	// APIListenHost is the host the source's own API (Port) binds to; empty
-	// is every interface. In compose it names this container on its
+	// is every interface. The AppHost names this container on its
 	// organisation's source network, so the Inway network it shares for the
 	// metadata listener does not reach the API.
 	APIListenHost string
@@ -341,10 +342,7 @@ func initTracer(ctx context.Context) (func(context.Context) error, error) {
 		serviceName = "graphql-server"
 	}
 
-	exp, err := otlptracegrpc.New(ctx,
-		otlptracegrpc.WithEndpoint(endpoint),
-		otlptracegrpc.WithInsecure(),
-	)
+	exp, err := otlptracegrpc.New(ctx, otlpTraceOptions(endpoint)...)
 	if err != nil {
 		return nil, err
 	}
@@ -542,7 +540,7 @@ func main() {
 }
 
 // serve runs the servers until the process is asked to stop, then drains
-// them. Without this a SIGTERM (docker compose down, a Kubernetes rollout)
+// them. Without this a SIGTERM (stopping the AppHost, a Kubernetes rollout)
 // killed in-flight requests outright.
 func serve(servers ...*http.Server) {
 	for _, srv := range servers {
@@ -568,4 +566,17 @@ func serve(servers ...*http.Server) {
 			_ = srv.Close()
 		}
 	}
+}
+
+// otlpTraceOptions picks how the OTLP exporter reaches the collector. A bare
+// host:port, as older deployments set it, keeps the
+// plaintext gRPC connection this service always made. A URL, as Aspire sets
+// it, is left to the SDK: it reads the scheme (http means plaintext), the
+// headers and the certificate settings from the OTEL_EXPORTER_OTLP_*
+// variables itself, which WithEndpoint and WithInsecure would override.
+func otlpTraceOptions(endpoint string) []otlptracegrpc.Option {
+	if endpoint == "" || strings.Contains(endpoint, "://") {
+		return nil
+	}
+	return []otlptracegrpc.Option{otlptracegrpc.WithEndpoint(endpoint), otlptracegrpc.WithInsecure()}
 }

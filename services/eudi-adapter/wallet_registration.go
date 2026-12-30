@@ -427,7 +427,7 @@ func beginRegistration(options walletRegistrationOptions, source walletRegistrat
 	if r.reader, err = loadRole(r.caDir, "reader", "pre-provisioned development reader CA"); err != nil {
 		return registration{}, err
 	}
-	registrar, err := loadRole(r.caDir, registrarRootRole, "development registrar root (make create-development-registrar-root)")
+	registrar, err := loadRole(r.caDir, registrarRootRole, "development registrar root (aspire/scripts/provision.sh development-registrar-root)")
 	if err != nil {
 		return registration{}, err
 	}
@@ -491,7 +491,7 @@ func caFiles(caDir, role string) (string, string) {
 func checkSourceIdentity(sourceDir string, source walletRegistrationSource) error {
 	issuer, err := loadDevelopmentLeafCertificate(filepath.Join(sourceDir, "issuer-cert.der.b64"))
 	if err != nil {
-		return fmt.Errorf("load the issuer certificate of source %s (make provision-development-certificates first): %w", source.SourceID, err)
+		return fmt.Errorf("load the issuer certificate of source %s (the AppHost's provision-<source>-certificates step creates it): %w", source.SourceID, err)
 	}
 	oin, _, err := certificateSourceIdentity(issuer)
 	if err != nil {

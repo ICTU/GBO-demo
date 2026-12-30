@@ -204,12 +204,13 @@ requests with loose or mixed attributes still show the result, but do not offer
 a wallet statement.
 
 On upgrade from the generic type, rerun
-`make provision-qtsp-wallet-registration` to register the new VCTs. Remove
-`QTSP_ISSUER_CONFIGURATION` from deployment settings and use the adapter's
-`--qtsp-type-metadata-dir` option instead of the old single-file option if set.
-The credential issuer continues publishing the shared QTSP status list.
+`aspire/scripts/provision.sh qtsp-wallet-registration` to register the new VCTs.
+Remove `QTSP_ISSUER_CONFIGURATION` from deployment settings and use the
+adapter's `--qtsp-type-metadata-dir` option instead of the old single-file
+option if set. The credential issuer continues publishing the shared QTSP status
+list.
 
-The callback listens only on the Compose networks under
+The callback listens only on the container network under
 `https://qtsp-reference:4443/attestations/<secret>`; the secret path is
 generated with the certificates and shared only through their mounted directory.
 Its server certificate chains to the development issuer CA pinned by the
@@ -220,8 +221,9 @@ internal network boundary remains a deliberate demo shortcut.
 
 Missing QTSP issuance certificates do not take down either route: the QTSP logs
 a warning and continues without the wallet action, and the issuer leaves the
-QTSP out as a provider. A partial certificate set remains a startup error.
-`make demo-asi` provisions the set.
+QTSP out as a provider. A partial certificate set remains a startup error. The
+AppHost provisions the set with the `eudi` profile
+(`provision-qtsp-issuance-certificates`).
 
 ## CLI
 
@@ -246,17 +248,17 @@ The exit code is 0 for an accepted result, 2 for an error answer of the ASIP, 3
 for a result whose seal is invalid, 4 for a denial, and 1 for other failures.
 The CLI prints no token and no BSN.
 
-In compose:
+Under the AppHost:
 
 ```bash
-docker compose exec qtsp-reference ./qtsp-reference verify --attr 'https://gbo.example/attributes/family_name/1={"family_name":"Jansen"}'
+docker exec "$(docker ps -q --filter label=com.docker.compose.service=qtsp-reference)" ./qtsp-reference verify --attr 'https://gbo.example/attributes/family_name/1={"family_name":"Jansen"}'
 ```
 
 ## Run
 
-`make demo-asi` starts it on `GBO_PORT_QTSP` (default 9427), with a test QTSP
-certificate from the development reader CA
-(`make provision-asip-qtsp-certificate`, entered in the authorization server's
+`Gbo__Profiles=full,asi aspire run` starts it on port 9427, with a test QTSP
+certificate from the development reader CA (the AppHost's
+`provision-asip-qtsp-certificate` step, entered in the authorization server's
 stub register).
 
 Configuration:
@@ -275,9 +277,9 @@ Configuration:
   `QTSP_WALLET_VERIFIER_API_KEY_FILE`; without the key file only the mock login
   is offered;
 - `QTSP_ISSUER_OFFERS_URL` (the credential issuer's internal offer endpoint,
-  `http://eudi-credential-issuer:8081/offers` in Compose; empty, the service's
-  default, turns the wallet action off) and `QTSP_ISSUER_PROFILE` (default
-  `eudi`);
+  `http://eudi-credential-issuer:8081/offers` in the AppHost; empty, the
+  service's default, turns the wallet action off) and `QTSP_ISSUER_PROFILE`
+  (default `eudi`);
 - `QTSP_ISSUANCE_ADDR` (default `:4443`), `QTSP_ISSUANCE_TLS_KEY_FILE`,
   `QTSP_ISSUANCE_TLS_CERT_FILE` and `QTSP_ISSUANCE_CALLBACK_PATH_FILE`, for the
   internal HTTPS callback;
