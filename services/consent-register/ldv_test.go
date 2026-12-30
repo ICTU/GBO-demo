@@ -51,7 +51,7 @@ func registerUnderTest(t *testing.T, logbook *ldvtest.Logbook) (string, ConsentS
 // logbook as the register the test already runs.
 func statusUnderTest(t *testing.T, store ConsentStore, client *registerLogbook) string {
 	t.Helper()
-	server := httptest.NewServer(newStatusMux(store, client))
+	server := httptest.NewServer(newStatusMux(store, client, map[string]bool{testPDPPeer: true}))
 	t.Cleanup(server.Close)
 	return server.URL
 }
@@ -63,7 +63,12 @@ const testPDPPeer = "99999999900000000500"
 // token for the connecting peer. Only its payload is read on this side.
 func fscAuthorization(t *testing.T, peer string) string {
 	t.Helper()
-	payload, err := json.Marshal(map[string]any{"sub": peer, "iss": "99999999900000000100"})
+	return fscToken(t, map[string]any{"sub": peer, "iss": "99999999900000000100"})
+}
+
+func fscToken(t *testing.T, claims map[string]any) string {
+	t.Helper()
+	payload, err := json.Marshal(claims)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}

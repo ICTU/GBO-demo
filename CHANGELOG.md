@@ -182,6 +182,10 @@ and this project adheres to
 
 ### Security
 
+- **Only configured source PDPs can read consent status** (#703). Other FSC
+  peers and delegated calls get `403`, even with a contract. The register now
+  requires `STATUS_PEERS` at startup. The AppHost sets it to the shared PDP.
+
 - **The PDP refuses a `Connection` header that names other headers** (#837). The
   Inway drops every header listed in `Connection` after the PDP has decided. A
   caller that listed `Authorization` there got its consent token judged by the

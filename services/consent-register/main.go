@@ -93,7 +93,8 @@ type config struct {
 	Port string
 	// StatusPort is the listener published as an FSC service; it serves
 	// only the status lookup (status.go).
-	StatusPort string
+	StatusPort  string
+	StatusPeers map[string]bool
 	// FSCListenHost is the host the status listener binds to. Empty: every
 	// interface. The AppHost names this container on the network it shares
 	// only with cr-inway, so nothing but the Inway reaches the listener
@@ -164,6 +165,16 @@ func loadConfig() (config, error) {
 		UsageServiceProviders: parseSources(os.Getenv("CONSENT_USAGE_SERVICE_PROVIDERS")),
 		UsageReadServices:     parseSources(os.Getenv("CONSENT_USAGE_READ_SERVICES")),
 		ActivityRegisterPath:  os.Getenv("CONSENT_ACTIVITY_REGISTER_PATH"),
+	}
+	cfg.StatusPeers = make(map[string]bool)
+	for _, peer := range strings.Fields(strings.ReplaceAll(os.Getenv("STATUS_PEERS"), ",", " ")) {
+		if !fscPeerIDPattern.MatchString(peer) {
+			return config{}, fmt.Errorf("STATUS_PEERS: expected a 20-character alphanumeric FSC peer ID, got %q", peer)
+		}
+		cfg.StatusPeers[peer] = true
+	}
+	if len(cfg.StatusPeers) == 0 {
+		return config{}, errors.New("STATUS_PEERS must list at least one source PDP peer ID")
 	}
 	if v := os.Getenv("CONSENT_USES_TIMEOUT"); v != "" {
 		timeout, err := time.ParseDuration(v)
@@ -892,7 +903,7 @@ func main() {
 		},
 		&http.Server{
 			Addr:              net.JoinHostPort(cfg.FSCListenHost, cfg.StatusPort),
-			Handler:           otelhttp.NewHandler(withAccessLog(newStatusMux(store, logbook)), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
+			Handler:           otelhttp.NewHandler(withAccessLog(newStatusMux(store, logbook, cfg.StatusPeers)), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 			ReadHeaderTimeout: readHeaderTimeout,
 		},
 	)

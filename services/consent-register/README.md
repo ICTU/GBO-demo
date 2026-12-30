@@ -6,8 +6,23 @@ citizen when a consent was used, and why. The consent portal backend is its only
 caller for the citizen-facing reads; it checks that a consent is the caller's
 before it asks.
 
-This README covers the uses of a consent. The consent flow itself is in
-[../../docs/consent-flow.md](../../docs/consent-flow.md).
+The consent flow is in [../../docs/consent-flow.md](../../docs/consent-flow.md).
+
+## Consent status
+
+Set `STATUS_PEERS` to the FSC peer IDs of the source PDPs, separated by commas
+or whitespace. The register refuses to start if the list is empty or any ID is
+not exactly 20 alphanumeric ASCII characters. Restart after changing it.
+
+For `GET /consents/{id}/status`, the register trusts the token forwarded by
+[`cr-inway`](../../docs/fsc-service-isolation.md). A missing or invalid peer
+gets `401`. Only a listed peer calling directly may ask. Every other peer and
+every delegated call gets `403` before the register reads the consent.
+
+**Demo shortcut.** The AppHost sets `STATUS_PEERS` to the shared PDP
+(`99999999900000000800`). A real deployment would derive the list from the
+admission register, with a PDP per source. The demo does not check whether the
+source offers the service the consent covers.
 
 ## When a consent was used
 

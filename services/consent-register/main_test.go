@@ -187,6 +187,7 @@ func TestConsentIssuerRejectsInvalidConfiguration(t *testing.T) {
 }
 
 func TestPersistentStoreRequiresStableSigningKey(t *testing.T) {
+	t.Setenv("STATUS_PEERS", testPDPPeer)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	t.Setenv("CONSENT_SIGNING_KEY_PATH", "")
 	if _, err := loadConfig(); err == nil {

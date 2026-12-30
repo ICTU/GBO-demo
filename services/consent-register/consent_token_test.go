@@ -78,6 +78,7 @@ func assertKidInJWKSAndToken(t *testing.T, issuer *ConsentIssuer, want string) {
 }
 
 func TestConsentStoreSetting(t *testing.T) {
+	t.Setenv("STATUS_PEERS", testPDPPeer)
 	tests := []struct {
 		name, store, databaseURL, keyPath string
 		want                              string
@@ -177,6 +178,7 @@ func TestTheEndOfTheConsentBoundsExp(t *testing.T) {
 }
 
 func TestProofLifetimeSetting(t *testing.T) {
+	t.Setenv("STATUS_PEERS", testPDPPeer)
 	tests := []struct {
 		value   string
 		want    time.Duration
