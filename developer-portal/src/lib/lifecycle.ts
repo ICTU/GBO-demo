@@ -60,6 +60,8 @@ export type LifecycleEvent = {
   grant_type?: string
   wallet_provider?: string
   configuration?: string
+  /** The configuration's format: dc+sd-jwt or mso_mdoc. */
+  format?: string
   proof_type?: string
   keys_offered?: number
   batch_size?: number
@@ -85,7 +87,8 @@ export type LifecycleEvent = {
   /** credential_issued: the status of the key storage, as wia_status. */
   ka_status?: string
   ka_status_refs?: StatusRef[]
-  /** credential_issued: the entry, wia or ka, that shortened a PID. */
+  /** credential_issued: what shortened a PID: the wia or ka entry, or
+      the document_signer certificate of an mdoc. */
   expires_capped_by?: string
   /** credential_revoked: wallet_instance_revoked or key_storage_revoked. */
   reason?: string
@@ -407,7 +410,20 @@ function walletStatusText(what: 'WIA' | 'KA', status: string | undefined): strin
   return status ? `${what}-status ${STATUS_TEXT[status] ?? status}` : ''
 }
 
-const CAPPED_BY: Record<string, string> = { wia: 'WIA-status', ka: 'KA-status' }
+const CAPPED_BY: Record<string, string> = { wia: 'WIA-status', ka: 'KA-status', document_signer: 'Document Signer-certificaat' }
+
+const FORMATS: Record<string, string> = { 'dc+sd-jwt': 'SD-JWT VC', mso_mdoc: 'mdoc' }
+
+/** The name of a credential format; '' when it is unknown. */
+export function formatText(format: string | undefined): string {
+  return format ? FORMATS[format] ?? format : ''
+}
+
+/** The configuration of an event, with its format when the issuer named it. */
+function configurationText(e: LifecycleEvent): string {
+  const format = formatText(e.format)
+  return format ? `${e.configuration} (${format})` : e.configuration ?? ''
+}
 
 const REVOKED_FOR: Record<string, string> = {
   wallet_instance_revoked: 'Wallet Instance ingetrokken door de wallet provider',
@@ -440,15 +456,15 @@ export function describe(e: LifecycleEvent): string {
         e.wia_status === 'valid' && walletStatusText('WIA', e.wia_status)]
         .filter(Boolean).join(' · ')
     case 'credential_issued':
-      return [`${e.credentials ?? 0} ${e.credentials === 1 ? 'exemplaar' : 'exemplaren'} van ${e.configuration}`,
+      return [`${e.credentials ?? 0} ${e.credentials === 1 ? 'exemplaar' : 'exemplaren'} van ${configurationText(e)}`,
         `${e.keys_offered ?? 0} sleutels aangeboden`, batchText(e), PROOFS[e.proof_type ?? ''] ?? e.proof_type,
         e.ka_status === 'valid' && walletStatusText('KA', e.ka_status),
         e.expires_capped_by && `geldigheid afgekapt vóór einde ${CAPPED_BY[e.expires_capped_by] ?? e.expires_capped_by}`]
         .filter(Boolean).join(' · ')
     case 'credential_revoked':
-      return `${copies(e.credentials)} van ${e.configuration} ingetrokken: ${REVOKED_FOR[e.reason ?? ''] ?? e.reason}`
+      return `${copies(e.credentials)} van ${configurationText(e)} ingetrokken: ${REVOKED_FOR[e.reason ?? ''] ?? e.reason}`
     case 'wallet_status_unavailable':
-      return [`statuslijst niet te lezen, ${copies(e.credentials)} van ${e.configuration}`, 'volgende ronde opnieuw',
+      return [`statuslijst niet te lezen, ${copies(e.credentials)} van ${configurationText(e)}`, 'volgende ronde opnieuw',
         e.error_description].filter(Boolean).join(' · ')
     case 'token_refused':
       return [GRANTS[e.grant_type ?? ''] ?? e.grant_type, `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
@@ -457,11 +473,13 @@ export function describe(e: LifecycleEvent): string {
     case 'credential_deferred':
       // At the deferred request the issuer also waits for a wallet
       // provider status list it cannot read.
-      return [`${e.configuration}: ${e.error === 'temporarily_unavailable' ? 'wallet-status niet te lezen' : 'de bron antwoordde nog niet'}`,
+      return [`${configurationText(e)}: ${e.error === 'temporarily_unavailable' ? 'wallet-status niet te lezen' : 'de bron antwoordde nog niet'}`,
         `${e.keys_offered ?? 0} sleutels aangeboden`]
         .join(' · ')
     case 'credential_refused':
-      return [`${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
+      // Events from before the issuer named the format name no
+      // configuration here.
+      return [e.format && configurationText(e), `${e.error}${e.error_description ? `: ${e.error_description}` : ''}`,
         e.keys_offered ? `${e.keys_offered} sleutels aangeboden` : '', batchText(e),
         e.ka_status === 'revoked' && walletStatusText('KA', e.ka_status)]
         .filter(Boolean).join(' · ')
@@ -479,7 +497,10 @@ export function describe(e: LifecycleEvent): string {
 
 export type RPParty = { id: string; name: string; client_id: string }
 
-export type RPCredential = { id: string; name: string; vct: string; claims: string[][] }
+/** An attestation type of the test relying parties: an SD-JWT VC named by
+    its vct, or an mdoc (format mso_mdoc) by its doctype, whose claims are
+    [namespace, element] paths. */
+export type RPCredential = { id: string; name: string; format?: string; vct?: string; doctype?: string; claims: string[][] }
 
 export type RPCatalog =
   | { enabled: false }
@@ -492,7 +513,9 @@ export type RPEvent = {
   relying_party: string
   relying_party_name: string
   configuration: string
-  vct: string
+  format?: string
+  vct?: string
+  doctype?: string
   claims: string[]
   key_fingerprint?: string
   status?: string
@@ -513,6 +536,16 @@ const RP_MESSAGES: Record<string, string> = {
   unknown_relying_party: 'De testpartij bestaat niet (meer).',
   unknown_credential: 'De testpartij is niet geregistreerd voor dit attestatietype. Draai make provision-test-relying-parties opnieuw.',
   invalid_claims: 'Kies een of meer claims, elk één keer.',
+}
+
+const MDOC = 'mso_mdoc'
+
+/** The attestation type a relying party verifies, of a credential in its
+    catalog or of a presentation: the VCT of an SD-JWT VC, the doctype of an
+    mdoc, marked as one so the two never meet. Undefined when not named. */
+export function credentialType(c: Pick<RPCredential, 'format' | 'vct' | 'doctype'>): string | undefined {
+  if (c.format === MDOC) return c.doctype ? `${MDOC}:${c.doctype}` : undefined
+  return c.vct || undefined
 }
 
 export function rpCatalogFrom(status: number | null, body: unknown): RPCatalog {
@@ -541,22 +574,23 @@ export function rpEventsFrom(status: number | null, body: unknown): RPEvent[] | 
 }
 
 /** The issuance a presented copy came from: one of the same attestation
-    type (VCT), issued before the presentation, with the copy's key
-    fingerprint. The relying party verifies the VCT, not the configuration:
-    two configurations of one type (two tax years) both answer a request
-    for either. vctOf gives the VCT of an issuer configuration; without
-    one, the configurations must be equal. A wallet may use a key again in a
+    type (credentialType: the VCT, or an mdoc's doctype), issued before the
+    presentation, with the copy's key fingerprint. The relying party
+    verifies the type, not the configuration: two configurations of one
+    type (two tax years) both answer a request for either. vctOf gives the
+    type of an issuer configuration; without one, the configurations must
+    be equal. A wallet may use a key again in a
     later issuance, so more than one candidate is ambiguous, not a guess. */
 export function copyOrigin(
   chains: SessionChain[],
-  presented: Pick<RPEvent, 'key_fingerprint' | 'configuration' | 'vct' | 'at'>,
+  presented: Pick<RPEvent, 'key_fingerprint' | 'configuration' | 'format' | 'vct' | 'doctype' | 'at'>,
   vctOf: (configuration: string) => string | undefined = () => undefined,
 ): CopyOrigin | null {
   const fp = presented.key_fingerprint
   if (!fp) return null
   const sameType = (configuration: string | undefined) => {
-    const vct = configuration ? vctOf(configuration) : undefined
-    return vct !== undefined ? vct === presented.vct : configuration === presented.configuration
+    const type = configuration ? vctOf(configuration) : undefined
+    return type !== undefined ? type === credentialType(presented) : configuration === presented.configuration
   }
   const found: { chain: SessionChain; copy: number; of: number }[] = []
   for (const chain of chains) {
@@ -595,7 +629,8 @@ export function answerText(e: RPEvent): string {
 
 /** What a presentation event says, in one line. */
 export function describeRP(e: RPEvent, origin: CopyOrigin | null): string {
-  const what = `${e.configuration} (${e.claims.join(', ')})`
+  const format = formatText(e.format)
+  const what = `${e.configuration} (${format ? `${format}: ` : ''}${e.claims.join(', ')})`
   switch (e.kind) {
     case 'presented':
       return [`getoond aan ${e.relying_party_name}: ${what}`,
@@ -646,9 +681,15 @@ export function pollOrder(): { start: () => number; apply: (poll: number) => boo
   }
 }
 
-/** The claim paths as the form shows them. */
+/** A claim path as a key in the form. */
 export function claimLabel(path: string[]): string {
   return path.join('.')
+}
+
+/** A claim path as the form shows it: of an mdoc the element identifier,
+    without its namespace. */
+export function claimText(path: string[], format?: string): string {
+  return format === MDOC ? path[path.length - 1] : path.join('.')
 }
 
 /** How far a server's clock is ahead of the local one, from its Date header

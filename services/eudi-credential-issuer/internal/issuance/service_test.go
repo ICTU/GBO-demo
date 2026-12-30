@@ -1,6 +1,7 @@
 package issuance_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -8,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -32,8 +34,17 @@ const (
 )
 
 // fakeSource returns one document of the asked configuration for every
-// subject.
-type fakeSource struct{ calls int }
+// subject. With mdoc elements it also returns the PID as an mdoc, as the
+// test PID stub answers for both formats.
+type fakeSource struct {
+	calls int
+	mdoc  map[string]any
+	// mdocType is the doctype and namespace of the mdoc; the PID's when
+	// empty.
+	mdocType string
+	// extraMDoc, when set, is the elements of a second mdoc of that type.
+	extraMDoc map[string]any
+}
 
 func (s *fakeSource) Fetch(_ context.Context, configurationID string, _ map[string]any, _ map[string]string) ([]issuance.SourceDocument, error) {
 	s.calls++
@@ -41,8 +52,18 @@ func (s *fakeSource) Fetch(_ context.Context, configurationID string, _ map[stri
 	if configurationID == "death" {
 		typ = vct + "/death"
 	}
-	return []issuance.SourceDocument{{AttestationType: typ, Format: "dc+sd-jwt",
-		Attributes: map[string]any{"year": "2025", "address": map[string]any{"city": "Utrecht"}}}}, nil
+	docs := []issuance.SourceDocument{{AttestationType: typ, Format: "dc+sd-jwt",
+		Attributes: map[string]any{"year": "2025", "address": map[string]any{"city": "Utrecht"}}}}
+	if s.mdoc != nil {
+		docType := cmp.Or(s.mdocType, pidDocType)
+		docs = append(docs, issuance.SourceDocument{AttestationType: docType, Format: issuance.FormatMDoc,
+			Attributes: map[string]any{docType: maps.Clone(s.mdoc)}})
+		if s.extraMDoc != nil {
+			docs = append(docs, issuance.SourceDocument{AttestationType: docType, Format: issuance.FormatMDoc,
+				Attributes: map[string]any{docType: maps.Clone(s.extraMDoc)}})
+		}
+	}
+	return docs, nil
 }
 
 func (s *fakeSource) FetchLogin(ctx context.Context, configurationID, _ string, parameters map[string]string) ([]issuance.SourceDocument, error) {

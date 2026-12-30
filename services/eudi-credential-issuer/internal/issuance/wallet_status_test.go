@@ -71,11 +71,25 @@ type walletEnv struct {
 	mem    *memstore.Store
 	// offset moves the service's clock.
 	offset *time.Duration
+	// restart is the service started again on the same stores, with its
+	// configuration changed by edit.
+	restart func(t *testing.T, edit func(*issuance.Config)) *issuance.Service
 }
 
 // newWalletEnv has tax issue a PID (income, valid 365 days with a
 // reference) and civil a death certificate, with wallet status checks.
 func newWalletEnv(t *testing.T, edit ...func(*issuance.Config)) walletEnv {
+	t.Helper()
+	w, err := walletEnvWith(t, &metadataSource{}, edit...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// walletEnvWith is newWalletEnv with source as the source, or the error of
+// New.
+func walletEnvWith(t *testing.T, source issuance.Source, edit ...func(*issuance.Config)) (walletEnv, error) {
 	t.Helper()
 	cfg, provider := validConfig(t)
 	pidMetadata(&cfg.Configurations[0])
@@ -89,11 +103,23 @@ func newWalletEnv(t *testing.T, edit ...func(*issuance.Config)) walletEnv {
 		f(&cfg)
 	}
 	src := &fakeSource{}
-	svc, err := issuance.New(cfg, &metadataSource{}, store, store, store, func() time.Time { return time.Now().Add(*offset) })
+	svc, err := issuance.New(cfg, source, store, store, store, func() time.Time { return time.Now().Add(*offset) })
 	if err != nil {
-		t.Fatal(err)
+		return walletEnv{}, err
 	}
-	return walletEnv{env: env{svc: svc, store: store, source: src, provider: provider}, status: status, events: events, mem: mem, offset: offset}
+	w := walletEnv{env: env{svc: svc, store: store, source: src, provider: provider}, status: status, events: events, mem: mem, offset: offset}
+	w.restart = func(t *testing.T, edit func(*issuance.Config)) *issuance.Service {
+		t.Helper()
+		changed := cfg
+		changed.Configurations = slices.Clone(cfg.Configurations)
+		edit(&changed)
+		restarted, err := issuance.New(changed, source, store, store, store, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return restarted
+	}
+	return w, nil
 }
 
 // offerAt makes an offer of the target's configuration.
@@ -152,6 +178,12 @@ type attested struct {
 // key attestation in sets, or, for one set, an attestation proof.
 func credentialWith(t *testing.T, w walletEnv, target issuance.Target, tok oid4vci.TokenResponse, dpopKey *ecdsa.PrivateKey, sets ...attested) (oid4vci.CredentialResponse, error) {
 	t.Helper()
+	return credentialOf(t, w, target, tok, dpopKey, tok.AuthorizationDetails[0].CredentialIdentifiers[0], sets...)
+}
+
+// credentialOf is credentialWith for the credential identifier id.
+func credentialOf(t *testing.T, w walletEnv, target issuance.Target, tok oid4vci.TokenResponse, dpopKey *ecdsa.PrivateKey, id string, sets ...attested) (oid4vci.CredentialResponse, error) {
+	t.Helper()
 	ctx := context.Background()
 	nonce, err := w.svc.Nonce(ctx, target)
 	if err != nil {
@@ -165,19 +197,19 @@ func credentialWith(t *testing.T, w walletEnv, target issuance.Target, tok oid4v
 		}
 		return w.provider.KeyAttestationClaims(t, s.keys, claims)
 	}
-	id := w.svc.Identifier(target)
+	issuer := w.svc.Identifier(target)
 	proofs := &oid4vci.Proofs{}
 	if len(sets) == 1 {
 		proofs.Attestation = []string{kaFor(sets[0])}
 	} else {
 		for _, s := range sets {
-			proofs.JWT = append(proofs.JWT, testwallet.JWTProof(t, s.keys[0], id, nonce, kaFor(s)))
+			proofs.JWT = append(proofs.JWT, testwallet.JWTProof(t, s.keys[0], issuer, nonce, kaFor(s)))
 		}
 	}
 	res, err := w.svc.Credential(ctx, issuance.CredentialCall{
 		Target: target, Authorization: "DPoP " + tok.AccessToken,
-		DPoP:    []string{testwallet.DPoP(t, dpopKey, "POST", id+"/credential", tok.AccessToken)},
-		Request: oid4vci.CredentialRequest{CredentialIdentifier: tok.AuthorizationDetails[0].CredentialIdentifiers[0], Proofs: proofs},
+		DPoP:    []string{testwallet.DPoP(t, dpopKey, "POST", issuer+"/credential", tok.AccessToken)},
+		Request: oid4vci.CredentialRequest{CredentialIdentifier: id, Proofs: proofs},
 	})
 	return res.Response, err
 }

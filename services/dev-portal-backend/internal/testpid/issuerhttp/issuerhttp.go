@@ -81,6 +81,54 @@ func (c *Client) Offer(ctx context.Context, req testpid.OfferRequest) (map[strin
 	return offer.Links, nil
 }
 
+// Configurations lists the test PID provider's credential configurations
+// from the issuer's demo API (GET /demo/settings).
+type Configurations struct {
+	url  string
+	http *http.Client
+}
+
+// NewConfigurations returns a client for the issuer's settings endpoint,
+// for example http://eudi-credential-issuer:8081/demo/settings.
+func NewConfigurations(settingsURL string, timeout time.Duration) *Configurations {
+	return &Configurations{url: settingsURL, http: &http.Client{Timeout: timeout}}
+}
+
+func (c *Configurations) ConfigurationIDs(ctx context.Context) ([]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", testpid.ErrUnreachable, err)
+	}
+	defer resp.Body.Close()
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", testpid.ErrUnreachable, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, &testpid.Refusal{Status: resp.StatusCode}
+	}
+	var settings struct {
+		Configurations []struct {
+			ID       string `json:"id"`
+			Provider string `json:"provider"`
+		} `json:"configurations"`
+	}
+	if err := json.Unmarshal(answer, &settings); err != nil {
+		return nil, fmt.Errorf("settings answer: %w", err)
+	}
+	var ids []string
+	for _, c := range settings.Configurations {
+		if c.Provider == testpid.Provider {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
+}
+
 // Revocations revokes credentials through the issuer's internal API (POST
 // /revocations), by offer reference or by status list entry.
 type Revocations struct {
