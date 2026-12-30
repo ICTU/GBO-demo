@@ -23,9 +23,6 @@
 #       traffic within the party's own peer (cfssl). Skipped for a party
 #       whose internal_ca is "-".
 #
-# Key files get mode 600 and everything is owned by uid/gid 1001: the OpenFSC
-# containers run as appuser and must be able to read the key material.
-#
 # Without --internal-only it needs the root-CA (make fsc-ca) and a running
 # certportal (make fsc-up), and skips a party whose certificates exist; remove
 # them to regenerate. --internal-only replaces the internal certificates and
@@ -39,6 +36,8 @@ set -o nounset
 cd "$(dirname "$0")"
 
 IMAGE_TAG="gbo-demo/pki-tools:local"
+# The uid of appuser in the OpenFSC images, which must own the keys.
+OPENFSC_UID=10001
 NETWORK="${FSC_INFRA_NETWORK:-fsc-infra_default}"
 PEERS_FILE="../peers.txt"
 
@@ -131,6 +130,7 @@ for PEER in "$@"; do
         -e INTERNAL_CA="${INTERNAL_CA}" \
         -e INTERNAL_ORG="${INTERNAL_ORG}" \
         -e INTERNAL_HOSTS="${INTERNAL_HOSTS}" \
+        -e OPENFSC_UID="${OPENFSC_UID}" \
         "${IMAGE_TAG}" \
         bash pki/bootstrap-peer-container.sh
 

@@ -80,7 +80,7 @@ func (s *Service) subjectOf(o DisclosureOffer) string {
 // disclosureOffer returns the offer of provider with key, if p has it.
 func (s *Service) disclosureOffer(p Profile, provider, key string) (DisclosureOffer, bool) {
 	o, ok := s.disclosureOffers[provider+"/"+key]
-	return o, ok && p.serves(s.configs[o.ConfigurationIDs[0]])
+	return o, ok && s.offeredOn(o, p)
 }
 
 // ErrUnknownOffer means no disclosure offer has the key.
@@ -432,9 +432,21 @@ type DisclosureOfferLinks struct {
 	Profiles map[string]DisclosureLink `json:"profiles"`
 }
 
+// offeredOn reports whether profile p offers every configuration of o: a
+// wallet is not asked to disclose its PID for an offer it cannot redeem.
+func (s *Service) offeredOn(o DisclosureOffer, p Profile) bool {
+	for _, id := range o.ConfigurationIDs {
+		if !s.configs[id].offeredOn(p) {
+			return false
+		}
+	}
+	return true
+}
+
 // DisclosureOfferLinks lists every disclosure offer with its fixed link per
 // profile, sorted by provider and key: openid4vp:// for KindEUDI, the
-// wallet's universal link for KindNL when its base is configured. The
+// wallet's universal link for KindNL when its base is configured, for the profiles that offer
+// all its configurations. The
 // links are public; a frontend shows them as QR codes.
 func (s *Service) DisclosureOfferLinks() []DisclosureOfferLinks {
 	out := make([]DisclosureOfferLinks, 0, len(s.disclosureOffers))

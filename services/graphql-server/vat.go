@@ -103,15 +103,13 @@ func btwRegistratieField(tracer trace.Tracer, companies map[string]Company, now 
 			defer span.End()
 
 			kvkNummer, _ := p.Args["kvkNummer"].(string)
-			facts := queryFactsFrom(p.Context)
-			facts.noteCompanyAsked()
 			company, exists := companies[kvkNummer]
 			if !exists {
 				return []map[string]interface{}{}, nil
 			}
 			// Looking the company up is the processing, whether or not it
 			// has a current registration.
-			facts.noteCompany(kvkNummer)
+			queryFactsFrom(p.Context).noteCompany(kvkNummer)
 			registration, err := company.currentRegistration(now())
 			if err != nil {
 				return nil, err

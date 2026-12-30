@@ -127,11 +127,9 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	if !doc.Expires.IsZero() && !now.Before(doc.Expires) {
 		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the credential's validity has passed; ask for a new offer")
 	}
-	// After a configuration change the configuration may belong to another
-	// provider; this provider then no longer offers it.
-	c, ok := s.configs[doc.ConfigurationID]
-	if !ok || c.Provider != prov.Name {
-		return CredentialResult{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
+	c, err := s.documentConfiguration(prov, p, doc)
+	if err != nil {
+		return CredentialResult{}, err
 	}
 	ev.Configuration = c.ID
 	var keys []jose.JSONWebKey
@@ -150,13 +148,16 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
 	}
 	noteKAs(ev, s.checksWallets(), kas, err)
+	if err == nil && c.isMDoc() {
+		err = checkMDocKeys(keys)
+	}
 	// A PID ends before the wallet provider stops keeping the status of
 	// its Wallet Instance and key storage (LC_GEN-3); a deferred one when
 	// the source has answered.
 	deferring := session.Pending != nil && doc.Claims == nil
 	if err == nil && !deferring {
 		var by string
-		if doc.Expires, by, err = s.pidExpiry(c, doc.NotBefore, doc.Expires, token.WIAStatus, earliest(kas), now); err == nil {
+		if doc.NotBefore, doc.Expires, by, err = s.copyValidity(prov, c, doc.NotBefore, doc.Expires, token.WIAStatus, earliest(kas), now); err == nil {
 			ev.ExpiresCappedBy = by
 		}
 	}
@@ -238,8 +239,14 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 	if p.nlWallet(walletProvider) {
 		doc.WithoutStatus = false
 	}
-	iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, p.Kind == KindNL)
-	resp, indices, err := s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
+	var resp oid4vci.CredentialResponse
+	var indices []int
+	if c.isMDoc() {
+		resp, indices, err = s.issueMDoc(ctx, prov, c, doc, session.Reference, keys, now)
+	} else {
+		iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, p.Kind == KindNL)
+		resp, indices, err = s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
+	}
 	// The eudi profile tells the wallet where to notify (section 11); the
 	// id is good for one notification about this session.
 	if err == nil && p.Kind == KindEUDI {
@@ -665,4 +672,21 @@ func findDocument(s Session, credentialID string) (Document, bool) {
 		}
 	}
 	return Document{}, false
+}
+
+// documentConfiguration is the configuration doc is issued under on
+// profile p. After a configuration change it may belong to another
+// provider, which this provider then no longer offers, not be offered on
+// p any more, have another format or type than the claims were checked
+// against, which would sign them unchecked, or be about someone else than
+// was established for them.
+func (s *Service) documentConfiguration(prov *provider, p Profile, doc Document) (CredentialConfiguration, error) {
+	c, ok := s.configs[doc.ConfigurationID]
+	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
+		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
+	}
+	if doc.Format != c.format() || doc.AttestationType != c.attestationType() || doc.Subject != c.subject() {
+		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration has changed since the offer")
+	}
+	return c, nil
 }

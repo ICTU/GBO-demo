@@ -12,9 +12,9 @@ copies on purpose. Detail per endpoint and event in [README.md](README.md).
 
 - The key fingerprint (`holderFingerprint` in `internal/rp/service.go`) must
   stay equal to the issuer's `issuance.KeyFingerprint`: the first 16 characters
-  of the base64url RFC 7638 thumbprint of `cnf.jwk`. The portal links a
-  presentation to its issuance by that string, the attestation type and the
-  time.
+  of the base64url RFC 7638 thumbprint of `cnf.jwk`, or of an mdoc's
+  `deviceKey`. The portal links a presentation to its issuance by that string,
+  the attestation type (the `vct`, or the `doctype` of an mdoc) and the time.
 - No event holds an attribute value, token, nonce, full key or the wallet's
   free-text error description; error codes outside OpenID4VP 1.0 section 8.5 and
   RFC 6749 become `other`.

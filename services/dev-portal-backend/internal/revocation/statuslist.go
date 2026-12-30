@@ -47,7 +47,9 @@ func (s *Service) StatusLists(ctx context.Context) []StatusList {
 	type key struct{ provider, list string }
 	count := map[key]int{}
 	for _, o := range s.Offers() {
-		count[key{o.Provider, o.List}]++
+		for _, l := range o.Lists {
+			count[key{o.Provider, l}]++
+		}
 	}
 	keys := make([]key, 0, len(count))
 	for k := range count {

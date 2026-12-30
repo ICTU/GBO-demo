@@ -121,6 +121,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 			references: []string{
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-identiteit-ontsleuteling/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1",
+				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte-bedrijf/v1",
 				// The delivery record the sidecar writes to its delivery logbook.
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-levering-onder-toestemming/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-2025/v1",
