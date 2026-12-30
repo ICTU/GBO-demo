@@ -75,6 +75,7 @@ ldv-client
 ldv-logboek
 lvg-graphql-server
 oid4vc-kit
+openftv-pdp/logtee
 qerds-demo
 qtsp-reference
 source-registry
@@ -235,7 +236,7 @@ if matches_any 'policies/*'; then
   docker="$(append_unique "${docker}" 'openftv-pdp')"
 fi
 
-if matches_any 'schemas/pdp-mirror/*' 'docker-compose.yml'; then
+if matches_any 'schemas/pdp-mirror/*' 'aspire/apphost.go'; then
   docker="$(append_unique "${docker}" 'openftv-pdp')"
 fi
 
@@ -326,6 +327,14 @@ if [[ "${ci_changed}" == true ]] || matches_any \
   scripts=true
 fi
 
+apphost=false
+if [[ "${ci_changed}" == true ]] || matches_any \
+  'aspire/*.go' \
+  'aspire/go.mod' \
+  'aspire/aspire.config.json'; then
+  apphost=true
+fi
+
 result="$({
   printf 'go=%s\n' "${go}"
   printf 'frontend=%s\n' "${frontend}"
@@ -339,6 +348,7 @@ result="$({
   printf 'image_manifest=%s\n' "${image_manifest}"
   printf 'chart=%s\n' "${chart}"
   printf 'scripts=%s\n' "${scripts}"
+  printf 'apphost=%s\n' "${apphost}"
 })"
 
 if [[ -n "${output_file}" ]]; then

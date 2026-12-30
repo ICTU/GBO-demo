@@ -8,10 +8,11 @@ RUN go mod download
 COPY services/business-wallet-demo/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /business-wallet-demo .
 
-FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
-RUN apk add --no-cache ca-certificates wget
-WORKDIR /app
-COPY --from=builder /business-wallet-demo .
+# walt.id's wallet, with the page next to it (start.sh).
+FROM waltid/wallet-api2:1.3.3@sha256:9217ef72a68a03d47220da8aca64f7306fad24b5df8c99b1fe3592f23305f879
+COPY --from=builder /business-wallet-demo /usr/local/bin/
+COPY services/business-wallet-demo/start.sh /usr/local/bin/
+RUN chown -R 1000 /waltid-wallet-api2/config
 USER 1000
 EXPOSE 8080
-CMD ["./business-wallet-demo"]
+ENTRYPOINT ["start.sh"]

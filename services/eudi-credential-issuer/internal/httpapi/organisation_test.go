@@ -250,6 +250,34 @@ func TestAnEBWOIDIssuerThatBecomesAPIDIssuerIsRefused(t *testing.T) {
 	}
 }
 
+// The other way round it cannot say who someone is. Other PID issuers keep
+// working, so a mistake on the list does not stop the citizens.
+func TestAPIDFromAnEBWOIDIssuerIsRefused(t *testing.T) {
+	trust := &currentPIDTrust{}
+	c := newCompanyFixtureWith(t, func(cfg *issuance.Config) { cfg.PIDAnchors, cfg.PIDTrust = nil, trust })
+	c.setSource(http.StatusOK, newFixture(t).sourceDocs)
+	trust.set([]x5c.Anchors{x5c.NewAnchors("pid-list", c.pidRoot.Cert, c.kvkRoot.Cert)}, nil)
+	// Named as the signer of the PID status list, so only its root is wrong.
+	shared := c.kvkRoot.Issue(t, testpki.Options{Subject: c.pidIssuer.Cert.Subject, EKU: []asn1.ObjectIdentifier{mdlIssuerEKU}})
+	for _, tc := range []struct {
+		name   string
+		issuer testpki.Cert
+		status int
+		asked  int
+	}{
+		{"an EBWOID issuer", shared, http.StatusBadRequest, 0},
+		{"a PID issuer", c.pidIssuer, http.StatusOK, 1},
+	} {
+		_, r := c.fetchRequest(t, "tax", "eudi", incomeOffer)
+		if status, body := c.respond(t, r, c.presentation(t, r, tc.issuer, "bsn")); status != tc.status {
+			t.Errorf("%s: %d %v, want %d", tc.name, status, body, tc.status)
+		}
+		if n := c.sourceCallCount(); n != tc.asked {
+			t.Errorf("%s: the source was asked %d times, want %d", tc.name, n, tc.asked)
+		}
+	}
+}
+
 // Only an EBWOID opens a company's attestation, not a subject that a caller of
 // the internal API names; also not next to an attestation about a citizen.
 func TestACallerCannotNameTheCompany(t *testing.T) {

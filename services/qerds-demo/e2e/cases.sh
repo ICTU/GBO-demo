@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Plays the cases of README.md on the running servers, through the pages a
-# person uses. Run it with: make test-qerds (after make demo-qerds). It stops
+# person uses. Run it while the AppHost runs with the profile qerds. It stops
 # and starts the access points and leaves its messages in the mailboxes.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
-compose() { docker compose --profile qerds --profile qerds-impostor --profile business-wallet "$@"; }
-sender="http://localhost:$(compose port qerds-sender 8080 | sed 's/.*://')"
-wallet="http://localhost:$(compose port business-wallet-demo 8080 | sed 's/.*://')"
+container() { docker ps -aq --filter label=com.docker.compose.project=gbo-demo-aspire --filter "label=com.docker.compose.service=$1" | head -1; }
+address() { docker port "$(container "$1")" 8080/tcp | head -1 | sed 's/.*:/http:\/\/localhost:/'; }
+stop() { for name in "$@"; do docker stop -t 5 "$(container "${name}")" >/dev/null; done; }
+start() { for name in "$@"; do docker start "$(container "${name}")" >/dev/null; done; }
+sender="$(address qerds-sender)"
+wallet="$(address business-wallet-demo)"
 failed=0
 
 pass() { echo "ok      $1"; }
@@ -62,19 +65,17 @@ stays() { # <company> <count>: also after the mailbox had time to collect
   done
 }
 document() { curl -fsS "${wallet}$1"; }
-healthy() { [[ "$(compose ps --format '{{.Health}}' "$1")" == healthy ]]; }
-serving() { compose exec -T "$1" curl -fs -o /dev/null 'http://localhost:8080/domibus/services/wsplugin?wsdl' 2>/dev/null; }
+healthy() { docker exec "$(container "$1")" wget --spider -q "http://$1.qerds:8080/healthz" 2>/dev/null; }
+serving() { docker exec "$(container "$1")" curl -fs -o /dev/null "http://$1.qerds:8080/domibus/services/wsplugin?wsdl" 2>/dev/null; }
 
 # Between lose_receipts and keep_receipts the authority reaches the company
 # side through lost-receipt.conf.
-authority_hosts() { compose exec -T -u 0 qerds-authority-access-point sh -c "$1"; }
+authority_hosts() { docker exec -u 0 "$(container qerds-authority-access-point)" sh -c "$1"; }
 proxy=
 lose_receipts() {
-  local network
-  network="$(docker inspect "$(compose ps -q qerds-authority-access-point)" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}')"
-  proxy="$(docker run -d --rm --network "${network}" \
+  proxy="$(docker run -d --rm --network gbo-demo-aspire_qerds \
     -v "${PWD}/services/qerds-demo/e2e/lost-receipt.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.27-alpine)"
-  authority_hosts "cp /etc/hosts /tmp/hosts; echo '$(docker inspect "${proxy}" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}') qerds-company-access-point' >>/etc/hosts"
+  authority_hosts "cp /etc/hosts /tmp/hosts; echo '$(docker inspect "${proxy}" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}') qerds-company-access-point.qerds' >>/etc/hosts"
   sleep 35 # Java remembers an address for 30 seconds
 }
 keep_receipts() {
@@ -86,14 +87,14 @@ keep_receipts() {
 # Leaves everything running, also when a case ends the script.
 restore() {
   keep_receipts || true
-  compose start qerds-company-access-point qerds-mailbox 2>/dev/null
+  start qerds-company-access-point qerds-mailbox
 }
 trap restore EXIT
 
 installatie='Installatietechniek.*\|Testoverheid$' beheer='Beheer.*\|Testoverheid$' handelshuis='Handelshuis.*\|Testoverheid$'
 impostor='\|Onbekende afzender'
 
-compose up -d qerds-impostor-access-point 2>/dev/null
+(cd aspire && aspire resource qerds-impostor-access-point start --non-interactive >/dev/null)
 within 240 serving qerds-impostor-access-point || fail "the impostor's access point starts"
 sleep 15 # the sender loads the agreement into it
 
@@ -128,10 +129,10 @@ check "it is in the mailbox once" stays beheer $((before + 1))
 
 echo "-- 3. The company side is down for a while"
 kept="$(document "${opened}" | sha256sum)"
-compose stop -t 5 qerds-company-access-point qerds-mailbox 2>/dev/null
+stop qerds-company-access-point qerds-mailbox
 send NLNHR.00000002
 check "the sender sees that it is tried again" within 120 outcome 'Wordt opnieuw geprobeerd' "${handelshuis}"
-compose start qerds-company-access-point qerds-mailbox 2>/dev/null
+start qerds-company-access-point qerds-mailbox
 # Starting takes minutes; the sender gives up after about six attempts.
 check "it is delivered after all" within 600 outcome Ontvangen "${handelshuis}"
 check "it is in the mailbox, and the impostor's is not" within 30 has handelshuis $((handelshuis_before + 1))
@@ -141,10 +142,10 @@ check "it is still there, unchanged" test "$(document "${opened}" | sha256sum)" 
 
 echo "-- 4. The company side stays down"
 before=$(count installatie)
-compose stop -t 5 qerds-company-access-point 2>/dev/null
+stop qerds-company-access-point
 send NLNHR.00000001
 check "it is not delivered" within 900 outcome 'Niet bezorgd' "${installatie}"
-compose start qerds-company-access-point 2>/dev/null
+start qerds-company-access-point
 within 600 healthy qerds-mailbox || fail "the company side starts again"
 check "it does not arrive later" stays installatie "${before}"
 echo "-- 2, in the end"

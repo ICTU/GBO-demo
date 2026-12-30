@@ -89,5 +89,6 @@ are published.
 
 ## Verify
 
-`go test ./...` here. End to end: `make demo-dvtp`, give a consent, fetch the
-income data, then `curl -s http://localhost:9402/consents/<id>/uses | jq`.
+`go test ./...` here. End to end: `aspire run` (in `aspire/`), give a consent,
+fetch the income data, then `curl -s <register>/consents/<id>/uses | jq`, with
+the register's URL for this run from the dashboard.

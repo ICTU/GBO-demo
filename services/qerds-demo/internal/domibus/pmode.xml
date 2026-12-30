@@ -20,10 +20,10 @@
       <partyIdTypes>
         <partyIdType name="unregistered" value="urn:oasis:names:tc:ebcore:partyid-type:unregistered"/>
       </partyIdTypes>
-      <party name="authority" endpoint="http://qerds-authority-access-point:8080/domibus/services/msh">
+      <party name="authority" endpoint="http://qerds-authority-access-point.qerds:8080/domibus/services/msh">
         <identifier partyId="demo-authority" partyIdType="unregistered"/>
       </party>
-      <party name="company" endpoint="http://qerds-company-access-point:8080/domibus/services/msh">
+      <party name="company" endpoint="http://qerds-company-access-point.qerds:8080/domibus/services/msh">
         <identifier partyId="demo-company" partyIdType="unregistered"/>
       </party>
     </parties>

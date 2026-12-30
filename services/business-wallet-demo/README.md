@@ -14,31 +14,41 @@ GBO, and gets the attestation from the mock Belastingdienst.
 
 ## Run
 
-After `make demo-eudi` or `make demo-full`:
+With the EUDI part of the demo set up and running
+(["The complete demo, with EUDI"](../../README.md)), once:
 
 ```bash
-make demo-business-wallet
+aspire/scripts/provision.sh business-wallet
 ```
 
-It makes the test register, renews the source's registration (which now names
-the EBWOID), restarts the credential issuer with the register's root among its
-EBWOID issuers and starts the page on port 9434. The wallet gets its Wallet
-Instance Attestation from the EU test service `wallet-provider.eudiw.dev`, so:
+It renews the source's registration (which now names the EBWOID), makes the test
+register and puts its root among the EBWOID issuers of the credential issuer.
+Stop the AppHost and start it with the business wallet, in `aspire/`:
 
-- the wallet container needs the internet, and sends that service a public key
-  of the wallet;
-- `eudi-wallet-providers.pem` in `WALLET_ROOTS_DIR` holds that provider's CA
+```bash
+Gbo__Profiles=business-wallet aspire run
+```
+
+The profile includes `eudi`; combine it with others as
+`Gbo__Profiles=full,business-wallet`. The page is on port 9434. The wallet gets
+its Wallet Instance Attestation from the EU test service
+`wallet-provider.eudiw.dev`, so:
+
+- the container needs the internet, and sends that service a public key of the
+  wallet;
+- `eudi-wallet-providers.pem` in `Gbo:WalletRootsDir` holds that provider's CA
   ([where to get it](../../docs/build-gbo-wallet.md#2-set-up-the-demo-and-publish-the-lists));
-- the login of the credential issuer stays on (`ISSUER_LOGIN_SERVER`, the
+- the login of the credential issuer stays on (`Gbo:IssuerLoginServer`, the
   default): the wallet refuses issuer metadata without an authorization code
   flow, though it does not use one here.
 
-The wallet needs a few seconds after the start. `make demo-down` stops it, and
-the wallets and the revocations are gone after a restart. The credential issuer
-keeps trusting the test register, as it does the test PID: to end that, take the
-register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR`, or delete the
-file when it holds no other root (the issuer does not start with an empty one),
-and run `make credential-issuer-up`.
+The wallet needs a few seconds after the start. The wallets and the revocations
+are gone after a restart. The credential issuer keeps trusting the test
+register, as it does the test PID: to end that, take the register's root out of
+`ebwoid-issuers.pem` in `Gbo:WalletRootsDir`, or delete the file when it holds
+no other root (the issuer does not start with an empty one), and restart
+`credential-issuer-materialize` and then `eudi-credential-issuer` in the
+dashboard.
 
 ## What to show
 
@@ -62,8 +72,8 @@ and run `make credential-issuer-up`.
   tries such a service apart from GBO, with a mailbox on this page.
 - A local issuer (`localhost` or a loopback address) is reached over http, not
   https: this service passes its connections on and has no certificate.
-- A local issuer cannot be on port 8080 or 7006: this service and the wallet use
-  those in their own container.
+- A local issuer cannot be on port 8080 or 7006: the page and the wallet use
+  those in their container.
 - There is no login on the page: whoever reaches port 9434 acts for the made-up
   companies.
 
@@ -78,8 +88,10 @@ and run `make credential-issuer-up`.
 | `EBW_STATUS_URL`    | `https://kvk.test`      | base URL of the register's status list in an EBWOID; the issuer maps it with `ISSUER_STATUS_URL_MAP`   |
 | `EBW_REGISTER_DIR`  | `/register`             | what `provision` wrote                                                                                 |
 | `EBW_MAILBOX_URL`   |                         | the mailbox of [qerds-demo](../qerds-demo/README.md); empty leaves it off the page                     |
+| `EBW_READER_ROOTS`  |                         | PEM file with the roots of the access certificates the wallet accepts; read by `start.sh`              |
 | `EBW_LISTEN_ADDR`   | `:8080`                 |                                                                                                        |
 
-Two more commands prepare a run: `provision` makes the register's certificates
-and adds its root to `ebwoid-issuers.pem`, and `wallet-config` writes the
-wallet's configuration (`EBW_ATTESTER_URL` names another attestation service).
+The image holds the page and walt.id's wallet; `start.sh` starts both. Two more
+commands prepare a run: `provision` makes the register's certificates and adds
+its root to `ebwoid-issuers.pem`, and `wallet-config` writes the wallet's
+configuration (`EBW_ATTESTER_URL` names another attestation service).

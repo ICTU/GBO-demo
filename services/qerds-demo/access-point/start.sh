@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Starts Domibus as one party: start.sh <directory in /keys> <key alias>.
+# It listens on the address of QERDS_LISTEN_HOST only, as its administration
+# keeps the default password: the network of this test, not that of the demo.
 # Domibus takes its properties from the environment.
 set -euo pipefail
 
 keys="/keys/$1"
 store="$(cat "${keys}/store")"
+sed -i "0,/<Connector port=\"8080\"/s//& address=\"${QERDS_LISTEN_HOST}\"/" /data/tomcat/conf/server.xml
+grep -q "address=\"${QERDS_LISTEN_HOST}\"" /data/tomcat/conf/server.xml
 exec env \
   DB_TYPE=H2 DB_USER=edelivery "DB_PASS_FILE=${keys}/database" \
   "ACTIVEMQ_PASSWORD_FILE=${keys}/queue" \

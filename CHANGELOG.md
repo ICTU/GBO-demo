@@ -10,52 +10,63 @@ and this project adheres to
 
 ### Added
 
-- **Registered delivery to a business, as a separate test.** `make demo-qerds`
-  starts a page of a made-up authority that sends a decision over two access
-  points of the European Commission's Domibus, and shows the mailbox it arrives
-  in next to the business wallet. It is no part of the GBO chain and needs about
-  3 GB of memory. See [its README](services/qerds-demo/README.md).
-- **A business wallet to try it with.** `make demo-business-wallet` starts a
-  page where a made-up company gets its VAT number in a business wallet, next to
-  `make demo-eudi` or `make demo-full`. The wallet is walt.id's, the EBWOID
-  comes from a test register with its own certificate, and the page also shows a
-  refused, a revoked and a declined EBWOID and a company without a VAT number.
-  See [its README](services/business-wallet-demo/README.md).
-- **A company can get its VAT number as an attestation.** The mock
-  Belastingdienst publishes `btw-nummer` (source document 2.5.0). A business
+- **Registered delivery to a business, as a separate test** (#898). The profile
+  `qerds` (`Gbo__Profiles=qerds aspire run`) starts a page of a made-up
+  authority that sends a decision over two access points of the European
+  Commission's Domibus, and shows the mailbox it arrives in next to the business
+  wallet. It is no part of the GBO chain and needs about 3 GB of memory. See
+  [its README](services/qerds-demo/README.md).
+- **A business wallet to try it with** (#892). The profile `business-wallet`
+  (`Gbo__Profiles=business-wallet aspire run`, after
+  `aspire/scripts/provision.sh business-wallet`) starts a page where a made-up
+  company gets its VAT number in a business wallet. The wallet is walt.id's, the
+  EBWOID comes from a test register with its own certificate, and the page also
+  shows a refused, a revoked and a declined EBWOID and a company without a VAT
+  number. See [its README](services/business-wallet-demo/README.md).
+- **A company can get its VAT number as an attestation** (#891). The mock
+  Belastingdienst publishes `btw-nummer` (source document 2.6.0). A business
   wallet discloses its EBWOID to `eudi-credential-issuer`, which checks it
   against EBWOID issuers of its own (`ebwoid_trust_anchors`), refuses a PID and
   a company of another register, and issues the attestation without binding it
   to a wallet key. The offer is on the `eudi` profile only. The pages for
-  citizens leave it out: `/eudi-offers.json` names it with `subject`. Mount the
-  roots of the EBWOID issuers as `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and
-  run `make provision-wallet-registration` for the source again, since its
-  registration now names the EBWOID; without that file nothing changes.
-- **An attestation can be about a company.** A source sets `subject` to
+  citizens leave it out: `/eudi-offers.json` names it with `subject`. Put the
+  roots of the EBWOID issuers in `ebwoid-issuers.pem` in `Gbo:WalletRootsDir`
+  and run `aspire/scripts/provision.sh wallet-registration` for the source
+  again, since its registration now names the EBWOID; without that file nothing
+  changes.
+- **An attestation can be about a company** (#890). A source sets `subject` to
   `organisation` on an attestation in its source document; its query then gets a
   KvK number. `eudi-adapter` takes that number from the EUID in the EBWOID a
   business wallet disclosed, and refuses any other request for such an
   attestation: a PID, a company of another register, a subject named by an offer
   caller or a login. Reading the number is recorded under the new activity
   `gbo-ebwoid-kvk-extractie`.
-- **The mock Belastingdienst knows VAT registrations.** `btwRegistratie` answers
-  the current VAT registration of a company by KvK number, for the VAT number
-  attestation of a business wallet that follows. Policy `EUD0003` grants it to
-  the designated issuers, without a consent token. Without a valid KvK number it
-  refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of a company is
-  recorded under the new activity `bd-btw-registratie`, and its forward by the
-  sidecar under `bd-bronquery-doorgifte-bedrijf`. A deployment with a logbook
-  sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a query about a
-  company returns no data, and `LDV_COMPANY_VAR=kvkNummer` with
+- **The mock Belastingdienst knows VAT registrations** (#889). `btwRegistratie`
+  answers the current VAT registration of a company by KvK number, for the VAT
+  number attestation of a business wallet that follows. Policy `EUD0003` grants
+  it to the designated issuers, without a consent token. Without a valid KvK
+  number it refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of a
+  company is recorded under the new activity `bd-btw-registratie`, and its
+  forward by the sidecar under `bd-bronquery-doorgifte-bedrijf`. A deployment
+  with a logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a
+  query about a company returns no data, and `LDV_COMPANY_VAR=kvkNummer` with
   `LDV_COMPANY_FORWARD_ACTIVITY` on its `bron-sidecar`, without which the
   forward is not recorded.
+- **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
+  take the caller's `traceparent` over.
+- **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
+  former Makefile targets: trust-list signer, trust lists, registrar root,
+  wallet registrations of one or all demo sources, test PID, QTSP wallet
+  registration, test relying parties and the ASI wallet verifier. The public
+  URLs default to the AppHost's parameters.
+- **`aspire/scripts/fsc-clean.sh`**: replaces `make fsc-clean`.
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to
   the NL Wallet's placeholder (`1.3.6.1.5.5.7.3.127`). A signer with neither
   stays refused. Our own issuer keeps signing with the placeholder.
 - **The test relying parties ask for the mdoc PID** (#743).
-  `make provision-test-relying-parties` registers them for the mdoc
+  `aspire/scripts/provision.sh test-relying-parties` registers them for the mdoc
   configurations of the issuer by doctype (`mso_mdoc` with `doctype_value` in
   the WRPRC). The test relying party asks for an mdoc with
   `[namespace, element]` paths, reads its status list in CWT form, and records
@@ -73,9 +84,9 @@ and this project adheres to
   copy whose only status is an identifier list is refused. The request object
   asks for `doctype_value` and namespaced elements. `testwallet` presents an
   mdoc.
-- **The test PID as an ISO mdoc** (#743). `make provision-test-pid` also issues
-  a Document Signer certificate under the test PID root. Behind an https
-  `ISSUER_PUBLIC_URL`, with `eudi-wallet-providers.pem` mounted, the
+- **The test PID as an ISO mdoc** (#743). `aspire/scripts/provision.sh test-pid`
+  also issues a Document Signer certificate under the test PID root. Behind an
+  https `ISSUER_PUBLIC_URL`, with `eudi-wallet-providers.pem` mounted, the
   materialized issuer configuration then has `test-pid-pid-mdoc`
   (`eu.europa.ec.eudi.pid.1`, status list `pid-mdoc`) on the `eudi` profile, and
   the developer portal's test PID offer takes it next to the SD-JWT VC.
@@ -120,11 +131,67 @@ and this project adheres to
 
 ### Changed
 
-- **An issuance session keeps who it is about.** `eudi-credential-issuer` stores
-  the subject with the claims of a session and issues nothing when the
+- **An issuance session keeps who it is about** (#891). `eudi-credential-issuer`
+  stores the subject with the claims of a session and issues nothing when the
   credential configuration is about someone else, or gone, by the time the
   wallet asks. Sessions and refresh tokens from before this version issue
   nothing any more; the wallet fetches the attestation again.
+- **No secret values in the AppHost**: the logbook tokens, the subject pseudonym
+  keys and the subject reference key are generated on the first run and kept in
+  the AppHost user secrets, like the database passwords. They had fixed
+  `local-demo-...` values. Logbook records written under the old pseudonym keys
+  no longer match a lookup by citizen.
+- **The default (dvtp) demo no longer starts what only the EUDI flows use**: the
+  EDI issuer's FSC peer, the unsecured demo source and the EUDI adapter's
+  logbook start with the EUDI profiles only. `fsc-seed-bri` then registers and
+  publishes `bri` without the EDI connection (`CREATE_CONNECTION=false` in
+  `seed-bri-contract.sh`), the developer portal reads the transaction logs of
+  the peers that run, and the landing page leaves the EUDI consumer's Controller
+  link out (`EUDI_FSC_AVAILABLE`).
+- **The demo runs on Aspire** (`aspire/apphost.go`, Aspire 17): one Go AppHost
+  replaces `docker-compose.yml`, `fsc-infra/docker-compose.yml`,
+  `docker-compose.cloudflare-tunnel.yml` and the Makefile. `aspire run` replaces
+  `make demo`, and `Gbo__Profiles=full aspire run` replaces `make demo-full`.
+  The other compose profiles are AppHost profiles (`Gbo__Profiles`); see
+  `aspire/README.md`.
+  - **Bootstrap:** the AppHost orders the FSC PKI, migrations, contract seeds,
+    source onboarding and the host-side certificate steps itself, as run-once
+    resources. The OpenFSC peers come from one `AddFscPeer` helper, and only the
+    peers a profile needs start.
+  - **Settings and secrets:** passwords are generated on the first run and kept
+    in the AppHost user secrets. The public URLs are parameters. The other
+    former `.env` settings are `Gbo:*` settings.
+  - **Gate:** `scripts/policy-check.sh` runs before the PDP starts, so a broken
+    Rego module stops the start.
+  - **Frontends:** they run as Vite dev servers on the host (Node.js 24 or
+    newer).
+  - **Grouping:** containers carry the compose labels of their own project,
+    `gbo-demo-aspire`, so Docker Desktop and OrbStack group them.
+  - **Make targets:** the CI and the docs call the scripts directly:
+    `scripts/check-safety.sh`, `scripts/policy-check.sh` (with
+    `scripts/check-fsc-peers.sh`), `scripts/gen-fsc-peers.sh`,
+    `scripts/check-fsc-isolation.sh` and `aspire/scripts/provision.sh`.
+  - **Consent proof lifetime:** `CONSENT_PROOF_LIFETIME` is the AppHost setting
+    `Gbo:ConsentProofLifetime`; the QTSP card's URL is `Gbo:QtspPublicUrl`.
+  - **FSC isolation:** the FSC listeners, the source APIs and the delivery
+    logbooks' write APIs answer only on Docker networks of their own
+    (`gbo-demo-aspire_*`), as they did under compose (#700, #792). This needs
+    Docker Engine 28 or newer; an older one stops the start at
+    `docker-networks`. The Outways have no network of their own any more, and on
+    Docker Desktop and OrbStack a container can still reach an isolated listener
+    through the Docker host (demo shortcuts, `docs/fsc-service-isolation.md`).
+- **Local observability is the Aspire dashboard**:
+  - The developer portal reads traces (`/api/dev/traces/{id}`) and the PDP's
+    console decision log from the dashboard's telemetry API.
+  - The PDP image runs the PDP under `logtee`, which exports its console as OTLP
+    log records.
+  - Without `TELEMETRY_API_URL`, dev-portal-backend reads Jaeger
+    (`JAEGER_QUERY_URL`) and Loki as before, so the simulation deployment is
+    unchanged.
+- **OTLP endpoint URLs**: the Go services hand an `OTEL_EXPORTER_OTLP_ENDPOINT`
+  with a scheme (`http://otel-collector:4317`, as Aspire sets it) to the OTel
+  SDK, which also reads the headers and TLS settings from the environment. A
+  bare `host:port` keeps the old plaintext connection.
 - **Certificate chains of issuers and status lists** (#743). A chain is refused
   when an intermediate CA restricts its extended key usages and leaves out the
   one required of the signer, also for a usage such as the SD-JWT VC issuer or
@@ -133,8 +200,8 @@ and this project adheres to
   usage leaves out digitalSignature is refused.
 - **OpenFSC v2.10.1** (#865). The FSC components move from v2.4.0 to v2.10.1.
   Their images run as uid 10001 instead of 1001, so an existing checkout needs,
-  once, either `make demo-down` and `make fsc-clean`, or this from the
-  repository root:
+  once, either a stop of the AppHost and `aspire/scripts/fsc-clean.sh`, or this
+  from the repository root:
   `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local sh -c 'chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki'`.
   `ldv-client` reads `act.sub` first, so the source's LDV record names the
   integrator of a delegated connection as the processor.
@@ -167,6 +234,18 @@ and this project adheres to
   PDP but never delivered to the source, and received `200` with no data. Only
   `close` and `keep-alive` are accepted now; anything else is denied with
   `COVERAGE_UNVERIFIABLE UNSUPPORTED_TRANSPORT`.
+
+### Removed
+
+- The compose files and the Makefile.
+- `.env.example`, `fsc-infra/.env.example` and the `GBO_PORT_*`/`FSC_PORT_*`
+  port overrides. Ports are fixed in the AppHost where a URL or certificate
+  needs them, and assigned per run otherwise.
+- `scripts/update-env.py`.
+- `scripts/wait-openftv-admission.sh`, now the AppHost's `pdp-admission` step.
+- The local Jaeger, Loki, Grafana and Promtail containers and `observability/`.
+  `otel/collector-config.yaml` stays for the simulation deployment.
+- The developer portal's `/jaeger-api` proxy (Vite and nginx).
 
 ## [0.12.1] - 2026-12-28
 

@@ -13,8 +13,9 @@ service may call it. How to run it: [README.md](README.md).
   each other but through the access points. `internal/domibus` implements the
   access point of both.
 - `business-wallet-demo` reads the mailbox (`internal/mailbox` there) when
-  `EBW_MAILBOX_URL` is set; `make demo-qerds` sets it. The mailbox has no login
-  and publishes no port.
+  `EBW_MAILBOX_URL` is set, which the profile `qerds` does. The mailbox and the
+  access points have no login or a default one: they publish no port and listen
+  on the network `qerds` of the AppHost only.
 - `delivery.Companies` equals `demo.Companies` of `business-wallet-demo`.
 - A message leaves the access point only after it is on disk in the mailbox:
   Domibus deletes what it handed out (`retention_downloaded="0"`).
@@ -33,10 +34,10 @@ service may call it. How to run it: [README.md](README.md).
 
 ## Dependencies
 
-- `internal/domibus` follows the Domibus version pinned in `docker-compose.yml`:
-  its administration has no published interface, so run `make test-qerds` when
-  you change that version.
+- `internal/domibus` follows the Domibus version pinned in `aspire/apphost.go`:
+  its administration has no published interface, so run `e2e/cases.sh` when you
+  change that version.
 
 ## Verify
 
-- `go test ./...` here, and `make test-qerds` with the servers running.
+- `go test ./...` here, and `e2e/cases.sh` with the servers running.

@@ -22,22 +22,24 @@ such messages.
 
 ## Run
 
-After `make demo-business-wallet`:
+With the [business wallet demo](../business-wallet-demo/README.md) provisioned,
+in `aspire/`:
 
 ```bash
-make demo-qerds
+Gbo__Profiles=qerds aspire run
 ```
 
-It starts two Domibus servers, the page of the test authority on port 9435 and
-the mailbox, and shows that mailbox on the page of the business wallet. That
-page starts again, so make its wallets again. The first run downloads an image
-of about 900 MB; the servers take a few minutes to start and about 3 GB of
-memory. `make demo-down` stops everything; the messages stay in a volume.
+The profile includes `business-wallet` and `eudi`. It starts two Domibus
+servers, the page of the test authority on port 9435 and the mailbox, and shows
+that mailbox on the page of the business wallet. The first run downloads an
+image of about 900 MB; the servers take a few minutes to start and about 3 GB of
+memory. The messages stay in a volume when the AppHost stops.
 
-The unknown sender is a third Domibus and starts apart:
+The unknown sender is a third Domibus and starts apart: start
+`qerds-impostor-access-point` in the dashboard, or in `aspire/`:
 
 ```bash
-make qerds-impostor-up
+aspire resource qerds-impostor-access-point start
 ```
 
 ## What to show
@@ -52,15 +54,9 @@ make qerds-impostor-up
 | A message is opened, then the company side is started again | the message is still in the mailbox                                                |
 | The same message comes in twice                             | it is in the mailbox once                                                          |
 
-To take the company side down and up again:
-
-```bash
-docker compose --profile qerds stop qerds-company-access-point
-docker compose --profile qerds start qerds-company-access-point
-```
-
-`make test-qerds` plays all cases on the running servers, in ten to twenty
-minutes.
+Take the company side down and up again with Stop and Start of
+`qerds-company-access-point` in the dashboard. `e2e/cases.sh` plays all cases on
+the running servers, in ten to twenty minutes.
 
 ## What a receipt says
 
@@ -83,11 +79,12 @@ minutes.
 - The access points talk over plain HTTP inside one Docker network. The messages
   themselves are signed and encrypted; a real service also uses TLS.
 - The access points keep their messages only as long as their containers. After
-  `make demo-down` a message is lost that was under way, or that the mailbox had
-  not collected yet (it does so every few seconds). A message that nobody
-  collects is deleted after ten days.
+  a stop of the AppHost a message is lost that was under way, or that the
+  mailbox had not collected yet (it does so every few seconds). A message that
+  nobody collects is deleted after ten days.
 - The administration of Domibus keeps its default password and its database is
-  the built-in H2. Neither access point publishes a port.
+  the built-in H2. The access points publish no port and listen on the Docker
+  network of this test only (`QERDS_LISTEN_HOST`).
 - All keys are in one volume, which each access point mounts.
 - There is no login: whoever reaches port 9435 sends as the authority, and
   whoever reaches port 9434 reads the mailboxes.

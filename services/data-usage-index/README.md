@@ -81,6 +81,6 @@ PDP's decision at the source's Inway, before the delivery happened.
 go test ./...
 ```
 
-`make demo-dvtp` builds and starts it, and `make fsc-seed-data-usage-index`
-publishes both services over FSC, connects `bd-outway` and `brp-outway` for
-registering and `cr-outway` for the lookup.
+The AppHost (`aspire run`, the default dvtp profile) builds and starts it, and
+its `fsc-seed-data-usage-index` step publishes both services over FSC, connects
+`bd-outway` and `brp-outway` for registering and `cr-outway` for the lookup.

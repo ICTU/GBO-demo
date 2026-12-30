@@ -148,7 +148,7 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 			if operation.Operation != ast.OperationTypeQuery {
 				return fmt.Errorf("GraphQL document must contain a query operation")
 			}
-			if err := asksAboutTheSubject(operation, definition.GraphQL.SubjectVariable); err != nil {
+			if err := asksAboutTheSubject(operation, definition); err != nil {
 				return err
 			}
 		}
@@ -159,10 +159,21 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 	return nil
 }
 
+// subjectArgument is the argument in which a source takes the subject of a
+// lookup, the one the policies read it from.
+func (d sourceAttestationDefinition) subjectArgument() string {
+	if d.Subject == subjectOrganisation {
+		return "kvkNummer"
+	}
+	return "bsn"
+}
+
 // asksAboutTheSubject checks that every lookup of the query is about the
-// subject the wallet disclosed. Otherwise the source would answer about
-// whomever the query or an offer names, under the disclosed subject.
-func asksAboutTheSubject(query *ast.OperationDefinition, variable string) error {
+// subject the wallet disclosed: another argument may name someone else.
+// Otherwise the source would answer about whomever the query or an offer
+// names, under the disclosed subject.
+func asksAboutTheSubject(query *ast.OperationDefinition, definition sourceAttestationDefinition) error {
+	name, variable := definition.subjectArgument(), definition.GraphQL.SubjectVariable
 	for _, selection := range query.SelectionSet.Selections {
 		field, ok := selection.(*ast.Field)
 		if !ok {
@@ -170,9 +181,9 @@ func asksAboutTheSubject(query *ast.OperationDefinition, variable string) error 
 		}
 		if !slices.ContainsFunc(field.Arguments, func(argument *ast.Argument) bool {
 			value, ok := argument.Value.(*ast.Variable)
-			return ok && value.Name.Value == variable
+			return ok && argument.Name.Value == name && value.Name.Value == variable
 		}) {
-			return fmt.Errorf("the lookup %q does not take the subject variable $%s", field.Name.Value, variable)
+			return fmt.Errorf("the lookup %q does not take the subject variable $%s as its argument %q", field.Name.Value, variable, name)
 		}
 	}
 	return nil
