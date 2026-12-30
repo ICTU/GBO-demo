@@ -11,6 +11,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 	"gbo-demo/oid4vc-kit/x5c"
 )
@@ -63,8 +64,8 @@ func (s *RequestSigner) Sign(r Request) (string, error) {
 	if err := ses.validate(); err != nil {
 		return "", err
 	}
-	if r.ResponseURI == "" {
-		return "", errors.New("oid4vp: response_uri is required")
+	if r.ResponseURI == "" || (ses.ResponseURI != "" && ses.ResponseURI != r.ResponseURI) {
+		return "", errors.New("oid4vp: response_uri is required, and must be the session's")
 	}
 	if r.RegistrationCertificate == "" || !r.Expires.After(r.IssuedAt) {
 		return "", errors.New("oid4vp: a registration certificate and a validity period are required")
@@ -87,11 +88,20 @@ func (s *RequestSigner) Sign(r Request) (string, error) {
 		"client_metadata": map[string]any{
 			"jwks": map[string]any{"keys": []jose.JSONWebKey{ses.Key.PublicJWK()}},
 			"encrypted_response_enc_values_supported": EncryptionMethods,
-			"vp_formats_supported": map[string]any{
-				sdjwtvc.Type: map[string]any{"sd-jwt_alg_values": []string{"ES256"}, "kb-jwt_alg_values": []string{"ES256"}},
-			},
+			"vp_formats_supported":                    vpFormats(ses.Query.Credentials[0].Format),
 		},
 		"verifier_info": []map[string]any{{"format": FormatRegistrationCert, "data": data}},
 	}
 	return jwt.Signed(s.signer).Claims(claims).Serialize()
+}
+
+// vpFormats is the client metadata's vp_formats_supported for the format
+// asked for: the algorithms the verifier checks (appendix B).
+func vpFormats(format string) map[string]any {
+	if format == mdoc.Format {
+		return map[string]any{mdoc.Format: map[string]any{
+			"issuerauth_alg_values": []int64{-7}, "deviceauth_alg_values": mdoc.DeviceSignatureAlgorithms,
+		}}
+	}
+	return map[string]any{sdjwtvc.Type: map[string]any{"sd-jwt_alg_values": []string{"ES256"}, "kb-jwt_alg_values": []string{"ES256"}}}
 }

@@ -46,8 +46,11 @@ names_a_citizen(f, name) if {
 }
 
 # The argument names a company: a KvK number, eight digits. A BSN has nine,
-# so a citizen's number never passes for a company's.
+# so a citizen's number never passes for a company's. It has to come from the
+# variable of the same name: the source's sidecar logs the company it finds
+# there (LDV_COMPANY_VAR) and does not read the query text.
 names_a_company(f, name) if {
+	f.args[name].origin == concat(":", ["variable", name])
 	value := lib.argument(f, name)
 	is_string(value)
 	regex.match(`^[0-9]{8}$`, value)

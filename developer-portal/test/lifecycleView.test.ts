@@ -141,6 +141,15 @@ test('T3 without an issuance in the timeline: declined, rejected, or a copy with
   assert.ok(unplacedPresentations(twice, [rp(14, 'presented', { key_fingerprint: 'k1' })], vctOf, 'pid').length === 1)
 })
 
+test('T3 an mdoc presentation is of the type of its doctype, not of the SD-JWT VC of the same attestation', () => {
+  const chains = sessionChains(events)
+  const types: Record<string, string> = { pid: 'urn:pid', 'pid-mdoc': 'mso_mdoc:eu.pid' }
+  const declined = rp(13, 'declined', { configuration: 'pid-mdoc-2', format: 'mso_mdoc', vct: undefined, doctype: 'eu.pid' })
+  const of = (c: string) => unplacedPresentations(chains, [declined], (x) => types[x], c).length
+  assert.equal(of('pid-mdoc'), 1)
+  assert.equal(of('pid'), 0)
+})
+
 test('T4 a session in one line: time, the session it continues, copies, presentations, refusals', () => {
   const chain = sessionChains([
     ev(1, 'token_issued', 's2', { previous_session: 's1abcdefgh', grant_type: 'refresh_token' }),

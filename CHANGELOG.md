@@ -22,10 +22,125 @@ and this project adheres to
   attestation of a business wallet that follows. Policy `EUD0003` grants it to
   the designated issuers, without a consent token. Without a valid KvK number it
   refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of a company is
-  recorded under the new activity `bd-btw-registratie`. A deployment with a
-  logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a query
-  about a company returns no data, and `PSEUDONYM_VARS=bsn,kvkNummer` on its
-  `bron-sidecar`, without which the forward is not recorded.
+  recorded under the new activity `bd-btw-registratie`, and its forward by the
+  sidecar under `bd-bronquery-doorgifte-bedrijf`. A deployment with a logbook
+  sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a query about a
+  company returns no data, and `LDV_COMPANY_VAR=kvkNummer` with
+  `LDV_COMPANY_FORWARD_ACTIVITY` on its `bron-sidecar`, without which the
+  forward is not recorded.
+- **The registered certificate number for status lists in the kit** (#902).
+  `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
+  usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to
+  the NL Wallet's placeholder (`1.3.6.1.5.5.7.3.127`). A signer with neither
+  stays refused. Our own issuer keeps signing with the placeholder.
+- **The test relying parties ask for the mdoc PID** (#743).
+  `make provision-test-relying-parties` registers them for the mdoc
+  configurations of the issuer by doctype (`mso_mdoc` with `doctype_value` in
+  the WRPRC). The test relying party asks for an mdoc with
+  `[namespace, element]` paths, reads its status list in CWT form, and records
+  `format` and `doctype` per event; the key fingerprint is that of the mdoc's
+  device key, as the issuer names the copy. The developer portal shows the
+  format of a presentation, the element identifiers in the form, and links an
+  mdoc presentation to its issuance by doctype.
+- **mdoc presentations in `oid4vc-kit`** (#743). `oid4vp.Verifier` verifies a
+  presentation of an ISO mdoc (`mso_mdoc`, OpenID4VP 1.0 appendix B.2): the
+  DeviceResponse with one document of the requested doctype, its device
+  signature (ES256 or ESP256; a device MAC is refused) over the session
+  transcript with the OpenID4VP handover, every requested data element and no
+  other, and the copy's status list in CWT form, signed under the document
+  signer's issuer. A revoked or expired copy is reported with `ReportStatus`; a
+  copy whose only status is an identifier list is refused. The request object
+  asks for `doctype_value` and namespaced elements. `testwallet` presents an
+  mdoc.
+- **The test PID as an ISO mdoc** (#743). `make provision-test-pid` also issues
+  a Document Signer certificate under the test PID root. Behind an https
+  `ISSUER_PUBLIC_URL`, with `eudi-wallet-providers.pem` mounted, the
+  materialized issuer configuration then has `test-pid-pid-mdoc`
+  (`eu.europa.ec.eudi.pid.1`, status list `pid-mdoc`) on the `eudi` profile, and
+  the developer portal's test PID offer takes it next to the SD-JWT VC.
+  `test-pid-source` answers with both documents; the mdoc carries the BSN as
+  `personal_administrative_number`, the place of birth and the nationalities as
+  country codes. The test-person login stays SD-JWT VC only. A test card or the
+  hand-test form offers only its own type; the revocation block lists both
+  status lists of an offer with both formats (`lists` in place of `list`). The
+  timeline names each event's format and a copy shortened by the Document Signer
+  certificate.
+- **The PID as an ISO mdoc in the own credential issuer** (#743). A credential
+  configuration with `"format": "mso_mdoc"` and a `doctype` is issued as an mdoc
+  on the `eudi` profile, next to the SD-JWT VC in one offer. The `nl` profile
+  neither publishes nor offers it: the NL Wallet wants a preview there of every
+  credential it is granted, which the issuer does not give for an mdoc. Each
+  copy is bound to its own P-256 holder key, has its own entry in the
+  configuration's status list, which the issuer now also serves as a CWT at the
+  same URI (`Accept: application/statuslist+cwt`), and is signed by the
+  provider's Document Signer with `x5u` and `x5t` in the protected header (CIR
+  2024/2977 PID annex as amended by CIR 2026/1731);
+  `GET /x5u/{provider}/{configuration}` serves that certificate. A copy ends no
+  later than the Document Signer certificate, and the wallet status checks of
+  the PID apply to it. A source may answer with both formats; each configuration
+  takes its own.
+- **Status List Tokens in CWT format in the kit** (#743). `statuslist.SignCWT`
+  signs a list as a CWT (a tagged COSE_Sign1 with `typ`, `x5chain` in the
+  protected header and a required `exp`), `VerifyCWT` checks one, and `FetchCWT`
+  asks for `application/statuslist+cwt`, so one URI can serve a list in both
+  formats. An mdoc refers to its list in this format (CIR 2024/2979 Annex II as
+  amended by CIR 2026/1731, EAA-6.2.10.1-07).
+- **ISO mdoc in the kit** (#743). `oid4vc-kit/mdoc` issues and verifies an
+  `mso_mdoc` credential: the data elements per namespace, each with a random and
+  a digest in the Mobile Security Object, the MSO signed as a COSE_Sign1 with
+  ES256 and its certificate chain, the holder key as a COSE_Key, and an optional
+  status list reference. An issuer can add `x5u` next to `x5t` in the protected
+  header, as the PID annex of CIR 2024/2977 (as amended by CIR 2026/1731) asks.
+  The MSO's status may hold other mechanisms, such as `identifier_list`, and a
+  `certificate` in `status_list`: only `status_list` is read, the verifier names
+  the mechanisms it found and returns the certificate as the trust anchor of the
+  status list. A status that names no mechanism is refused. The issuer does not
+  use it yet.
+
+### Changed
+
+- **Certificate chains of issuers and status lists** (#743). A chain is refused
+  when an intermediate CA restricts its extended key usages and leaves out the
+  one required of the signer, also for a usage such as the SD-JWT VC issuer or
+  status list signer that the certificate library does not know. An anchor set
+  without root certificates accepts nothing, and a signing certificate whose key
+  usage leaves out digitalSignature is refused.
+- **OpenFSC v2.10.1** (#865). The FSC components move from v2.4.0 to v2.10.1.
+  Their images run as uid 10001 instead of 1001, so an existing checkout needs,
+  once, either `make demo-down` and `make fsc-clean`, or this from the
+  repository root:
+  `docker run --rm -v "$PWD/fsc-infra:/work" -w /work gbo-demo/pki-tools:local sh -c 'chown -R 10001:10001 directory-peer/pki directory-ui/pki orgs/*/pki'`.
+  `ldv-client` reads `act.sub` first, so the source's LDV record names the
+  integrator of a delegated connection as the processor.
+- **Sources take the consent proof as `Authorization: Bearer`** (#794), as the
+  NL GOV OAuth profile (§4.2) requires, and the demo consumers send it that way.
+  Any Bearer token puts the request under the consent regime, so a Bearer token
+  that is not a valid consent proof is refused (for example with
+  `CONSENT_SIGNATURE_INVALID`) instead of being judged without consent.
+
+### Removed
+
+- **The `X-GBO-Consent-Token` header** (#794). Sources no longer read it: a
+  request that carries the consent proof only there is judged without consent,
+  and a query with the `consent:identity` placeholder is refused. Send the proof
+  as `Authorization: Bearer <token>`.
+
+### Fixed
+
+- **One subject per source sidecar request** (#732). The sidecar now requires
+  one GraphQL variable name in `PSEUDONYM_VARS` (default `bsn`). It refuses to
+  start with a list of names and returns `400` for an array in that variable,
+  even without a consent token. The source header and the logbook records use
+  the same local pseudonym.
+
+### Security
+
+- **The PDP refuses a `Connection` header that names other headers** (#837). The
+  Inway drops every header listed in `Connection` after the PDP has decided. A
+  caller that listed `Authorization` there got its consent token judged by the
+  PDP but never delivered to the source, and received `200` with no data. Only
+  `close` and `keep-alive` are accepted now; anything else is denied with
+  `COVERAGE_UNVERIFIABLE UNSUPPORTED_TRANSPORT`.
 
 ## [0.12.1] - 2026-12-28
 
@@ -364,6 +479,26 @@ and this project adheres to
   again** (#737). Both targets were declared but no longer defined, so make only
   said "Nothing to be done" and provisioned or started nothing; the steps in the
   test relying party's README now run as written.
+- **The PDP answers on a new checkout without the FSC stack**.
+  `make demo-manager`, `make demo-minimal` and `make up` now create the PDP's
+  TLS certificate when it is missing. Before, its HTTPS endpoint (port 9181)
+  stayed down, while the container was reported healthy. The healthcheck now
+  asks that endpoint too, so without a certificate `openftv-pdp` becomes
+  unhealthy and `docker compose up` stops with an error.
+
+### Security
+
+- **Keycloak 26.8.4 for the OpenFTV Manager login** (CVE-2026-18963), up from
+  26.0.7. In the old version an attacker without an account could reset any
+  user's password when "Forgot password" is on. The demo has it off, so this
+  should not be exploitable with these settings. Two settings changed with it:
+  the realm file names the audience `openftv-manager-api` as a custom audience,
+  because Keycloak no longer adds a client that does not exist, and the
+  container healthcheck ends its HTTP lines with CRLF. If you use your own copy
+  of the realm file, make the same change (`included.client.audience` becomes
+  `included.custom.audience`), or the Manager answers `403` to every request. To
+  update, run `make demo-manager` again; anyone logged in to the management
+  interface logs in again.
 
 ## [0.11.9] - 2026-12-14
 

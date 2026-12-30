@@ -18,9 +18,20 @@ test_vat_registration_is_granted_by_its_own_rule if {
 	{g.rule | some g in result.context.granted} == {"EUD0003"}
 }
 
-test_missing_company_is_reported_as_such if {
+test_a_value_that_names_no_company_is_reported_as_such if {
 	result := gbo.response with input as _vat("bri", fx.vat_fields(""))
 	fx.refused_for(result, "ORG_ID_NOT_PRESENT")
+}
+
+# Without the argument the query is invalid, so no rule sees it: the caller
+# reads what it reads for every invalid query. The mapper's side is
+# TestAVATQueryWithoutACompanyIsNotVerifiable.
+test_missing_company_argument_is_an_invalid_query if {
+	output := object.union(fx.graphql("bri", []), {"unverifiable": {"code": "COVERAGE_UNVERIFIABLE", "subcode": "INVALID_QUERY", "message": "Required Arguments at 1:3"}})
+	result := gbo.response with input as fx.request_with(fx.eudi_issuer, "bri", output, fx.headers)
+	result.decision == false
+	fx.admin(result).subcode == "INVALID_QUERY"
+	fx.client(result) == {"code": "FIELD_NOT_PERMITTED"}
 }
 
 test_field_outside_the_vat_registration_is_refused if {

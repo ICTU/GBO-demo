@@ -8,7 +8,8 @@ it.
   OpenID4VCI 1.0 and HAIP 1.0, per wallet profile (`nl`, `eudi`). The default
   status is the `eudi` profile's; `nl` differs where it says so. The issuer is
   Credential Issuer, its own Authorization Server, and Verifier for
-  disclosure-based issuance. It issues SD-JWT VC only.
+  disclosure-based issuance. It issues SD-JWT VC, and the PID also as an ISO
+  mdoc on `eudi`.
 
 | File                                            |                                                                                                                                                                                                                     |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
