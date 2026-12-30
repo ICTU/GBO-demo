@@ -216,7 +216,7 @@ func TestMaterializeSourceMDocRefuses(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = materializeCredentialIssuer(f.options, f.release)
-			if err == nil || !strings.Contains(err.Error(), "activated type "+c.missing) || !strings.Contains(err.Error(), "provision-wallet-registration") {
+			if err == nil || !strings.Contains(err.Error(), "activated type "+c.missing) || !strings.Contains(err.Error(), "provision.sh wallet-registration") {
 				t.Fatalf("got %v, want a refusal that names %s and the command", err, c.missing)
 			}
 		})
@@ -229,7 +229,7 @@ func TestMaterializeSourceMDocRefuses(t *testing.T) {
 		})
 		f.options.issuerPublicURL = testIssuerURL
 		err := materializeCredentialIssuer(f.options, f.release)
-		if err == nil || !strings.Contains(err.Error(), "countryName") || !strings.Contains(err.Error(), "provision-development-certificates") {
+		if err == nil || !strings.Contains(err.Error(), "countryName") || !strings.Contains(err.Error(), "provision-<source>-certificates") {
 			t.Fatalf("got %v, want a refusal that names the countryName and the command", err)
 		}
 	})

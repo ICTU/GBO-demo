@@ -16,9 +16,11 @@ import (
 	"fmt"
 	ldv "gbo-demo/ldv-client"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -49,15 +51,21 @@ const shutdownTimeout = 15 * time.Second
 const ldvDeliveryInterval = 2 * time.Second
 
 type config struct {
-	Port         string
-	MockDataPath string
-	LDVQuery     ldvQueryConfig
+	Port string
+	// APIListenHost is the host the API (Port) binds to; empty is every
+	// interface. The AppHost names this container on lvg-source, so nothing
+	// outside the LVG's own network reaches the API
+	// (docs/fsc-service-isolation.md).
+	APIListenHost string
+	MockDataPath  string
+	LDVQuery      ldvQueryConfig
 }
 
 func loadConfig() config {
 	return config{
-		Port:         getEnv("PORT", "4008"),
-		MockDataPath: getEnv("MOCKDATA_PATH", "mockdata/owners.json"),
+		Port:          getEnv("PORT", "4008"),
+		APIListenHost: os.Getenv("API_LISTEN_HOST"),
+		MockDataPath:  getEnv("MOCKDATA_PATH", "mockdata/owners.json"),
 		LDVQuery: ldvQueryConfig{
 			// Existing deployments may still set the previous name.
 			ActivityBase: getEnv("LDV_ACTIVITY_BASE", os.Getenv("LDV_SCOPE_ACTIVITY_BASE")),
@@ -171,10 +179,7 @@ func buildSchema(tracer trace.Tracer, store ownership) (graphql.Schema, error) {
 // ── OTel setup ───────────────────────────────────────────────────────────────
 
 func initTracer(ctx context.Context, serviceName string) (func(context.Context) error, error) {
-	exp, err := otlptracegrpc.New(ctx,
-		otlptracegrpc.WithEndpoint(getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")),
-		otlptracegrpc.WithInsecure(),
-	)
+	exp, err := otlptracegrpc.New(ctx, otlpTraceOptions(getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317"))...)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +293,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.APIListenHost, cfg.Port),
 		Handler:           otelhttp.NewHandler(withAccessLog(newMux(&schema, tracer, newSourceLogbook(client, cfg.LDVQuery))), serviceName, otelhttp.WithFilter(filters.Not(filters.Path("/health")))),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
@@ -316,4 +321,17 @@ func serve(srv *http.Server) {
 		slog.Warn("drain did not finish; closing remaining connections", "err", err.Error())
 		_ = srv.Close()
 	}
+}
+
+// otlpTraceOptions picks how the OTLP exporter reaches the collector. A bare
+// host:port, as older deployments set it, keeps the
+// plaintext gRPC connection this service always made. A URL, as Aspire sets
+// it, is left to the SDK: it reads the scheme (http means plaintext), the
+// headers and the certificate settings from the OTEL_EXPORTER_OTLP_*
+// variables itself, which WithEndpoint and WithInsecure would override.
+func otlpTraceOptions(endpoint string) []otlptracegrpc.Option {
+	if endpoint == "" || strings.Contains(endpoint, "://") {
+		return nil
+	}
+	return []otlptracegrpc.Option{otlptracegrpc.WithEndpoint(endpoint), otlptracegrpc.WithInsecure()}
 }

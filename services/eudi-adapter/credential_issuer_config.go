@@ -598,7 +598,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 			docTypes = append(docTypes, docType)
 		}
 	}
-	provision := "make provision-wallet-registration SOURCE_ID=" + source.SourceID
+	provision := "aspire/scripts/provision.sh wallet-registration SOURCE_ID=" + source.SourceID
 	if err := copyWalletRegistration(options, source.SourceID, source.CertificateSet.ID, vcts, docTypes, &provider, provision); err != nil {
 		return provider, nil, err
 	}
@@ -840,7 +840,7 @@ func checkDocumentSignerCountry(options credentialIssuerOptions, files issuerKey
 		return err
 	}
 	if len(signer.chain[0].Subject.Country) == 0 {
-		return fmt.Errorf("the issuer certificate has no countryName, which an mdoc requires; run make provision-development-certificates and make reconcile-sources again")
+		return fmt.Errorf("the issuer certificate has no countryName, which an mdoc requires; start the AppHost again, whose provision-<source>-certificates step renews it before source-reconciler")
 	}
 	return nil
 }

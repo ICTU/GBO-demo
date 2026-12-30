@@ -74,7 +74,7 @@ func parseTestPIDOptions(command string, arguments []string, stderr io.Writer) (
 func provisionTestPID(options walletRegistrationOptions, dirs testPIDDirs) error {
 	caDir := filepath.Join(options.secretsDir, "development-ca")
 	for role, description := range map[string]string{"reader": "pre-provisioned development reader CA",
-		registrarRootRole: "development registrar root (make create-development-registrar-root)"} {
+		registrarRootRole: "development registrar root (aspire/scripts/provision.sh development-registrar-root)"} {
 		if _, err := loadRole(caDir, role, description); err != nil {
 			return err
 		}
@@ -219,7 +219,7 @@ func testPIDClaim(path []string, mandatory bool, nl, en string) issuerClaim {
 		Display: []issuerDisplay{{Name: nl, Locale: "nl"}, {Name: en, Locale: "en"}}}
 }
 
-// testPIDProvider is the test PID provider when make provision-test-pid has
+// testPIDProvider is the test PID provider when aspire/scripts/provision.sh test-pid has
 // run: its own issuer and status certificates and its wallet registration,
 // a credential configuration fed by the test-pid-source stub, and, with a
 // Document Signer and an https issuer URL, the same PID as an mdoc. Without
@@ -257,7 +257,7 @@ func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuer
 	if fileExists(filepath.Join(dir, testPIDDocumentSignerRole+"-chain.pem")) && options.issuesMDocs() && eudi {
 		docTypes = []string{testPIDDocType}
 	}
-	if err := copyWalletRegistration(options, testPIDID, testPIDID, []string{testPIDType}, docTypes, &provider, "make provision-test-pid"); err != nil {
+	if err := copyWalletRegistration(options, testPIDID, testPIDID, []string{testPIDType}, docTypes, &provider, "aspire/scripts/provision.sh test-pid"); err != nil {
 		return provider, false, err
 	}
 	if provider.Issuer, err = copyTestPIDLeaf(options, dir, "issuer"); err != nil {
@@ -296,10 +296,10 @@ func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuer
 func copyTestPIDLeaf(options credentialIssuerOptions, dir, role string) (issuerKeyFiles, error) {
 	leaf, err := readKeyAndChain(filepath.Join(dir, role+"-key.pem"), filepath.Join(dir, role+"-chain.pem"))
 	if err != nil {
-		return issuerKeyFiles{}, fmt.Errorf("%s certificate: %w; run make provision-test-pid", role, err)
+		return issuerKeyFiles{}, fmt.Errorf("%s certificate: %w; run aspire/scripts/provision.sh test-pid", role, err)
 	}
 	if !options.now().Before(leaf.chain[0].NotAfter) {
-		return issuerKeyFiles{}, fmt.Errorf("the %s certificate has expired; run make provision-test-pid again", role)
+		return issuerKeyFiles{}, fmt.Errorf("the %s certificate has expired; run aspire/scripts/provision.sh test-pid again", role)
 	}
 	out := filepath.Join(options.outputDir, testPIDID)
 	if err := ensurePrivateDirectory(out); err != nil {
