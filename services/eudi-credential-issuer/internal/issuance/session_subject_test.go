@@ -29,7 +29,18 @@ func TestASessionKeepsItsSubjectWhenItsConfigurationChanges(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWalletEnv(t)
 			c := offerAt(t, w, target, "")
+			earlier, earlierKey := offerAt(t, w, target, ""), testpki.NewKey(t)
+			held, err := tokenWith(t, w, target, oid4vci.GrantPreAuthorizedCode, earlier, nil, earlierKey)
+			if err != nil || held.RefreshToken == "" {
+				t.Fatalf("no refresh token to start with: %v", err)
+			}
 			w.svc = w.restart(t, tc.change)
+			_, err = tokenWith(t, w, target, oid4vci.GrantRefreshToken, held.RefreshToken, nil, earlierKey)
+			if tc.refused {
+				refusedWith(t, err, oid4vci.ErrInvalidGrant)
+			} else if err != nil {
+				t.Error(err)
+			}
 			dpopKey := testpki.NewKey(t)
 			tok, err := tokenWith(t, w, target, oid4vci.GrantPreAuthorizedCode, c, nil, dpopKey)
 			if err != nil {
