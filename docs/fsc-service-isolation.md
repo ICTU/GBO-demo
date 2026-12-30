@@ -103,7 +103,7 @@ container's alias on its own source network, `<service>.<org>-source`
 
 | FSC service                    | Listener                                           | Trusts from the Inway                                           | Bound to                                |
 | ------------------------------ | -------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------- |
-| `consent-status`               | `consent-register` :4012                           | calling peer (`sub` of `Fsc-Authorization`)                     | `consent-register.cr-inway`             |
+| `consent-status`               | `consent-register` :4012                           | direct PDP peer (`sub`), checked against `STATUS_PEERS`         | `consent-register.cr-inway`             |
 | `consent-authorization`        | `consent-portal-backend` :4013                     | calling peer: the provider a pushed request is for              | `consent-portal-backend.cr-inway`       |
 | `data-usage-index`             | `data-usage-index` :4019                           | calling peer: the source that registers                         | `data-usage-index.cr-inway`             |
 | `data-usage-lookup`            | `data-usage-index` :4020                           | calling peer, checked against `LOOKUP_PEERS`                    | `data-usage-index.cr-inway`             |
@@ -111,8 +111,12 @@ container's alias on its own source network, `<service>.<org>-source`
 | `ldv-lezen-bd`, `-lvg`, `-brp` | `logboek-levering-*` :4018                         | the PDP's allow (`LDV_READ_FSC`): no token of its own           | `<logbook>.<org>-inway`                 |
 | `gbo-metadata-bd`, `-rvig`     | `graphql-server` :4100, `brp-graphql-server` :4101 | the PDP's allow (metadata rule); serves only `/.well-known/gbo` | `<server>.bd-inway`                     |
 
-The register's listeners have no AuthZEN hook on `cr-inway`: the connection
-contract is the authorization, and the listener reads the peer from the token.
+The register's listeners check the caller themselves. The Manager sees no
+service name when it accepts a contract. For `consent-status`, the register
+checks the direct caller against
+[its list of source PDPs](../services/consent-register/README.md#consent-status)
+before looking up the consent. There is no AuthZEN hook on `cr-inway`.
+
 The source listeners take no access decision from the token: they trust that the
 PDP behind the Inway allowed the request. They read the token's peer only to
 name the caller in their logbook records (`ldv.Client.ForeignProcessor`).

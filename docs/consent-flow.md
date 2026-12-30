@@ -593,15 +593,19 @@ krijgt. De mapper van de PDP weigert daarom elke `Connection`-waarde behalve
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De
 status vraagt ze over FSC op, via de eigen Outway van de PDP (`pdp-outway` →
-`cr-inway` → `consent-register:4012`), zodat het register alleen een peer
-antwoordt die de Inway heeft geauthenticeerd. De JWKS is openbaar en komt
-rechtstreeks van het register. De JWKS wordt vijf minuten gecachet en direct
-opnieuw opgehaald bij een onbekende `kid`. De status van het specifieke consent
-wordt bij iedere aanvraag zonder cache online gecontroleerd, zodat een
-intrekking bij de eerstvolgende aanvraag doorwerkt. JWT-tijdclaims hebben 30
-seconden tolerantie voor klokverschil. Elke aanroep heeft een timeout van twee
-seconden; een onbereikbaar register levert een expliciete weigering op, geen
-ongedefinieerde regel.
+`cr-inway` → `consent-register:4012`), waar de Inway de peer authenticeert. Het
+register geeft de status alleen aan een PDP uit `STATUS_PEERS` die de status
+rechtstreeks opvraagt. Zonder geldige peer volgt `401`. Bij een andere peer of
+een gedelegeerde aanroep volgt `403` voordat het register de toestemming
+opzoekt.
+
+De JWKS is openbaar en komt rechtstreeks van het register. De JWKS wordt vijf
+minuten gecachet en direct opnieuw opgehaald bij een onbekende `kid`. De status
+van het specifieke consent wordt bij iedere aanvraag zonder cache online
+gecontroleerd, zodat een intrekking bij de eerstvolgende aanvraag doorwerkt.
+JWT-tijdclaims hebben 30 seconden tolerantie voor klokverschil. Elke aanroep
+heeft een timeout van twee seconden; een onbereikbaar register levert een
+expliciete weigering op, geen ongedefinieerde regel.
 
 De policy geeft alleen `ALLOW` wanneer alle volgende relaties kloppen:
 

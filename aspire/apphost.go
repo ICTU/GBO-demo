@@ -448,6 +448,7 @@ func (m *model) build() {
 		// 0: until its consent ends. The client refreshes a shorter one.
 		WithEnvironment("CONSENT_PROOF_LIFETIME", m.configOr("Gbo:ConsentProofLifetime", "5m")).
 		WithEnvironment("STATUS_PORT", "4012").
+		WithEnvironment("STATUS_PEERS", "99999999900000000800").
 		WithEnvironment("LDV_LOGBOOK_URL", "http://logboek-toestemming:4016").
 		WithEnvironment("LDV_WRITE_TOKEN", ldvWriteToken).
 		WithEnvironment("LDV_SUBJECT_PSEUDONYM_KEY", pseudonymKeyGbo).
