@@ -300,8 +300,9 @@ it.
 A session keeps who its claims are about, next to their format and type. When
 its credential configuration is about someone else by the time the wallet asks
 for the credential, or no longer exists, the request gets
-`unknown_credential_identifier` and the token no refresh token. A session from
-before the issuer kept this is refused as well: the wallet starts again.
+`unknown_credential_identifier`, the token no refresh token, and a refresh token
+it already had `invalid_grant`. A session from before the issuer kept this is
+refused as well: the wallet starts again.
 
 A root that is trusted for EBWOIDs may not be trusted for PIDs as well: a PID
 issuer could then say which company someone acts for. The issuer checks this at
