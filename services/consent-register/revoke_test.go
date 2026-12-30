@@ -118,6 +118,12 @@ func TestStoreRevokesOnlyAnActiveConsent(t *testing.T) {
 			if err := store.Create(t.Context(), &Consent{ConsentID: "c-1", Status: tc.status, ValidUntil: tc.validUntil}, nil); err != nil {
 				t.Fatalf("create: %v", err)
 			}
+			// A status lookup can still be writing its LDV record when
+			// another request revokes the consent.
+			lookup, ok, err := store.Get(t.Context(), "c-1")
+			if err != nil || !ok {
+				t.Fatalf("lookup: found %v, err %v", ok, err)
+			}
 			recorded := 0
 			_, found, err := store.Revoke(t.Context(), "c-1", now, func(*Consent) ([]byte, error) {
 				recorded++
@@ -128,6 +134,9 @@ func TestStoreRevokesOnlyAnActiveConsent(t *testing.T) {
 			}
 			c, _, _ := store.Get(t.Context(), "c-1")
 			if tc.wantErr == nil {
+				if lookup.Status != "ACTIVE" {
+					t.Errorf("revocation changed an in-flight lookup to %q", lookup.Status)
+				}
 				if recorded != 1 || c.Status != "REVOKED" {
 					t.Fatalf("recorded %d, status %q; want 1, REVOKED", recorded, c.Status)
 				}

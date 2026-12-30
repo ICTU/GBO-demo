@@ -87,7 +87,8 @@ func handleConsentStatus(store ConsentStore, logbook *registerLogbook) http.Hand
 			consentStatusActivity, "dataverwerking.toestemming-status",
 			c.SubjectRef, start, http.StatusOK,
 			map[string]any{
-				"dpl.gbo.consentId": c.ConsentID,
+				"dpl.gbo.consentId":     c.ConsentID,
+				"dpl.gbo.consentStatus": strings.ToLower(c.Status),
 			}); err != nil {
 			refuseUnlogged(w)
 			return

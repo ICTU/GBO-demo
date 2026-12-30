@@ -20,30 +20,18 @@ func TestAStatusLookupWithoutAnFSCPeerIsRefused(t *testing.T) {
 	}
 }
 
-func TestAStatusLookupTellsARevocation(t *testing.T) {
+func TestAStatusLookupRefusesToAnswerWhenTheOutboxFails(t *testing.T) {
 	url, store, client := registerUnderTest(t, ldvtest.New(t, allGBOActivities()...))
 	consentID := grant(t, url)
-	statusURL := statusUnderTest(t, store, client)
+	statusURL := statusUnderTest(t, &refusingOutbox{Store: store.(*Store)}, client)
 
-	request, err := http.NewRequest(http.MethodDelete, url+"/consents/"+consentID, nil)
-	if err != nil {
-		t.Fatalf("build delete: %v", err)
-	}
-	revoked, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatalf("revoke: %v", err)
-	}
-	_ = revoked.Body.Close()
-
-	var body struct {
-		Status string `json:"status"`
-	}
 	response := getStatus(t, statusURL, consentID, testPDPPeer)
+	var body map[string]string
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if body.Status != "REVOKED" {
-		t.Fatalf("status = %q, want REVOKED", body.Status)
+	if response.StatusCode != http.StatusInternalServerError || body["status"] != "" || body["consent_id"] != "" {
+		t.Fatalf("status lookup = %d %v, want 500 without a consent or status", response.StatusCode, body)
 	}
 }
 
