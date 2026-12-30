@@ -35,7 +35,7 @@ type IdentifierList struct {
 	TTL     time.Duration
 	Expires time.Time
 
-	identifiers map[cbor.ByteString]identifierInfo
+	identifiers map[cbor.ByteString]struct{}
 }
 
 // Revoked reports whether id is on the list (EAA-6.2.10.1-10.1).
@@ -48,8 +48,10 @@ func (l IdentifierList) Revoked(id []byte) bool {
 type identifierClaims struct {
 	cwtCommon
 	IdentifierList *struct {
-		Identifiers    map[cbor.ByteString]identifierInfo `cbor:"identifiers"`
-		AggregationURI cbor.RawMessage                    `cbor:"aggregation_uri"`
+		// The keys are read as they are: a typed key would turn null into an
+		// empty byte string.
+		Identifiers    map[any]identifierInfo `cbor:"identifiers"`
+		AggregationURI cbor.RawMessage        `cbor:"aggregation_uri"`
 	} `cbor:"65530,keyasint,omitempty"`
 	StatusList cbor.RawMessage `cbor:"65533,keyasint,omitempty"`
 }
@@ -91,7 +93,13 @@ func VerifyIdentifierList(token []byte, uri string, anchors []x5c.Anchors, now t
 	if c.IdentifierList == nil || c.IdentifierList.Identifiers == nil {
 		return IdentifierList{}, errors.New("statuslist: the identifier list claim is missing")
 	}
-	for _, info := range c.IdentifierList.Identifiers {
+	identifiers := make(map[cbor.ByteString]struct{}, len(c.IdentifierList.Identifiers))
+	for key, info := range c.IdentifierList.Identifiers {
+		id, ok := key.(cbor.ByteString)
+		if !ok {
+			return IdentifierList{}, errors.New("statuslist: an identifier must be a byte string")
+		}
+		identifiers[id] = struct{}{}
 		if !info.valid() {
 			return IdentifierList{}, errors.New("statuslist: the information about an identifier must be a map with text or integer keys")
 		}
@@ -99,5 +107,5 @@ func VerifyIdentifierList(token []byte, uri string, anchors []x5c.Anchors, now t
 	if uri := c.IdentifierList.AggregationURI; uri != nil && uri[0]>>5 != cborTextString {
 		return IdentifierList{}, errors.New("statuslist: aggregation_uri must be text")
 	}
-	return IdentifierList{Signer: leaf, TTL: c.ttl(), Expires: c.Exp.Time, identifiers: c.IdentifierList.Identifiers}, nil
+	return IdentifierList{Signer: leaf, TTL: c.ttl(), Expires: c.Exp.Time, identifiers: identifiers}, nil
 }

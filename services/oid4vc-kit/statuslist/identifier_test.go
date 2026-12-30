@@ -76,6 +76,13 @@ func TestIdentifierListOptionalMembers(t *testing.T) {
 	}
 }
 
+// withIdentifier puts an identifier of another CBOR type next to onList.
+func withIdentifier(id any) func(map[int]any) {
+	return func(c map[int]any) {
+		c[65530] = map[string]any{"identifiers": map[any]any{cbor.ByteString(onList): map[string]any{}, id: map[string]any{}}}
+	}
+}
+
 // withInfo and withAggregation change what the list says about onList, and
 // its aggregation_uri.
 func withInfo(info any) func(map[int]any) {
@@ -105,7 +112,10 @@ func TestIdentifierListRefusals(t *testing.T) {
 		"a status list that is null":      {claims: func(c map[int]any) { c[65533] = nil }, want: "must not hold a status list"},
 		"no identifier list":              {claims: func(c map[int]any) { delete(c, 65530) }, want: "identifier list claim is missing"},
 		"no identifiers":                  {claims: func(c map[int]any) { c[65530] = map[string]any{} }, want: "identifier list claim is missing"},
-		"an identifier as text":           {claims: func(c map[int]any) { c[65530] = map[string]any{"identifiers": map[string]any{"1": map[string]any{}}} }, want: "claims"},
+		"an identifier as text":           {claims: func(c map[int]any) { c[65530] = map[string]any{"identifiers": map[string]any{"1": map[string]any{}}} }, want: "identifier must be"},
+		"an identifier that is null":      {claims: withIdentifier(nil), want: "identifier must be"},
+		"an identifier as a number":       {claims: withIdentifier(1), want: "identifier must be"},
+		"an identifier that is tagged":    {claims: withIdentifier(cbor.Tag{Number: 37, Content: "a"}), want: "identifier must be"},
 		"information that is a number":    {claims: withInfo(1), want: "claims"},
 		"information that is null":        {claims: withInfo(nil), want: "about an identifier"},
 		"information with a byte key":     {claims: withInfo(map[cbor.ByteString]any{"a": 1}), want: "about an identifier"},
