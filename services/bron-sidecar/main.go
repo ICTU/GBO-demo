@@ -473,19 +473,33 @@ func passSubject(header http.Header, logbook *ldv.Client, subject string) {
 }
 
 // companyNamed is the company the request names in its variable, or empty.
-// The PDP lets a company through only in that variable (EUD0003).
+// The PDP lets a company through only in that variable (EUD0003). A value the
+// query does not use names nobody: a caller may send the same variables with
+// every query.
 func companyNamed(body []byte, variable string) string {
 	if variable == "" {
 		return ""
 	}
 	var request struct {
+		Query     string                     `json:"query"`
 		Variables map[string]json.RawMessage `json:"variables"`
 	}
 	var company string
-	if json.Unmarshal(body, &request) == nil {
+	if json.Unmarshal(body, &request) == nil && usesVariable(request.Query, variable) {
 		_ = json.Unmarshal(request.Variables[variable], &company)
 	}
 	return company
+}
+
+// usesVariable reports whether query names $variable. The PDP refuses a query
+// that declares a variable without using it.
+func usesVariable(query, variable string) bool {
+	for _, after := range strings.Split(query, "$"+variable)[1:] {
+		if after == "" || !graphQLVariableName.MatchString("_"+after[:1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // logForward spools the forward record before the response leaves: one per
