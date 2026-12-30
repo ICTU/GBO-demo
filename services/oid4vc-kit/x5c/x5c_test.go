@@ -86,9 +86,10 @@ func TestWithoutTrustsNoPathThroughTheOtherDomain(t *testing.T) {
 		leaf testpki.Cert
 		ok   bool
 	}{
-		"issued by a CA of our own":       {own.Issue(t, testpki.Options{}), true},
-		"issued by the shared CA":         {shared.Issue(t, testpki.Options{}), false},
-		"issued by a CA below the shared": {shared.IssueCA(t, "below").Issue(t, testpki.Options{}), false},
+		"issued by a CA of our own":            {own.Issue(t, testpki.Options{}), true},
+		"issued by the shared CA":              {shared.Issue(t, testpki.Options{}), false},
+		"issued by a CA below the shared":      {shared.IssueCA(t, "below").Issue(t, testpki.Options{}), false},
+		"signed with the key of the shared CA": {own.Issue(t, testpki.Options{Key: shared.Key}), false},
 	} {
 		if _, _, err := x5c.Verify(header(t, tc.leaf), ours, time.Now(), nil); (err == nil) != tc.ok {
 			t.Errorf("%s, in a JOSE header: %v, want accepted %v", name, err, tc.ok)
