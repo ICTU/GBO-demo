@@ -1,7 +1,6 @@
 package issuance
 
 import (
-	"cmp"
 	"context"
 	"crypto"
 	"encoding/base64"
@@ -133,9 +132,18 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 		return CredentialResult{}, err
 	}
 	ev.Configuration = c.ID
-	ev.BatchSize, ev.BatchSizeFrom = s.batchSize(prov, p, c, token.WalletProvider)
-	keys, kas, proofType, err := s.holderKeys(ctx, p, token.WalletProvider, id, req.Proofs, ev.BatchSize)
-	ev.ProofType, ev.KeysOffered = proofType, len(keys)
+	var keys []jose.JSONWebKey
+	var kas []*statuslist.Maintained
+	if c.Unbound {
+		// A wallet that sends a key would take the credential for bound to it.
+		if req.Proofs != nil {
+			err = refuse(oid4vci.ErrInvalidCredentialRequest, "this credential is not bound to a key; send no proofs")
+		}
+	} else {
+		ev.BatchSize, ev.BatchSizeFrom = s.batchSize(prov, p, c, token.WalletProvider)
+		keys, kas, ev.ProofType, err = s.holderKeys(ctx, p, token.WalletProvider, id, req.Proofs, ev.BatchSize)
+	}
+	ev.KeysOffered = len(keys)
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
 	}
@@ -358,16 +366,24 @@ func credentialContent(prov *provider, id string, c CredentialConfiguration, doc
 	return iss, claims
 }
 
-// issue signs one credential per holder key, each with its own status list
-// entry unless the document goes without, with the iss and claims of
-// credentialContent.
+// issue signs one credential per holder key, or one without a key when the
+// configuration is Unbound, each with its own status list entry unless the
+// document goes without, with the iss and claims of credentialContent.
 func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims map[string]any, c CredentialConfiguration, doc Document, reference string, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, []int, error) {
 	// iat is rounded to the day, so the copies of a batch cannot be linked
 	// by it (RFC 9901 section 10.1).
 	issuedAt := now.UTC().Truncate(24 * time.Hour)
 	out := oid4vci.CredentialResponse{}
 	var indices []int
-	for _, k := range keys {
+	copies := len(keys)
+	if c.Unbound {
+		copies = 1
+	}
+	for i := range copies {
+		var holder *jose.JSONWebKey
+		if !c.Unbound {
+			holder = &keys[i]
+		}
 		var status *sdjwtvc.StatusReference
 		if !doc.WithoutStatus {
 			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)
@@ -383,7 +399,8 @@ func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims 
 			IssuedAt:  issuedAt,
 			NotBefore: doc.NotBefore,
 			Expires:   doc.Expires,
-			HolderKey: &k,
+			HolderKey: holder,
+			Unbound:   c.Unbound,
 			Status:    status,
 			Claims:    claims,
 		})
@@ -660,15 +677,15 @@ func findDocument(s Session, credentialID string) (Document, bool) {
 // documentConfiguration is the configuration doc is issued under on
 // profile p. After a configuration change it may belong to another
 // provider, which this provider then no longer offers, not be offered on
-// p any more, or have another format or type than the claims were checked
-// against, which would sign them unchecked.
+// p any more, have another format or type than the claims were checked
+// against, which would sign them unchecked, or be about someone else than
+// was established for them.
 func (s *Service) documentConfiguration(prov *provider, p Profile, doc Document) (CredentialConfiguration, error) {
 	c, ok := s.configs[doc.ConfigurationID]
 	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
 	}
-	// A document from before they were kept was checked as an SD-JWT VC.
-	if format := cmp.Or(doc.Format, sdjwtvc.Type); format != c.format() || (doc.AttestationType != "" && doc.AttestationType != c.attestationType()) {
+	if doc.Format != c.format() || doc.AttestationType != c.attestationType() || doc.Subject != c.subject() {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration has changed since the offer")
 	}
 	return c, nil

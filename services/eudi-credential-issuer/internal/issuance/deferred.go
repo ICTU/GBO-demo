@@ -74,7 +74,7 @@ func (s *Service) createPendingSession(ctx context.Context, t Target, p Profile,
 		}
 		c := s.configs[id]
 		sess.Documents = append(sess.Documents, Document{CredentialID: credentialID, ConfigurationID: id,
-			Format: c.format(), AttestationType: c.attestationType()})
+			Format: c.format(), AttestationType: c.attestationType(), Subject: c.subject()})
 	}
 	code, err := randomToken()
 	if err != nil {
@@ -309,7 +309,7 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	ev.ExpiresCappedBy = by
 	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: source.Attributes,
 		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus,
-		Format: c.format(), AttestationType: c.attestationType()}
+		Format: c.format(), AttestationType: c.attestationType(), Subject: c.subject()}
 	ev.NotBefore, ev.ExpiresAt = &notBefore, &expires
 	out, err := s.issueOnce(ctx, prov, p, c, session, doc, token.WalletProvider, keys, encrypter, now, d.WIA, d.KAs)
 	var refusal *Error

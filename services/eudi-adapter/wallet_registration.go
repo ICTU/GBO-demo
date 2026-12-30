@@ -94,6 +94,9 @@ type walletRegistrationSource struct {
 	Name           string   `json:"name"`
 	CertificateSet string   `json:"certificate_set"`
 	VCTs           []string `json:"vcts"`
+	// Organisations is whether a type is about an organisation, so the
+	// source also asks for the EBWOID.
+	Organisations bool `json:"organisations,omitempty"`
 }
 
 func runWalletRegistrationCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) (bool, error) {
@@ -267,6 +270,7 @@ func walletRegistrationSourceFromRelease(release onboarding.SourceRelease, sourc
 		}
 		for _, t := range activation.Types {
 			out.VCTs = append(out.VCTs, t.VCT)
+			out.Organisations = out.Organisations || t.Definition.Subject == subjectOrganisation
 		}
 		if len(out.VCTs) == 0 {
 			return walletRegistrationSource{}, fmt.Errorf("source %s has no activated types in the active Source Release", sourceID)
@@ -362,7 +366,8 @@ func provisionWalletRegistration(options walletRegistrationOptions, source walle
 // registerWallet issues the WRPAC and WRPRC of a party that provides
 // attestations with the given entitlement, and publishes the trust host's
 // files. A party that asksPID also gets a WRPRC as a relying party that
-// asks for the BSN from the PID.
+// asks for the BSN from the PID, and with types about an organisation for the
+// EBWOID.
 func registerWallet(options walletRegistrationOptions, source walletRegistrationSource, entitlement string, asksPID bool) error {
 	r, err := beginRegistration(options, source)
 	if err != nil {
@@ -394,7 +399,10 @@ func registerWallet(options walletRegistrationOptions, source walletRegistration
 		return err
 	}
 	if asksPID {
-		payload := verifierRegistrationPayload(source, r.orgID, r.trustBase, verifierIdx, r.now, r.expires, []string{"bsn"}, sourceVerifierPurpose(source.Name))
+		payload := verifierRegistrationPayload(source, r.orgID, r.trustBase, verifierIdx, r.now, r.expires, []string{"bsn"}, sourceVerifierPurpose(source))
+		if source.Organisations {
+			payload["credentials"] = append(payload["credentials"].([]map[string]any), requestedCredential(ebwoidType, ebwoidClaims))
+		}
 		vrc, err := signRegistrationCertificate(r.signer, payload, r.now)
 		if err != nil {
 			return err
@@ -724,22 +732,35 @@ func verifierRegistrationPayload(source walletRegistrationSource, orgID, trustBa
 	payload := registrationPayload(source, wrprcServiceProviderEntitlement, orgID, trustBase, idx, now, expires)
 	delete(payload, "provides_attestations")
 	payload["id"] = "gbo-" + source.SourceID + "-verifier"
+	payload["credentials"] = []map[string]any{requestedCredential(nlPIDType, claims)}
+	payload["purpose"] = purpose
+	return payload
+}
+
+// requestedCredential is an entry of a relying party's WRPRC: the claims it
+// may ask of the type vct.
+func requestedCredential(vct string, claims []string) map[string]any {
 	paths := make([]map[string]any, len(claims))
 	for i, c := range claims {
 		paths[i] = map[string]any{"path": []string{c}}
 	}
 	// NL Wallet v0.6 names the claims of a credential "claim".
-	payload["credentials"] = []map[string]any{{
-		"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{nlPIDType}},
+	return map[string]any{
+		"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{vct}},
 		"claim": paths,
-	}}
-	payload["purpose"] = purpose
-	return payload
+	}
 }
 
 // sourceVerifierPurpose is the purpose of a source that asks for the BSN
-// from the PID for disclosure-based issuance.
-func sourceVerifierPurpose(name string) []map[string]string {
+// from the PID, or for a company's EBWOID, for disclosure-based issuance.
+func sourceVerifierPurpose(source walletRegistrationSource) []map[string]string {
+	name := source.Name
+	if source.Organisations {
+		return []map[string]string{
+			{"lang": "nl", "value": "Vaststellen wie u bent, met het BSN uit uw PID of het EUID en de naam uit de EBWOID van uw bedrijf, zodat " + name + " de gegevens kan ophalen voor de attestatie die u aanvraagt."},
+			{"lang": "en", "value": "Establishing who you are, by the BSN from your PID or the EUID and name from your company's EBWOID, so that " + name + " can retrieve the data for the attestation you request."},
+		}
+	}
 	return []map[string]string{
 		{"lang": "nl", "value": "Uw BSN uit uw PID vaststellen, zodat " + name + " uw gegevens kan ophalen voor de attestatie die u aanvraagt."},
 		{"lang": "en", "value": "Establishing your BSN from your PID, so that " + name + " can retrieve your data for the attestation you request."},

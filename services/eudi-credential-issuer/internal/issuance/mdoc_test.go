@@ -670,21 +670,21 @@ func TestMDocProfileChangedSinceOffer(t *testing.T) {
 	refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
 }
 
-// legacyStore drops the format and type of the documents it stores, as in
-// sessions from before they were kept.
+// legacyStore drops what the documents it stores were checked against, as in
+// sessions from before it was kept.
 type legacyStore struct{ *countingStore }
 
 func (s legacyStore) CreateSession(ctx context.Context, sess issuance.Session) error {
 	sess.Documents = slices.Clone(sess.Documents)
 	for i := range sess.Documents {
-		sess.Documents[i].Format, sess.Documents[i].AttestationType = "", ""
+		sess.Documents[i].Format, sess.Documents[i].AttestationType, sess.Documents[i].Subject = "", "", ""
 	}
 	return s.countingStore.CreateSession(ctx, sess)
 }
 
-// A document from a session of before the format was kept was checked as
-// an SD-JWT VC, and is issued as one only.
-func TestMDocLegacySession(t *testing.T) {
+// A document from a session of before its format, type and subject were kept
+// is not issued: the issuer cannot tell what was established for it.
+func TestASessionThatDoesNotNameItsSubjectIssuesNothing(t *testing.T) {
 	var cfg issuance.Config
 	m := newMDocEnv(t, nil, func(c *issuance.Config) { cfg = *c })
 	store := legacyStore{&countingStore{Store: memstore.New()}}
@@ -693,8 +693,18 @@ func TestMDocLegacySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.svc = svc
-	got := issueBoth(t, m, "ref", nil, keys(t, 1, nil), keys(t, 1, nil))
-	refusedWith(t, got.mdocErr, oid4vci.ErrUnknownCredentialID)
+	target, dpopKey := tax("eudi"), testpki.NewKey(t)
+	tok, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantPreAuthorizedCode, offerBoth(t, m.walletEnv, target, "ref"), nil, dpopKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.RefreshToken != "" {
+		t.Error("the wallet got a refresh token for a session that issues nothing")
+	}
+	for _, id := range []string{"income", mdocConfig} {
+		_, err = credentialOf(t, m.walletEnv, target, tok, dpopKey, identifierOf(t, tok, id), keys(t, 1, nil))
+		refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
+	}
 }
 
 // A provider whose status certificate and Document Signer share their CA,

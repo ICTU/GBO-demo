@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -15,11 +16,13 @@ import (
 	"gbo-demo/oid4vc-kit/oid4vci"
 	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
+	"gbo-demo/oid4vc-kit/x5c"
 )
 
-// Disclosure-based issuance: the wallet discloses the BSN from its PID
-// (OpenID4VP 1.0), the issuer fetches the documents for that BSN from the
-// source and answers with a redirect_uri that carries a pre-authorized
+// Disclosure-based issuance: the wallet discloses who it belongs to
+// (OpenID4VP 1.0), the BSN from a citizen's PID or the EUID from a company's
+// EBWOID. The issuer fetches the documents for that subject from the source
+// and answers with a redirect_uri that carries a pre-authorized
 // Credential Offer, which the wallet then redeems as usual.
 
 // PIDType is the type of the PID the issuer asks for: the NL PID, which
@@ -43,6 +46,44 @@ func pidQuery(p Profile) oid4vp.Query {
 	return oid4vp.Query{Credentials: []oid4vp.CredentialQuery{q}}
 }
 
+// EBWOIDType is the type of the European Business Wallet Owner
+// Identification Data, as the WE BUILD rulebook (rb-ebwoid) names it: the
+// company's EUID in id and its name in name.
+const EBWOIDType = "uri:eu.ebw.oid.1"
+
+// ebwoidQuery asks for the EUID and the name of the company.
+func ebwoidQuery() oid4vp.Query {
+	return oid4vp.Query{Credentials: []oid4vp.CredentialQuery{{
+		ID: "ebwoid", Format: sdjwtvc.Type,
+		Meta:   oid4vp.Meta{VCTValues: []string{EBWOIDType}},
+		Claims: []oid4vp.ClaimQuery{{Path: []string{"id"}}, {Path: []string{"name"}}},
+	}}}
+}
+
+// dutchEUID is the EUID of a company in the Dutch business register, with its
+// KvK number: the sources behind this issuer know no others.
+var dutchEUID = regexp.MustCompile(`^NLNHR\.[0-9]{8}$`)
+
+// subjectQuery is what the wallet is asked to disclose for an attestation
+// about subject.
+func subjectQuery(p Profile, subject string) oid4vp.Query {
+	if subject == SubjectOrganisation {
+		return ebwoidQuery()
+	}
+	return pidQuery(p)
+}
+
+// subjectOf is who o is about: its configurations share it.
+func (s *Service) subjectOf(o DisclosureOffer) string {
+	return s.configs[o.ConfigurationIDs[0]].Subject
+}
+
+// disclosureOffer returns the offer of provider with key, if p has it.
+func (s *Service) disclosureOffer(p Profile, provider, key string) (DisclosureOffer, bool) {
+	o, ok := s.disclosureOffers[provider+"/"+key]
+	return o, ok && s.offeredOn(o, p)
+}
+
 // ErrUnknownOffer means no disclosure offer has the key.
 var ErrUnknownOffer = errors.New("unknown disclosure offer")
 
@@ -58,8 +99,8 @@ func (s *Service) DisclosureRequest(ctx context.Context, t Target, offerKey stri
 	if err != nil {
 		return "", err
 	}
-	o, ok := s.disclosureOffers[t.Provider+"/"+offerKey]
-	if !ok || prov.requestSigner == nil || !s.offeredOn(o, p) {
+	o, ok := s.disclosureOffer(p, t.Provider, offerKey)
+	if !ok || prov.requestSigner == nil {
 		return "", ErrUnknownOffer
 	}
 	if _, err := s.pidVerifier(ctx); err != nil {
@@ -95,7 +136,7 @@ func (s *Service) DisclosureRequest(ctx context.Context, t Target, offerKey stri
 	}
 	return prov.requestSigner.Sign(oid4vp.Request{
 		Session: oid4vp.Session{
-			ClientID: prov.requestSigner.ClientID(), Nonce: nonce, State: state, Query: pidQuery(p), Key: key,
+			ClientID: prov.requestSigner.ClientID(), Nonce: nonce, State: state, Query: subjectQuery(p, s.subjectOf(o)), Key: key,
 		},
 		ResponseURI:             s.Identifier(t) + DisclosureResponsePath + id,
 		RegistrationCertificate: string(prov.VerifierRegistrationCertificate),
@@ -115,8 +156,8 @@ type DisclosureForm struct {
 }
 
 // DisclosureResponse ends the session and handles the wallet's answer. For
-// a verified PID it fetches the documents for its BSN and returns the
-// redirect_uri: the Credential Offer, or on a KindEUDI profile the page
+// a verified PID or EBWOID it fetches the documents for its subject and
+// returns the redirect_uri: the Credential Offer, or on a KindEUDI profile the page
 // whose button opens it (OfferPage). A wallet error ends the session
 // without one: the redirect_uri is empty and the error nil.
 //
@@ -145,7 +186,7 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 		return "", err
 	}
 	// The session may come from a replica with another configuration.
-	o, ok := s.disclosureOffers[d.Provider+"/"+d.Offer]
+	o, ok := s.disclosureOffer(p, d.Provider, d.Offer)
 	if !ok || prov.requestSigner == nil {
 		return "", fmt.Errorf("disclosure offer %q of the session is not configured here", d.Offer)
 	}
@@ -157,6 +198,8 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 		}
 		return "", nil
 	}
+	subject := s.subjectOf(o)
+	v = s.subjectVerifier(subject, v)
 	key, err := x509.ParsePKCS8PrivateKey(d.ResponseKey)
 	if err != nil {
 		return "", err
@@ -165,8 +208,9 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 	if !ok {
 		return "", errors.New("the session's response key is not an EC key")
 	}
+	query := subjectQuery(p, subject)
 	disclosure, err := v.VerifyResponse(ctx, f.Response, oid4vp.Session{
-		ClientID: prov.requestSigner.ClientID(), Nonce: d.Nonce, State: d.State, Query: pidQuery(p),
+		ClientID: prov.requestSigner.ClientID(), Nonce: d.Nonce, State: d.State, Query: query,
 		Key: oid4vp.ResponseKey{KeyID: d.ResponseKeyID, Key: ecKey},
 	}, now)
 	if errors.Is(err, oid4vp.ErrStatusUnavailable) {
@@ -175,17 +219,17 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 	if err != nil {
 		return "", refuse(oid4vci.ErrInvalidRequest, err.Error())
 	}
-	bsn, _ := disclosure.Claims["bsn"].(string)
-	if bsn == "" {
-		return "", refuse(oid4vci.ErrInvalidRequest, "the PID has no BSN")
+	attributes, err := disclosedSubject(subject, disclosure.Claims)
+	if err != nil {
+		return "", err
 	}
-	pid := DisclosedPID{
-		QueryID: pidQueryID, AttestationType: PIDType, Attributes: map[string]any{"bsn": bsn},
+	disclosed := DisclosedAttestation{
+		QueryID: query.Credentials[0].ID, AttestationType: query.Credentials[0].Meta.VCTValues[0], Attributes: attributes,
 		CA: disclosure.Issuer.Issuer.CommonName, Signed: claimTime(disclosure.Claims, "iat"),
 		ValidFrom: claimTime(disclosure.Claims, "nbf"), ValidUntil: claimTime(disclosure.Claims, "exp"),
 	}
 	offer, err := s.createOffer(ctx, t, p, o.ConfigurationIDs, "", s.cfg.DisclosureTTL, "", func(id string) ([]SourceDocument, error) {
-		return s.source.FetchDisclosed(ctx, id, pid, o.Parameters)
+		return s.source.FetchDisclosed(ctx, id, disclosed, o.Parameters)
 	})
 	if errors.Is(err, ErrNoData) && p.Kind == KindEUDI {
 		return "", &NoDataError{Page: s.noDataPage(t, o.Key)}
@@ -197,6 +241,38 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 		return s.offerPage(t, o.Key, preAuthorizedCode(offer)), nil
 	}
 	return offer.Links["openid-credential-offer"], nil
+}
+
+// disclosedSubject reads who the wallet belongs to from the verified claims
+// of what subjectQuery asked for. The source is not asked about a company
+// outside the Dutch business register, nor about one without a name.
+func disclosedSubject(subject string, claims map[string]any) (map[string]any, error) {
+	if subject == SubjectOrganisation {
+		euid, _ := claims["id"].(string)
+		name, _ := claims["name"].(string)
+		if !dutchEUID.MatchString(euid) || name == "" {
+			return nil, refuse(oid4vci.ErrInvalidRequest, "the EBWOID does not name a company in the Dutch business register")
+		}
+		return map[string]any{"id": euid, "name": name}, nil
+	}
+	bsn, _ := claims["bsn"].(string)
+	if bsn == "" {
+		return nil, refuse(oid4vci.ErrInvalidRequest, "the PID has no BSN")
+	}
+	return map[string]any{"bsn": bsn}, nil
+}
+
+// subjectVerifier checks what a wallet discloses about subject: a PID with
+// pid, an EBWOID against its own issuers. The PID issuers of a trust list may
+// change while the issuer runs. One that is trusted for both then counts for
+// neither, so it cannot say for a person which company they act for, nor the
+// reverse; every other issuer keeps working.
+func (s *Service) subjectVerifier(subject string, pid oid4vp.Verifier) oid4vp.Verifier {
+	if subject == SubjectOrganisation {
+		return oid4vp.Verifier{Anchors: x5c.Without(s.cfg.EBWOIDAnchors, pid.Anchors), FetchStatus: s.cfg.FetchPIDStatus}
+	}
+	pid.Anchors = x5c.Without(pid.Anchors, s.cfg.EBWOIDAnchors)
+	return pid
 }
 
 func (s *Service) pidVerifier(ctx context.Context) (oid4vp.Verifier, error) {
@@ -300,7 +376,7 @@ func (s *Service) NoDataPage(t Target, offerKey string) (NoData, error) {
 	if err != nil {
 		return NoData{}, err
 	}
-	o, ok := s.disclosureOffers[t.Provider+"/"+offerKey]
+	o, ok := s.disclosureOffer(p, t.Provider, offerKey)
 	if !ok || p.Kind != KindEUDI {
 		return NoData{}, ErrUnknownOffer
 	}
@@ -376,12 +452,13 @@ func (s *Service) DisclosureOfferLinks() []DisclosureOfferLinks {
 		prov := s.providers[o.Provider]
 		entry := DisclosureOfferLinks{Provider: o.Provider, Key: o.Key, Profiles: map[string]DisclosureLink{}}
 		for _, p := range s.profiles {
+			if _, ok := s.disclosureOffer(p, o.Provider, o.Key); !ok {
+				continue
+			}
 			requestURI := s.Identifier(Target{Provider: o.Provider, Profile: p.Name}) + "/vp/" + o.Key + "/request"
 			query := url.Values{"client_id": {prov.requestSigner.ClientID()}, "request_uri": {requestURI}}.Encode()
 			var link string
 			switch {
-			case !s.offeredOn(o, p):
-				continue
 			case p.Kind == KindEUDI:
 				link = "openid4vp://?" + query
 			case p.Kind == KindNL && p.UniversalLinkBase != "":

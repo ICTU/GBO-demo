@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 	"gbo-demo/oid4vc-kit/testpki"
@@ -16,11 +17,16 @@ type currentPIDTrust struct {
 	mu    sync.Mutex
 	trust x5c.Trust
 	err   error
+	// loading runs at each load.
+	loading func()
 }
 
 func (p *currentPIDTrust) Load(context.Context) (x5c.Trust, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.loading != nil {
+		p.loading()
+	}
 	return p.trust, p.err
 }
 func (p *currentPIDTrust) set(anchors []x5c.Anchors, err error) {
@@ -66,6 +72,20 @@ func TestCentralPIDTrust(t *testing.T) {
 			status, body = f.respond(t, r, response)
 			expectTrust(t, "same response after recovery", status, body, http.StatusOK, "")
 		})
+	}
+}
+
+func TestADisclosureThatExpiresWhileTheTrustLoadsIsRefused(t *testing.T) {
+	trust := &currentPIDTrust{}
+	f := newFixtureWith(t, func(f *fixture, cfg *issuance.Config) {
+		trust.set(cfg.PIDAnchors, nil)
+		cfg.PIDAnchors, cfg.PIDTrust = nil, trust
+	})
+	_, r := f.fetchRequest(t, "tax", "eudi", incomeOffer)
+	response := f.presentation(t, r, f.pidIssuer, "bsn")
+	trust.loading = func() { f.clock.Advance(time.Hour) }
+	if status, body := f.respond(t, r, response); status != http.StatusBadRequest {
+		t.Fatalf("%d %v", status, body)
 	}
 }
 

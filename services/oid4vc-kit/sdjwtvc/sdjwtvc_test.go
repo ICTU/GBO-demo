@@ -192,3 +192,34 @@ func TestParseSdAlg(t *testing.T) {
 		}
 	}
 }
+
+// A credential without cnf is made only when that is asked for, never
+// because a holder key was forgotten.
+func TestAnUnboundCredentialHasNoHolderKey(t *testing.T) {
+	root := testpki.NewRoot(t, "issuer root")
+	issuer := root.Issue(t, testpki.Options{})
+	signer, _ := sdjwtvc.NewSigner(issuer.Key, x5c.Header(issuer.Chain))
+	key := &jose.JSONWebKey{Key: &testpki.NewKey(t).PublicKey}
+	now := time.Now().Truncate(time.Second)
+	issue := func(key *jose.JSONWebKey, unbound bool) (string, error) {
+		return signer.Issue(sdjwtvc.Credential{VCT: "x", IssuedAt: now, NotBefore: now, Expires: now.Add(time.Hour),
+			HolderKey: key, Unbound: unbound, Claims: map[string]any{"vat_id": "NL900000001B01"}})
+	}
+	cred, err := issue(nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := sdjwtvc.Parse(cred, []x5c.Anchors{x5c.NewAnchors("issuers", root.Cert)}, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, bound := parsed.Claims["cnf"]; bound || parsed.Claims["vat_id"] != "NL900000001B01" {
+		t.Errorf("claims %v", parsed.Claims)
+	}
+	if _, err := issue(nil, false); err == nil {
+		t.Error("a forgotten holder key was accepted")
+	}
+	if _, err := issue(key, true); err == nil {
+		t.Error("an unbound credential with a holder key was accepted")
+	}
+}

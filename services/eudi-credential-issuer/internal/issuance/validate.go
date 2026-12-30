@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"gbo-demo/oid4vc-kit/mdoc"
+	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/x5c"
@@ -63,7 +64,7 @@ func validate(cfg Config) error {
 		if counts[p.Name] == 0 {
 			return fmt.Errorf("provider %q has no credential configurations", p.Name)
 		}
-		if err := validateProvider(p, kinds, vcts[p.Name], mdocs[p.Name]); err != nil {
+		if err := validateProvider(p, kinds, vcts[p.Name], mdocs[p.Name], providerQueries(cfg, p.Name)); err != nil {
 			return fmt.Errorf("provider %q: %w", p.Name, err)
 		}
 	}
@@ -136,7 +137,7 @@ func validateProcess(cfg Config) error {
 // validateProvider checks a provider's signing material, its request
 // encryption key and its registration certificate, which a KindNL profile
 // requires. A provider of mdocs needs a Document Signer.
-func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool) error {
+func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool, queries []oid4vp.Query) error {
 	if mdocs {
 		if err := validateDocumentSigner(p); err != nil {
 			return err
@@ -168,7 +169,7 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool
 		return errors.New("the NL Wallet refuses metadata without a registration certificate")
 	}
 	if len(p.VerifierRegistrationCertificate) > 0 {
-		if err := checkVerifierRegistrationCertificate(p.VerifierRegistrationCertificate, p.AccessChain[0]); err != nil {
+		if err := checkVerifierRegistrationCertificate(p.VerifierRegistrationCertificate, p.AccessChain[0], queries); err != nil {
 			return err
 		}
 	}
@@ -178,51 +179,107 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool
 	return checkRegistrationCertificate(p.RegistrationCertificate, p.AccessChain[0], vcts)
 }
 
+// providerQueries is what the provider asks wallets to disclose. One without
+// disclosure offers has a verifier registration for the PID.
+func providerQueries(cfg Config, provider string) []oid4vp.Query {
+	var out []oid4vp.Query
+	for _, c := range cfg.Configurations {
+		offered := func(o DisclosureOffer) bool { return slices.Contains(o.ConfigurationIDs, c.ID) }
+		if c.Provider == provider && slices.ContainsFunc(cfg.DisclosureOffers, offered) {
+			out = append(out, subjectQuery(Profile{}, c.Subject))
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, pidQuery(Profile{}))
+	}
+	return out
+}
+
+var errPIDTrust = errors.New("disclosure offers need PID trust anchors and a status list fetcher")
+
 // validateDisclosure checks the disclosure offers: unique keys, a provider
-// that can ask for the PID, and configurations of that provider. With any
-// offer, PIDs need trust anchors with unique names and a status fetcher.
+// that can ask for the subject, configurations of that provider about one
+// kind of subject, and trust anchors for what the wallet discloses.
 func validateDisclosure(cfg Config) error {
 	providers := map[string]Provider{}
 	for _, p := range cfg.Providers {
 		providers[p.Name] = p
 	}
-	configs := map[string]string{}
+	configs := map[string]CredentialConfiguration{}
 	for _, c := range cfg.Configurations {
-		configs[c.ID] = c.Provider
+		configs[c.ID] = c
 	}
 	keys := map[string]bool{}
 	allOffers := append(append([]DisclosureOffer(nil), cfg.DisclosureOffers...), cfg.LoginOffers...)
 	for i, o := range allOffers {
+		login := i >= len(cfg.DisclosureOffers)
 		if !offerKey.MatchString(o.Key) || keys[o.Provider+"/"+o.Key] {
 			return fmt.Errorf("disclosure offer key %q must be unique per provider and only letters, digits, hyphens, underscores and inner dots", o.Key)
 		}
 		keys[o.Provider+"/"+o.Key] = true
 		p, ok := providers[o.Provider]
-		if !ok || (i < len(cfg.DisclosureOffers) && len(p.VerifierRegistrationCertificate) == 0) {
+		if !ok || (!login && len(p.VerifierRegistrationCertificate) == 0) {
 			return fmt.Errorf("disclosure offer %q: provider %q is unknown or has no verifier registration certificate", o.Key, o.Provider)
 		}
 		if len(o.ConfigurationIDs) == 0 || len(uniq(o.ConfigurationIDs)) != len(o.ConfigurationIDs) {
 			return fmt.Errorf("disclosure offer %q needs credential configurations, each once", o.Key)
 		}
+		organisation := configs[o.ConfigurationIDs[0]].Subject == SubjectOrganisation
 		for _, id := range o.ConfigurationIDs {
-			if configs[id] != o.Provider {
+			if configs[id].Provider != o.Provider {
 				return fmt.Errorf("disclosure offer %q: credential configuration %q is not one of provider %q", o.Key, id, o.Provider)
 			}
+			if (configs[id].Subject == SubjectOrganisation) != organisation {
+				return fmt.Errorf("disclosure offer %q is about a person and about an organisation", o.Key)
+			}
+		}
+		switch {
+		case organisation && login:
+			return fmt.Errorf("login offer %q: an organisation cannot log in", o.Key)
+		case organisation && len(cfg.EBWOIDAnchors) == 0:
+			return fmt.Errorf("disclosure offer %q: an offer for an organisation needs EBWOID trust anchors", o.Key)
+		case !organisation && !login && len(cfg.PIDAnchors) == 0 && cfg.PIDTrust == nil:
+			return errPIDTrust
 		}
 	}
 	if len(cfg.DisclosureOffers) == 0 {
 		return nil
 	}
+	return validateDisclosureTrust(cfg)
+}
+
+// validateDisclosureTrust checks the status fetcher and the trust anchors for
+// PIDs and EBWOIDs.
+func validateDisclosureTrust(cfg Config) error {
 	if cfg.PIDTrust != nil && len(cfg.PIDAnchors) > 0 {
 		return errors.New("configure either dynamic PID trust or static anchors, never both")
 	}
-	if (len(cfg.PIDAnchors) == 0 && cfg.PIDTrust == nil) || cfg.FetchPIDStatus == nil {
-		return errors.New("disclosure offers need PID trust anchors and a status list fetcher")
+	if cfg.FetchPIDStatus == nil {
+		return errPIDTrust
 	}
+	if err := validateAnchors("PID", cfg.PIDAnchors); err != nil {
+		return err
+	}
+	if err := validateAnchors("EBWOID", cfg.EBWOIDAnchors); err != nil {
+		return err
+	}
+	return apart(cfg.PIDAnchors, cfg.EBWOIDAnchors)
+}
+
+// apart refuses a root that is trusted for PIDs and for EBWOIDs: a PID issuer
+// could then say which company someone acts for.
+func apart(pid, ebwoid []x5c.Anchors) error {
+	if c := x5c.SharedRoot(ebwoid, pid); c != nil {
+		return fmt.Errorf("%q is trusted both for PIDs and for EBWOIDs", c.Subject)
+	}
+	return nil
+}
+
+func validateAnchors(kind string, sets []x5c.Anchors) error {
 	names := map[string]bool{}
-	for _, a := range cfg.PIDAnchors {
+	for _, a := range sets {
 		if a.Name == "" || names[a.Name] || a.Roots == nil {
-			return fmt.Errorf("PID trust anchor set %q must have a unique name and roots", a.Name)
+			return fmt.Errorf("%s trust anchor set %q must have a unique name and roots", kind, a.Name)
 		}
 		names[a.Name] = true
 	}
@@ -426,6 +483,16 @@ func validateConfiguration(c CredentialConfiguration) error {
 	if c.ValidDays <= 0 {
 		return errors.New("valid days are required")
 	}
+	if !slices.Contains([]string{"", SubjectPerson, SubjectOrganisation}, c.Subject) {
+		return fmt.Errorf("unknown subject %q", c.Subject)
+	}
+	// Whoever holds an unbound credential can show it, so no citizen gets one.
+	if c.Unbound && c.Subject != SubjectOrganisation {
+		return errors.New("only an attestation about an organisation can be without a key")
+	}
+	if c.Unbound && c.isMDoc() {
+		return errors.New("an mso_mdoc is always bound to a key of the wallet")
+	}
 	if !validName(c.StatusList) {
 		return fmt.Errorf("status list name %q is empty or not lower-case letters, digits and hyphens", c.StatusList)
 	}
@@ -490,6 +557,10 @@ func validatePIDMetadata(c CredentialConfiguration, paths map[string]bool) error
 	m := c.PIDMetadata
 	if m == nil {
 		return nil
+	}
+	// Every verifier here checks a PID's key binding.
+	if c.Unbound {
+		return errors.New("a PID must be bound to a key of the wallet")
 	}
 	if m.IssuingAuthority == "" || !alpha2.MatchString(m.IssuingCountry) {
 		return errors.New("PID metadata needs an issuing authority and an ISO 3166-1 alpha-2 issuing country")

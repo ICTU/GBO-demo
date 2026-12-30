@@ -84,7 +84,9 @@ func (s *Service) CreateOffer(ctx context.Context, req OfferRequest) (Offer, err
 	var providerName string
 	for _, id := range ids {
 		c, ok := s.configs[id]
-		if !ok {
+		// An attestation about an organisation takes its EBWOID, not a subject
+		// that the caller names.
+		if !ok || c.Subject == SubjectOrganisation {
 			return Offer{}, fmt.Errorf("%w: %q", ErrUnknownConfiguration, id)
 		}
 		if providerName != "" && c.Provider != providerName {
@@ -199,6 +201,7 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 				WithoutStatus:   withoutStatus,
 				Format:          c.format(),
 				AttestationType: c.attestationType(),
+				Subject:         c.subject(),
 			})
 		}
 	}

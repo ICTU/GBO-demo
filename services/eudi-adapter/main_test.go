@@ -219,13 +219,15 @@ func mutateShippedIncomeAttestation(t *testing.T, mutate func(attestation map[st
 // projection produces satisfies, so onboarding cannot publish a wallet
 // contract that issuance then violates.
 func TestShippedAttestationsSatisfyTheirGeneratedSchema(t *testing.T) {
-	for path, response := range map[string]string{
-		"../graphql-server/config/gbo-source-metadata.json": completeIncomeResponse,
-		"../graphql-server/config/gbo-source-metadata-unsecured.json": `{"data":{"ingeschrevenPersoon":{"heeftBelastingjaarAangifte":[
-			{"belastingjaar":2025,"status":"Definitief vastgesteld"}]}}}`,
-		"../brp-graphql-server/config/gbo-source-metadata.json": `{"data":{"akteVanOverlijden":[{
+	for path, responses := range map[string][]string{
+		"../graphql-server/config/gbo-source-metadata.json": {completeIncomeResponse, `{"data":{"btwRegistratie":[{
+			"btwIdentificatienummer":"NL900000001B01","naam":"Voorbeeld Installatietechniek","begindatum":"2019-04-01",
+			"intracommunautaireTransacties":true,"statutaireNaam":"Voorbeeld Installatietechniek B.V.","euid":"NLNHR.00000001"}]}}`},
+		"../graphql-server/config/gbo-source-metadata-unsecured.json": {`{"data":{"ingeschrevenPersoon":{"heeftBelastingjaarAangifte":[
+			{"belastingjaar":2025,"status":"Definitief vastgesteld"}]}}}`},
+		"../brp-graphql-server/config/gbo-source-metadata.json": {`{"data":{"akteVanOverlijden":[{
 			"overledene_geslachtsnaam":"Vries","overledene_voorvoegsel":null,"overledene_voornamen":"Sander",
-			"datum_overlijden":"2026-02-14","soort_verbintenis":"Huwelijk","verklaring_tekst":"Verklaring"}]}}`,
+			"datum_overlijden":"2026-02-14","soort_verbintenis":"Huwelijk","verklaring_tekst":"Verklaring"}]}}`},
 	} {
 		t.Run(path, func(t *testing.T) {
 			raw, err := os.ReadFile(path)
@@ -236,34 +238,39 @@ func TestShippedAttestationsSatisfyTheirGeneratedSchema(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			definition := document.eudiAttestations()[0]
-			if err := validateSourceAttestation(definition); err != nil {
-				t.Fatalf("shipped attestation is invalid: %v", err)
+			attestations := document.eudiAttestations()
+			if len(attestations) != len(responses) {
+				t.Fatalf("%d attestations, %d example responses", len(attestations), len(responses))
 			}
-			publication, err := newTypeMetadataPublication("https://issuer.example", "example", definition)
-			if err != nil {
-				t.Fatal(err)
-			}
-			projection, err := (&activeSourceMetadata{Definition: definition}).project([]byte(response))
-			if err != nil {
-				t.Fatalf("project example response: %v", err)
-			}
-			credential := map[string]any{"vct": publication.VCT, "vct#integrity": publication.Integrity}
-			for claim, value := range projection.Claims {
-				credential[claim] = value
-			}
-			// Round-trip through JSON so numbers reach the validator as they
-			// would in an issued credential.
-			encoded, err := json.Marshal(credential)
-			if err != nil {
-				t.Fatal(err)
-			}
-			instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(encoded))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := compilePublishedSchema(t, publication).Validate(instance); err != nil {
-				t.Fatalf("projected credential does not satisfy the generated schema: %v", err)
+			for i, definition := range attestations {
+				if err := validateSourceAttestation(definition); err != nil {
+					t.Fatalf("%s: shipped attestation is invalid: %v", definition.TypeID, err)
+				}
+				publication, err := newTypeMetadataPublication("https://issuer.example", "example", definition)
+				if err != nil {
+					t.Fatal(err)
+				}
+				projection, err := (&activeSourceMetadata{Definition: definition}).project([]byte(responses[i]))
+				if err != nil {
+					t.Fatalf("%s: project example response: %v", definition.TypeID, err)
+				}
+				credential := map[string]any{"vct": publication.VCT, "vct#integrity": publication.Integrity}
+				for claim, value := range projection.Claims {
+					credential[claim] = value
+				}
+				// Round-trip through JSON so numbers reach the validator as they
+				// would in an issued credential.
+				encoded, err := json.Marshal(credential)
+				if err != nil {
+					t.Fatal(err)
+				}
+				instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(encoded))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := compilePublishedSchema(t, publication).Validate(instance); err != nil {
+					t.Fatalf("%s: projected credential does not satisfy the generated schema: %v", definition.TypeID, err)
+				}
 			}
 		})
 	}
@@ -281,10 +288,11 @@ func TestAdapterUsesSourceMetadataFor2025(t *testing.T) {
 	if err := json.Unmarshal(metadataPayload, &shipped); err != nil {
 		t.Fatalf("parse shipped source metadata: %v", err)
 	}
-	if len(shipped.eudiAttestations()) != 1 {
-		t.Fatalf("shipped source metadata has %d EUDI attestations, want 1", len(shipped.eudiAttestations()))
+	income := shipped.eudiAttestations()[0]
+	if income.TypeID != "inkomensverklaring" {
+		t.Fatalf("the first shipped attestation is %s, want inkomensverklaring", income.TypeID)
 	}
-	metadataQuery := shipped.eudiAttestations()[0].GraphQL.Document
+	metadataQuery := income.GraphQL.Document
 	metadataServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got, want := r.URL.Path, "/metadata/.well-known/gbo"; got != want {
 			t.Errorf("metadata Outway path = %q, want %q", got, want)

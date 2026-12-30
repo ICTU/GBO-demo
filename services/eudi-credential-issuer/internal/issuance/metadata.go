@@ -134,11 +134,14 @@ func (s *Service) configurationMetadata(p Profile, c CredentialConfiguration) ma
 	md := map[string]any{
 		"format": sdjwtvc.Type,
 		"vct":    c.VCT,
-		"cryptographic_binding_methods_supported": []string{"jwk"},
 		"credential_signing_alg_values_supported": []string{string(jose.ES256)},
-		"proof_types_supported":                   proofs,
 		"credential_metadata":                     credentialMetadata,
 		"scope":                                   c.Scope,
+	}
+	// Without these two the wallet sends no key proof (section 12.2.4).
+	if !c.Unbound {
+		md["cryptographic_binding_methods_supported"] = []string{"jwk"}
+		md["proof_types_supported"] = proofs
 	}
 	return md
 }

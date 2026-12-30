@@ -296,7 +296,8 @@ func registryCandidateFromActivation(activation *sourceActivation, certificateSe
 	for _, activatedType := range activation.Types {
 		for _, offer := range activatedType.Offers {
 			offers = append(offers, publicIssuanceOffer{
-				Key: offer.ID, Label: offer.Label, Description: offer.Description,
+				Subject: activatedType.Definition.Subject,
+				Key:     offer.ID, Label: offer.Label, Description: offer.Description,
 				AttestationType: activatedType.VCT, SourceID: activation.Source.SourceID,
 				SourceOIN: activation.Source.SourceOIN, TypeID: activatedType.TypeID, Parameters: offer.Parameters,
 			})

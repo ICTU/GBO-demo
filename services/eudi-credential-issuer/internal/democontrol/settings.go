@@ -146,11 +146,15 @@ func (o *Overrides) ResetValidity(configurationID string) error {
 // SetRefresh sets the refresh of a credential configuration; the issuer
 // decides what is valid.
 func (o *Overrides) SetRefresh(configurationID string, r issuance.Refresh) error {
-	if _, ok := o.config(configurationID); !ok {
+	c, ok := o.config(configurationID)
+	if !ok {
 		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
 	}
 	if err := r.Validate(); err != nil {
 		return err
+	}
+	if c.Subject == issuance.SubjectOrganisation && r.Enabled {
+		return errors.New("an organisation shows its EBWOID again instead of refreshing")
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -235,6 +239,9 @@ func (o *Overrides) SetReusePolicy(configurationID string, p issuance.ReusePolic
 	}
 	if err := p.Validate(); err != nil {
 		return err
+	}
+	if c.Unbound {
+		return errors.New("a credential without a holder key is issued once and has no reuse policy")
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -331,7 +338,9 @@ type ConfigurationSettings struct {
 	ID       string `json:"id"`
 	Provider string `json:"provider"`
 	// Name is the first display name of the configuration.
-	Name        string       `json:"name"`
+	Name string `json:"name"`
+	// Subject is who the attestation is about; empty for a person.
+	Subject     string       `json:"subject,omitempty"`
 	ReusePolicy *reusePolicy `json:"reuse_policy"`
 	// BatchSize is the most credentials per request for the EUDI wallets:
 	// the policy's, or the provider's.
@@ -371,12 +380,14 @@ func (o *Overrides) View() View {
 		v.Providers = append(v.Providers, ProviderSettings{Name: name, BatchSize: n, Overridden: overridden})
 	}
 	for _, c := range o.configs {
-		cs := ConfigurationSettings{ID: c.ID, Provider: c.Provider}
+		cs := ConfigurationSettings{ID: c.ID, Provider: c.Provider, Subject: c.Subject}
 		if len(c.Display) > 0 {
 			cs.Name = c.Display[0].Name
 		}
 		_, cs.Overridden = o.policies[c.ID]
-		if p, ok := o.policyLocked(c); ok {
+		if c.Unbound {
+			cs.BatchSize = 1
+		} else if p, ok := o.policyLocked(c); ok {
 			cs.ReusePolicy = fromPolicy(p)
 			cs.BatchSize = p.MaxPerRequest()
 		} else if n, set := o.batch[c.Provider]; set {
@@ -392,6 +403,9 @@ func (o *Overrides) View() View {
 			if r, set = o.base.Refresh(c.ID); !set {
 				r = issuance.Refresh{Enabled: true, Lifetime: o.refreshTTL}
 			}
+		}
+		if c.Subject == issuance.SubjectOrganisation {
+			r = issuance.Refresh{}
 		}
 		cs.Refresh = fromRefresh(r)
 		v.Configurations = append(v.Configurations, cs)

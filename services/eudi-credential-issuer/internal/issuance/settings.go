@@ -348,13 +348,20 @@ func (s *Service) validityOf(c CredentialConfiguration) Validity {
 	return Validity{Kind: ValidityDays, Days: c.ValidDays}
 }
 
-// refreshOf is the refresh in force for a session with these
-// configurations: the strictest of theirs. It is on only when it is on for
-// each, with the shortest lifetime.
-func (s *Service) refreshOf(configurationIDs []string) Refresh {
+// refreshOf is the refresh in force for a session with these documents: the
+// strictest of their configurations. It is on only when it is on for each,
+// with the shortest lifetime. An attestation about an organisation has none: a
+// refresh does not see the EBWOID, which may be revoked by then. Nor has a
+// document this provider no longer issues: it may be about an organisation, and
+// its configuration may come back.
+func (s *Service) refreshOf(prov *provider, p Profile, docs []Document) Refresh {
 	out := Refresh{Enabled: true, Lifetime: s.cfg.RefreshTTL}
-	for i, id := range configurationIDs {
-		r, ok := s.cfg.Settings.Refresh(id)
+	for i, doc := range docs {
+		c, err := s.documentConfiguration(prov, p, doc)
+		if err != nil || c.Subject == SubjectOrganisation {
+			return Refresh{}
+		}
+		r, ok := s.cfg.Settings.Refresh(c.ID)
 		if !ok {
 			r = Refresh{Enabled: true, Lifetime: s.cfg.RefreshTTL}
 		}
@@ -369,9 +376,10 @@ func (s *Service) refreshOf(configurationIDs []string) Refresh {
 }
 
 // reusePolicy returns the reuse policy of c a wallet on p is told about:
-// the nl profile does not publish it.
+// the nl profile does not publish it, and a credential without a key has no
+// copies to reuse.
 func (s *Service) reusePolicy(p Profile, c CredentialConfiguration) (ReusePolicy, bool) {
-	if p.Kind == KindNL {
+	if p.Kind == KindNL || c.Unbound {
 		return ReusePolicy{}, false
 	}
 	return s.cfg.Settings.ReusePolicy(c.ID)

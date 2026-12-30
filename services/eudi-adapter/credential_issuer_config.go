@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -45,6 +46,10 @@ const (
 	// eudi wallets' WIA and key attestations: the EU reference wallet
 	// provider has them signed under another CA than its attestations.
 	eudiWalletStatusFile = "eudi-wallet-status-roots.pem"
+	// ebwoidIssuersFile holds the roots of the issuers whose EBWOIDs
+	// establish a company. Without it the issuer offers no attestation about
+	// an organisation.
+	ebwoidIssuersFile = "ebwoid-issuers.pem"
 )
 
 // issuerNamePattern is what the issuer accepts as a provider, profile or
@@ -54,8 +59,11 @@ var issuerNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 type credentialIssuerOptions struct {
 	secretsDir, outputDir, adapterBaseURL string
 	// rootsDir holds the trusted wallet providers per profile; a profile is
-	// configured only when its file is there.
+	// configured only when its file is there. The same goes for the issuers
+	// of EBWOIDs and the attestations about an organisation.
 	rootsDir, universalLinkBase string
+	// organisations is whether ebwoidIssuersFile is there.
+	organisations bool
 	// keyStorage and userAuthentication are the key attestation
 	// levels every wallet profile requires (ARF ISSU_27d).
 	keyStorage, userAuthentication []string
@@ -111,10 +119,13 @@ type issuerFile struct {
 	DisclosureOffers []issuerDisclosureOffer `json:"disclosure_offers,omitempty"`
 	PIDTrustAnchors  []issuerAnchors         `json:"pid_trust_anchors,omitempty"`
 	PIDTrustList     *lote.File              `json:"pid_trust_list,omitempty"`
+	// EBWOIDTrustAnchors are the issuers of the EBWOIDs of companies.
+	EBWOIDTrustAnchors []issuerAnchors `json:"ebwoid_trust_anchors,omitempty"`
 }
 
 // issuerDisclosureOffer is a source offer the wallet starts by disclosing
-// the BSN from its PID.
+// the BSN from its PID, or for an attestation about an organisation the
+// EBWOID.
 type issuerDisclosureOffer struct {
 	Key                        string            `json:"key"`
 	Provider                   string            `json:"provider"`
@@ -171,7 +182,11 @@ type issuerConfigurationFile struct {
 	Claims     []issuerClaim   `json:"claims"`
 	ValidDays  int             `json:"valid_days"`
 	StatusList string          `json:"status_list"`
-	SourceURL  string          `json:"source_url"`
+	// Subject is who the attestation is about, as in the source document.
+	Subject string `json:"subject,omitempty"`
+	// Unbound issues the credential without a key of the wallet.
+	Unbound   bool   `json:"unbound,omitempty"`
+	SourceURL string `json:"source_url"`
 	// SourceCAFile is the TLS trust anchor of a bronpoort with a
 	// certificate of its own (the reference QTSP's callback).
 	SourceCAFile string `json:"source_ca_file,omitempty"`
@@ -308,6 +323,16 @@ func writeCredentialIssuer(options credentialIssuerOptions, release onboarding.S
 		return err
 	}
 	out := issuerFile{Profiles: profiles}
+	if options.organisations, err = rootsMounted(filepath.Join(options.rootsDir, ebwoidIssuersFile)); err != nil {
+		return fmt.Errorf("%s: %w", ebwoidIssuersFile, err)
+	}
+	if options.organisations {
+		roots, err := copyRoots(options, ebwoidIssuersFile)
+		if err != nil {
+			return err
+		}
+		out.EBWOIDTrustAnchors = []issuerAnchors{{Name: "ebwoid", RootsFile: roots}}
+	}
 	seen := derivedNames{ids: map[string]string{}, vcts: map[string]string{}}
 	for _, source := range release.Sources {
 		provider, offers, err := credentialIssuerProvider(options, source, adapterBaseURL, seen)
@@ -553,7 +578,14 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 	}
 	provider := issuerProviderFile{Name: source.SourceID}
 	var offers []issuerDisclosureOffer
-	if len(activation.Types) == 0 {
+	types := slices.DeleteFunc(slices.Clone(activation.Types), func(t activatedType) bool {
+		return t.Definition.Subject == subjectOrganisation && !options.organisations
+	})
+	if skipped := len(activation.Types) - len(types); skipped > 0 {
+		slog.Info("attestations about an organisation are not offered: no EBWOID issuers mounted",
+			"source_id", source.SourceID, "types", skipped, "file", ebwoidIssuersFile)
+	}
+	if len(types) == 0 {
 		return provider, nil, nil
 	}
 	artifacts := certificateArtifactsForMountedSecret(options.secretsDir, source.CertificateSet.ID)
@@ -564,15 +596,17 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 	if !reflect.DeepEqual(mountedPublic, certificatesInUse(source.CertificateSet)) {
 		return provider, nil, errors.New("mounted certificate material does not match the active release")
 	}
-	vcts := make([]string, 0, len(activation.Types))
-	for _, t := range activation.Types {
+	vcts := make([]string, 0, len(types))
+	asksEBWOID := false
+	for _, t := range types {
 		vcts = append(vcts, t.VCT)
+		asksEBWOID = asksEBWOID || t.Definition.Subject == subjectOrganisation
 	}
 	provision := "aspire/scripts/provision.sh wallet-registration SOURCE_ID=" + source.SourceID
 	if err := copyWalletRegistration(options, source.SourceID, source.CertificateSet.ID, vcts, &provider, provision); err != nil {
 		return provider, nil, err
 	}
-	if err := copyVerifierRegistration(options, source.SourceID, source.CertificateSet.ID, &provider, provision); err != nil {
+	if err := copyVerifierRegistration(options, source.SourceID, source.CertificateSet.ID, asksEBWOID, &provider, provision); err != nil {
 		return provider, nil, err
 	}
 	if provider.Issuer, err = writeLeafAsPEM(options, source.SourceID, "issuer", artifacts.IssuerKeyReference, artifacts.IssuerCertReference); err != nil {
@@ -581,7 +615,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 	if provider.Status, err = writeLeafAsPEM(options, source.SourceID, "status", artifacts.StatusKeyReference, artifacts.StatusCertReference); err != nil {
 		return provider, nil, err
 	}
-	for _, t := range activation.Types {
+	for _, t := range types {
 		if !issuerName(t.TypeID) {
 			return provider, nil, fmt.Errorf("type %s: the issuer takes only lower-case letters, digits and hyphens, and not \"status\", as a status list name", t.TypeID)
 		}
@@ -610,6 +644,10 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 			provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
 				ID: offerID, VCT: t.VCT, Scope: offerID, Display: []issuerDisplay{{Name: o.Label, Locale: "nl"}},
 				Claims: issuerClaims(t.Definition.Claims), ValidDays: credentialValidDays, StatusList: t.TypeID, SourceURL: endpoint.String(),
+				Subject: t.Definition.Subject,
+				// Not bound to a key, as the WE BUILD rulebook has the VAT
+				// attestation (rb-vat-id); one about a citizen always is.
+				Unbound: t.Definition.Subject == subjectOrganisation,
 			})
 			offer, err := disclosureOffer(source.SourceID, offerID, o)
 			if err != nil {

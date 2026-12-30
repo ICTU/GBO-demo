@@ -318,6 +318,16 @@ func TestFSCSourceReconcilerIsolatesCertificateFailureForSharedOIN(t *testing.T)
 	}
 }
 
+// attestationsAt points every attestation of a source document at endpoint
+// instead of its FSC service.
+func attestationsAt(document map[string]any, endpoint string) {
+	for _, attestation := range eudiOf(document)["attestations"].([]any) {
+		graphql := attestation.(map[string]any)["graphql"].(map[string]any)
+		delete(graphql, "service_reference")
+		graphql["endpoint"] = endpoint
+	}
+}
+
 func TestSourceReconcilerActivatesUnsecuredHTTPSourceWithoutFSCManager(t *testing.T) {
 	now := time.Now().UTC()
 	raw, err := os.ReadFile("../graphql-server/config/gbo-source-metadata.json")
@@ -328,15 +338,13 @@ func TestSourceReconcilerActivatesUnsecuredHTTPSourceWithoutFSCManager(t *testin
 	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatal(err)
 	}
-	graphql := document["capabilities"].(map[string]any)["eudi"].(map[string]any)["attestations"].([]any)[0].(map[string]any)["graphql"].(map[string]any)
-	delete(graphql, "service_reference")
 
 	var source *httptest.Server
 	source = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Fsc-Grant-Hash") != "" || request.Header.Get("Fsc-Transaction-Id") != "" {
 			t.Fatalf("unsecured metadata request contains FSC headers: %v", request.Header)
 		}
-		graphql["endpoint"] = source.URL + "/graphql"
+		attestationsAt(document, source.URL+"/graphql")
 		w.Header().Set("Content-Type", sourceMetadataMediaType)
 		_ = json.NewEncoder(w).Encode(document)
 	}))
@@ -394,8 +402,6 @@ func TestReconcilerUsesETagAndRefreshesCandidateLifetime(t *testing.T) {
 	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatal(err)
 	}
-	graphql := document["capabilities"].(map[string]any)["eudi"].(map[string]any)["attestations"].([]any)[0].(map[string]any)["graphql"].(map[string]any)
-	delete(graphql, "service_reference")
 	requestCount := 0
 	var source *httptest.Server
 	source = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -407,7 +413,7 @@ func TestReconcilerUsesETagAndRefreshesCandidateLifetime(t *testing.T) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		graphql["endpoint"] = source.URL + "/graphql"
+		attestationsAt(document, source.URL+"/graphql")
 		w.Header().Set("Content-Type", sourceMetadataMediaType)
 		w.Header().Set("ETag", `"metadata-v1"`)
 		_ = json.NewEncoder(w).Encode(document)
@@ -556,8 +562,6 @@ func TestReconcilerKeepsLastCandidateDuringStaleGrace(t *testing.T) {
 	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatal(err)
 	}
-	graphql := document["capabilities"].(map[string]any)["eudi"].(map[string]any)["attestations"].([]any)[0].(map[string]any)["graphql"].(map[string]any)
-	delete(graphql, "service_reference")
 	available := true
 	var source *httptest.Server
 	source = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -565,7 +569,7 @@ func TestReconcilerKeepsLastCandidateDuringStaleGrace(t *testing.T) {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		graphql["endpoint"] = source.URL + "/graphql"
+		attestationsAt(document, source.URL+"/graphql")
 		w.Header().Set("Content-Type", sourceMetadataMediaType)
 		_ = json.NewEncoder(w).Encode(document)
 	}))

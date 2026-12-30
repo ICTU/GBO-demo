@@ -440,14 +440,17 @@ func publicationFromRelease(metadata onboarding.TypeMetadata) (*typeMetadataPubl
 
 // publicIssuanceOffer is one offer in /eudi-offers.json.
 type publicIssuanceOffer struct {
-	Key             string         `json:"key"`
-	Label           string         `json:"label"`
-	Description     string         `json:"description,omitempty"`
-	AttestationType string         `json:"attestation_type"`
-	SourceID        string         `json:"source_id"`
-	SourceOIN       string         `json:"source_oin"`
-	TypeID          string         `json:"type_id"`
-	Parameters      map[string]any `json:"parameters"`
+	Key             string `json:"key"`
+	Label           string `json:"label"`
+	Description     string `json:"description,omitempty"`
+	AttestationType string `json:"attestation_type"`
+	SourceID        string `json:"source_id"`
+	SourceOIN       string `json:"source_oin"`
+	TypeID          string `json:"type_id"`
+	// Subject is as in the source document: "organisation" for an offer to a
+	// company, which a page for citizens leaves out.
+	Subject    string         `json:"subject,omitempty"`
+	Parameters map[string]any `json:"parameters"`
 }
 
 func canonicalOfferParameter(value any) (string, error) {

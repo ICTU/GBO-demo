@@ -292,7 +292,7 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 		resp.RefreshToken = refreshToken
 		return resp, s.sessions.ExtendSession(ctx, session.ID, refreshing.ExpiresAt, refreshing.RealExpiresAt)
 	}
-	r := s.refreshOf(configurationIDs(session))
+	r := s.refreshOf(s.providers[t.Provider], p, session.Documents)
 	if !r.Enabled {
 		return resp, nil
 	}
@@ -365,6 +365,11 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 		return oid4vci.TokenResponse{}, err
 	} else if revoked {
 		return refused("the offer has been revoked")
+	}
+	for _, doc := range old.Documents {
+		if _, err := s.documentConfiguration(s.providers[g.Provider], p, doc); err != nil {
+			return refused("the credential configuration is no longer offered, or has changed since the offer")
+		}
 	}
 	// A session whose source has not answered yet has no claims to re-issue.
 	// Its refresh gives a new access token for the same session, so the
@@ -477,8 +482,6 @@ func authorizationDetails(s Session) []oid4vci.AuthorizationDetail {
 	return out
 }
 
-// configurationIDs lists the credential configurations of a session, each
-// once.
 // allExpired reports whether every credential of the session is past its
 // exp, so there is nothing left to issue. The validity is fixed when the
 // offer is made, so the NL preview equals the credential; a short one can
@@ -494,16 +497,4 @@ func allExpired(s Session, now time.Time) bool {
 		}
 	}
 	return true
-}
-
-func configurationIDs(s Session) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, d := range s.Documents {
-		if !seen[d.ConfigurationID] {
-			seen[d.ConfigurationID] = true
-			out = append(out, d.ConfigurationID)
-		}
-	}
-	return out
 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"unicode"
 
+	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 )
 
@@ -66,25 +67,40 @@ func checkRegistrationCertificate(raw []byte, access *x509.Certificate, vcts []s
 }
 
 // checkVerifierRegistrationCertificate refuses a WRPRC for the verifier
-// role that the NL Wallet would refuse for the PID query: bound to another
-// organization, or not authorizing the bsn of the PID in dc+sd-jwt.
-func checkVerifierRegistrationCertificate(raw []byte, access *x509.Certificate) error {
+// role that the NL Wallet would refuse for the provider's queries: bound to
+// another organization, or not authorizing a claim of a query in dc+sd-jwt.
+func checkVerifierRegistrationCertificate(raw []byte, access *x509.Certificate, queries []oid4vp.Query) error {
 	rc, err := readRegistrationCertificate(raw, access)
 	if err != nil {
 		return err
 	}
+	for _, q := range queries {
+		for _, asked := range q.Credentials {
+			for _, cl := range asked.Claims {
+				if !rc.authorizes(asked.Meta.VCTValues[0], cl.Path[0]) {
+					return fmt.Errorf("the verifier registration certificate does not authorize the %s of %s", cl.Path[0], asked.Meta.VCTValues[0])
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// authorizes reports whether the relying party may ask for the top-level
+// claim name of a credential of type vct.
+func (rc registrationCertificate) authorizes(vct, name string) bool {
 	for _, c := range rc.Credentials {
-		if c.Format != sdjwtvc.Type || !slices.Contains(c.Meta.VCTValues, PIDType) {
+		if c.Format != sdjwtvc.Type || !slices.Contains(c.Meta.VCTValues, vct) {
 			continue
 		}
 		for _, cl := range c.Claim {
 			// With values, the NL Wallet refuses a request without them.
-			if len(cl.Path) == 1 && cl.Path[0] == "bsn" && len(cl.Values) == 0 {
-				return nil
+			if len(cl.Path) == 1 && cl.Path[0] == name && len(cl.Values) == 0 {
+				return true
 			}
 		}
 	}
-	return fmt.Errorf("the verifier registration certificate does not authorize the bsn of %s", PIDType)
+	return false
 }
 
 // readRegistrationCertificate reads a WRPRC in JWT form without verifying

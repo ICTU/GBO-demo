@@ -53,10 +53,13 @@ func (c CredentialConfiguration) attestationType() string {
 	return c.VCT
 }
 
-// offeredOn reports whether profile p offers c: an mdoc only on KindEUDI.
+// offeredOn reports whether profile p offers c: an mdoc, and an attestation
+// about an organisation, only on KindEUDI. The NL Wallet belongs to a citizen.
 // On KindNL the NL Wallet wants a preview of every credential it is granted
 // and refuses the whole offer without one; the issuer gives none for an mdoc.
-func (c CredentialConfiguration) offeredOn(p Profile) bool { return !c.isMDoc() || p.Kind == KindEUDI }
+func (c CredentialConfiguration) offeredOn(p Profile) bool {
+	return p.Kind == KindEUDI || (!c.isMDoc() && c.Subject != SubjectOrganisation)
+}
 
 // pidMetadataPaths are the claim paths of the PID metadata the issuer
 // adds to c (CIR 2024/2977 annex as amended): top-level claims of an

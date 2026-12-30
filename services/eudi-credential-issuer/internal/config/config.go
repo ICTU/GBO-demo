@@ -40,11 +40,14 @@ type File struct {
 	DisclosureOffers []DisclosureOfferFile `json:"disclosure_offers"`
 	PIDTrustAnchors  []AnchorsFile         `json:"pid_trust_anchors"`
 	PIDTrustList     *lote.File            `json:"pid_trust_list"`
-	DisclosureTTL    Duration              `json:"disclosure_ttl"`
+	// EBWOIDTrustAnchors are the issuers of the EBWOIDs that offers for an
+	// organisation accept.
+	EBWOIDTrustAnchors []AnchorsFile `json:"ebwoid_trust_anchors"`
+	DisclosureTTL      Duration      `json:"disclosure_ttl"`
 }
 
-// DisclosureOfferFile is an offer reached by a fixed link, started with a
-// PID disclosure.
+// DisclosureOfferFile is an offer reached by a fixed link, started with the
+// disclosure of a PID, or of an EBWOID for what is about an organisation.
 type DisclosureOfferFile struct {
 	Key                        string            `json:"key"`
 	Provider                   string            `json:"provider"`
@@ -98,7 +101,12 @@ type CredentialConfigurationFile struct {
 	Claims     []issuance.Claim   `json:"claims"`
 	ValidDays  int                `json:"valid_days"`
 	StatusList string             `json:"status_list"`
-	SourceURL  string             `json:"source_url"`
+	// Subject is who it is about: "person", also when empty, or
+	// "organisation".
+	Subject string `json:"subject,omitempty"`
+	// Unbound issues it without a key of the wallet.
+	Unbound   bool   `json:"unbound,omitempty"`
+	SourceURL string `json:"source_url"`
 	// SourceCAFile holds the roots that sign the TLS certificate of
 	// source_url, for a bronpoort with a certificate of its own (the
 	// reference QTSP's callback).
@@ -199,7 +207,7 @@ func Load(path, publicURL string) (Loaded, error) {
 			}
 			out.Issuer.Configurations = append(out.Issuer.Configurations, issuance.CredentialConfiguration{
 				ID: c.ID, Provider: pf.Name, Format: c.Format, VCT: c.VCT, DocType: c.DocType, Scope: c.Scope, Display: c.Display, Claims: c.Claims,
-				ValidDays: c.ValidDays, StatusList: c.StatusList, PIDMetadata: c.PIDMetadata,
+				ValidDays: c.ValidDays, StatusList: c.StatusList, PIDMetadata: c.PIDMetadata, Subject: c.Subject, Unbound: c.Unbound,
 			})
 			out.SourceEndpoints[c.ID] = c.SourceURL
 			if c.SourceCAFile != "" {
@@ -246,6 +254,13 @@ func Load(path, publicURL string) (Loaded, error) {
 			return Loaded{}, fmt.Errorf("PID trust anchors %s: %w", a.Name, err)
 		}
 		out.Issuer.PIDAnchors = append(out.Issuer.PIDAnchors, anchors...)
+	}
+	for _, a := range f.EBWOIDTrustAnchors {
+		anchors, err := loadAnchors(dir, a.RootsFile, a.Name)
+		if err != nil {
+			return Loaded{}, fmt.Errorf("EBWOID trust anchors %s: %w", a.Name, err)
+		}
+		out.Issuer.EBWOIDAnchors = append(out.Issuer.EBWOIDAnchors, anchors...)
 	}
 	return out, nil
 }
