@@ -19,12 +19,13 @@ func TestProvisionTestRelyingParties(t *testing.T) {
 	f := newCredentialIssuerFixture(t)
 	metadata := map[string]string{
 		"/.well-known/openid-credential-issuer/belastingdienst/eudi": `{"credential_configurations_supported":{
-			"belastingdienst-inkomensverklaring_2024":{"format":"dc+sd-jwt","vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2024"}],"claims":[{"path":["jaar"]},{"path":["adres","woonplaats"]}]}},
-			"belastingdienst-inkomensverklaring_2025":{"format":"dc+sd-jwt","vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2025"}],"claims":[{"path":["jaar"]},{"path":["inkomen"]}]}}}}`,
+			"belastingdienst-inkomensverklaring_2024":{"format":"dc+sd-jwt","cryptographic_binding_methods_supported":["jwk"],"vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2024"}],"claims":[{"path":["jaar"]},{"path":["adres","woonplaats"]}]}},
+			"belastingdienst-inkomensverklaring_2025":{"format":"dc+sd-jwt","cryptographic_binding_methods_supported":["jwk"],"vct":"urn:income","credential_metadata":{"display":[{"name":"Inkomensverklaring 2025"}],"claims":[{"path":["jaar"]},{"path":["inkomen"]}]}},
+			"belastingdienst-btw-nummer":{"format":"dc+sd-jwt","vct":"urn:vat","credential_metadata":{"claims":[{"path":["vat_id"]}]}}}}`,
 		"/.well-known/openid-credential-issuer/test-pid/eudi": `{"credential_configurations_supported":{
-			"test-pid-pid":{"format":"dc+sd-jwt","vct":"urn:eudi:pid:nl:1","credential_metadata":{"display":[{"name":"PID"}],"claims":[{"path":["birthdate"]}]}},
-			"test-pid-pid-mdoc":{"format":"mso_mdoc","doctype":"eu.europa.ec.eudi.pid.1","credential_metadata":{"display":[{"name":"PID (mdoc)"}],"claims":[{"path":["eu.europa.ec.eudi.pid.1","family_name"]},{"path":["eu.europa.ec.eudi.pid.1","birth_date"]}]}},
-			"test-pid-pid-mdoc-flat":{"format":"mso_mdoc","doctype":"eu.europa.ec.eudi.pid.1","credential_metadata":{"claims":[{"path":["family_name"]}]}},
+			"test-pid-pid":{"format":"dc+sd-jwt","cryptographic_binding_methods_supported":["jwk"],"vct":"urn:eudi:pid:nl:1","credential_metadata":{"display":[{"name":"PID"}],"claims":[{"path":["birthdate"]}]}},
+			"test-pid-pid-mdoc":{"format":"mso_mdoc","cryptographic_binding_methods_supported":["cose_key"],"doctype":"eu.europa.ec.eudi.pid.1","credential_metadata":{"display":[{"name":"PID (mdoc)"}],"claims":[{"path":["eu.europa.ec.eudi.pid.1","family_name"]},{"path":["eu.europa.ec.eudi.pid.1","birth_date"]}]}},
+			"test-pid-pid-mdoc-flat":{"format":"mso_mdoc","cryptographic_binding_methods_supported":["cose_key"],"doctype":"eu.europa.ec.eudi.pid.1","credential_metadata":{"claims":[{"path":["family_name"]}]}},
 			"test-pid-pid-jwt":{"format":"jwt_vc_json","vct":"urn:other","credential_metadata":{"claims":[{"path":["a"]}]}}}}`,
 	}
 	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +125,7 @@ func TestProvisionTestRelyingPartiesSkipsAbsentProviders(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = w.Write([]byte(`{"credential_configurations_supported":{"income":{"format":"dc+sd-jwt","vct":"urn:income","credential_metadata":{"claims":[{"path":["jaar"]}]}}}}`))
+		_, _ = w.Write([]byte(`{"credential_configurations_supported":{"income":{"format":"dc+sd-jwt","cryptographic_binding_methods_supported":["jwk"],"vct":"urn:income","credential_metadata":{"claims":[{"path":["jaar"]}]}}}}`))
 	}))
 	defer issuer.Close()
 	caDir := filepath.Join(f.registration.secretsDir, "development-ca")

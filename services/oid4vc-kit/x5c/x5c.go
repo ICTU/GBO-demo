@@ -25,7 +25,7 @@ type Anchors struct {
 	Roots *x509.CertPool
 	// certs are the certificates of Roots, which a CertPool does not list.
 	certs []*x509.Certificate
-	// excluded are the public keys that may not issue on a path to Roots.
+	// excluded are the public keys that may not be on a path to Roots.
 	excluded map[string]bool
 }
 
@@ -53,8 +53,8 @@ func SharedRoot(a, b []Anchors) *x509.Certificate {
 }
 
 // Without returns a without trust in the keys of the roots of b: they are no
-// root of a any more, and a chain with one of them as an intermediate is not
-// accepted either. A set that keeps no root stays, and accepts nothing.
+// root of a any more, and a chain with one of them as an intermediate or as the
+// signer is not accepted either. A set that keeps no root stays, and accepts nothing.
 func Without(a, b []Anchors) []Anchors {
 	keys := rootKeys(b)
 	kept := make([]Anchors, 0, len(a))
@@ -83,10 +83,10 @@ func rootKeys(sets []Anchors) map[string]bool {
 	return keys
 }
 
-// allowed are the paths, leaf first, on which no excluded key issues.
+// allowed are the paths without an excluded key.
 func (a Anchors) allowed(paths [][]*x509.Certificate) [][]*x509.Certificate {
 	return slices.DeleteFunc(paths, func(path []*x509.Certificate) bool {
-		return slices.ContainsFunc(path[1:], func(c *x509.Certificate) bool {
+		return slices.ContainsFunc(path, func(c *x509.Certificate) bool {
 			return a.excluded[string(c.RawSubjectPublicKeyInfo)]
 		})
 	})

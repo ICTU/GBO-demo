@@ -255,9 +255,10 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 		}
 		var md struct {
 			Configurations map[string]struct {
-				Format   string `json:"format"`
-				VCT      string `json:"vct"`
-				DocType  string `json:"doctype"`
+				Format   string   `json:"format"`
+				VCT      string   `json:"vct"`
+				DocType  string   `json:"doctype"`
+				Binding  []string `json:"cryptographic_binding_methods_supported"`
 				Metadata struct {
 					Display []struct {
 						Name string `json:"name"`
@@ -280,6 +281,10 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 		sort.Strings(ids)
 		for _, id := range ids {
 			c := md.Configurations[id]
+			// The test relying party wants a proof of the holder's key.
+			if len(c.Binding) == 0 {
+				continue
+			}
 			cred := testRPCredential{ID: id, Name: id, Format: c.Format, VCT: c.VCT, DocType: c.DocType}
 			if len(c.Metadata.Display) > 0 && c.Metadata.Display[0].Name != "" {
 				cred.Name = c.Metadata.Display[0].Name
