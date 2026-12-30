@@ -34,20 +34,16 @@ func NewFSCReadHandler(logbook *ldv.Logbook, logbookID string) http.Handler {
 	})
 	mux.HandleFunc("POST /data-processing-operations", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("API-Version", APIVersion)
-		var request struct {
-			TraceID string `json:"traceId"`
-		}
-		decoder := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		traceID, ok := readFSCTraceID(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		if !ok {
 			writeProblem(w, http.StatusBadRequest, "malformed_request", "the body must be {\"traceId\": \"<32 hex>\"} and nothing else")
 			return
 		}
-		if !traceIDPattern.MatchString(request.TraceID) {
+		if !traceIDPattern.MatchString(traceID) {
 			writeProblem(w, http.StatusBadRequest, "invalid_trace_id", "traceId must be 32 lowercase hex characters")
 			return
 		}
-		page, err := logbook.Read(r.Context(), ldv.Query{TraceID: request.TraceID, Limit: ldv.MaxReadLimit})
+		page, err := logbook.Read(r.Context(), ldv.Query{TraceID: traceID, Limit: ldv.MaxReadLimit})
 		if err != nil {
 			if errors.Is(err, ldv.ErrNoSelector) {
 				writeProblem(w, http.StatusBadRequest, "no_selector", err.Error())
@@ -73,6 +69,31 @@ func NewFSCReadHandler(logbook *ldv.Logbook, logbookID string) http.Handler {
 		})
 	})
 	return mux
+}
+
+// Read by token because decoding into a struct silently keeps the last
+// traceId. A missing ID ({} or null) still gets invalid_trace_id from the
+// caller, just like an empty string.
+func readFSCTraceID(body io.Reader) (string, bool) {
+	decoder := json.NewDecoder(body)
+	start, err := decoder.Token()
+	if err != nil || (start != json.Delim('{') && start != nil) {
+		return "", false
+	}
+	var traceID string
+	if start == json.Delim('{') {
+		if decoder.More() {
+			key, err := decoder.Token()
+			if err != nil || key != "traceId" || decoder.Decode(&traceID) != nil {
+				return "", false
+			}
+		}
+		if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
+			return "", false
+		}
+	}
+	_, err = decoder.Token()
+	return traceID, err == io.EOF
 }
 
 // reduced keeps what the consent register needs to show a use and nothing

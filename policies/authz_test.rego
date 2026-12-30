@@ -160,6 +160,29 @@ test_ldv_read_by_one_trace_id_allowed if {
 	}
 }
 
+test_ldv_read_one_escaped_trace_id_allowed if {
+	authz.allow with input as ldv_read(` {
+		"trace\u0049d" : "4bf92f3577b34da6a3ce929d0e0e473\u0036"
+	} `)
+}
+
+# Keep the wire bodies intact: marshalling an object would lose repeated keys.
+test_ldv_read_repeated_trace_id_denied if {
+	every body in [
+		`{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","traceId":"0af7651916cd43dd8448eb211c80319c"}`,
+		`{"traceId":"0af7651916cd43dd8448eb211c80319c","traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`,
+		`{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`,
+		`{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","trace\u0049d":"0af7651916cd43dd8448eb211c80319c"}`,
+	] {
+		every peer in ["99999999900000000700", "0000009964GBOCR00000"] {
+			request := ldv_read_input(peer, "ldv-lezen-bd", "POST", "/data-processing-operations", body)
+			not authz.allow with input as request
+			reason := authz.reason with input as request
+			reason == "LDV_READ_NOT_PERMITTED"
+		}
+	}
+}
+
 test_simulation_register_can_read_one_belastingdienst_trace if {
 	authz.allow with input as ldv_read_input("0000009964GBOCR00000", "ldv-lezen-bd", "POST", "/data-processing-operations", json.marshal({"traceId": _trace_id}))
 }
@@ -192,6 +215,8 @@ test_ldv_read_with_a_uuid_or_malformed_trace_id_denied if {
 	}
 	not authz.allow with input as ldv_read("not json")
 	not authz.allow with input as ldv_read(json.marshal([_trace_id]))
+	not authz.allow with input as ldv_read(json.marshal({"traceId": [_trace_id]}))
+	not authz.allow with input as ldv_read(`{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"} {}`)
 }
 
 test_ldv_read_by_another_peer_denied if {

@@ -55,7 +55,12 @@ _ldv_read_request if {
 	_ldv_read_peer
 	input.action.id == "POST"
 	input.resource.id == "/data-processing-operations"
-	body := json.unmarshal(input.action.attributes.body)
+
+	# json.unmarshal collapses repeated names. Every second member needs a
+	# comma, and neither "traceId" nor a hex string can contain one.
+	raw := input.action.attributes.body
+	not contains(raw, ",")
+	body := json.unmarshal(raw)
 	is_object(body)
 	object.keys(body) == {"traceId"}
 	is_string(body.traceId)

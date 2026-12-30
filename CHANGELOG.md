@@ -182,6 +182,9 @@ and this project adheres to
 
 ### Security
 
+- **One trace per FSC logbook read** (#686). The Inway now returns `401` with
+  `LDV_READ_NOT_PERMITTED` when a request repeats `traceId`, even with the same
+  value. Previously the last value selected the trace.
 - **The PDP refuses a `Connection` header that names other headers** (#837). The
   Inway drops every header listed in `Connection` after the PDP has decided. A
   caller that listed `Authorization` there got its consent token judged by the
