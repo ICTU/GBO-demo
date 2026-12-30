@@ -2,6 +2,7 @@ package mdoc
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
@@ -448,25 +449,20 @@ func checkStatusTypes(status any) ([]string, error) {
 // checkListTypes checks the CBOR types of the members of a status_list or
 // identifier_list that are present.
 func checkListTypes(name string, list map[any]any) error {
-	if idx, present := list["idx"]; present && name == "status_list" {
-		if _, ok := idx.(uint64); !ok {
-			return errors.New("mdoc: the status idx must be an unsigned integer")
-		}
+	entry := checkMember[uint64](list, "idx", "the status idx must be an unsigned integer")
+	if name == "identifier_list" {
+		entry = checkMember[[]byte](list, "id", "the identifier_list id must be a byte string")
 	}
-	if id, present := list["id"]; present && name == "identifier_list" {
-		if _, ok := id.([]byte); !ok {
-			return errors.New("mdoc: the identifier_list id must be a byte string")
-		}
-	}
-	if uri, present := list["uri"]; present {
-		if _, ok := uri.(string); !ok {
-			return errors.New("mdoc: the status uri must be a text string")
-		}
-	}
-	if c, present := list["certificate"]; present {
-		if _, ok := c.([]byte); !ok {
-			return fmt.Errorf("mdoc: the %s certificate must be a byte string", name)
-		}
+	return cmp.Or(entry,
+		checkMember[string](list, "uri", "the status uri must be a text string"),
+		checkMember[[]byte](list, "certificate", "the "+name+" certificate must be a byte string"))
+}
+
+// checkMember refuses a member of m that is present and no T.
+func checkMember[T any](m map[any]any, name, message string) error {
+	v, present := m[name]
+	if _, ok := v.(T); present && !ok {
+		return errors.New("mdoc: " + message)
 	}
 	return nil
 }

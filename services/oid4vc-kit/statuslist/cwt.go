@@ -207,7 +207,7 @@ func VerifyCWT(token []byte, uri string, anchors []x5c.Anchors, now time.Time) (
 // VerifyCWTSigner is VerifyCWT with ekus as the extended key usages of
 // which the leaf must carry one; nil requires none (see VerifySigner).
 func VerifyCWTSigner(token []byte, uri string, anchors []x5c.Anchors, now time.Time, ekus []asn1.ObjectIdentifier) (List, error) {
-	payload, leaf, err := openCWT(token, CWTMediaType, coapStatusListCWT, anchors, now, ekus)
+	payload, leaf, err := openCWT(token, CWTMediaType, anchors, now, ekus)
 	if err != nil {
 		return List{}, err
 	}
@@ -235,10 +235,9 @@ func VerifyCWTSigner(token []byte, uri string, anchors []x5c.Anchors, now time.T
 
 // openCWT checks what a status list and an identifier list in CWT format
 // share (EAA-6.2.10.1-08) and returns the claims and the signer: a tagged
-// COSE_Sign1 whose typ is mediaType, or its CoAP Content-Format ID coap when
-// it has one, with the x5chain in the protected header, the chain against
-// anchors and the signature.
-func openCWT(token []byte, mediaType string, coap int64, anchors []x5c.Anchors, now time.Time, ekus []asn1.ObjectIdentifier) ([]byte, *x509.Certificate, error) {
+// COSE_Sign1 whose typ is mediaType (see cwtType), with the x5chain in the
+// protected header, the chain against anchors and the signature.
+func openCWT(token []byte, mediaType string, anchors []x5c.Anchors, now time.Time, ekus []asn1.ObjectIdentifier) ([]byte, *x509.Certificate, error) {
 	var msg cose.Sign1Message
 	if err := msg.UnmarshalCBOR(token); err != nil {
 		return nil, nil, fmt.Errorf("statuslist: not a tagged COSE_Sign1: %w", err)
@@ -246,7 +245,7 @@ func openCWT(token []byte, mediaType string, coap int64, anchors []x5c.Anchors, 
 	if err := checkCWTCritical(msg.Headers.Protected); err != nil {
 		return nil, nil, err
 	}
-	if !cwtType(msg.Headers.Protected[cose.HeaderLabelType], mediaType, coap) {
+	if !cwtType(msg.Headers.Protected[cose.HeaderLabelType], mediaType) {
 		return nil, nil, fmt.Errorf("statuslist: typ must be %q", mediaType)
 	}
 	alg, err := msg.Headers.Protected.Algorithm()
@@ -303,13 +302,14 @@ func (c cwtCommon) check(uri string, now time.Time) error {
 // the typ header may carry instead (section 5.2).
 const coapStatusListCWT = 279
 
-// cwtType reports whether typ is mediaType, or coap when that is not zero.
-func cwtType(typ any, mediaType string, coap int64) bool {
+// cwtType reports whether typ is mediaType, or for a status list its CoAP
+// Content-Format ID.
+func cwtType(typ any, mediaType string) bool {
 	switch v := typ.(type) {
 	case string:
 		return v == mediaType
 	case int64: // go-cose decodes header integers as int64
-		return coap != 0 && v == coap
+		return mediaType == CWTMediaType && v == coapStatusListCWT
 	}
 	return false
 }

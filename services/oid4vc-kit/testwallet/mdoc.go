@@ -249,11 +249,8 @@ func IdentifierList(t testing.TB, uri string, issued time.Time, signer testpki.C
 	for _, id := range revoked {
 		identifiers[cbor.ByteString(id)] = map[string]any{}
 	}
-	payload, err := cbor.Marshal(map[int]any{2: uri, 6: issued.Unix(), 4: issued.Add(time.Hour).Unix(),
+	payload := encodeCBOR(t, map[int]any{2: uri, 6: issued.Unix(), 4: issued.Add(time.Hour).Unix(),
 		65530: map[string]any{"identifiers": identifiers}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := cose.NewSigner(cose.AlgorithmES256, signer.Key)
 	if err != nil {
 		t.Fatal(err)

@@ -52,7 +52,11 @@ func newMDocFixture(t *testing.T) *mdocFixture {
 	f.session.ResponseURI = responseURI
 	f.verifier.Anchors = append(f.verifier.Anchors, x5c.NewAnchors("mdoc", f.root.Cert))
 	f.verifier.FetchStatusCWT = func(_ context.Context, uri, mediaType string) ([]byte, error) {
-		if want := map[bool]string{true: statuslist.IdentifierListMediaType, false: statuslist.CWTMediaType}[uri == mdocIdentifiersURI]; mediaType != want {
+		want := statuslist.CWTMediaType
+		if uri == mdocIdentifiersURI {
+			want = statuslist.IdentifierListMediaType
+		}
+		if mediaType != want {
 			return nil, fmt.Errorf("%s asked for as %s", uri, mediaType)
 		}
 		if tok, ok := f.cwts[uri]; ok {
@@ -338,15 +342,13 @@ func TestMDocStatusUnderIntermediate(t *testing.T) {
 func TestMDocStatusCertificate(t *testing.T) {
 	f := newMDocFixture(t)
 	other, _, status := mdocSigners(t, "status root")
-	withCertificate := testwallet.ResignMSO(t, f.issue(t, mdocOptions{}), f.ds.Key, f.ds.Chain, func(m map[string]any) {
-		m["status"] = map[string]any{"status_list": map[string]any{"idx": mdocIndex, "uri": mdocStatusURI, "certificate": other.Cert.Raw}}
-	})
+	withCertificate := f.withStatus(t, map[string]any{"status_list": map[string]any{"idx": mdocIndex, "uri": mdocStatusURI, "certificate": other.Cert.Raw}})
 	f.cwts[mdocStatusURI] = f.statusCWT(t, status, nil)
-	if d, err := f.verify(f.respondMDoc(t, f.presentation(t, withCertificate, "family_name"))); err != nil || d.Status != oid4vp.StatusValid {
+	if d, err := f.verify(withCertificate); err != nil || d.Status != oid4vp.StatusValid {
 		t.Errorf("a list under the named certificate: %+v %v", d, err)
 	}
 	f.cwts[mdocStatusURI] = f.statusCWT(t, f.status, nil)
-	f.mustRefuse(t, "a list under the document signer's CA", "chain", f.respondMDoc(t, f.presentation(t, withCertificate, "family_name")))
+	f.mustRefuse(t, "a list under the document signer's CA", "chain", withCertificate)
 }
 
 // A verifier that only asks for mdocs needs only the CWT status fetcher.
@@ -458,6 +460,10 @@ func TestMDocStatusListAndIdentifierList(t *testing.T) {
 		{"revoked", "revoked", oid4vp.StatusRevoked},
 		{"valid", "unreachable", ""},
 		{"unreachable", "valid", ""},
+		// The status list comes first: revoked there needs no identifier
+		// list, and without it the identifier list does not decide.
+		{"revoked", "unreachable", oid4vp.StatusRevoked},
+		{"unreachable", "revoked", ""},
 	} {
 		t.Run(c.status+" on the status list, "+c.identifiers+" on the identifier list", func(t *testing.T) {
 			f.cwts = map[string][]byte{}

@@ -35,7 +35,8 @@ type IdentifierList struct {
 	TTL     time.Duration
 	Expires time.Time
 
-	identifiers map[cbor.ByteString]struct{}
+	// identifiers are keyed by cbor.ByteString.
+	identifiers map[any]identifierInfo
 }
 
 // Revoked reports whether id is on the list (EAA-6.2.10.1-10.1).
@@ -76,7 +77,7 @@ func (i identifierInfo) valid() bool {
 // IdentifierListMediaType, and the claims hold an identifier list and no
 // status list.
 func VerifyIdentifierList(token []byte, uri string, anchors []x5c.Anchors, now time.Time) (IdentifierList, error) {
-	payload, leaf, err := openCWT(token, IdentifierListMediaType, 0, anchors, now, signerEKUs)
+	payload, leaf, err := openCWT(token, IdentifierListMediaType, anchors, now, signerEKUs)
 	if err != nil {
 		return IdentifierList{}, err
 	}
@@ -93,13 +94,10 @@ func VerifyIdentifierList(token []byte, uri string, anchors []x5c.Anchors, now t
 	if c.IdentifierList == nil || c.IdentifierList.Identifiers == nil {
 		return IdentifierList{}, errors.New("statuslist: the identifier list claim is missing")
 	}
-	identifiers := make(map[cbor.ByteString]struct{}, len(c.IdentifierList.Identifiers))
 	for key, info := range c.IdentifierList.Identifiers {
-		id, ok := key.(cbor.ByteString)
-		if !ok {
+		if _, ok := key.(cbor.ByteString); !ok {
 			return IdentifierList{}, errors.New("statuslist: an identifier must be a byte string")
 		}
-		identifiers[id] = struct{}{}
 		if !info.valid() {
 			return IdentifierList{}, errors.New("statuslist: the information about an identifier must be a map with text or integer keys")
 		}
@@ -107,5 +105,5 @@ func VerifyIdentifierList(token []byte, uri string, anchors []x5c.Anchors, now t
 	if uri := c.IdentifierList.AggregationURI; uri != nil && uri[0]>>5 != cborTextString {
 		return IdentifierList{}, errors.New("statuslist: aggregation_uri must be text")
 	}
-	return IdentifierList{Signer: leaf, TTL: c.ttl(), Expires: c.Exp.Time, identifiers: identifiers}, nil
+	return IdentifierList{Signer: leaf, TTL: c.ttl(), Expires: c.Exp.Time, identifiers: c.IdentifierList.Identifiers}, nil
 }
