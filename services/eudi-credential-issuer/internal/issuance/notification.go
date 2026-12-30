@@ -1,7 +1,6 @@
 package issuance
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -9,7 +8,6 @@ import (
 
 	"gbo-demo/oid4vc-kit/dpop"
 	"gbo-demo/oid4vc-kit/oid4vci"
-	"gbo-demo/oid4vc-kit/sdjwtvc"
 )
 
 // NotificationCall is a notification request with its authorization.
@@ -59,9 +57,8 @@ func (s *Service) Notify(ctx context.Context, call NotificationCall) error {
 	if err != nil {
 		return err
 	}
-	// A document from before formats were kept was issued as an SD-JWT VC.
 	s.record(ctx, Event{Kind: EventNotificationReceived, Provider: call.Target.Provider, Profile: p.Name,
-		Session: sessionLabel(session.ID), Configuration: doc.ConfigurationID, Format: cmp.Or(doc.Format, sdjwtvc.Type), Notification: n.Event})
+		Session: sessionLabel(session.ID), Configuration: doc.ConfigurationID, Format: doc.format(), Notification: n.Event})
 	return nil
 }
 

@@ -129,6 +129,10 @@ test('R5: a session whose issuance has left the timeline shows no copy count', (
     ev(1, 'credential_revoked', 's1', { configuration: 'pid', credentials: 2, reason: 'wallet_instance_revoked' }),
   ])[0]
   assert.match(chainSummary(revokedOnly, 0), / · uitgifte niet meer in de tijdlijn · 2 ingetrokken$/)
+  const notifiedOnly = sessionChains([
+    ev(1, 'notification_received', 's1', { configuration: 'pid', notification: 'credential_accepted' }),
+  ])[0]
+  assert.match(chainSummary(notifiedOnly, 0), / · uitgifte niet meer in de tijdlijn$/)
   const refusedOnly = sessionChains([ev(1, 'token_refused', 's1', { error: 'invalid_client_attestation' })])[0]
   assert.match(chainSummary(refusedOnly, 0), / · 0 exemplaren · 1 geweigerd$/, 'nothing revoked: the count stays')
 })

@@ -1,7 +1,6 @@
 package issuance
 
 import (
-	"cmp"
 	"context"
 	"crypto"
 	"encoding/base64"
@@ -667,8 +666,7 @@ func (s *Service) documentConfiguration(prov *provider, p Profile, doc Document)
 	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
 	}
-	// A document from before they were kept was checked as an SD-JWT VC.
-	if format := cmp.Or(doc.Format, sdjwtvc.Type); format != c.format() || (doc.AttestationType != "" && doc.AttestationType != c.attestationType()) {
+	if doc.format() != c.format() || (doc.AttestationType != "" && doc.AttestationType != c.attestationType()) {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration has changed since the offer")
 	}
 	return c, nil

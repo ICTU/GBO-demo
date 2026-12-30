@@ -1,6 +1,7 @@
 package issuance
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -43,6 +44,10 @@ func (c CredentialConfiguration) format() string {
 	}
 	return sdjwtvc.Type
 }
+
+// format is the format d was checked in: that of an SD-JWT VC for a document
+// from before formats were kept.
+func (d Document) format() string { return cmp.Or(d.Format, sdjwtvc.Type) }
 
 // attestationType is the type a source document of c names: the doctype
 // of an mdoc, the vct of an SD-JWT VC.
