@@ -57,13 +57,13 @@ type config struct {
 	// bearer token, one traceId, a reduced answer.
 	FSCReadPort string
 	// FSCListenHost is the host the FSC read listener binds to. Empty: every
-	// interface. In compose it names this container on the network it shares
+	// interface. The AppHost names this container on the network it shares
 	// only with the source's Inway, so nothing but the Inway reaches the
 	// listener (docs/fsc-service-isolation.md).
 	FSCListenHost string
 	// APIListenHost is the host the logbook's own API (Port) binds to.
-	// Empty: every interface. In compose a delivery logbook names itself on
-	// its organisation's source network, so the other organisations on its
+	// Empty: every interface. On the AppHost a delivery logbook names itself
+	// on its organisation's source network, so the other organisations on its
 	// Inway's network do not reach the write API.
 	APIListenHost string
 }
@@ -118,6 +118,13 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", serviceName))
 	cfg := loadConfig()
 
+	shutdownTracer, err := initTracer(context.Background(), serviceName)
+	if err != nil {
+		slog.Error("initialising tracing", "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = shutdownTracer(context.Background()) }()
+
 	// No token, no logbook. The write endpoint is the only way records get in;
 	// starting without one would quietly turn a Verantwoordelijke's logboek
 	// into a write-anything endpoint on the internal network.
@@ -167,7 +174,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort(cfg.APIListenHost, cfg.Port),
-		Handler:           httpapi.NewHandler(logbook, cfg.WriteToken, cfg.ReadToken, logbookID),
+		Handler:           traced(httpapi.NewHandler(logbook, cfg.WriteToken, cfg.ReadToken, logbookID)),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 

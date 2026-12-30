@@ -140,7 +140,7 @@ lokale Belastingdienst- en RvIG-bronnen gebruiken dit model.
 ### Unsecured
 
 De meegeleverde unsecured voorbeeldbron staat bewust in `sources/local-demo/`.
-Alleen de lokale Docker Compose-configuratie monteert dit bestand. Simulatie- en
+Alleen de AppHost (lokaal) monteert dit bestand. Simulatie- en
 productieconfiguraties gebruiken uitsluitend `sources/configured/` en bieden
 deze bron dus niet aan.
 
@@ -173,8 +173,8 @@ data_access:
 ```
 
 `file` leest het brondocument uit de door de beheerder beheerde
-metadatadirectory (`--metadata-dir`, in Compose `source-metadata/`). Het pad is
-relatief aan die directory en mag er niet uit ontsnappen; symlinks worden na
+metadatadirectory (`--metadata-dir`, in de AppHost `source-metadata/`). Het pad
+is relatief aan die directory en mag er niet uit ontsnappen; symlinks worden na
 resolutie opnieuw gecontroleerd. Het profiel bestaat voor bronnen die zelf geen
 `/.well-known/gbo` publiceren.
 
@@ -542,23 +542,25 @@ beheerde secrets-root met de submap `development-ca/`; zie de
 [volledige demo met EUDI](../README.md#the-complete-demo-with-eudi). Onboarding
 genereert uitsluitend brongebonden leafcertificaten. De issuer- en reader-CA
 worden nooit gegenereerd en ontbrekende CA-bestanden laten de setup direct
-stoppen; dat geldt ook voor de andere eenmalige stappen daar. Daarna voert dit
-target de volledige onboarding uit en start het de demo:
+stoppen; dat geldt ook voor de andere eenmalige stappen daar. Daarna voert de
+AppHost met het `eudi`-profiel de volledige onboarding uit en start hij de demo:
 
 ```sh
-make demo-eudi
+Gbo__Profiles=eudi aspire run      # in aspire/
 ```
 
-De onboarding (ook los uit te voeren met `make onboard-demo-sources`) start de
-drie bronnen, maakt de FSC-contracten, maakt expliciet lokale leafcertificaten
-voor `belastingdienst`, `rvig` en `demo-unsecured`, draait één reconciliation en
-promoveert de complete release atomair. Daarna registreert `demo-eudi` de
-bronnen als walletpartij, schrijft de issuerconfiguratie uit de release naar een
-lokaal runtimevolume en start de credential issuer. Na een latere
-metadatawijziging voert `make credential-issuer-up` de vereiste rematerialisatie
-en restart uit. Komt er een attestatietype bij, draai dan eerst
-`make provision-demo-wallet-registrations`: het registratiecertificaat noemt de
-geactiveerde typen.
+De onboarding start de drie bronnen, maakt de FSC-contracten, maakt expliciet
+lokale leafcertificaten voor `belastingdienst`, `rvig` en `demo-unsecured`,
+draait één reconciliation en promoveert de complete release atomair. Registreer
+de bronnen daarna één keer als walletpartij met
+`aspire/scripts/provision.sh demo-wallet-registrations` en start de AppHost
+opnieuw: dan schrijft `credential-issuer-materialize` de issuerconfiguratie uit
+de release naar een lokaal runtimevolume en start de credential issuer. Na een
+latere metadatawijziging voert een restart van `credential-issuer-materialize`
+en daarna `eudi-credential-issuer` in het Aspire-dashboard de vereiste
+rematerialisatie en restart uit. Komt er een attestatietype bij, draai dan eerst
+`aspire/scripts/provision.sh demo-wallet-registrations`: het
+registratiecertificaat noemt de geactiveerde typen.
 
 ### Inspectie en rollback
 
@@ -566,24 +568,32 @@ Inspecteer uitsluitend de niet-geheime identiteit, versies en freshness van de
 actieve release:
 
 ```sh
-docker compose --profile onboarding run --rm source-reconciler \
+docker run --rm --network "$(docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}{{end}}' "$(docker ps -q --filter label=com.docker.compose.service=postgres-eudi)")" \
+  -e SOURCE_REGISTRY_DATABASE_URL -e SOURCE_REGISTRY_SCHEMA=source_registry \
+  "$(docker inspect -f '{{.Config.Image}}' "$(docker ps -aq --filter label=com.docker.compose.service=source-reconciler | head -1)")" \
   ./eudi-adapter inspect-source-registry
 ```
+
+met `SOURCE_REGISTRY_DATABASE_URL` het writer-account
+(`postgres://source_registry:<wachtwoord>@postgres-eudi:5432/source_registry`;
+het wachtwoord: `aspire secret get Parameters:source-registry-password` in
+`aspire/`).
 
 Een eerdere immutable release blijft in PostgreSQL beschikbaar. Activeer die
 atomair met het writer-account door het release-ID uit de inspectie of de
 operationele historie expliciet op te geven:
 
 ```sh
-docker compose --profile onboarding run --rm source-reconciler \
+# zelfde docker run als hierboven, met:
   ./eudi-adapter activate-source-release --release-id=<sha256-release-id>
 ```
 
 De adapter neemt de complete release bij zijn volgende refresh over. Draai
-daarna `make credential-issuer-up` om de issuerconfiguratie uit dezelfde release
-te rematerialiseren en de issuer te herstarten. In Kubernetes gebeurt dit door
-de issuance-pod opnieuw aan te maken, zodat de init-container opnieuw draait.
-Een onbekend release-ID wijzigt de actieve pointer niet.
+daarna een restart van `credential-issuer-materialize` en daarna
+`eudi-credential-issuer` in het Aspire-dashboard om de issuerconfiguratie uit
+dezelfde release te rematerialiseren en de issuer te herstarten. In Kubernetes
+gebeurt dit door de issuance-pod opnieuw aan te maken, zodat de init-container
+opnieuw draait. Een onbekend release-ID wijzigt de actieve pointer niet.
 
 Het commando laadt de doelrelease eerst zoals de adapter dat doet, en weigert
 een release die de adapter niet kan laden, ook dan zonder de actieve pointer te

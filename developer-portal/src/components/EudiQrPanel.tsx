@@ -143,14 +143,15 @@ export default function EudiQrPanel({ usecaseKey, offers, onCancel, onPlayground
               'De wallet-link wordt opgehaald…'
             ) : issuerConfigured ? (
               <>
-                De uitgever geeft geen link voor deze verklaring. Start hem
-                met <code className="mono">make credential-issuer-up</code> en kijk of de verklaring in de actieve
-                bronrelease zit.
+                De uitgever geeft geen link voor deze verklaring. Herstart
+                {' '}<code className="mono">credential-issuer-materialize</code> en daarna
+                {' '}<code className="mono">eudi-credential-issuer</code> in het Aspire-dashboard en kijk of de
+                verklaring in de actieve bronrelease zit.
               </>
             ) : (
               <>
                 <b>ISSUER_PUBLIC_URL</b> is niet gezet, dus er is geen uitgever om een link van te tonen.
-                Zet 'm in <code className="mono">.env</code> en herstart de compose.
+                Zet de parameter <code className="mono">issuer-public-url</code> en herstart de AppHost.
               </>
             )}
           </div>
