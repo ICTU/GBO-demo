@@ -697,7 +697,10 @@ export function claimText(path: string[], format?: string): string {
 
 /** The Dutch name of a claim, empty when the issuer gives none. */
 export function claimName(cred: Pick<RPCredential, 'claim_names'>, path: string[]): string {
-  return cred.claim_names?.[claimLabel(path)] ?? ''
+  // A claim may be called what every object has, such as constructor: that
+  // is no name.
+  const name: unknown = cred.claim_names?.[claimLabel(path)]
+  return typeof name === 'string' ? name : ''
 }
 
 /** How far a server's clock is ahead of the local one, from its Date header

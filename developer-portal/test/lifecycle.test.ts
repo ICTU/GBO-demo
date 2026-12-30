@@ -328,4 +328,7 @@ test('#903: a claim has a Dutch name in both formats, or none', async () => {
   // A claim without a name, and a configuration from before the names.
   assert.equal(claimName(sdjwt, ['age_over_18']), '')
   assert.equal(claimName({}, ['bsn']), '')
+  // Names that every JavaScript object has are no Dutch names.
+  assert.equal(claimName(sdjwt, ['__proto__']), '')
+  assert.equal(claimName(sdjwt, ['constructor']), '')
 })

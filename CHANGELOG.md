@@ -14,8 +14,8 @@ and this project adheres to
   shows the Dutch name of a claim next to its technical name, such as "BSN" for
   `bsn` and `personal_administrative_number`.
   `make provision-test-relying-parties` reads the names from the issuer
-  metadata; run it again to get them. Without names the form shows the technical
-  name.
+  metadata; run it again, and then `make test-relying-party-up`, to get them.
+  Without names the form shows the technical name.
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to
