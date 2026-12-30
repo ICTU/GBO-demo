@@ -45,12 +45,10 @@ forwarded.
   record when the sidecar reads the identity. Derive the local pseudonym for the
   records and `ldv.HeaderSubjectID` from the same `substitution.Result.Subject`.
   The LDV client is nil without `LDV_LOGBOOK_URL`. Guard every use.
-- A company is no subject to fill in. `LDV_COMPANY_VAR` (`kvkNummer` at the BD)
-  names the variable it is in, and `LDV_COMPANY_FORWARD_ACTIVITY` the activity
-  its forward is logged under: both or neither. EUD0003 refuses a company
-  outside that variable, because the sidecar would not log it.
-  `ldv.HeaderSubjectID` stays a citizen's; the source derives the company's
-  reference itself.
+- `LDV_COMPANY_VAR` (`kvkNummer` at the BD) and `LDV_COMPANY_FORWARD_ACTIVITY`,
+  both or neither: a query about a company is logged on its own activity.
+  EUD0003 refuses a company outside that variable, as it would go unlogged.
+  `ldv.HeaderSubjectID` stays a citizen's.
 - Deliveries: `DATA_USAGE_INDEX_URL`, `DATA_USAGE_LOGBOOK_ID`,
   `DELIVERY_LOGBOOK_URL` and `DELIVERY_ACTIVITY` all or none. After a `200`
   under a token it registers the trace at the index, then writes the delivery
