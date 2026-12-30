@@ -46,9 +46,10 @@ forwarded.
   records and `ldv.HeaderSubjectID` from the same `substitution.Result.Subject`.
   The LDV client is nil without `LDV_LOGBOOK_URL`. Guard every use.
 - Deliveries: `DATA_USAGE_INDEX_URL`, `DATA_USAGE_LOGBOOK_ID`,
-  `DELIVERY_LOGBOOK_URL` and `DELIVERY_ACTIVITY` all or none. After a `200`
-  under a token it registers the trace at the index, then writes the delivery
-  record directly (no outbox); if either fails the data is withheld.
+  `DELIVERY_LOGBOOK_URL` and `DELIVERY_ACTIVITY` all or none. Pass source
+  redirects through without following them. Only a direct `200` under a token
+  counts, even with GraphQL errors. Register the trace first, then write the
+  delivery record (no outbox). Withhold the data if either fails.
   `DATA_USAGE_LOGBOOK_ID` must match the consent register's keys (see
   [../data-usage-index](../data-usage-index/AGENTS.md)).
 - That logbook ID names the peer where the delivery logbook's read service is

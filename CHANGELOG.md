@@ -205,6 +205,10 @@ and this project adheres to
   the local defaults next to a demo with public URLs, without a warning.
 - **The `onboarding` profile starts without a question** (#724): `eudi-bri-url`
   defaults to `http://localhost:9409` when the `eudi` profile is off.
+- **Source redirects no longer count as consent uses** (#689, #687). The sidecar
+  returns the source's redirect status, `Location` and body to the caller.
+  Previously it followed the redirect and recorded a delivery if the target
+  answered `200`.
 - **One subject per source sidecar request** (#732). The sidecar now requires
   one GraphQL variable name in `PSEUDONYM_VARS` (default `bsn`). It refuses to
   start with a list of names and returns `400` for an array in that variable,
