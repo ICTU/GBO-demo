@@ -184,12 +184,11 @@ func (s *Service) OfferAttestation(ctx context.Context, sourceID, key, bsn strin
 		if o.SourceID != sourceID {
 			continue
 		}
-		switch {
-		case o.Key == key:
+		if o.MDocKey == key {
+			o = o.asMDoc()
+		}
+		if o.Key == key {
 			chosen = &o
-		case o.MDocKey != "" && o.MDocKey == key:
-			mdoc := o.asMDoc()
-			chosen = &mdoc
 		}
 	}
 	if chosen == nil {

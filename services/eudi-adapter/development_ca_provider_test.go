@@ -296,6 +296,13 @@ func TestPublicCertificateProjectionContainsNoPrivateKeys(t *testing.T) {
 
 func writeTestDevelopmentCAs(t *testing.T, root string, now time.Time) {
 	t.Helper()
+	writeTestDevelopmentCAsIn(t, root, now, pkix.Name{Country: []string{"NL"}})
+}
+
+// writeTestDevelopmentCAsIn is writeTestDevelopmentCAs with the country and
+// province of place.
+func writeTestDevelopmentCAsIn(t *testing.T, root string, now time.Time, place pkix.Name) {
+	t.Helper()
 	directory := filepath.Join(root, "development-ca")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatal(err)
@@ -307,7 +314,7 @@ func writeTestDevelopmentCAs(t *testing.T, root string, now time.Time) {
 		}
 		template := &x509.Certificate{
 			SerialNumber:          big.NewInt(int64(index + 1)),
-			Subject:               pkix.Name{CommonName: "test " + role + " CA"},
+			Subject:               pkix.Name{CommonName: "test " + role + " CA", Country: place.Country, Province: place.Province},
 			NotBefore:             now.Add(-time.Hour),
 			NotAfter:              now.AddDate(10, 0, 0),
 			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,

@@ -95,6 +95,18 @@ func sameSubject(issuer, status *x509.Certificate) error {
 	return nil
 }
 
+// validatePair checks a provisioned issuer and status certificate against the
+// binding and the CA, and that they belong together.
+func (b developmentCertificateBinding) validatePair(issuer, status, issuerCA *x509.Certificate, now time.Time) error {
+	if err := validateExpectedDevelopmentLeaf(issuer, issuerCA, b.subjectOf(issuer), b.issuerHost, issuerEKUOID, issuerAuthExtensionOID, b.issuerPayload, now); err != nil {
+		return fmt.Errorf("validate explicitly provisioned issuer certificate: %w", err)
+	}
+	if err := validateExpectedDevelopmentLeaf(status, issuerCA, b.subjectOf(status), b.issuerHost, statusEKUOID, nil, nil, now); err != nil {
+		return fmt.Errorf("validate explicitly provisioned status certificate: %w", err)
+	}
+	return sameSubject(issuer, status)
+}
+
 func certificateBinding(registration sourceRegistration) (developmentCertificateBinding, error) {
 	issuerHost := "issuer-" + registration.SourceOIN + ".gbo.local"
 	// The issuer certificate also signs the source's mdocs, for which ISO/IEC
@@ -242,14 +254,7 @@ func (p *developmentCAProvider) Load(registration sourceRegistration) (certifica
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
-	now := p.now()
-	if err := validateExpectedDevelopmentLeaf(issuer.cert, issuerCA, binding.subjectOf(issuer.cert), binding.issuerHost, issuerEKUOID, issuerAuthExtensionOID, binding.issuerPayload, now); err != nil {
-		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned issuer certificate: %w", err)
-	}
-	if err := validateExpectedDevelopmentLeaf(status.cert, issuerCA, binding.subjectOf(status.cert), binding.issuerHost, statusEKUOID, nil, nil, now); err != nil {
-		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned status certificate: %w", err)
-	}
-	if err := sameSubject(issuer.cert, status.cert); err != nil {
+	if err := binding.validatePair(issuer.cert, status.cert, issuerCA, p.now()); err != nil {
 		return certificateArtifacts{}, err
 	}
 	return certificateArtifacts{
@@ -399,14 +404,7 @@ func (s *publicDevelopmentCertificateStore) Load(registration sourceRegistration
 	if err != nil {
 		return certificateArtifacts{}, err
 	}
-	now := s.provider.now()
-	if err := validateExpectedDevelopmentLeaf(issuer, issuerCA, binding.subjectOf(issuer), binding.issuerHost, issuerEKUOID, issuerAuthExtensionOID, binding.issuerPayload, now); err != nil {
-		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned issuer certificate: %w", err)
-	}
-	if err := validateExpectedDevelopmentLeaf(status, issuerCA, binding.subjectOf(status), binding.issuerHost, statusEKUOID, nil, nil, now); err != nil {
-		return certificateArtifacts{}, fmt.Errorf("validate explicitly provisioned status certificate: %w", err)
-	}
-	if err := sameSubject(issuer, status); err != nil {
+	if err := binding.validatePair(issuer, status, issuerCA, s.provider.now()); err != nil {
 		return certificateArtifacts{}, err
 	}
 	return certificateArtifacts{

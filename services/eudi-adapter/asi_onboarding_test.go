@@ -269,8 +269,10 @@ func snapshotVersion(t *testing.T, candidate onboarding.SourceCandidate) string 
 // The release keeps asi, under a snapshot version an adapter without asi
 // does not read: it would otherwise drop asi when it rewrites the candidate.
 func TestASIReleaseSnapshot(t *testing.T) {
-	t.Run("S1 a source without asi stays at 3.0", func(t *testing.T) {
-		result := reconcileDocuments(t, testSchemaPath, map[string]map[string]any{"demo": unsecuredDocument(t)})
+	t.Run("S1 a source without asi and mdoc stays at 3.0", func(t *testing.T) {
+		document := unsecuredDocument(t)
+		delete(eudiOf(document)["attestations"].([]any)[0].(map[string]any), "mdoc")
+		result := reconcileDocuments(t, testSchemaPath, map[string]map[string]any{"demo": document})
 		candidate := storedSnapshot(t, result.activated(t, "demo"))
 		if version := snapshotVersion(t, candidate); version != "3.0" {
 			t.Fatalf("snapshot schema_version = %q, want 3.0", version)

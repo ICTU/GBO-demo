@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/x509/pkix"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gbo-demo/source-registry/asisnapshot"
 	"gbo-demo/source-registry/onboarding"
 )
 
@@ -56,14 +58,7 @@ func TestSourceMetadataWithMDoc(t *testing.T) {
 			attestationsOf(d)[0].(map[string]any)["mdoc"] = map[string]any{}
 		}, false},
 		{"one doctype for two types", func(d map[string]any) {
-			raw, err := json.Marshal(attestationsOf(d)[0])
-			if err != nil {
-				t.Fatal(err)
-			}
-			var second map[string]any
-			if err := json.Unmarshal(raw, &second); err != nil {
-				t.Fatal(err)
-			}
+			second := attestationsOf(unsecuredDocument(t))[0].(map[string]any)
 			second["type_id"] = "second"
 			for i, offer := range second["offers"].([]any) {
 				offer.(map[string]any)["id"] = "second_" + string(rune('a'+i))
@@ -233,6 +228,27 @@ func TestMaterializeSourceMDocRefuses(t *testing.T) {
 			t.Fatalf("got %v, want a refusal that names the countryName and the command", err)
 		}
 	})
+	for name, place := range map[string]pkix.Name{
+		"an issuer CA without a country":  {},
+		"an issuer CA of another country": {Country: []string{"BE"}},
+		"an issuer CA of a province":      {Country: []string{"NL"}, Province: []string{"Utrecht"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCredentialIssuerFixtureOf(t, func(secrets string, now time.Time) onboarding.SourceRelease {
+				writeTestDevelopmentCAsIn(t, secrets, now, place)
+				provider := newDevelopmentCAProvider(secrets)
+				if _, err := provider.Provision(sourceRegistration{SourceID: "belastingdienst", SourceOIN: "99999999900000000200", Name: "Belastingdienst"}); err != nil {
+					t.Fatal(err)
+				}
+				return testReleaseWithMDoc(t, secrets, now)
+			})
+			f.options.issuerPublicURL = testIssuerURL
+			err := materializeCredentialIssuer(f.options, f.release)
+			if err == nil || !strings.Contains(err.Error(), "does not fit the issuer CA") {
+				t.Fatalf("got %v, want a refusal that names the issuer CA", err)
+			}
+		})
+	}
 	t.Run("a doctype that another source has", func(t *testing.T) {
 		f := newMDocSourceFixture(t)
 		f.options.now = time.Now
@@ -246,6 +262,39 @@ func TestMaterializeSourceMDocRefuses(t *testing.T) {
 			t.Fatalf("got %v, want a refusal for the doctype", err)
 		}
 	})
+}
+
+// A snapshot with an mdoc has a version of its own, with or without asi: an
+// adapter from before the mdoc would otherwise rewrite it without the mdoc.
+func TestMDocReleaseSnapshot(t *testing.T) {
+	withMDoc := func(document map[string]any) map[string]any {
+		document["schema_version"] = "1.2"
+		eudiOf(document)["attestations"].([]any)[0].(map[string]any)["mdoc"] = map[string]any{"doctype": testIncomeDocType}
+		return document
+	}
+	for name, document := range map[string]map[string]any{
+		"without asi": withMDoc(unsecuredDocument(t)),
+		"with asi":    withMDoc(withASI(t, unsecuredDocument(t))),
+	} {
+		t.Run(name, func(t *testing.T) {
+			validated := reconcileDocuments(t, testSchemaPath, map[string]map[string]any{"demo": document}).activated(t, "demo")
+			candidate := storedSnapshot(t, validated)
+			if version := snapshotVersion(t, candidate); version != "5.0" {
+				t.Errorf("snapshot schema_version = %q, want 5.0", version)
+			}
+			restored, err := activationFromRegistryCandidate(candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := restored.Types[0].Definition.mdocDocType(); got != testIncomeDocType {
+				t.Errorf("restored doctype %q", got)
+			}
+			asi, err := asisnapshot.Read(onboarding.ReleaseSource{SourceID: "demo", Snapshot: candidate.Snapshot})
+			if err != nil || !reflect.DeepEqual(asi, validated.Document.Capabilities.ASI) {
+				t.Errorf("asi read by the ASIP = %+v, %v", asi, err)
+			}
+		})
+	}
 }
 
 // A certificate from before the countryName keeps its source active;

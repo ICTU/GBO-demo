@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"gbo-demo/oid4vc-kit/lote"
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/source-registry/onboarding"
 	"gbo-demo/source-registry/postgresregistry"
 )
@@ -406,15 +407,18 @@ func chownTree(root string, owner fileOwner) error {
 // configuration id, vct and doctype.
 type derivedNames struct{ ids, vcts, docTypes map[string]string }
 
-// take records that the configuration id is derived from origin, and
-// refuses an id that another origin has.
-func (n derivedNames) take(id, origin string) error {
-	if earlier, ok := n.ids[id]; ok {
-		return fmt.Errorf("credential configuration %s is derived from both %s and %s", id, earlier, origin)
+// takeName records in names that name, a kind of name, comes from origin, and
+// refuses a name that another origin has.
+func takeName(names map[string]string, kind, name, origin string) error {
+	if earlier, ok := names[name]; ok {
+		return fmt.Errorf("%s %s is used by both %s and %s", kind, name, earlier, origin)
 	}
-	n.ids[id] = origin
+	names[name] = origin
 	return nil
 }
+
+// configurationKind names a credential configuration id in takeName.
+const configurationKind = "credential configuration"
 
 // issuerName is a name the issuer takes for a provider or status list: one
 // path segment, not the reserved route "status".
@@ -611,7 +615,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 	if len(docTypes) > 0 {
 		// The issuer certificate has the Document Signer extended key usage
 		// and comes from the CA that issued the status certificate.
-		if err := checkDocumentSignerCountry(options, provider.Issuer); err != nil {
+		if err := checkDocumentSignerCountry(options, provider.Issuer, artifacts.IssuerCACertReference); err != nil {
 			return provider, nil, err
 		}
 		provider.DocumentSigner = &provider.Issuer
@@ -625,19 +629,17 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 		}
 		origin := source.SourceID + "/" + t.TypeID + " version " + t.TypeVersion
 		id := source.SourceID + "-" + t.TypeID
-		if err := seen.take(id, origin); err != nil {
+		if err := takeName(seen.ids, configurationKind, id, origin); err != nil {
 			return provider, nil, err
 		}
-		if earlier, ok := seen.vcts[t.VCT]; ok {
-			return provider, nil, fmt.Errorf("vct %s is activated for both %s and %s", t.VCT, earlier, origin)
+		if err := takeName(seen.vcts, "vct", t.VCT, origin); err != nil {
+			return provider, nil, err
 		}
-		seen.vcts[t.VCT] = origin
 		docType := options.mdocDocType(t.Definition)
-		if earlier, ok := seen.docTypes[docType]; ok {
-			return provider, nil, fmt.Errorf("doctype %s is activated for both %s and %s", docType, earlier, origin)
-		}
 		if docType != "" {
-			seen.docTypes[docType] = origin
+			if err := takeName(seen.docTypes, "doctype", docType, origin); err != nil {
+				return provider, nil, err
+			}
 		}
 		endpoint := *adapterBaseURL
 		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/attestations/" + source.SourceID + "/" + t.TypeID
@@ -647,7 +649,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 		// by the offer's label. The type's status list is shared.
 		for _, o := range t.Offers {
 			offerID := source.SourceID + "-" + o.ID
-			if err := seen.take(offerID, origin); err != nil {
+			if err := takeName(seen.ids, configurationKind, offerID, origin); err != nil {
 				return provider, nil, err
 			}
 			provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
@@ -663,12 +665,12 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 				continue
 			}
 			mdocID := offerID + mdocSuffix
-			if err := seen.take(mdocID, origin); err != nil {
+			if err := takeName(seen.ids, configurationKind, mdocID, origin); err != nil {
 				return provider, nil, err
 			}
 			claims, fullDates := mdocClaims(docType, t.Definition.Claims)
 			provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
-				ID: mdocID, Format: mdocFormat, DocType: docType, Scope: mdocID, Display: []issuerDisplay{{Name: o.Label + " (mdoc)", Locale: "nl"}},
+				ID: mdocID, Format: mdoc.Format, DocType: docType, Scope: mdocID, Display: []issuerDisplay{{Name: o.Label + " (mdoc)", Locale: "nl"}},
 				Claims: claims, FullDates: fullDates, ValidDays: credentialValidDays, StatusList: t.TypeID, SourceURL: endpoint.String(),
 			})
 			offer.Key, offer.CredentialConfigurationIDs = o.ID+mdocSuffix, []string{mdocID}
@@ -769,7 +771,7 @@ func checkWalletRegistration(dir string, vcts, docTypes []string, now time.Time)
 	// Per format, as the issuer checks it at startup.
 	var providedVCTs, providedDocTypes []string
 	for _, a := range rc.ProvidesAttestations {
-		if a.Format == mdocFormat {
+		if a.Format == mdoc.Format {
 			providedDocTypes = append(providedDocTypes, a.Meta.DocTypeValue)
 		} else {
 			providedVCTs = append(providedVCTs, a.Meta.VCTValues...)
@@ -833,14 +835,23 @@ func issuerClaims(claims sourceClaims) []issuerClaim {
 }
 
 // checkDocumentSignerCountry refuses an issuer certificate that was
-// provisioned before it had the countryName that signing an mdoc requires.
-func checkDocumentSignerCountry(options credentialIssuerOptions, files issuerKeyFiles) error {
+// provisioned before it had the countryName that signing an mdoc requires, or
+// whose issuer CA has another country or a province: a verifier refuses the
+// mdocs it signs.
+func checkDocumentSignerCountry(options credentialIssuerOptions, files issuerKeyFiles, caFile string) error {
 	signer, err := readKeyAndChain(filepath.Join(options.outputDir, files.KeyFile), filepath.Join(options.outputDir, files.ChainFile))
 	if err != nil {
 		return err
 	}
 	if len(signer.chain[0].Subject.Country) == 0 {
 		return fmt.Errorf("the issuer certificate has no countryName, which an mdoc requires; start the AppHost again, whose provision-<source>-certificates step renews it before source-reconciler")
+	}
+	ca, err := loadDevelopmentCACertificate(caFile)
+	if err != nil {
+		return fmt.Errorf("issuer CA certificate: %w", err)
+	}
+	if err := mdoc.CheckSignerSubject(signer.chain[0], ca); err != nil {
+		return fmt.Errorf("the issuer certificate does not fit the issuer CA: %w", err)
 	}
 	return nil
 }

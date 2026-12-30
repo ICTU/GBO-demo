@@ -49,7 +49,10 @@ func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization
 	}
 	out := Preview{CredentialPreviews: []CredentialPreview{}}
 	for _, d := range session.Documents {
-		c := s.configs[d.ConfigurationID]
+		c, err := s.documentConfiguration(prov, p, d)
+		if err != nil {
+			return Preview{}, err
+		}
 		// The validity as the credential request will set it: the NL
 		// Wallet refuses a credential that differs from its preview. Only
 		// the WIA can shorten a PID here: the key attestation comes with the

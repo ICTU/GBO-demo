@@ -402,7 +402,7 @@ func checkSigner(key *ecdsa.PrivateKey, chain []*x509.Certificate, signed, until
 	// With the IACA itself at the end, its country and province bind the
 	// signer as Verify will check.
 	if top := chain[len(chain)-1]; len(chain) > 1 && x5c.SelfSigned(top) {
-		if err := signerNamesItsIACA(chain); err != nil {
+		if err := CheckSignerSubject(chain[0], top); err != nil {
 			return err
 		}
 	}

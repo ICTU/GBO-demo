@@ -419,6 +419,9 @@ Met `mdoc` geeft GBO een attestation ook uit als ISO mdoc, naast de SD-JWT VC:
   `aspire/scripts/provision.sh wallet-registration SOURCE_ID=<source_id>`
   opnieuw. Tot die tijd weigert de materializer de issuerconfiguratie.
 - Beide vormen delen de statuslijst van het type.
+- Een bron met `mdoc` krijgt snapshotversie `5.0` in de Source Registry, met of
+  zonder `asi`. Een adapter van vóór `mdoc` haalt zo'n bron na een rollback
+  opnieuw op, in plaats van de kandidaat zonder `mdoc` te herschrijven.
 - Zonder https op `ISSUER_PUBLIC_URL` is er alleen een SD-JWT VC.
 
 Een wijziging van claims of display verandert de gepubliceerde Type Metadata en
@@ -631,6 +634,12 @@ wijzigen. Releases van vóór snapshotschema `3.0` (de claims-once-vorm) blijven
 in PostgreSQL staan, maar zijn met deze adapter geen rollbackdoel. Wie naar zo'n
 release terug wil, moet ook de adapter terugzetten naar een versie die dat
 schema leest.
+
+Een release hoort bij de certificaten van toen. Zijn het uitgifte- of
+statuscertificaat van een bron daarna vernieuwd, dan weigert
+`credential-issuer-materialize` die release. Zet dan ook de oude
+certificaatbestanden terug, of promoveer de oude metadata opnieuw onder een
+hogere `version`.
 
 Een reconciler met `--watch --auto-promote` respecteert deze handmatige rollback
 zolang de bruikbare bronnen dezelfde release opleveren als die waarvan de

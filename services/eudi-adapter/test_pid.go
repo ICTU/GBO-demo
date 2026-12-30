@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"gbo-demo/oid4vc-kit/mdoc"
 )
 
 // The test PID: a PID of the NL type that the credential issuer gives to
@@ -282,7 +284,7 @@ func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuer
 	}
 	provider.DocumentSigner = &signer
 	provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
-		ID: testPIDID + "-pid-mdoc", Format: mdocFormat, DocType: testPIDDocType, Scope: testPIDID + "-pid-mdoc",
+		ID: testPIDID + "-pid-mdoc", Format: mdoc.Format, DocType: testPIDDocType, Scope: testPIDID + "-pid-mdoc",
 		Display:   []issuerDisplay{{Name: "GBO test-PID (mdoc)", Locale: "nl"}, {Name: "GBO test PID (mdoc)", Locale: "en"}},
 		Claims:    testPIDMDocClaims,
 		ValidDays: credentialValidDays, StatusList: "pid-mdoc", SourceURL: options.testPIDSourceURL,

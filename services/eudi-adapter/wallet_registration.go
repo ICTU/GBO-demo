@@ -28,6 +28,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/source-registry/onboarding"
 	"gbo-demo/source-registry/postgresregistry"
@@ -57,10 +58,8 @@ const (
 	// verifierRegistrationFile is the WRPRC of that role, next to wrprc.jwt.
 	verifierRegistrationFile = "wrprc-verifier.jwt"
 	// nlPIDType is the PID a source asks for: the NL PID.
-	nlPIDType    = "urn:eudi:pid:nl:1"
-	wrprcJWTType = "rc-wrp+jwt"
-	// mdocFormat is the format of an ISO mdoc (OpenID4VCI 1.0 Appendix A.2).
-	mdocFormat              = "mso_mdoc"
+	nlPIDType               = "urn:eudi:pid:nl:1"
+	wrprcJWTType            = "rc-wrp+jwt"
 	walletRegistrationValid = 365 * 24 * time.Hour
 	// requestEncryptionKeyFile is the per-source key of encrypted credential
 	// requests, next to the WRPAC.
@@ -704,7 +703,7 @@ func registrationPayload(source walletRegistrationSource, entitlement, orgID, tr
 		provides = append(provides, map[string]any{"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{vct}}})
 	}
 	for _, docType := range source.DocTypes {
-		provides = append(provides, map[string]any{"format": mdocFormat, "meta": map[string]any{"doctype_value": docType}})
+		provides = append(provides, map[string]any{"format": mdoc.Format, "meta": map[string]any{"doctype_value": docType}})
 	}
 	description := []map[string]string{
 		{"lang": "nl", "value": "Uitgifte van attestaties door " + source.Name},

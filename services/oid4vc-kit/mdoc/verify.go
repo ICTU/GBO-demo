@@ -457,14 +457,13 @@ func documentSignerPath(path []*x509.Certificate) error {
 			return errors.New("mdoc: a CA in the path restricts its extended key usage to other purposes")
 		}
 	}
-	return signerNamesItsIACA(path)
+	return CheckSignerSubject(path[0], path[len(path)-1])
 }
 
-// signerNamesItsIACA checks that the document signer names the country of
-// the IACA at the root of its path and, when both name one, its state or
+// CheckSignerSubject checks that the document signer names the country of
+// the IACA at the root of its path and, when the IACA names one, its state or
 // province (ISO/IEC 18013-5 section 9.3.3, as mdoc verifiers apply it).
-func signerNamesItsIACA(path []*x509.Certificate) error {
-	leaf, iaca := path[0], path[len(path)-1]
+func CheckSignerSubject(leaf, iaca *x509.Certificate) error {
 	if len(iaca.Subject.Country) == 0 || !slices.Equal(iaca.Subject.Country, leaf.Subject.Country) {
 		return fmt.Errorf("mdoc: the document signer's countryName %v differs from its IACA's %v", leaf.Subject.Country, iaca.Subject.Country)
 	}

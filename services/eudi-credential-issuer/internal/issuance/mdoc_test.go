@@ -744,6 +744,23 @@ func TestMDocConfigurationChangedSinceOffer(t *testing.T) {
 	refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
 }
 
+// The preview is refused as the credential is.
+func TestMDocPreviewAfterConfigurationChange(t *testing.T) {
+	m := newMDocEnv(t, nil, notPID(t))
+	m.source.mdocType, m.source.mdoc = membershipDocType, map[string]any{"member_number": "1"}
+	_, c := code(t, m.env, "nl", "ref", mdocConfig)
+	tok, err := tokenWith(t, m.walletEnv, tax("nl"), oid4vci.GrantPreAuthorizedCode, c, nil, testpki.NewKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.svc = m.restart(t, func(cfg *issuance.Config) {
+		cfg.Configurations = slices.DeleteFunc(cfg.Configurations, func(c issuance.CredentialConfiguration) bool { return c.ID == mdocConfig })
+		cfg.Configurations[0].ID, cfg.Configurations[0].Scope = mdocConfig, mdocConfig
+	})
+	_, err = m.svc.CredentialPreview(context.Background(), tax("nl"), "Bearer "+tok.AccessToken)
+	refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
+}
+
 // The nl profile offers every mdoc but the PID, with the preview the NL
 // Wallet wants: a credential that differs from it is refused by the wallet.
 // An offer on a profile that does not offer one of its configurations is
@@ -896,15 +913,11 @@ const membershipDocType = "org.example.membership.1"
 // optional element and no PID metadata.
 func notPID(t *testing.T) func(*issuance.Config) {
 	return func(cfg *issuance.Config) {
-		membershipMDoc(cfg)
+		c := &cfg.Configurations[len(cfg.Configurations)-1]
+		c.DocType, c.PIDMetadata = membershipDocType, nil
+		c.Claims = []issuance.Claim{{Path: []string{membershipDocType, "member_number"}}}
 		registerMDoc(t, cfg, membershipDocType)
 	}
-}
-
-func membershipMDoc(cfg *issuance.Config) {
-	c := &cfg.Configurations[len(cfg.Configurations)-1]
-	c.DocType, c.PIDMetadata = membershipDocType, nil
-	c.Claims = []issuance.Claim{{Path: []string{membershipDocType, "member_number"}}}
 }
 
 // A disclosure offer with an mdoc is not offered where the mdoc is not:
@@ -935,8 +948,8 @@ func TestMDocDisclosureOffer(t *testing.T) {
 				t.Errorf("profiles %v, want eudi and nl = %t", slices.Collect(maps.Keys(links[0].Profiles)), tc.nl)
 			}
 			_, err = svc.DisclosureRequest(context.Background(), tax("nl"), "income-2025")
-			if unknown := errors.Is(err, issuance.ErrUnknownOffer); unknown == tc.nl {
-				t.Errorf("nl: %v, want ErrUnknownOffer = %t", err, !tc.nl)
+			if tc.nl && err != nil || !tc.nl && !errors.Is(err, issuance.ErrUnknownOffer) {
+				t.Errorf("nl: %v, want ErrUnknownOffer = %t, else a request", err, !tc.nl)
 			}
 		})
 	}
