@@ -109,11 +109,12 @@ IMAGES
 
 # Every image the tree can build is either published above or listed here
 # as deliberately unpublished. Without this a new service would be left
-# out of every release, silently and permanently. test-relying-party is a
-# local demo tool of the developer portal.
+# out of every release, silently and permanently. test-relying-party and
+# business-wallet-demo are local demo tools.
 while read -r unpublished; do
   covered_paths+=("${unpublished}")
 done <<'UNPUBLISHED'
+services/business-wallet-demo
 services/test-relying-party
 UNPUBLISHED
 

@@ -69,6 +69,8 @@ func (m *model) build() {
 	//   onboarding  source registry and reconciler only
 	//   integrator  the integrator peer and backend (with dvtp or full)
 	//   asi         the ASI route: ASIP, authorization server, QTSP (with eudi or full)
+	//   business-wallet  eudi + a page where a company gets its VAT number in a
+	//               business wallet
 	//   manager     the OpenFTV Manager owning policy distribution
 	// One-off host provisioning (wallet registration, trust lists, test PID,
 	// wallet verifiers) is aspire/scripts/provision.sh.
@@ -85,6 +87,9 @@ func (m *model) build() {
 	if profiles["full"] {
 		profiles["dvtp"], profiles["eudi"] = true, true
 	}
+	if profiles["business-wallet"] {
+		profiles["eudi"] = true
+	}
 	onboardingAsked := profiles["onboarding"]
 	if profiles["eudi"] || profiles["asi"] {
 		profiles["onboarding"] = true
@@ -99,6 +104,9 @@ func (m *model) build() {
 	developmentCaDir := filepath.Join(secretsDir, "development-ca")
 	trustPublishDir := m.configOr("Gbo:TrustPublishDir", m.repo(".local/public-trust"))
 	walletRootsDir := m.configOr("Gbo:WalletRootsDir", m.repo(".local/wallet-roots"))
+	// The keys of the test register that issues EBWOIDs. Apart from
+	// secretsDir, which the credential issuer's containers mount.
+	businessWalletDir := m.configOr("Gbo:BusinessWalletDir", m.repo(".local/business-wallet"))
 
 	// The EUDI parts need material a clone does not have: the development CAs
 	// the test wallet trusts (never generated, see README), and for the
@@ -172,6 +180,27 @@ func (m *model) build() {
 		} else {
 			eudiNotices = append(eudiNotices, "Left out: the credential issuer, its trust host and test PID source. They need "+
 				strings.Join(missing, "; ")+". Add them and start the AppHost again. See \"The complete demo, with EUDI\" in README.md.")
+		}
+	}
+	if issuerOn && profiles["business-wallet"] {
+		// The register's root, its two signing certificates with their keys,
+		// and the provider of the wallet's attestation.
+		var missing []string
+		for _, f := range []string{"root.pem", "signer.pem", "signer-key.pem", "status.pem", "status-key.pem"} {
+			if path := filepath.Join(businessWalletDir, f); !fileExists(path) {
+				missing = append(missing, path)
+			}
+		}
+		for _, f := range []string{"ebwoid-issuers.pem", "eudi-wallet-providers.pem"} {
+			if path := filepath.Join(walletRootsDir, f); !fileExists(path) {
+				missing = append(missing, path)
+			}
+		}
+		if len(missing) > 0 {
+			delete(profiles, "business-wallet")
+			eudiNotices = append(eudiNotices, "Left out: the business wallet. Missing: "+strings.Join(missing, ", ")+". Its README says where "+
+				"eudi-wallet-providers.pem comes from (services/business-wallet-demo/README.md); the others come from "+
+				"aspire/scripts/provision.sh business-wallet, while this AppHost runs. Then start it again.")
 		}
 	}
 	on := func(p string) bool { return profiles[p] }
@@ -1370,6 +1399,9 @@ func (m *model) build() {
 				// An empty Gbo:IssuerLoginServer turns the authorization code flow off.
 				WithEnvironment("ISSUER_LOGIN_SERVER", m.configUnsetOr("Gbo:IssuerLoginServer", asiAuthorizationServerURL)).
 				WithEnvironment("ISSUER_LOGIN_URL_MAP", asiAuthorizationServerURL+"=http://asi-authorization-server:4021").
+				// The status list of the test register of business-wallet-demo.
+				// .test names never resolve.
+				WithEnvironment("ISSUER_STATUS_URL_MAP", m.configUnsetOr("Gbo:IssuerStatusUrlMap", "https://kvk.test=http://business-wallet-demo:8080")).
 				WithVolume("/config", aspire.VolumeName("gbo-credential-issuer-runtime"), aspire.VolumeIsReadOnly(true)).
 				WithBindMount(m.repo("services/brp-graphql-server/mockdata"), "/test-pid-persons", aspire.BindMountIsReadOnly(true)).
 				WaitForCompletion(credentialIssuerMigrations).
@@ -1406,6 +1438,33 @@ func (m *model) build() {
 					WithEnvironment("RP_STATUS_URL_MAP", aspire.RefExpr("%v=http://eudi-credential-issuer:8080", issuerPublicURL)).
 					WithVolume("/config", aspire.VolumeName("gbo-test-relying-party-runtime"), aspire.VolumeIsReadOnly(true)).
 					WaitForCompletion(testRPRuntime)
+			}
+
+			// The business wallet demo: a page where a test company gets its
+			// VAT number, with the test register that issues the EBWOIDs and
+			// walt.id's wallet in the same container. The wallet gets its
+			// Wallet Instance Attestation from the EU test service
+			// (wallet-provider.eudiw.dev), to which it sends a public key.
+			if on("business-wallet") {
+				// Copies the register's files for the service's user (1000).
+				businessWalletRuntime := m.dockerfile("business-wallet-runtime", "..", "services/eudi-adapter/Dockerfile").
+					WithArgs([]string{"./eudi-adapter", "project-runtime", "--from=/provisioned", "--to=/runtime", "--owner=1000"}).
+					WithBindMount(businessWalletDir, "/provisioned", aspire.BindMountIsReadOnly(true)).
+					WithVolume("/runtime", aspire.VolumeName("gbo-business-wallet-runtime"))
+				m.dockerfile("business-wallet-demo", "..", "services/business-wallet-demo/Dockerfile").
+					WithHttpEndpoint(aspire.HttpEndpointPort(9434), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
+					WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
+					WithEnvironment("ISSUER_PUBLIC_URL", issuerPublicURL).
+					// Where an issuer-public-url on localhost is.
+					WithEnvironment("EBW_ISSUER_ADDR", "eudi-credential-issuer:8080").
+					WithEnvironment("EBW_ADAPTER_URL", "http://eudi-adapter:4009").
+					WithEnvironment("EBW_REGISTER_DIR", "/register").
+					WithEnvironment("EBW_READER_ROOTS", "/development-ca/reader-ca-cert.pem").
+					// Public roots only.
+					WithBindMount(filepath.Join(publicCertificatesDir, "development-ca"), "/development-ca", aspire.BindMountIsReadOnly(true)).
+					WithVolume("/register", aspire.VolumeName("gbo-business-wallet-runtime"), aspire.VolumeIsReadOnly(true)).
+					WaitForCompletion(businessWalletRuntime).
+					WaitFor(eudiAdapter)
 			}
 		}
 	}
@@ -1772,6 +1831,7 @@ func (m *model) build() {
 		{"credential-issuer-migrations", "eudi-credential-issuer"}, {"credential-issuer-materialize", "eudi-credential-issuer"},
 		{"eudi-wallet-verifier-runtime", "eudi-wallet-verifier"},
 		{"test-relying-party-runtime", "test-relying-party"},
+		{"business-wallet-runtime", "business-wallet-demo"},
 		{"provision-asip-seal-certificate", "asi-provider"}, {"provision-asip-qtsp-certificate", "qtsp-reference"},
 		{"provision-qtsp-issuance-certificates", "qtsp-reference"},
 		{"manager-seed", "openftv-manager"}, {"openftv-manager-ui", "openftv-manager"},
@@ -1794,13 +1854,15 @@ func (m *model) build() {
 	// (services/openftv-pdp/Dockerfile): both groups, sorted with the own
 	// builds.
 	m.alsoTag("openftv-pdp", offTheShelf)
+	// The page, with walt.id's wallet in the same image.
+	m.alsoTag("business-wallet-demo", offTheShelf)
 	for name := range m.resources {
 		if strings.HasPrefix(name, "fsc-seed-") || strings.Contains(name, "-migrations") ||
 			strings.HasSuffix(name, "-bootstrap") || strings.HasSuffix(name, "-materialize") {
 			m.classify(name, setup)
 		}
 	}
-	for _, name := range []string{"postgres-ftv-init", "source-reconciler", "eudi-wallet-verifier-runtime", "test-relying-party-runtime"} {
+	for _, name := range []string{"postgres-ftv-init", "source-reconciler", "eudi-wallet-verifier-runtime", "test-relying-party-runtime", "business-wallet-runtime"} {
 		m.classify(name, setup)
 	}
 	// Setup steps hide once they succeed (labelAll), except the ones people
@@ -1850,6 +1912,7 @@ func (m *model) build() {
 		{org: "Integrator", names: []string{"integrator-backend"}, prefixes: []string{"int-"}},
 		{org: "GBO trust lists", names: []string{"trust-host"}},
 		{org: "Test relying parties", names: []string{"test-relying-party", "test-relying-party-runtime"}},
+		{org: "Company with a business wallet", names: []string{"business-wallet-demo", "business-wallet-runtime"}},
 	})
 	if len(conflicts) > 0 {
 		log.Fatalf("resources in more than one network: %s", strings.Join(conflicts, "; "))

@@ -111,7 +111,11 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	for id, roots := range loaded.SourceRoots {
 		src.Clients[id] = source.WithRoots(src.HTTP, roots)
 	}
-	cfg.FetchPIDStatus = pidStatusFetcher(&http.Client{Timeout: 10 * time.Second})
+	statusTransport, err := login.NewURLMap(os.Getenv("ISSUER_STATUS_URL_MAP"), http.DefaultTransport)
+	if err != nil {
+		return fmt.Errorf("ISSUER_STATUS_URL_MAP: %w", err)
+	}
+	cfg.FetchPIDStatus = pidStatusFetcher(&http.Client{Timeout: 10 * time.Second, Transport: statusTransport})
 	if err := configureLogin(&cfg, log); err != nil {
 		return fmt.Errorf("login: %w", err)
 	}
@@ -243,9 +247,10 @@ func splitList(value string) []string {
 	return out
 }
 
-// pidStatusFetcher fetches the status lists of disclosed PIDs. The URI
-// comes from a PID whose issuer was verified; still, only https is
-// fetched and redirects are not followed.
+// pidStatusFetcher fetches the status lists of disclosed PIDs and EBWOIDs. The
+// URI comes from an attestation whose issuer was verified; still, only https
+// is fetched and redirects are not followed. ISSUER_STATUS_URL_MAP maps the
+// address of a test issuer next to this container to its internal one.
 func pidStatusFetcher(base *http.Client) oid4vp.StatusFetcher {
 	client := *base
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

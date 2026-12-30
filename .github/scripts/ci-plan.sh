@@ -59,6 +59,7 @@ asi-provider
 bron-sidecar
 brp-graphql-server
 bsnk-mock
+business-wallet-demo
 consent-portal-backend
 consent-register
 data-usage-index
@@ -109,6 +110,11 @@ if matches_any 'services/asi-mapping/*' 'services/source-registry/*'; then
   done
 fi
 
+# The companies of the business wallet demo are those of the source.
+if matches_any 'services/graphql-server/mockdata/*'; then
+  go="$(append_unique "${go}" 'business-wallet-demo')"
+fi
+
 # The test PID stub's tests read the BRP mock persons.
 if matches_any 'services/brp-graphql-server/mockdata/*'; then
   go="$(append_unique "${go}" 'test-pid-source')"
@@ -121,7 +127,8 @@ if matches_any 'services/test-pid-source/testdata/*' 'services/eudi-adapter/test
 fi
 
 if matches_any 'services/oid4vc-kit/*'; then
-  for service in eudi-adapter eudi-credential-issuer eudi-wallet-verifier test-relying-party; do
+  for service in business-wallet-demo eudi-adapter eudi-credential-issuer \
+    eudi-wallet-verifier test-relying-party; do
     go="$(append_unique "${go}" "${service}")"
   done
 fi

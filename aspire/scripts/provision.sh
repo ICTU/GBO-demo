@@ -16,6 +16,7 @@
 #   qtsp-wallet-registration           the reference QTSP as provider of the issuer
 #   test-relying-parties               the two parties of the test relying party  (EUDI_TRUST_PUBLIC_URL)
 #   asi-eudi-wallet-verifier           wallet verifier of the ASI route           (EUDI_TRUST_PUBLIC_URL)
+#   business-wallet                    test register of the business wallet demo
 #
 # Signing runs here, with go run, so no CA or signer key ever enters a
 # container. Settings come from NAME=value arguments or the environment;
@@ -28,7 +29,7 @@ repo="$PWD"
 self="$repo/aspire/scripts/provision.sh"
 
 step="${1:-}"
-[ -n "$step" ] || { sed -n '2,23p' "$self" | sed 's/^# \{0,1\}//'; exit 2; }
+[ -n "$step" ] || { sed -n '2,24p' "$self" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 for assignment in "$@"; do
   case "$assignment" in
@@ -52,6 +53,8 @@ TRUST_PUBLISH_DIR="${EUDI_TRUST_PUBLISH_DIR:-$repo/.local/public-trust}"
 LOTE_SIGNER_DIR="${GBO_LOTE_SIGNER_DIR:-$repo/.local/lote-signer}"
 LOTE_SIGNER_ROOT_FILE="${GBO_LOTE_SIGNER_ROOT_FILE:-$PUBLIC_CERTIFICATES_DIR/development-ca/lote-ca-cert.pem}"
 PID_TRUST_LIST_URL="${GBO_PID_TRUST_LIST_URL:-${EUDI_TRUST_PUBLIC_URL:+${EUDI_TRUST_PUBLIC_URL%/}/lote/PIDProviders.jwt}}"
+WALLET_ROOTS_DIR="${WALLET_ROOTS_DIR:-$repo/.local/wallet-roots}"
+BUSINESS_WALLET_DIR="${BUSINESS_WALLET_DIR:-$repo/.local/business-wallet}"
 DEVELOPMENT_CA_DIR="$SECRETS_DIR/development-ca"
 PUBLIC_HOST="${GBO_PUBLIC_HOST:-localhost}"
 PUBLIC_SCHEME="${GBO_PUBLIC_SCHEME:-http}"
@@ -173,6 +176,16 @@ case "$step" in
       --pid-trust-list-url "$PID_TRUST_LIST_URL" --lote-signer-root "$LOTE_SIGNER_ROOT_FILE" \
       --public-url "${ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL:-http://localhost:9432}" \
       --authorization-server-url "${ASI_AUTHORIZATION_SERVER_PUBLIC_URL:-$PUBLIC_SCHEME://$PUBLIC_HOST:9425}"
+    ;;
+  business-wallet)
+    # The test register that issues the EBWOIDs, with its root among the EBWOID
+    # issuers of the credential issuer. That needs a registration that names the
+    # EBWOID, so the source's is renewed first. Run it with the eudi profile up,
+    # then start the AppHost with the business-wallet profile.
+    [ -f "$WALLET_ROOTS_DIR/eudi-wallet-providers.pem" ] || { echo "ERROR: no $WALLET_ROOTS_DIR/eudi-wallet-providers.pem: the business wallet needs its wallet provider there" >&2; exit 1; }
+    "$self" wallet-registration SOURCE_ID=belastingdienst
+    (cd "$repo/services/business-wallet-demo" && go run . provision \
+      --dir "$BUSINESS_WALLET_DIR" --ebwoid-issuers "$WALLET_ROOTS_DIR/ebwoid-issuers.pem")
     ;;
   *)
     echo "ERROR: unknown step $step" >&2

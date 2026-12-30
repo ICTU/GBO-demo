@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **A business wallet to try it with** (#892). The profile `business-wallet`
+  (`Gbo__Profiles=business-wallet aspire run`, after
+  `aspire/scripts/provision.sh business-wallet`) starts a page where a made-up
+  company gets its VAT number in a business wallet. The wallet is walt.id's, the
+  EBWOID comes from a test register with its own certificate, and the page also
+  shows a refused, a revoked and a declined EBWOID and a company without a VAT
+  number. See [its README](services/business-wallet-demo/README.md).
 - **A company can get its VAT number as an attestation** (#891). The mock
   Belastingdienst publishes `btw-nummer` (source document 2.6.0). A business
   wallet discloses its EBWOID to `eudi-credential-issuer`, which checks it

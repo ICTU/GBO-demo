@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
+	"gbo-demo/eudi-credential-issuer/internal/login"
 )
 
 // The PID status fetcher fetches https only and follows no redirect.
@@ -34,6 +35,19 @@ func TestPIDStatusFetcher(t *testing.T) {
 	defer plain.Close()
 	if _, err := fetch(ctx, plain.URL+"/list"); err == nil {
 		t.Error("http must be refused")
+	}
+	// A test issuer next to this container has an https address in its
+	// attestations, and answers at another one.
+	mapped, err := login.NewURLMap("https://kvk.test="+plain.URL, http.DefaultTransport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch = pidStatusFetcher(&http.Client{Transport: mapped})
+	if token, err := fetch(ctx, "https://kvk.test/list"); err != nil || token != "token" {
+		t.Errorf("a mapped address: %q %v", token, err)
+	}
+	if _, err := fetch(ctx, plain.URL+"/list"); err == nil {
+		t.Error("http must be refused with a mapping too")
 	}
 }
 

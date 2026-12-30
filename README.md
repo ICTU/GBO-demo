@@ -363,15 +363,16 @@ aspire/scripts/provision.sh asi-eudi-wallet-verifier
 A profile picks which parts run, as the compose profiles did. Pick one with
 `Gbo__Profiles`, comma-separated:
 
-| Command (in `aspire/`)                            | Starts                                                       |
-| ------------------------------------------------- | ------------------------------------------------------------ |
-| `Gbo__Profiles=core aspire run`                   | Core services only: sources, PDP, logbooks, developer portal |
-| `aspire run` (or `Gbo__Profiles=dvtp aspire run`) | DvTP consent flow over OpenFSC                               |
-| `Gbo__Profiles=eudi aspire run`                   | EUDI wallet flow over OpenFSC                                |
-| `Gbo__Profiles=full aspire run`                   | DvTP and EUDI flows together                                 |
-| `Gbo__Profiles=dvtp,integrator aspire run`        | DvTP plus the integrator path                                |
-| `Gbo__Profiles=full,asi aspire run`               | Everything plus the ASI route                                |
-| `Gbo__Profiles=manager aspire run`                | Core services with OpenFTV Manager policy distribution       |
+| Command (in `aspire/`)                            | Starts                                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `Gbo__Profiles=core aspire run`                   | Core services only: sources, PDP, logbooks, developer portal                                                 |
+| `aspire run` (or `Gbo__Profiles=dvtp aspire run`) | DvTP consent flow over OpenFSC                                                                               |
+| `Gbo__Profiles=eudi aspire run`                   | EUDI wallet flow over OpenFSC                                                                                |
+| `Gbo__Profiles=full aspire run`                   | DvTP and EUDI flows together                                                                                 |
+| `Gbo__Profiles=dvtp,integrator aspire run`        | DvTP plus the integrator path                                                                                |
+| `Gbo__Profiles=full,asi aspire run`               | Everything plus the ASI route                                                                                |
+| `Gbo__Profiles=business-wallet aspire run`        | EUDI plus a company that gets its VAT number in a [business wallet](services/business-wallet-demo/README.md) |
+| `Gbo__Profiles=manager aspire run`                | Core services with OpenFTV Manager policy distribution                                                       |
 
 Stop with Ctrl+C. `aspire/scripts/fsc-clean.sh` wipes the FSC certificates and
 contracts for a fresh bootstrap. One-off host provisioning (wallet registration,
@@ -682,6 +683,7 @@ activation, wallet trust and cached QR sessions is in
 - [`gbo-simple-v1` mapping profile](docs/gbo-simple-v1.md)
 - [Build the GBO demo wallet with your own CAs](docs/build-gbo-wallet.md)
 - [Credential lifecycle in the demo: settings, test cards, timeline](docs/credential-lifecycle.md)
+- [A company gets its VAT number in a business wallet](services/business-wallet-demo/README.md)
 - [How GBO implements the FTV GraphQL profile](docs/ftv-graphql-profile.md)
 - [Logboek Dataverwerkingen](services/ldv-logboek/README.md)
 - [Following an LDV chain across logbooks](docs/ldv/README.md)
