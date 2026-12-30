@@ -3,6 +3,8 @@
 //   - scenarios: list of pre-defined (source-controlled in ./scenarios) and
 //     user-saved (in /var/scenarios) requests the portal can load.
 //   - history: append-only log of runs started from the portal.
+//   - runs: one record per demo run, from the gbo.run.* span attributes or
+//     posted by a consumer stand-in, streamed on /runs (runs.go).
 //
 // Besides those it reads what the chain recorded, for the portal's panels:
 // PDP decisions from the Authorization Decision Log (with the console
@@ -42,6 +44,7 @@ import (
 	"gbo-demo/dev-portal-backend/internal/lifecycle"
 	"gbo-demo/dev-portal-backend/internal/lifecycle/demoapi"
 	"gbo-demo/dev-portal-backend/internal/revocation"
+	"gbo-demo/dev-portal-backend/internal/runs"
 	"gbo-demo/dev-portal-backend/internal/testpid"
 	"gbo-demo/dev-portal-backend/internal/testpid/issuerhttp"
 	"github.com/google/uuid"
@@ -1052,11 +1055,12 @@ func findLineWith(raw, needle string) int {
 
 // ── Main ─────────────────────────────────────────────────────────────────
 
-// newMux builds the routing tree with the given config and trace-hub.
+// newMux builds the routing tree with the given config, trace-hub and run
+// store (nil: no /runs, and no run records from spans).
 // Extracted from main so integration tests can wire the handlers to an
 // httptest.Server without starting the real listener or the hub's
 // cleanupLoop goroutine (tests can pass a hub they created themselves).
-func newMux(cfg config, hub *traceHub, adl adlStore) *http.ServeMux {
+func newMux(cfg config, hub *traceHub, adl adlStore, rs *runs.Service) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -1073,10 +1077,11 @@ func newMux(cfg config, hub *traceHub, adl adlStore) *http.ServeMux {
 
 	mux.HandleFunc("/fsc/txlog/", handleFscTxlog(cfg))
 	mux.HandleFunc("/ldv/", handleLdvChain(cfg))
-	mux.HandleFunc("/v1/traces", handleOTLPTraces(hub))
-	mux.HandleFunc("/events", handleChainEvents(hub))
+	mux.HandleFunc("/v1/traces", handleOTLPTraces(hub, rs))
+	mux.HandleFunc("/events", handleChainEvents(hub, rs))
 	mux.HandleFunc("/watch-next", handleWatchNext(hub))
 	mux.HandleFunc("/asi/", handleAsi(cfg))
+	registerRuns(mux, rs)
 	return mux
 }
 
@@ -1096,7 +1101,7 @@ func main() {
 		}
 		adl = store
 	}
-	mux := newMux(cfg, hub, adl)
+	mux := newMux(cfg, hub, adl, newRunService(cfg))
 	revocations := newRevocationService(cfg)
 	registerTestPID(mux, newTestPIDService(cfg), revocations)
 	registerRevocation(mux, revocations)
