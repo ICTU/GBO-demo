@@ -96,7 +96,7 @@ test('K4: the tag and "herstellen" follow the overrides the issuer reports', () 
   assert.equal(chainMarked(chain, [], 'ka'), 'none', 'after a restart of the issuer')
   assert.deepEqual(walletOverridesFrom(200, { overrides }), overrides)
   assert.deepEqual(walletOverridesFrom(502, { error: 'issuer_unavailable' }),
-    { error: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?' })
+    { error: 'De credential issuer is niet bereikbaar. Draait het profiel credential-issuer?' })
 })
 
 test('N1: "nu controleren" says what the round did; N2: why it failed', () => {

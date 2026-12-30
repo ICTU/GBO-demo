@@ -65,10 +65,10 @@ by the uploaded image. -->
 ## Checklist
 
 - [ ] `go test ./...` passes for touched services
-- [ ] `make policy-test` passes (if policies touched)
+- [ ] `opa test /policies -v` passes (if policies touched)
 - [ ] `npx tsc --noEmit` passes for touched frontends
-- [ ] `make check-safety` passes
-- [ ] `make demo` still runs end-to-end
+- [ ] `scripts/check-safety.sh` passes
+- [ ] `aspire run` (in `aspire/`) still runs end-to-end
 - [ ] `conformance/` matrices updated if the implemented part of a standard
       changed
 - [ ] README / docs updated if behaviour visible to users changed
