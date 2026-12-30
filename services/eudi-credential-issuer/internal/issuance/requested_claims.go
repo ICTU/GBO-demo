@@ -67,15 +67,28 @@ func validClaimPath(path []any, isMDoc bool) bool {
 // pathsConflict reports whether two valid paths address the same claim, or
 // contradict each other where they part: one addresses all elements of an
 // array and the other one element, or one takes a claim for an array and the
-// other for an object (appendix B.3).
+// other for an object (appendix B.3). A negative integer is a key of a map in
+// an mdoc, as a string is (appendix C.2).
 func pathsConflict(a, b []any) bool {
 	for i := range min(len(a), len(b)) {
 		if a[i] == b[i] {
 			continue
 		}
-		_, aString := a[i].(string)
-		_, bString := b[i].(string)
-		return aString != bString || a[i] == nil || b[i] == nil
+		if a[i] == nil || b[i] == nil {
+			return true
+		}
+		return isArrayIndex(a[i]) && isString(b[i]) || isString(a[i]) && isArrayIndex(b[i])
 	}
 	return len(a) == len(b)
+}
+
+func isString(component any) bool {
+	_, ok := component.(string)
+	return ok
+}
+
+// isArrayIndex reports whether component can be the index of an array.
+func isArrayIndex(component any) bool {
+	n, ok := component.(float64)
+	return ok && n >= 0
 }
