@@ -21,8 +21,8 @@ if [[ -f "${DEST}/pdp-service.pem" ]]; then
     exit 0
 fi
 
-# Targets without the FSC stack (make demo-manager, make demo-minimal) get
-# here before anything else has built the image.
+# Run on its own, without the FSC stack, it gets here before anything else
+# has built the image.
 echo ">>> Building pki-tools image (${IMAGE_TAG})"
 docker build -f Dockerfile.pki -t "${IMAGE_TAG}" .
 

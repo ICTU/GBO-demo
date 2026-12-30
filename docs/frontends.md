@@ -8,12 +8,12 @@ to any of them.
 
 ## Two ways of serving
 
-- **Compose** builds the image's `build` stage and runs the Vite dev server in
-  it (`npm run dev`), with `src/` mounted; proxy targets come from the Compose
-  environment (`*_TARGET`, read in `vite.config.ts`).
+- **The AppHost** runs the Vite dev server on the host (`AddViteApp`); proxy
+  targets come from the environment `aspire/apphost.go` sets (`*_TARGET`, read
+  in `vite.config.ts`).
 - **The published image** (GHCR, built by `.github/workflows/images.yml`; the
   simulation deployment runs it) serves the built files with nginx
-  (`nginx.conf`), proxying to fixed Compose service names (`landing-page`: to
+  (`nginx.conf`), proxying to fixed service names (`landing-page`: to
   `EUDI_API_TARGET`).
 
 A new proxy route goes in both `vite.config.ts` and `nginx.conf`, or it works in
@@ -22,8 +22,8 @@ one and not the other.
 ## Runtime configuration
 
 Browser-side URLs only: published host ports and `GBO_PUBLIC_HOST`, never
-Compose service names, and never a secret (everything ends up in the browser).
-Two styles exist:
+container names, and never a secret (everything ends up in the browser). Two
+styles exist:
 
 | Style             | Frontends                     | How                                                                                                                                                                                                                                                                                                                                            |
 | ----------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,7 +32,7 @@ Two styles exist:
 
 `dienstverlener-mock` and `toestemmingsportaal-frontend` have no runtime
 configuration. In every style the code reads the runtime value first, then
-`import.meta.env.VITE_*` (what Compose passes to the dev server), then a
+`import.meta.env.VITE_*` (what the AppHost passes to the dev server), then a
 localhost default.
 
 ## Build and dependencies
