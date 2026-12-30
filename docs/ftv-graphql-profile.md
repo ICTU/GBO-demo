@@ -38,8 +38,12 @@ neer.
 | Strikte body: grootte vóór parsen, geen extra of dubbele leden, exacte getallen (§6.1)                        | `body.go`                                                                 |
 | Heel document valideren, operatie kiezen op `operationName`, mutation en subscription weigeren (§6.3, §6.4.1) | `validate.go`, `mapper.go`                                                |
 | Eén record per selectie, parent-type uit het schema, pad op response-keys (§6.4, §6.6)                        | `walk.go`                                                                 |
-| Variabelen en defaults coërceren, met herkomst per waarde (§6.5)                                              | `coerce.go`: `origin` is `literal`, `variable:<naam>` of `schema-default` |
+| Variabelen en defaults coërceren, met herkomst per waarde (§6.5)                                              | `coerce.go` legt per argument vast waar de waarde vandaan komt (`origin`) |
 | Limieten per stap (§6.7)                                                                                      | `Limits` in `mapper.go`                                                   |
+
+De mapper onderscheidt een meegegeven variabele (`variable:<naam>`) van de
+standaardwaarde uit de operatie (`default:<naam>`). Andere herkomsten zijn
+`literal`, `mixed` en `schema-default`.
 
 Buiten het profiel weigert `transport.go` ook een `Connection`-header met iets
 anders dan `close` of `keep-alive`: de Inway haalt elke daar genoemde header weg
@@ -74,6 +78,13 @@ veld de code.
 | Nooit toestaan op een ontbrekend argument of een schema-default (§9.4)                                    | `argument()` in `lib.rego` is ongedefinieerd voor een waarde met herkomst `schema-default`                                                    |
 | PIP faalt: veld `PIP_UNAVAILABLE` (§9.4, §12)                                                             | toestemmingsregister, zijn sleutels en het toelatingsregister                                                                                 |
 | Alle datavelden AND (§9.5)                                                                                | één geweigerd veld weigert het verzoek                                                                                                        |
+
+Voor `EUD0001`, `EUD0002` en `ASI0001` moet elk `bsn`-argument uit de meegegeven
+variabele `$bsn` komen (`origin` is `variable:bsn`). Dat is de variabele die de
+sidecar voor het logboek leest. Meerdere velden en aliassen mogen dezelfde
+variabele gebruiken. Komt één BSN uit een andere variabele, een letterlijke
+waarde of een standaardwaarde (zoals `default:bsn`), dan weigert de PDP de hele
+query. De beheerder ziet `PID_NOT_PRESENT` bij dat veld.
 
 De tests van Appendix A staan in `appendix_a_test.rego`.
 

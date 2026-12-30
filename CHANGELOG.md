@@ -182,6 +182,10 @@ and this project adheres to
 
 ### Security
 
+- **EUDI and ASI queries must supply the citizen's BSN in `$bsn`** (#900).
+  Multiple fields and aliases can reuse it. If any field takes its BSN from
+  another variable, a literal or a default, the PDP refuses the whole query. The
+  source and its logbook now refer to the same citizen.
 - **The PDP refuses a `Connection` header that names other headers** (#837). The
   Inway drops every header listed in `Connection` after the PDP has decided. A
   caller that listed `Authorization` there got its consent token judged by the

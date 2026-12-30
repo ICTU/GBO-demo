@@ -61,8 +61,8 @@ deny contains "ACTOR_NOT_ALLOWED" if not lib.acting_party in asips
 
 # ── The question ─────────────────────────────────────────────────────────────
 
-# The BSN from the access token, in the root field's argument: not empty and
-# not a placeholder, which stands for the subject of a consent.
+# The ASIP supplies the BSN from the access token in the variable the
+# sidecar reads for the logbook. Every root selection must use it.
 deny_field[i] contains "PID_NOT_PRESENT" if {
 	some i, f in lib.fields
 	lib.key(f) == "Query.ingeschrevenPersoon"
@@ -70,6 +70,7 @@ deny_field[i] contains "PID_NOT_PRESENT" if {
 }
 
 _names_a_citizen(f) if {
+	lib.from_subject_variable(f, "bsn")
 	value := lib.argument(f, "bsn")
 	is_string(value)
 	value != ""

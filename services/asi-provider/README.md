@@ -260,9 +260,10 @@ city are all there. So does the address of a non-resident: a foreign address in
 the BRP has free lines, not the members of the attribute.
 
 Rule `ASI0001` (`policies/gbo/rules/asi/asi0001.rego`) grants these fields to
-the ASIP's peer, without a consent token, for a BSN that names a citizen, on the
-service `brp` only. Any other BRP field falls to the closed world of the policy
-engine.
+the ASIP's peer without a consent token on the service `brp` only. The ASIP
+supplies the citizen's BSN in `$bsn`. Every `ingeschrevenPersoon` selection must
+use that variable, including aliases. Any other BRP field falls to the closed
+world of the policy engine.
 
 ## The access token
 

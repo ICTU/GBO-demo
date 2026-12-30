@@ -24,10 +24,10 @@ forwarded.
   The `Content-Type` check is the PDP mapper's own `ftvgraphql.IsJSONMediaType`,
   through a `replace` to `../ftv-graphql-mapper`, so a change there rebuilds
   this image.
-- `PSEUDONYM_VARS` takes one GraphQL variable name (default `bsn`). A list of
-  names prevents startup. An array in that variable returns `400` before
-  decryption or forwarding, with or without a token. The check covers only that
-  variable. The sidecar does not inspect the query text.
+- `PSEUDONYM_VARS` takes one GraphQL variable name (default `bsn`). Lists
+  prevent startup. Only this variable is checked for arrays (`400` before
+  decryption or forwarding, with or without consent). Keep it in sync with
+  `lib.subject_variables` for EUDI and ASI. The sidecar does not parse queries.
 - Under a token, a subject variable with a literal value is refused, and so is a
   value made for another OIN. `OWN_PEER_OIN` must be the OIN that the consent
   portal's `CONSENT_SOURCES` names and the key files are for
