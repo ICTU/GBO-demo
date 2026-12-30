@@ -310,7 +310,8 @@ attestatie gaat. Zonder `subject`, of met `person`, krijgt
 het KVK-nummer van een bedrijf; de adapter haalt dat uit de EBWOID die de
 business wallet heeft getoond, en neemt geen andere aanvrager aan. Een parameter
 in `graphql.parameters` mag niet dezelfde naam hebben als
-`graphql.subject_variable`. Elke opvraging in de query krijgt die variabele in
+`graphql.subject_variable`; bij een bedrijf heet die altijd `kvkNummer`, omdat
+de policies alleen die lezen. Elke opvraging in de query krijgt die variabele in
 het argument `bsn`, of `kvkNummer` bij een bedrijf; anders weigert de onboarding
 de attestatie, want dan zou de bron over iemand anders kunnen antwoorden. Iedere
 claim staat precies één keer in `claims`; de sleutel is de claimnaam in het
