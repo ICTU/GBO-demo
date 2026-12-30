@@ -47,7 +47,7 @@ func TestTokenLimitedToConfigurations(t *testing.T) {
 		"one of two":                      {"[" + mdocDetail + "]", mdocConfig + " "},
 		"the same one twice":              {"[" + mdocDetail + "," + mdocDetail + "]", mdocConfig + " "},
 		"both":                            {"[" + mdocDetail + "," + incomeDetail + "]", "income " + mdocConfig + " "},
-		"claims do not limit it":          {withClaims(`[{"path":["bsn"]},{"path":["a",null,0],"mandatory":true}]`), mdocConfig + " "},
+		"claims do not limit it":          {withClaims(`[{"path":["ns","bsn"]},{"path":["ns","a",null,0],"mandatory":true}]`), mdocConfig + " "},
 		"no authorization_details: whole": {"", "income " + mdocConfig + " "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -153,9 +153,10 @@ func TestLimitedTokenRefusals(t *testing.T) {
 		"no claims in the array":                    withClaims(`[]`),
 		"a claim without a path":                    withClaims(`[{"mandatory":true}]`),
 		"a path that is text":                       withClaims(`[{"path":"bsn"}]`),
-		"a path with an object":                     withClaims(`[{"path":[{}]}]`),
-		"a path with a negative index":              withClaims(`[{"path":["a",-1]}]`),
-		"a mandatory that is text":                  withClaims(`[{"path":["bsn"],"mandatory":"yes"}]`),
+		"a path with an object":                     withClaims(`[{"path":["ns","a",{}]}]`),
+		"a mandatory that is text":                  withClaims(`[{"path":["ns","bsn"],"mandatory":"yes"}]`),
+		"a path without a namespace":                withClaims(`[{"path":["bsn"]}]`),
+		"the same path twice":                       withClaims(`[{"path":["ns","bsn"]},{"path":["ns","bsn"]}]`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantPreAuthorizedCode, c, nil, testpki.NewKey(t), limitedTo(details))

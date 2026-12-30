@@ -288,6 +288,22 @@ func TestConformanceAuthorizationDetailsType(t *testing.T) {
 			t.Errorf("%s: PAR = %d %v, want invalid_authorization_details", name, status, body)
 		}
 	}
+	// With the issuer_state of an offer the details are checked all the same.
+	for name, tc := range map[string]struct {
+		details string
+		status  int
+	}{
+		"valid details":            {`[` + valid + `]`, http.StatusCreated},
+		"another type":             {`[{"type":"payment_initiation","credential_configuration_id":"` + incomeConfig + `"}]`, http.StatusBadRequest},
+		"claims that are empty":    {`[{"type":"openid_credential","credential_configuration_id":"` + incomeConfig + `","claims":[]}]`, http.StatusBadRequest},
+		"an unknown configuration": {`[{"type":"openid_credential","credential_configuration_id":"nope"}]`, http.StatusBadRequest},
+	} {
+		form := w.parForm()
+		form.Set("authorization_details", tc.details)
+		if status, body := w.par(form, nil); status != tc.status || status == http.StatusBadRequest && body["error"] != oid4vci.ErrInvalidAuthorizationDetails {
+			t.Errorf("issuer_state with %s: PAR = %d %v, want %d", name, status, body, tc.status)
+		}
+	}
 	if status, body := par(`[` + valid + `]`); status != http.StatusCreated {
 		t.Fatalf("type openid_credential: PAR = %d %v, want 201", status, body)
 	}

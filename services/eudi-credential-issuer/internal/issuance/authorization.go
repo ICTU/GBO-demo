@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -191,8 +190,21 @@ const ErrInvalidScope = "invalid_scope"
 // requestedOffer returns the source offer a pushed request is for: the one
 // its issuer_state names (F4), or, when the wallet started at the issuer
 // (F5), the only offer of the one credential configuration its scope or
-// authorization_details name (HAIP 1.0 section 4.3).
+// authorization_details name (HAIP 1.0 section 4.3). Details that do not
+// conform are refused in both cases (RFC 9396 section 5).
 func (s *Service) requestedOffer(t Target, req PushedAuthorizationRequest) (DisclosureOffer, error) {
+	var detailed []string
+	if req.AuthorizationDetails != "" {
+		var err error
+		if detailed, err = s.detailedConfigurations(req.AuthorizationDetails); err != nil {
+			return DisclosureOffer{}, err
+		}
+		for _, id := range detailed {
+			if c, ok := s.configs[id]; !ok || c.Provider != t.Provider {
+				return DisclosureOffer{}, refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization_details names a credential configuration this issuer does not have")
+			}
+		}
+	}
 	if req.IssuerState != "" {
 		o, ok := s.loginOffers[t.Provider+"/"+req.IssuerState]
 		if !ok {
@@ -200,7 +212,7 @@ func (s *Service) requestedOffer(t Target, req PushedAuthorizationRequest) (Disc
 		}
 		return o, nil
 	}
-	id, err := s.requestedConfiguration(t, req)
+	id, err := s.requestedConfiguration(t, req.Scope, detailed)
 	if err != nil {
 		return DisclosureOffer{}, err
 	}
@@ -217,33 +229,20 @@ func (s *Service) requestedOffer(t Target, req PushedAuthorizationRequest) (Disc
 }
 
 // requestedConfiguration returns the one credential configuration of this
-// provider that scope and authorization_details name (OpenID4VCI 1.0 section
-// 5.1.2): unknown scope values are ignored, the two are read each on their
-// own, and details that do not conform are refused (RFC 9396 section 5).
-// One login fetches one source offer, so they must name one configuration.
-func (s *Service) requestedConfiguration(t Target, req PushedAuthorizationRequest) (string, error) {
+// provider that scope and authorization_details, which names detailed, name
+// (OpenID4VCI 1.0 section 5.1.2): unknown scope values are ignored and the two
+// are read each on their own. One login fetches one source offer, so they must
+// name one configuration.
+func (s *Service) requestedConfiguration(t Target, scope string, detailed []string) (string, error) {
 	var ids []string
-	for _, sc := range strings.Fields(req.Scope) {
+	for _, sc := range strings.Fields(scope) {
 		for _, c := range s.cfg.Configurations {
 			if c.Provider == t.Provider && c.Scope == sc {
 				ids = append(ids, c.ID)
 			}
 		}
 	}
-	if req.AuthorizationDetails != "" {
-		detailed, err := detailedConfigurations(req.AuthorizationDetails)
-		if err != nil {
-			return "", err
-		}
-		for _, id := range detailed {
-			c, ok := s.configs[id]
-			if !ok || c.Provider != t.Provider {
-				return "", refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization_details names a credential configuration this issuer does not have")
-			}
-			ids = append(ids, c.ID)
-		}
-	}
-	switch ids = uniq(ids); len(ids) {
+	switch ids = uniq(append(ids, detailed...)); len(ids) {
 	case 0:
 		return "", refuse(ErrInvalidScope, "the request names no credential type of this issuer")
 	case 1:
@@ -253,8 +252,9 @@ func (s *Service) requestedConfiguration(t Target, req PushedAuthorizationReques
 }
 
 // detailedConfigurations returns the credential configurations that an
-// authorization_details parameter names (OpenID4VCI 1.0 section 5.1.1).
-func detailedConfigurations(raw string) ([]string, error) {
+// authorization_details parameter names (OpenID4VCI 1.0 section 5.1.1). The
+// caller checks whether they exist.
+func (s *Service) detailedConfigurations(raw string) ([]string, error) {
 	var details []struct {
 		oid4vci.AuthorizationDetail
 		Claims json.RawMessage `json:"claims"`
@@ -267,43 +267,15 @@ func detailedConfigurations(raw string) ([]string, error) {
 		if d.Type != oid4vci.AuthorizationDetailsType {
 			return nil, refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization details of type "+d.Type+" are not supported")
 		}
-		if d.Claims != nil && !validClaims(d.Claims) {
-			return nil, refuse(oid4vci.ErrInvalidAuthorizationDetails, "claims is not a non-empty array of claims descriptions")
+		if d.Claims != nil {
+			c, ok := s.configs[d.CredentialConfigurationID]
+			if err := checkRequestedClaims(d.Claims, ok && c.isMDoc()); err != nil {
+				return nil, refuse(oid4vci.ErrInvalidAuthorizationDetails, err.Error())
+			}
 		}
 		ids = append(ids, d.CredentialConfigurationID)
 	}
 	return ids, nil
-}
-
-// validClaims reports whether raw is a non-empty array of claims
-// descriptions, each with a path of strings, nulls and indexes (OpenID4VCI
-// 1.0 section 5.1.1 and appendices B.1 and C). The issuer does not select
-// claims by it: a credential always has all its claims.
-func validClaims(raw json.RawMessage) bool {
-	var claims []struct {
-		Path      []any `json:"path"`
-		Mandatory *bool `json:"mandatory"`
-	}
-	if json.Unmarshal(raw, &claims) != nil || len(claims) == 0 {
-		return false
-	}
-	for _, c := range claims {
-		if len(c.Path) == 0 {
-			return false
-		}
-		for _, element := range c.Path {
-			switch e := element.(type) {
-			case nil, string:
-			case float64:
-				if e < 0 || e != math.Trunc(e) {
-					return false
-				}
-			default:
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // Authorize handles the authorization request the wallet opens in the

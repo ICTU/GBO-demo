@@ -175,7 +175,7 @@ func (s *Service) requestedLimit(ctx context.Context, req TokenRequest, p Profil
 	if req.AuthorizationDetails == "" {
 		return nil, nil
 	}
-	ids, err := detailedConfigurations(req.AuthorizationDetails)
+	ids, err := s.detailedConfigurations(req.AuthorizationDetails)
 	if err != nil {
 		return nil, err
 	}
