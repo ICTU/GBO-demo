@@ -58,8 +58,7 @@ test_input_pip_consent_is_not_trusted if {
 	fx.refused_for(result, "PID_NOT_PRESENT")
 }
 
-# A PID-regime request: no consent token, and a plain BSN in the root
-# field's argument, as the EUDI adapter sends it.
+# A PID-regime request: no consent token and a BSN supplied in $bsn.
 test_pid_evidence_selects_income_rule_by_fields if {
 	result := gbo.response with input as fx.income(fx.eudi_issuer, "999991772", [2024], {})
 	result.decision == true
@@ -166,6 +165,66 @@ test_each_selection_of_the_root_is_judged_on_its_own_argument if {
 	result.decision == false
 	fx.refused_for(result, "CONSTRAINT_MISMATCH")
 	[concat(".", d.path) | some d in fx.denied(result)] == ["b"]
+}
+
+# The sidecar reads one supplied variable for the logbook. Each selection
+# must use it, even when another variable would give the same BSN.
+_pid_queries := [
+	[fx.eudi_issuer, "bri", fx.income_fields("999991772", fx.literal([2025]))],
+	[fx.eudi_issuer, "brp", fx.death_certificate_fields("999991772")],
+	[fx.asip, "brp", fx.personal_fields("999991772")],
+]
+
+# b: <same root>(bsn: <arg>) { __typename }
+_pid_alias(fields, arg) := [
+	{"path": ["b"], "alias": "b", "parentType": "Query", "field": fields[0].field, "leaf": false, "args": {"bsn": arg}},
+	{"path": ["b", "__typename"], "parentType": fields[1].parentType, "field": "__typename", "leaf": true},
+]
+
+test_pid_allows_an_alias_reusing_the_supplied_bsn if {
+	every query in _pid_queries {
+		[actor, service, fields] := query
+		both := array.concat(fields, _pid_alias(fields, fields[0].args.bsn))
+		result := gbo.response with input as fx.request(actor, service, both, {})
+		result.decision == true
+		some grant in result.context.granted
+		grant.field == "b"
+	}
+}
+
+test_pid_refuses_the_whole_query_for_one_alias_without_the_supplied_bsn if {
+	every query in _pid_queries {
+		[actor, service, fields] := query
+		every arg in [
+			fx.variable("other", "999990011"),
+			fx.variable("other", "999991772"),
+			fx.literal("999990011"),
+			{"origin": "default:other", "value": "999990011", "variables": ["other"]},
+		] {
+			both := array.concat(fields, _pid_alias(fields, arg))
+			result := gbo.response with input as fx.request(actor, service, both, {})
+			fx.refused_for(result, "PID_NOT_PRESENT")
+			[d.path | some d in fx.denied(result)] == [["b"]]
+		}
+	}
+}
+
+# A default for $bsn applies to every use. The mapper also passes custom
+# scalar values through, so even a supplied $bsn must be checked.
+test_pid_requires_a_supplied_string_bsn if {
+	every query in _pid_queries {
+		[actor, service, fields] := query
+		every arg in [
+			fx.variable("other", "999991772"),
+			fx.literal("999991772"),
+			{"origin": "default:bsn", "value": "999991772", "variables": ["bsn"]},
+			fx.variable("bsn", ["999991772"]),
+		] {
+			single := json.patch(fields, [{"op": "replace", "path": "/0/args/bsn", "value": arg}])
+			result := gbo.response with input as fx.request(actor, service, single, {})
+			fx.refused_for(result, "PID_NOT_PRESENT")
+		}
+	}
 }
 
 # Introspection is a root field like any other, and no rule covers it.

@@ -35,9 +35,10 @@ default consent_token_presented := false
 
 consent_token_presented if data.gbo.consent.resolved
 
-# The argument names a citizen: a BSN, not empty and not a placeholder. A
-# placeholder stands for the subject of a consent, and here there is none.
+# The BSN must come from the variable the sidecar reads for the logbook.
+# A placeholder stands for the subject of a consent, and here there is none.
 names_a_citizen(f, name) if {
+	lib.from_subject_variable(f, name)
 	value := lib.argument(f, name)
 	is_string(value)
 	value != ""
