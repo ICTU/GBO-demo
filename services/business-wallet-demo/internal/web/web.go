@@ -26,7 +26,7 @@ const StatusPath = "/register/status"
 // Demo is the walk through the demo.
 type Demo interface {
 	State(ctx context.Context, company string) (demo.State, error)
-	Open(ctx context.Context, company string) error
+	Open(ctx context.Context, company, wallet string) error
 	Get(ctx context.Context, company, wallet, offer string) error
 	Decline(ctx context.Context, company, wallet, offer string) error
 	RevokeEBWOID(company, wallet string) error
@@ -103,7 +103,7 @@ func New(d Demo, statusList func() (string, error), log *slog.Logger) http.Handl
 	mux.HandleFunc("GET /{$}", h.start)
 	mux.HandleFunc("GET /companies/{company}", h.company)
 	mux.HandleFunc("POST /companies/{company}/wallet", h.act("opened", func(r *http.Request, company string) error {
-		return d.Open(r.Context(), company)
+		return d.Open(r.Context(), company, r.PostFormValue(walletField))
 	}))
 	mux.HandleFunc("POST /companies/{company}/revoke", h.act("revoked", func(r *http.Request, company string) error {
 		return d.RevokeEBWOID(company, r.PostFormValue(walletField))

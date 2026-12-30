@@ -110,12 +110,15 @@ func Find(key string) (Company, bool) {
 	return Company{}, false
 }
 
-// Open gives the company a new wallet with its EBWOID, in place of the one it
-// had.
-func (d *Demo) Open(ctx context.Context, company string) error {
+// Open gives the company a new wallet with its EBWOID, in place of the one the
+// page showed, if any.
+func (d *Demo) Open(ctx context.Context, company, wallet string) error {
 	c, ok := Find(company)
 	if !ok {
 		return ErrUnknown
+	}
+	if _, err := d.shown(company, wallet); errors.Is(err, ErrReplaced) {
+		return err
 	}
 	id, key, err := d.wallet.Create(ctx)
 	if err != nil {
@@ -130,6 +133,9 @@ func (d *Demo) Open(ctx context.Context, company string) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if h, ok := d.held[company]; ok && h.wallet != wallet {
+		return ErrReplaced
+	}
 	d.held[company] = holding{wallet: id, ebwoid: number}
 	return nil
 }

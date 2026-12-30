@@ -32,8 +32,8 @@ func (f *fake) State(_ context.Context, company string) (demo.State, error) {
 	return f.state, f.err
 }
 func (f *fake) do(step string) error { f.steps = append(f.steps, step); return f.err }
-func (f *fake) Open(_ context.Context, company string) error {
-	return f.do("open " + company)
+func (f *fake) Open(_ context.Context, company, wallet string) error {
+	return f.do("open " + company + " " + wallet)
 }
 func (f *fake) Get(_ context.Context, company, wallet, offer string) error {
 	return f.do("get " + company + " " + wallet + " " + offer)
@@ -138,7 +138,7 @@ func TestEachFormActsOnTheWalletItShows(t *testing.T) {
 		web.New(f, nil, slog.New(slog.DiscardHandler)).ServeHTTP(httptest.NewRecorder(), r)
 	}
 	slices.Sort(f.steps)
-	if want := []string{"decline installatie w1 vat", "get installatie w1 vat", "revoke installatie w1"}; !slices.Equal(f.steps, want) {
+	if want := []string{"decline installatie w1 vat", "get installatie w1 vat", "open installatie w1", "revoke installatie w1"}; !slices.Equal(f.steps, want) {
 		t.Errorf("steps %v, want %v", f.steps, want)
 	}
 }
