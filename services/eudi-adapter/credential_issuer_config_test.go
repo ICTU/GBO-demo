@@ -26,9 +26,18 @@ type credentialIssuerFixture struct {
 // providers mounted.
 func newCredentialIssuerFixture(t *testing.T) credentialIssuerFixture {
 	t.Helper()
+	return newCredentialIssuerFixtureOf(t, func(secrets string, now time.Time) onboarding.SourceRelease {
+		return testReleaseWithTypes(t, secrets, now, []string{testIncome})
+	})
+}
+
+// newCredentialIssuerFixtureOf is newCredentialIssuerFixture for the given
+// release, provisioned in secrets.
+func newCredentialIssuerFixtureOf(t *testing.T, releaseIn func(secrets string, now time.Time) onboarding.SourceRelease) credentialIssuerFixture {
+	t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
 	secrets := t.TempDir()
-	release := testReleaseWithTypes(t, secrets, now, []string{testIncome})
+	release := releaseIn(secrets, now)
 	caDir := filepath.Join(secrets, "development-ca")
 	if err := createDevelopmentRegistrarRoot(caDir, now, rand.Reader); err != nil {
 		t.Fatal(err)

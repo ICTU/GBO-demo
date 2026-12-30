@@ -107,7 +107,7 @@ func TestProvisionTestPID(t *testing.T) {
 		}
 		_, _, claims := verifiedJWT(t, string(raw), f.caCert(t, registrarRootRole))
 		entitlements, _ := claims["entitlements"].([]any)
-		if len(entitlements) != 1 || entitlements[0] != wrprcPIDEntitlement || !slices.Equal(providedVCTs(claims), []string{testPIDType}) ||
+		if len(entitlements) != 1 || entitlements[0] != wrprcPIDEntitlement || !slices.Equal(providedVCTs(claims), []string{testPIDType}) || !slices.Equal(providedDocTypes(claims), []string{testPIDDocType}) ||
 			claims["sub"] != "NTRNL-"+testPIDKvKNumber {
 			t.Fatalf("WRPRC claims %v", claims)
 		}
@@ -478,7 +478,7 @@ func TestMaterializeTestPIDRefusesExpired(t *testing.T) {
 				current := f.registration
 				current.kvkNumber = testPIDKvKNumber
 				if err := registerWallet(current, walletRegistrationSource{SourceID: testPIDID, Name: testPIDName,
-					CertificateSet: testPIDID, VCTs: []string{testPIDType}}, wrprcPIDEntitlement, false); err != nil {
+					CertificateSet: testPIDID, VCTs: []string{testPIDType}, DocTypes: []string{testPIDDocType}}, wrprcPIDEntitlement, false); err != nil {
 					t.Fatal(err)
 				}
 				if role == "status" {
@@ -539,6 +539,18 @@ func providedVCTs(claims map[string]any) []string {
 			if s, ok := v.(string); ok {
 				out = append(out, s)
 			}
+		}
+	}
+	return out
+}
+
+func providedDocTypes(claims map[string]any) []string {
+	var out []string
+	provides, _ := claims["provides_attestations"].([]any)
+	for _, p := range provides {
+		meta, _ := p.(map[string]any)["meta"].(map[string]any)
+		if s, ok := meta["doctype_value"].(string); ok {
+			out = append(out, s)
 		}
 	}
 	return out

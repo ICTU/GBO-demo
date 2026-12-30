@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/oid4vci"
-	"gbo-demo/oid4vc-kit/sdjwtvc"
 )
 
 // Preview is the response of the NL credential preview endpoint. It is not
@@ -50,21 +50,24 @@ func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization
 	out := Preview{CredentialPreviews: []CredentialPreview{}}
 	for _, d := range session.Documents {
 		c := s.configs[d.ConfigurationID]
-		// The PID's expiry as the credential request will set it: the NL
+		// The validity as the credential request will set it: the NL
 		// Wallet refuses a credential that differs from its preview. Only
-		// the WIA can shorten it here: the key attestation comes with the
+		// the WIA can shorten a PID here: the key attestation comes with the
 		// credential request. A PID (the test PID) that a key attestation
-		// shortens further is refused by the wallet.
-		if d.Expires, _, err = s.pidExpiry(c, d.NotBefore, d.Expires, token.WIAStatus, nil, s.now()); err != nil {
+		// shortens further is refused by the wallet, and so is an mdoc that
+		// is issued after a midnight (UTC) that its preview came before.
+		if d.NotBefore, d.Expires, _, err = s.copyValidity(prov, c, d.NotBefore, d.Expires, token.WIAStatus, nil, s.now()); err != nil {
 			return Preview{}, err
 		}
 		payload := map[string]any{
-			"vct": c.VCT,
+			"vct": c.attestationType(),
 			"nbf": d.NotBefore.Unix(),
 			"exp": d.Expires.Unix(),
 		}
-		// Only the NL Wallet gets here, so iss is always empty.
-		_, claims := credentialContent(prov, s.Identifier(t), c, d, true)
+		claims, err := previewClaims(prov, s.Identifier(t), c, d)
+		if err != nil {
+			return Preview{}, err
+		}
 		for k, v := range claims {
 			tagged, err := tagAttribute(v)
 			if err != nil {
@@ -73,13 +76,37 @@ func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization
 			payload[k] = tagged
 		}
 		out.CredentialPreviews = append(out.CredentialPreviews, CredentialPreview{
-			CredentialID: d.CredentialID, ConfigID: d.ConfigurationID, Format: sdjwtvc.Type, Payload: payload,
+			CredentialID: d.CredentialID, ConfigID: d.ConfigurationID, Format: c.format(), Payload: payload,
 		})
 	}
 	return out, nil
 }
 
-// tagAttribute writes a JSON value as the NL Wallet's tagged Attribute
+// previewClaims are the attributes of d's preview: those of the SD-JWT VC,
+// or the data elements of the mdoc in an object per namespace.
+func previewClaims(prov *provider, id string, c CredentialConfiguration, d Document) (map[string]any, error) {
+	if !c.isMDoc() {
+		// Only the NL Wallet gets here, so iss is always empty.
+		_, claims := credentialContent(prov, id, c, d, true)
+		return claims, nil
+	}
+	items, err := mdocItems(c, d.Claims, d.Expires)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for _, item := range items {
+		elements, ok := out[item.NameSpace].(map[string]any)
+		if !ok {
+			elements = map[string]any{}
+			out[item.NameSpace] = elements
+		}
+		elements[item.ID] = item.Value
+	}
+	return out, nil
+}
+
+// tagAttribute writes a JSON or mdoc value as the NL Wallet's tagged Attribute
 // ({"type": ..., "value": ...}), recursively.
 func tagAttribute(v any) (map[string]any, error) {
 	switch t := v.(type) {
@@ -87,6 +114,8 @@ func tagAttribute(v any) (map[string]any, error) {
 		return map[string]any{"type": "null"}, nil
 	case string:
 		return map[string]any{"type": "text", "value": t}, nil
+	case mdoc.FullDate:
+		return map[string]any{"type": "date", "value": t.String()}, nil
 	case bool:
 		return map[string]any{"type": "bool", "value": t}, nil
 	case float64, int, int64, json.Number:

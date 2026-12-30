@@ -98,7 +98,9 @@ type CredentialConfigurationFile struct {
 	Claims     []issuance.Claim   `json:"claims"`
 	ValidDays  int                `json:"valid_days"`
 	StatusList string             `json:"status_list"`
-	SourceURL  string             `json:"source_url"`
+	// FullDates are the data elements of an mdoc that are a full-date.
+	FullDates []string `json:"full_dates,omitempty"`
+	SourceURL string   `json:"source_url"`
 	// SourceCAFile holds the roots that sign the TLS certificate of
 	// source_url, for a bronpoort with a certificate of its own (the
 	// reference QTSP's callback).
@@ -199,7 +201,7 @@ func Load(path, publicURL string) (Loaded, error) {
 			}
 			out.Issuer.Configurations = append(out.Issuer.Configurations, issuance.CredentialConfiguration{
 				ID: c.ID, Provider: pf.Name, Format: c.Format, VCT: c.VCT, DocType: c.DocType, Scope: c.Scope, Display: c.Display, Claims: c.Claims,
-				ValidDays: c.ValidDays, StatusList: c.StatusList, PIDMetadata: c.PIDMetadata,
+				ValidDays: c.ValidDays, StatusList: c.StatusList, FullDates: c.FullDates, PIDMetadata: c.PIDMetadata,
 			})
 			out.SourceEndpoints[c.ID] = c.SourceURL
 			if c.SourceCAFile != "" {

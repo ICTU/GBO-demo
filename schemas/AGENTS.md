@@ -40,7 +40,8 @@ change `go test ./...` in `services/asi-mapping`, `services/eudi-adapter` and
 
 - Metadata `1.0` changed in place while there were no outside sources:
   [#463](https://github.com/ICTU/GBO-demo/pull/463); `1.1` adds `asi`:
-  [#611](https://github.com/ICTU/GBO-demo/pull/611).
+  [#611](https://github.com/ICTU/GBO-demo/pull/611); `1.2` adds `mdoc`:
+  [#901](https://github.com/ICTU/GBO-demo/issues/901).
 - One schema per FSC service, checked against the running sources:
   [#482](https://github.com/ICTU/GBO-demo/pull/482),
   [#495](https://github.com/ICTU/GBO-demo/pull/495).

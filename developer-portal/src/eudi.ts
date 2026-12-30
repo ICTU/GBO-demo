@@ -1,15 +1,7 @@
 import { issuerLinksFrom, type IssuerLinks } from './lib/issuerLinks'
+import { withMDocOffers, type IssuanceOffer } from './lib/issuanceOffers'
 
-export type IssuanceOffer = {
-  key: string
-  label: string
-  description?: string
-  attestation_type: string
-  source_id: string
-  source_oin: string
-  type_id: string
-  parameters: Record<string, string | number | boolean>
-}
+export type { IssuanceOffer }
 
 export async function loadIssuanceOffers(): Promise<IssuanceOffer[]> {
   const response = await fetch('/eudi-offers.json', { cache: 'no-store' })
@@ -18,7 +10,7 @@ export async function loadIssuanceOffers(): Promise<IssuanceOffer[]> {
   if (!Array.isArray(offers) || offers.length === 0) {
     throw new Error('issuance-aanbod bevat geen producten')
   }
-  return offers
+  return withMDocOffers(offers, ISSUER_PUBLIC_URL)
 }
 
 export function adapterPathFor(offer: IssuanceOffer): string {

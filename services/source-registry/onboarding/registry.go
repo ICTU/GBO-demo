@@ -264,14 +264,20 @@ func NewSourceRelease(createdAt time.Time, candidates []SourceCandidate) (Source
 		for _, offer := range offers {
 			var identity struct {
 				Key string `json:"key"`
+				// MDocKey is the key of the same offer as an mdoc.
+				MDocKey string `json:"mdoc_key"`
 			}
 			if err := json.Unmarshal(offer, &identity); err != nil || strings.TrimSpace(identity.Key) == "" {
 				return SourceRelease{}, fmt.Errorf("candidate %q contains an offer without a key", candidate.SourceID)
 			}
-			if _, duplicate := seenOffers[identity.Key]; duplicate {
-				return SourceRelease{}, fmt.Errorf("issuance offer key %q is not globally unique", identity.Key)
+			for _, key := range []string{identity.Key, identity.MDocKey} {
+				if _, duplicate := seenOffers[key]; duplicate {
+					return SourceRelease{}, fmt.Errorf("issuance offer key %q is not globally unique", key)
+				}
+				if key != "" {
+					seenOffers[key] = struct{}{}
+				}
 			}
-			seenOffers[identity.Key] = struct{}{}
 			publicOffers = append(publicOffers, append(json.RawMessage(nil), offer...))
 		}
 		typeMetadata := append([]TypeMetadata(nil), candidate.TypeMetadata...)

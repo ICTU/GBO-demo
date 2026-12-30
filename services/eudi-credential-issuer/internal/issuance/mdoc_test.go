@@ -32,6 +32,7 @@ import (
 	"gbo-demo/oid4vc-kit/oid4vci"
 	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/testpki"
+	"gbo-demo/oid4vc-kit/testwallet"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -149,7 +150,15 @@ func withMDoc(t *testing.T, iaca, ds testpki.Cert) func(*issuance.Config) {
 		status := iaca.Issue(t, testpki.Options{Subject: p.IssuerChain[0].Subject, EKU: []asn1.ObjectIdentifier{statuslist.SignerEKU}})
 		p.StatusKey, p.StatusChain = status.Key, status.Chain
 		cfg.Configurations = append(cfg.Configurations, mdocPID())
+		registerMDoc(t, cfg, pidDocType)
 	}
+}
+
+// registerMDoc gives the tax provider a registration certificate for its
+// vct and for mdocs of docTypes.
+func registerMDoc(t *testing.T, cfg *issuance.Config, docTypes ...string) {
+	t.Helper()
+	cfg.Providers[0].RegistrationCertificate = testwallet.MDocRegistrationCertificate(t, registrar(t), orgID("tax"), []string{vct}, docTypes)
 }
 
 // offerBoth makes one offer of the PID in both formats on the target's
@@ -204,11 +213,16 @@ func issueBoth(t *testing.T, m mdocEnv, reference string, wia *statuslist.Mainta
 // verifyMDoc verifies an issued mdoc against the IACA.
 func verifyMDoc(t *testing.T, m mdocEnv, credential string) mdoc.Verified {
 	t.Helper()
+	return verifyMDocOf(t, m, credential, pidDocType)
+}
+
+func verifyMDocOf(t *testing.T, m mdocEnv, credential, docType string) mdoc.Verified {
+	t.Helper()
 	raw, err := base64.RawURLEncoding.DecodeString(credential)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := mdoc.Verify(raw, pidDocType, []x5c.Anchors{x5c.NewAnchors("iaca", m.iaca.Cert)}, time.Now(), mdoc.DocumentSignerEKU)
+	v, err := mdoc.Verify(raw, docType, []x5c.Anchors{x5c.NewAnchors("iaca", m.iaca.Cert)}, time.Now(), mdoc.DocumentSignerEKU)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,8 +254,7 @@ func TestMDocMetadata(t *testing.T) {
 			t.Error("an mdoc configuration has no vct")
 		}
 	})
-	// The NL Wallet wants a preview of every credential it is granted, which
-	// the issuer gives for no mdoc.
+	// The NL Wallet has a PID of its own.
 	t.Run("B1 the nl profile neither publishes nor offers it", func(t *testing.T) {
 		md := metadataOf(t, m.env, tax("nl"))
 		if _, ok := md["credential_configurations_supported"].(map[string]any)[mdocConfig]; ok {
@@ -726,20 +739,88 @@ func TestMDocConfigurationChangedSinceOffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.svc = m.restart(t, notPID)
+	m.svc = m.restart(t, notPID(t))
 	_, err = credentialOf(t, m.walletEnv, target, tok, dpopKey, identifierOf(t, tok, mdocConfig), keys(t, 1, nil))
 	refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
 }
 
+// The nl profile offers every mdoc but the PID, with the preview the NL
+// Wallet wants: a credential that differs from it is refused by the wallet.
 // An offer on a profile that does not offer one of its configurations is
 // refused before any source hears of the subject.
 func TestMDocOfferOnNL(t *testing.T) {
-	m := newMDocEnv(t, nil)
-	_, err := m.svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: "nl",
-		ConfigurationIDs: []string{"income", mdocConfig}, Subject: map[string]any{"bsn": "1"}})
-	if !errors.Is(err, issuance.ErrUnknownConfiguration) || m.source.calls != 0 {
-		t.Errorf("got %v after %d source calls, want ErrUnknownConfiguration before any", err, m.source.calls)
-	}
+	t.Run("the PID as an mdoc is not offered", func(t *testing.T) {
+		m := newMDocEnv(t, nil)
+		_, err := m.svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: "nl",
+			ConfigurationIDs: []string{"income", mdocConfig}, Subject: map[string]any{"bsn": "1"}})
+		if !errors.Is(err, issuance.ErrUnknownConfiguration) || m.source.calls != 0 {
+			t.Errorf("got %v after %d source calls, want ErrUnknownConfiguration before any", err, m.source.calls)
+		}
+	})
+	t.Run("another mdoc is not offered to a person without data", func(t *testing.T) {
+		m := newMDocEnv(t, nil, notPID(t))
+		m.source.noData = true
+		_, err := m.svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: "nl",
+			ConfigurationIDs: []string{mdocConfig}, Subject: map[string]any{"bsn": "1"}})
+		if !errors.Is(err, issuance.ErrNoData) {
+			t.Errorf("got %v, want ErrNoData", err)
+		}
+	})
+	t.Run("another mdoc is issued with the values of its preview", func(t *testing.T) {
+		m := newMDocEnv(t, func(c *x509.Certificate) { c.NotAfter = time.Now().AddDate(0, 6, 0) }, notPID(t), func(cfg *issuance.Config) {
+			c := &cfg.Configurations[len(cfg.Configurations)-1]
+			c.FullDates = []string{"joined"}
+			for _, name := range []string{"joined", "points", "active", "sections"} {
+				c.Claims = append(c.Claims, issuance.Claim{Path: []string{membershipDocType, name}})
+			}
+		})
+		m.source.mdocType, m.source.mdoc = membershipDocType, map[string]any{"member_number": "2026-04-01", "joined": "2026-04-01",
+			"points": json.Number("48200"), "active": true, "sections": []any{"chess", "go"}}
+		md, _ := metadataOf(t, m.env, tax("nl"))["credential_configurations_supported"].(map[string]any)[mdocConfig].(map[string]any)
+		if md["format"] != "mso_mdoc" || md["doctype"] != membershipDocType || fmt.Sprint(md["credential_signing_alg_values_supported"]) != "[-7 -9]" {
+			t.Errorf("metadata %v", md)
+		}
+		dpopKey := testpki.NewKey(t)
+		_, c := code(t, m.env, "nl", "ref", mdocConfig)
+		tok, err := tokenWith(t, m.walletEnv, tax("nl"), oid4vci.GrantPreAuthorizedCode, c, nil, dpopKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview, err := m.svc.CredentialPreview(context.Background(), tax("nl"), "Bearer "+tok.AccessToken)
+		if err != nil || len(preview.CredentialPreviews) != 1 {
+			t.Fatalf("preview %+v, %v", preview, err)
+		}
+		resp, err := credentialOf(t, m.walletEnv, tax("nl"), tok, dpopKey, identifierOf(t, tok, mdocConfig), keys(t, 1, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		issued := verifyMDocOf(t, m, resp.Credentials[0].Credential, membershipDocType)
+		if issued.Status == nil {
+			t.Error("the mdoc has no status reference, which the NL Wallet requires")
+		}
+		got := preview.CredentialPreviews[0]
+		if got.Format != issuance.FormatMDoc || got.ConfigID != mdocConfig {
+			t.Errorf("preview of %s in %s", got.ConfigID, got.Format)
+		}
+		// The NL Wallet's Attribute: a type and a value, a date apart from
+		// text, a namespace as an object.
+		text := func(s string) map[string]any { return map[string]any{"type": "text", "value": s} }
+		want := map[string]any{"vct": membershipDocType, "nbf": issued.ValidFrom.Unix(), "exp": issued.ValidUntil.Unix(),
+			membershipDocType: map[string]any{"type": "object", "value": map[string]any{
+				"member_number": text("2026-04-01"),
+				"joined":        map[string]any{"type": "date", "value": "2026-04-01"},
+				"points":        map[string]any{"type": "number", "value": 48200},
+				"active":        map[string]any{"type": "bool", "value": true},
+				"sections":      map[string]any{"type": "array", "value": []any{text("chess"), text("go")}},
+			}}}
+		if normalize(t, got.Payload) != normalize(t, want) {
+			t.Errorf("preview %s\nwant %s", normalize(t, got.Payload), normalize(t, want))
+		}
+		items := issued.Items[membershipDocType]
+		if got, want := fmt.Sprint(items), "map[active:true joined:2026-04-01 member_number:2026-04-01 points:48200 sections:[chess go]]"; got != want {
+			t.Errorf("issued %s, want %s", got, want)
+		}
+	})
 }
 
 func TestMDocSourceDocuments(t *testing.T) {
@@ -799,7 +880,7 @@ func TestMDocSourceDocuments(t *testing.T) {
 // A source answer without any data element is refused, also when no
 // element is mandatory and the issuer adds none.
 func TestMDocEmptyDocument(t *testing.T) {
-	m := newMDocEnv(t, nil, notPID)
+	m := newMDocEnv(t, nil, notPID(t))
 	m.source.mdocType, m.source.mdoc = membershipDocType, map[string]any{}
 	_, err := m.svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: "eudi",
 		ConfigurationIDs: []string{mdocConfig}, Subject: map[string]any{"bsn": "1"}})
@@ -813,7 +894,14 @@ const membershipDocType = "org.example.membership.1"
 
 // notPID makes the mdoc configuration one of membershipDocType, with one
 // optional element and no PID metadata.
-func notPID(cfg *issuance.Config) {
+func notPID(t *testing.T) func(*issuance.Config) {
+	return func(cfg *issuance.Config) {
+		membershipMDoc(cfg)
+		registerMDoc(t, cfg, membershipDocType)
+	}
+}
+
+func membershipMDoc(cfg *issuance.Config) {
 	c := &cfg.Configurations[len(cfg.Configurations)-1]
 	c.DocType, c.PIDMetadata = membershipDocType, nil
 	c.Claims = []issuance.Claim{{Path: []string{membershipDocType, "member_number"}}}
@@ -822,23 +910,87 @@ func notPID(cfg *issuance.Config) {
 // A disclosure offer with an mdoc is not offered where the mdoc is not:
 // the wallet is not asked for its PID for an offer it cannot redeem.
 func TestMDocDisclosureOffer(t *testing.T) {
-	cfg := disclosureConfig(t)
-	iaca, ds := documentSigner(t, nil)
-	withMDoc(t, iaca, ds)(&cfg)
-	cfg.DisclosureOffers[0].ConfigurationIDs = []string{"income", mdocConfig}
-	cfg.Profiles[0].UniversalLinkBase = "https://wallet.test/deeplink"
-	store := memstore.New()
-	svc, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now)
-	if err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name string
+		edit func(*issuance.Config)
+		nl   bool
+	}{
+		{"with the PID as an mdoc", func(*issuance.Config) {}, false},
+		{"with another mdoc", notPID(t), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := disclosureConfig(t)
+			iaca, ds := documentSigner(t, nil)
+			withMDoc(t, iaca, ds)(&cfg)
+			tc.edit(&cfg)
+			cfg.DisclosureOffers[0].ConfigurationIDs = []string{"income", mdocConfig}
+			cfg.Profiles[0].UniversalLinkBase = "https://wallet.test/deeplink"
+			store := memstore.New()
+			svc, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			links := svc.DisclosureOfferLinks()
+			if _, ok := links[0].Profiles["nl"]; ok != tc.nl || links[0].Profiles["eudi"].Link == "" {
+				t.Errorf("profiles %v, want eudi and nl = %t", slices.Collect(maps.Keys(links[0].Profiles)), tc.nl)
+			}
+			_, err = svc.DisclosureRequest(context.Background(), tax("nl"), "income-2025")
+			if unknown := errors.Is(err, issuance.ErrUnknownOffer); unknown == tc.nl {
+				t.Errorf("nl: %v, want ErrUnknownOffer = %t", err, !tc.nl)
+			}
+		})
 	}
-	links := svc.DisclosureOfferLinks()
-	if _, ok := links[0].Profiles["nl"]; ok || links[0].Profiles["eudi"].Link == "" {
-		t.Errorf("profiles %v, want eudi without nl", slices.Collect(maps.Keys(links[0].Profiles)))
+}
+
+// The registration certificate names each type with its format: a wallet
+// refuses an offer of a type that is not listed.
+func TestMDocRegistrationCertificate(t *testing.T) {
+	for name, edit := range map[string]func(*issuance.Config){
+		"without the doctype":  func(cfg *issuance.Config) { registerMDoc(t, cfg) },
+		"with another doctype": func(cfg *issuance.Config) { registerMDoc(t, cfg, membershipDocType) },
+		"with the doctype as a vct": func(cfg *issuance.Config) {
+			cfg.Providers[0].RegistrationCertificate = testwallet.RegistrationCertificate(t, registrar(t), orgID("tax"), vct, pidDocType)
+		},
+	} {
+		t.Run(name+" is refused at startup", func(t *testing.T) {
+			if err := newMDocConfigError(t, edit); err == nil || !strings.Contains(err.Error(), "does not list doctype") {
+				t.Errorf("got %v, want a refusal for the doctype", err)
+			}
+		})
 	}
-	if _, err := svc.DisclosureRequest(context.Background(), tax("nl"), "income-2025"); !errors.Is(err, issuance.ErrUnknownOffer) {
-		t.Errorf("nl: %v, want ErrUnknownOffer", err)
+}
+
+// An attestation that is no PID names its dates in FullDates: the source
+// gives text, the mdoc holds a full-date.
+func TestMDocFullDates(t *testing.T) {
+	withDate := func(cfg *issuance.Config) {
+		c := &cfg.Configurations[len(cfg.Configurations)-1]
+		c.Claims = append(c.Claims, issuance.Claim{Path: []string{membershipDocType, "joined"}})
+		c.FullDates = []string{"joined"}
 	}
+	env := func(t *testing.T, joined string) mdocEnv {
+		m := newMDocEnv(t, nil, notPID(t), withDate)
+		m.source.mdocType, m.source.mdoc = membershipDocType, map[string]any{"member_number": "2026-04-01", "joined": joined}
+		return m
+	}
+	t.Run("a named date is a full-date, any other text stays text", func(t *testing.T) {
+		m := env(t, "2026-04-01")
+		got := issueBoth(t, m, "ref", nil, keys(t, 1, nil), keys(t, 1, nil))
+		if got.mdocErr != nil {
+			t.Fatal(got.mdocErr)
+		}
+		items := verifyMDocOf(t, m, got.mdoc.Credentials[0].Credential, membershipDocType).Items[membershipDocType]
+		if want := (mdoc.FullDate{Year: 2026, Month: time.April, Day: 1}); items["joined"] != want || items["member_number"] != "2026-04-01" {
+			t.Errorf("items %#v", items)
+		}
+	})
+	t.Run("text that is no date is refused", func(t *testing.T) {
+		_, err := env(t, "1 April 2026").svc.CreateOffer(context.Background(), issuance.OfferRequest{Profile: "eudi",
+			ConfigurationIDs: []string{mdocConfig}, Subject: map[string]any{"bsn": "1"}})
+		if !errors.Is(err, issuance.ErrBadSourceData) {
+			t.Errorf("got %v, want ErrBadSourceData", err)
+		}
+	})
 }
 
 func TestMDocConfiguration(t *testing.T) {
@@ -846,6 +998,12 @@ func TestMDocConfiguration(t *testing.T) {
 		name string
 		edit func(*issuance.Config)
 	}{
+		{"a full_date that is no claim", func(cfg *issuance.Config) {
+			cfg.Configurations[len(cfg.Configurations)-1].FullDates = []string{"joined"}
+		}},
+		{"an SD-JWT VC with a full_date", func(cfg *issuance.Config) {
+			cfg.Configurations[0].FullDates = []string{cfg.Configurations[0].Claims[0].Path[0]}
+		}},
 		{"an mdoc without a Document Signer", func(cfg *issuance.Config) { cfg.Providers[0].DocumentSignerKey = nil }},
 		{"a Document Signer key of another certificate", func(cfg *issuance.Config) { cfg.Providers[0].DocumentSignerKey = testpki.NewKey(t) }},
 		{"an mdoc claim that is not a namespace and an element", func(cfg *issuance.Config) {
@@ -1019,7 +1177,7 @@ func TestMDocConfiguration(t *testing.T) {
 		}
 	})
 	t.Run("a Document Signer without a countryName is refused at startup, also for an mdoc that is no PID", func(t *testing.T) {
-		_, err := buildMDocEnv(t, func(c *x509.Certificate) { c.Subject = pkix.Name{CommonName: "PID DS"} }, notPID)
+		_, err := buildMDocEnv(t, func(c *x509.Certificate) { c.Subject = pkix.Name{CommonName: "PID DS"} }, notPID(t))
 		if err == nil || !strings.Contains(err.Error(), "countryName") {
 			t.Errorf("got %v, want a refusal for the countryName", err)
 		}

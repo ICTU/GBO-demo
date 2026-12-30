@@ -95,7 +95,7 @@ func qtspProvider(options credentialIssuerOptions, seen derivedNames) (issuerPro
 	}
 	provider := issuerProviderFile{Name: qtspCertificateSetID}
 	const provision = "make provision-qtsp-wallet-registration"
-	if err := copyWalletRegistration(options, qtspCertificateSetID, qtspCertificateSetID, qtspVCTs(types), &provider, provision); err != nil {
+	if err := copyWalletRegistration(options, qtspCertificateSetID, qtspCertificateSetID, qtspVCTs(types), nil, &provider, provision); err != nil {
 		return provider, false, err
 	}
 	artifacts := certificateArtifactsForMountedSecret(options.secretsDir, qtspCertificateSetID)

@@ -44,10 +44,15 @@ type fakeSource struct {
 	mdocType string
 	// extraMDoc, when set, is the elements of a second mdoc of that type.
 	extraMDoc map[string]any
+	// noData makes the source answer without a document.
+	noData bool
 }
 
 func (s *fakeSource) Fetch(_ context.Context, configurationID string, _ map[string]any, _ map[string]string) ([]issuance.SourceDocument, error) {
 	s.calls++
+	if s.noData {
+		return nil, nil
+	}
 	typ := vct
 	if configurationID == "death" {
 		typ = vct + "/death"

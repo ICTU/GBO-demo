@@ -391,6 +391,16 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 			Format:          "dc+sd-jwt",
 			ID:              uuid.NewString(),
 		}}
+		// The same claims as an mdoc: the issuer takes the document of the
+		// format it issues.
+		if docType := metadata.Definition.mdocDocType(); docType != "" {
+			documents = append(documents, attestation{
+				AttestationType: docType,
+				Attributes:      map[string]any{docType: projection.Claims},
+				Format:          mdocFormat,
+				ID:              uuid.NewString(),
+			})
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(documents); err != nil {
 			slog.Error("encode source attestation response", "err", err.Error())

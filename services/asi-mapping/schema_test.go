@@ -109,9 +109,22 @@ func TestMetadataSchemaAccepts(t *testing.T) {
 		}
 	})
 
+	t.Run("an attestation with an mdoc at 1.2, and not at 1.1", func(t *testing.T) {
+		document := readJSON(t, "../graphql-server/config/gbo-source-metadata.json")
+		if document["schema_version"] != "1.2" {
+			t.Fatalf("schema_version = %v, want 1.2", document["schema_version"])
+		}
+		if err := validateDocument(schema, document); err != nil {
+			t.Fatal(err)
+		}
+		document["schema_version"] = "1.1"
+		if err := validateDocument(schema, document); err == nil {
+			t.Fatal("accepted at 1.1")
+		}
+	})
+
 	t.Run("A2 published 1.0 documents", func(t *testing.T) {
 		paths := []string{
-			"../graphql-server/config/gbo-source-metadata.json",
 			"../graphql-server/config/gbo-source-metadata-unsecured.json",
 		}
 		operatorManaged, err := filepath.Glob("../../source-metadata/*/*.json")

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -131,7 +133,7 @@ func fetchSourceMetadataForTest(ctx context.Context, client *http.Client, cfg te
 	if document.SourceOIN != cfg.ExpectedOIN {
 		return nil, fmt.Errorf("source metadata OIN %q does not match registered OIN %q", document.SourceOIN, cfg.ExpectedOIN)
 	}
-	if document.SchemaVersion != "1.0" {
+	if !slices.Contains([]string{"1.0", "1.1", "1.2"}, document.SchemaVersion) {
 		return nil, fmt.Errorf("unsupported source metadata schema_version %q", document.SchemaVersion)
 	}
 	if document.Capabilities.EUDI == nil || document.Capabilities.EUDI.Version != "1.0" {
@@ -358,8 +360,14 @@ func TestAdapterUsesSourceMetadataFor2025(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&docs); err != nil {
 		t.Fatalf("decode issuable documents: %v", err)
 	}
-	if len(docs) != 1 || docs[0].Attributes["aangifte_status"] != "Definitief vastgesteld" {
+	if len(docs) != 2 || docs[0].Attributes["aangifte_status"] != "Definitief vastgesteld" {
 		t.Fatalf("source projection was not returned: %#v", docs)
+	}
+	// The same claims as an mdoc, in the namespace of the doctype.
+	const docType = "nl.ictu.gbo.inkomensverklaring.1"
+	if mdoc := docs[1]; mdoc.Format != "mso_mdoc" || mdoc.AttestationType != docType || len(mdoc.Attributes) != 1 ||
+		!reflect.DeepEqual(mdoc.Attributes[docType], docs[0].Attributes) || mdoc.ID == docs[0].ID {
+		t.Errorf("mdoc %#v, want the claims of %#v", mdoc, docs[0])
 	}
 	if _, unmapped := docs[0].Attributes["verklaring_tekst"]; unmapped {
 		t.Error("source projection unexpectedly contains an unmapped claim")

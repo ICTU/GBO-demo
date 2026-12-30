@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +63,7 @@ func newWalletRegistrationFixture(t *testing.T) walletRegistrationFixture {
 			kvkNumber: "12345678", now: func() time.Time { return now }, random: rand.Reader,
 		},
 		source: walletRegistrationSource{SourceID: "belastingdienst", OIN: "99999999900000000200", Name: "Belastingdienst",
-			CertificateSet: "belastingdienst", VCTs: []string{testIncome}},
+			CertificateSet: "belastingdienst", VCTs: []string{testIncome}, DocTypes: []string{testIncomeDocType}},
 		now: now,
 	}
 }
@@ -404,7 +405,8 @@ func TestExportedSourceRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := readWalletRegistrationSource("-", &buf)
-	if err != nil || got.SourceID != f.source.SourceID || !slices.Equal(got.VCTs, f.source.VCTs) {
+	if err != nil || got.SourceID != f.source.SourceID || !slices.Equal(got.VCTs, f.source.VCTs) ||
+		!slices.Equal(got.DocTypes, f.source.DocTypes) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 	if _, err := readWalletRegistrationSource("-", strings.NewReader(`{"source_id":"x","keys":"y"}`)); err == nil {
@@ -500,6 +502,12 @@ func TestWalletRegistrationSourceFromRelease(t *testing.T) {
 			t.Fatalf("source %+v", source)
 		}
 	})
+	t.Run("with the doctype of a type that is an mdoc too", func(t *testing.T) {
+		source, err := walletRegistrationSourceFromRelease(testReleaseWithMDoc(t, t.TempDir(), now), "belastingdienst")
+		if err != nil || !slices.Equal(source.VCTs, []string{testIncome}) || !slices.Equal(source.DocTypes, []string{testIncomeDocType}) {
+			t.Fatalf("source %+v, %v", source, err)
+		}
+	})
 	t.Run("a source outside the active release", func(t *testing.T) {
 		if _, err := walletRegistrationSourceFromRelease(release, "rvig"); err == nil || !strings.Contains(err.Error(), "not in the active Source Release") {
 			t.Fatalf("got %v", err)
@@ -516,11 +524,37 @@ func testReleaseWithTypes(t *testing.T, secrets string, now time.Time, vcts []st
 	return testReleaseWithOffers(t, secrets, now, vcts, nil)
 }
 
+// testIncomeDocType is the doctype of the income type of a release that
+// has it as an mdoc too.
+const testIncomeDocType = "nl.example.income.1"
+
+// testReleaseWithMDoc is testReleaseWithTypes with one type, testIncome,
+// that is an mdoc too and has a date.
+func testReleaseWithMDoc(t *testing.T, secrets string, now time.Time) onboarding.SourceRelease {
+	t.Helper()
+	return testReleaseWith(t, secrets, now, []string{testIncome}, nil, func(d *sourceAttestationDefinition) {
+		d.MDoc = &sourceMDoc{DocType: testIncomeDocType}
+		d.Claims = testClaims(map[string]mappingRule{"value": {Pointer: "/value", Datatype: "string"},
+			"filed": {Pointer: "/filed", Datatype: "date", Optional: true}})
+	})
+}
+
 // testReleaseWithOffers is testReleaseWithTypes with the offers of each
 // type given; a type without an entry in offers gets one offer, "Offer".
 func testReleaseWithOffers(t *testing.T, secrets string, now time.Time, vcts []string, offers map[string][]sourceOffer) onboarding.SourceRelease {
 	t.Helper()
-	writeTestDevelopmentCAs(t, secrets, now)
+	return testReleaseWith(t, secrets, now, vcts, offers, func(*sourceAttestationDefinition) {})
+}
+
+// testReleaseWith is testReleaseWithOffers with every type changed by edit.
+func testReleaseWith(t *testing.T, secrets string, now time.Time, vcts []string, offers map[string][]sourceOffer,
+	edit func(*sourceAttestationDefinition)) onboarding.SourceRelease {
+	t.Helper()
+	// Certificates that are already in secrets stay as they are.
+	provisioned := fileExists(filepath.Join(secrets, "belastingdienst", "issuer-cert.der.b64"))
+	if !provisioned {
+		writeTestDevelopmentCAs(t, secrets, now)
+	}
 	registration := sourceRegistration{
 		SourceID: "belastingdienst", SourceOIN: "99999999900000000200", Name: "Belastingdienst",
 		MetadataEndpoint: sourceMetadataEndpoint{Transport: sourceTransportUnsecured, Endpoint: "https://metadata.example"},
@@ -528,7 +562,11 @@ func testReleaseWithOffers(t *testing.T, secrets string, now time.Time, vcts []s
 	}
 	provider := newDevelopmentCAProvider(secrets)
 	provider.now = func() time.Time { return now }
-	artifacts, err := provider.Provision(registration)
+	certificates := provider.Provision
+	if provisioned {
+		certificates = provider.Load
+	}
+	artifacts, err := certificates(registration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,6 +595,7 @@ func testReleaseWithOffers(t *testing.T, secrets string, now time.Time, vcts []s
 			Claims: testClaims(map[string]mappingRule{"value": {Pointer: "/value", Datatype: "string"},
 				"note": {Pointer: "/note", Datatype: "string", Optional: true}}),
 		}
+		edit(&definition)
 		activation.Types = append(activation.Types, activatedType{TypeID: definition.TypeID, TypeVersion: "1.0", VCT: vct,
 			VCTIntegrity: integrity, Offers: typeOffers, Definition: definition})
 		typeMetadata = append(typeMetadata, onboarding.TypeMetadata{VCT: vct, Version: "1.0", Integrity: integrity, MediaType: "application/json", Bytes: body})
@@ -597,9 +636,13 @@ func assertRegistrationCertificate(t *testing.T, f walletRegistrationFixture, re
 	if claims["sub"] != organizationIdentifier(f.wrpac(t).chain[0]) {
 		t.Fatalf("sub %v is not the WRPAC organizationIdentifier", claims["sub"])
 	}
-	provides := claims["provides_attestations"].([]any)[0].(map[string]any)["meta"].(map[string]any)["vct_values"].([]any)
-	if len(provides) != 1 || provides[0] != testIncome {
-		t.Fatalf("provides_attestations %v", provides)
+	// Each type with its format, as ETSI TS 119 475 has it: the vct of an
+	// SD-JWT VC, the doctype of an mdoc.
+	if want := []any{
+		map[string]any{"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []any{testIncome}}},
+		map[string]any{"format": "mso_mdoc", "meta": map[string]any{"doctype_value": testIncomeDocType}},
+	}; !reflect.DeepEqual(claims["provides_attestations"], want) {
+		t.Fatalf("provides_attestations %v, want %v", claims["provides_attestations"], want)
 	}
 	if claims["entitlements"].([]any)[0] != wrprcPubEAAEntitlement || claims["public_body"] != true {
 		t.Fatalf("entitlements %v, public_body %v", claims["entitlements"], claims["public_body"])

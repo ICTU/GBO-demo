@@ -141,6 +141,10 @@ type CredentialConfiguration struct {
 	ValidDays int
 	// StatusList names the status list its credentials are listed in.
 	StatusList string
+	// FullDates names the data elements in the doctype's namespace of an
+	// mdoc that are a date, which the source gives as text YYYY-MM-DD and
+	// the mdoc holds as full-date (RFC 8943). The PID has its own.
+	FullDates []string
 	// PIDMetadata, when set, makes the issuer add PID metadata to every
 	// credential (CIR 2024/2977 annex as amended): the mandatory
 	// issuing_authority and issuing_country, and the expiry date, as

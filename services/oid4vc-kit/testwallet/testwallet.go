@@ -221,9 +221,19 @@ func random(t testing.TB) string {
 // subject sub that provides the given vcts, signed by registrar.
 func RegistrationCertificate(t testing.TB, registrar testpki.Cert, sub string, vcts ...string) []byte {
 	t.Helper()
-	provides := make([]map[string]any, 0, len(vcts))
+	return MDocRegistrationCertificate(t, registrar, sub, vcts, nil)
+}
+
+// MDocRegistrationCertificate is RegistrationCertificate for a subject that
+// also provides mdocs of the given doctypes.
+func MDocRegistrationCertificate(t testing.TB, registrar testpki.Cert, sub string, vcts, docTypes []string) []byte {
+	t.Helper()
+	provides := make([]map[string]any, 0, len(vcts)+len(docTypes))
 	for _, v := range vcts {
 		provides = append(provides, map[string]any{"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{v}}})
+	}
+	for _, d := range docTypes {
+		provides = append(provides, map[string]any{"format": "mso_mdoc", "meta": map[string]any{"doctype_value": d}})
 	}
 	return []byte(Sign(t, registrar.Key, "rc-wrp+jwt", map[jose.HeaderKey]any{"x5c": x5c.Header(registrar.Chain)}, false, map[string]any{
 		"sub": sub, "sub_ln": sub, "country": "NL", "iat": time.Now().Unix(), "provides_attestations": provides,

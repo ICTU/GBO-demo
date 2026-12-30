@@ -59,9 +59,13 @@ var inkomen = AttestationOffer{Key: "inkomensverklaring_2024", Label: "Inkomensv
 var now = time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 
 func newService(issuer *fakeIssuer, revoker *fakeRevoker, fetch StatusFetcher) *Service {
+	return newServiceWith(issuer, revoker, fetch, inkomen)
+}
+
+func newServiceWith(issuer *fakeIssuer, revoker *fakeRevoker, fetch StatusFetcher, offers ...AttestationOffer) *Service {
 	n := 0
 	return New(Config{
-		Issuer: issuer, Revoker: revoker, Catalog: fakeCatalog{offers: []AttestationOffer{inkomen}}, Fetch: fetch,
+		Issuer: issuer, Revoker: revoker, Catalog: fakeCatalog{offers: offers}, Fetch: fetch,
 		Persons:       []testpid.Person{{BSN: "999991772", Name: "Frouke Jansen"}},
 		StatusBaseURL: "http://issuer:8080/", Now: func() time.Time { return now },
 		NewReference: func() string { n++; return "devportal-" + strconv.Itoa(n) },
@@ -89,6 +93,32 @@ func TestAnAttestationOfferHasAReference(t *testing.T) {
 		Provider: "belastingdienst", Lists: []string{"inkomensverklaring"}, OfferedAt: now}
 	if !reflect.DeepEqual(offer, wantOffer) || !reflect.DeepEqual(s.Offers(), []Offer{wantOffer}) {
 		t.Errorf("offer = %v, offers = %v", offer, s.Offers())
+	}
+}
+
+// The mdoc of an offer is its own offer, of the same source and parameters
+// and on the same status list.
+func TestAnAttestationOfferOfTheMDoc(t *testing.T) {
+	published := inkomen
+	published.MDocKey = "inkomensverklaring_2024-mdoc"
+	issuer := &fakeIssuer{}
+	s := newServiceWith(issuer, &fakeRevoker{}, nil, published)
+	offer, _, err := s.OfferAttestation(context.Background(), "belastingdienst", published.MDocKey, "999991772")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"belastingdienst-inkomensverklaring_2024-mdoc"}; len(issuer.calls) != 1 || !reflect.DeepEqual(issuer.calls[0].ConfigurationIDs, want) ||
+		!reflect.DeepEqual(issuer.calls[0].Parameters, map[string]string{"belastingjaar": "2024", "definitief": "true"}) {
+		t.Errorf("issuer asked %v, want %v", issuer.calls, want)
+	}
+	if offer.Label != "Inkomensverklaring 2024 (mdoc)" || !reflect.DeepEqual(offer.Lists, []string{"inkomensverklaring"}) {
+		t.Errorf("offer = %v", offer)
+	}
+	// Without an mdoc neither its key nor an empty one names an offer.
+	for _, key := range []string{published.MDocKey, ""} {
+		if _, _, err := newService(&fakeIssuer{}, &fakeRevoker{}, nil).OfferAttestation(context.Background(), "belastingdienst", key, "999991772"); err == nil {
+			t.Errorf("key %q: accepted without an mdoc", key)
+		}
 	}
 }
 

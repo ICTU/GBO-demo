@@ -1,0 +1,250 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gbo-demo/source-registry/onboarding"
+)
+
+func newMDocSourceFixture(t *testing.T) credentialIssuerFixture {
+	t.Helper()
+	f := newCredentialIssuerFixtureOf(t, func(secrets string, now time.Time) onboarding.SourceRelease {
+		return testReleaseWithMDoc(t, secrets, now)
+	})
+	f.options.issuerPublicURL = testIssuerURL
+	return f
+}
+
+// The document that asks for an mdoc says so in its schema version, so
+// that an adapter that does not know the member refuses it.
+func TestSourceMetadataWithMDoc(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	registration := sourceRegistration{
+		SourceID: "demo", SourceOIN: "99999999900000000200", Name: "Demo",
+		MetadataEndpoint: sourceMetadataEndpoint{Transport: sourceTransportUnsecured, Endpoint: "https://source.example/metadata"},
+		DataAccess:       sourceDataAccess{Transport: sourceTransportUnsecured},
+	}
+	attestationsOf := func(document map[string]any) []any { return eudiOf(document)["attestations"].([]any) }
+	withDocType := func(docType any) func(map[string]any) {
+		return func(document map[string]any) {
+			attestationsOf(document)[0].(map[string]any)["mdoc"] = map[string]any{"doctype": docType}
+		}
+	}
+	for _, c := range []struct {
+		name     string
+		edit     func(document map[string]any)
+		accepted bool
+	}{
+		{"the shipped document", func(map[string]any) {}, true},
+		{"schema version 1.0 without an mdoc", func(d map[string]any) {
+			d["schema_version"] = "1.0"
+			delete(attestationsOf(d)[0].(map[string]any), "mdoc")
+		}, true},
+		{"schema version 1.0 with an mdoc", func(d map[string]any) { d["schema_version"] = "1.0" }, false},
+		{"schema version 1.1 with an mdoc", func(d map[string]any) { d["schema_version"] = "1.1" }, false},
+		{"a doctype of the PID", withDocType("eu.europa.ec.eudi.pid.1"), false},
+		{"a doctype that is no reverse domain name", withDocType("inkomensverklaring"), false},
+		{"an empty doctype", withDocType(""), false},
+		{"an mdoc without a doctype", func(d map[string]any) {
+			attestationsOf(d)[0].(map[string]any)["mdoc"] = map[string]any{}
+		}, false},
+		{"one doctype for two types", func(d map[string]any) {
+			raw, err := json.Marshal(attestationsOf(d)[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var second map[string]any
+			if err := json.Unmarshal(raw, &second); err != nil {
+				t.Fatal(err)
+			}
+			second["type_id"] = "second"
+			for i, offer := range second["offers"].([]any) {
+				offer.(map[string]any)["id"] = "second_" + string(rune('a'+i))
+			}
+			eudiOf(d)["attestations"] = append(attestationsOf(d), second)
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			document := unsecuredDocument(t)
+			c.edit(document)
+			raw, err := json.Marshal(document)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := []byte(strings.ReplaceAll(string(raw), sourceURLPlaceholder, "https://source.example"))
+			_, err = validateSourcePayload(registration, payload, registration.MetadataEndpoint.Endpoint, testSchemaPath, "https://issuer.example", now)
+			if c.accepted != (err == nil) {
+				t.Fatalf("err = %v, want accepted %v", err, c.accepted)
+			}
+		})
+	}
+}
+
+func TestMaterializeSourceMDoc(t *testing.T) {
+	f := newMDocSourceFixture(t)
+	t.Run("a type with a doctype gets a configuration and an offer of its own per format", func(t *testing.T) {
+		out := f.materialized(t)
+		p := out.Providers[0]
+		if len(p.CredentialConfigurations) != 2 {
+			t.Fatalf("configurations %+v", p.CredentialConfigurations)
+		}
+		sdjwt, mdoc := p.CredentialConfigurations[0], p.CredentialConfigurations[1]
+		if sdjwt.VCT != testIncome || sdjwt.Format != "" || len(sdjwt.FullDates) != 0 {
+			t.Errorf("SD-JWT VC %+v", sdjwt)
+		}
+		if mdoc.ID != "belastingdienst-offera-mdoc" || mdoc.Scope != mdoc.ID || mdoc.Format != "mso_mdoc" || mdoc.DocType != testIncomeDocType || mdoc.VCT != "" ||
+			mdoc.SourceURL != sdjwt.SourceURL || mdoc.StatusList != sdjwt.StatusList || mdoc.ValidDays != sdjwt.ValidDays ||
+			!slices.Equal(mdoc.Display, []issuerDisplay{{Name: "Offer (mdoc)", Locale: "nl"}}) {
+			t.Errorf("mdoc %+v", mdoc)
+		}
+		if !slices.Equal(mdoc.FullDates, []string{"filed"}) {
+			t.Errorf("full dates %v: the source's dates", mdoc.FullDates)
+		}
+		for i, claim := range mdoc.Claims {
+			same := sdjwt.Claims[i]
+			if !slices.Equal(claim.Path, []string{testIncomeDocType, same.Path[0]}) || claim.Mandatory != same.Mandatory || !reflect.DeepEqual(claim.Display, same.Display) {
+				t.Errorf("claim %+v, of the SD-JWT VC %+v", claim, same)
+			}
+		}
+		var keys []string
+		for _, o := range out.DisclosureOffers {
+			keys = append(keys, o.Key+" "+strings.Join(o.CredentialConfigurationIDs, ","))
+		}
+		if !slices.Equal(keys, []string{"offera belastingdienst-offera", "offera-mdoc belastingdienst-offera-mdoc"}) {
+			t.Errorf("disclosure offers %v", keys)
+		}
+	})
+	t.Run("the issuer certificate of the source signs the mdoc", func(t *testing.T) {
+		p := f.materialized(t).Providers[0]
+		if p.DocumentSigner == nil || *p.DocumentSigner != p.Issuer {
+			t.Fatalf("Document Signer %+v, issuer %+v", p.DocumentSigner, p.Issuer)
+		}
+	})
+	t.Run("with an http issuer URL the type is an SD-JWT VC only", func(t *testing.T) {
+		g := f
+		g.options.issuerPublicURL = "http://localhost:9429"
+		out := g.materialized(t)
+		if p := out.Providers[0]; len(p.CredentialConfigurations) != 1 || p.DocumentSigner != nil || len(out.DisclosureOffers) != 1 {
+			t.Fatalf("provider %+v", p)
+		}
+	})
+}
+
+func TestMaterializeSourceMDocRefuses(t *testing.T) {
+	t.Run("a wallet registration from before the doctype", func(t *testing.T) {
+		f := newMDocSourceFixture(t)
+		source, err := walletRegistrationSourceFromRelease(f.release, "belastingdienst")
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.DocTypes = nil
+		if err := provisionWalletRegistration(f.registration, source); err != nil {
+			t.Fatal(err)
+		}
+		err = materializeCredentialIssuer(f.options, f.release)
+		if err == nil || !strings.Contains(err.Error(), testIncomeDocType) || !strings.Contains(err.Error(), "provision-wallet-registration") {
+			t.Fatalf("got %v, want a refusal that names the doctype and the command", err)
+		}
+	})
+	t.Run("an issuer certificate from before the countryName", func(t *testing.T) {
+		f := newCredentialIssuerFixtureOf(t, func(secrets string, now time.Time) onboarding.SourceRelease {
+			writeTestDevelopmentCAs(t, secrets, now)
+			provisionWithoutCountry(t, secrets)
+			return testReleaseWithMDoc(t, secrets, now)
+		})
+		f.options.issuerPublicURL = testIssuerURL
+		err := materializeCredentialIssuer(f.options, f.release)
+		if err == nil || !strings.Contains(err.Error(), "countryName") || !strings.Contains(err.Error(), "provision-development-certificates") {
+			t.Fatalf("got %v, want a refusal that names the countryName and the command", err)
+		}
+	})
+	t.Run("a doctype that another source has", func(t *testing.T) {
+		f := newMDocSourceFixture(t)
+		f.options.now = time.Now
+		seen := derivedNames{ids: map[string]string{}, vcts: map[string]string{}, docTypes: map[string]string{testIncomeDocType: "source other"}}
+		base, err := parseAdapterBaseURL(f.options.adapterBaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = credentialIssuerProvider(f.options, f.release.Sources[0], base, seen)
+		if err == nil || !strings.Contains(err.Error(), "source other") {
+			t.Fatalf("got %v, want a refusal for the doctype", err)
+		}
+	})
+}
+
+// A certificate from before the countryName keeps its source active;
+// provisioning renews it on the same key.
+func TestSourceCertificatesWithoutCountry(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	secrets := t.TempDir()
+	testReleaseWithTypes(t, secrets, now, []string{testIncome})
+	registration := sourceRegistration{SourceID: "belastingdienst", SourceOIN: "99999999900000000200", Name: "Belastingdienst"}
+	provisionWithoutCountry(t, secrets)
+	key := filepath.Join(secrets, "belastingdienst", "issuer-key.der.b64")
+	before, err := os.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := newDevelopmentCAProvider(secrets)
+	provider.now = func() time.Time { return now }
+	if loaded, err := provider.Load(registration); err != nil || strings.Contains(loaded.IssuerSubject, "C=NL") {
+		t.Fatalf("load: %q, %v", loaded.IssuerSubject, err)
+	}
+	// Stopped after the issuer certificate, the pair does not load.
+	binding, err := certificateBinding(registration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := provider.loadPreProvisionedCA(filepath.Join(secrets, "development-ca"), "issuer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ensureLeaf(filepath.Join(secrets, "belastingdienst"), "issuer", binding.issuerSubject, binding.issuerHost, ca,
+		issuerEKUOID, issuerAuthExtensionOID, binding.issuerPayload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Load(registration); err == nil || !strings.Contains(err.Error(), "subjects differ") {
+		t.Fatalf("load of a half renewed pair: %v", err)
+	}
+	renewed, err := provider.Provision(registration)
+	if err != nil || !strings.Contains(renewed.IssuerSubject, "C=NL") {
+		t.Fatalf("provision: %q, %v", renewed.IssuerSubject, err)
+	}
+	if after, err := os.ReadFile(key); err != nil || string(after) != string(before) {
+		t.Fatalf("the key changed: %v", err)
+	}
+}
+
+// provisionWithoutCountry replaces belastingdienst's certificates by ones
+// without a countryName, as earlier versions made them.
+func provisionWithoutCountry(t *testing.T, secrets string) {
+	t.Helper()
+	provider := newDevelopmentCAProvider(secrets)
+	ca, err := provider.loadPreProvisionedCA(filepath.Join(secrets, "development-ca"), "issuer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := certificateBinding(sourceRegistration{SourceID: "belastingdienst", SourceOIN: "99999999900000000200", Name: "Belastingdienst"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding.issuerSubject.Country = nil
+	dir := filepath.Join(secrets, "belastingdienst")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ensureLeaf(dir, "issuer", binding.issuerSubject, binding.issuerHost, ca, issuerEKUOID, issuerAuthExtensionOID, binding.issuerPayload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ensureLeaf(dir, "status", binding.issuerSubject, binding.issuerHost, ca, statusEKUOID, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -450,7 +450,7 @@ func encodeItems(items []Item) (map[string][]cbor.Tag, map[string]map[uint64][]b
 		if err := checkValue(it.Value, 0); err != nil {
 			return nil, nil, fmt.Errorf("mdoc: item %s/%s: %w", it.NameSpace, it.ID, err)
 		}
-		raw, err := encMode.Marshal(issuerSignedItem{DigestID: id, Random: random, ElementIdentifier: it.ID, ElementValue: it.Value})
+		raw, err := encodeItem(issuerSignedItem{DigestID: id, Random: random, ElementIdentifier: it.ID, ElementValue: it.Value})
 		if err != nil {
 			return nil, nil, fmt.Errorf("mdoc: item %s/%s: %w", it.NameSpace, it.ID, err)
 		}
@@ -468,6 +468,23 @@ func encodeItems(items []Item) (map[string][]cbor.Tag, map[string]map[uint64][]b
 		nameSpaces[it.NameSpace] = append(nameSpaces[it.NameSpace], tagged)
 	}
 	return nameSpaces, digests, nil
+}
+
+// encodeItem encodes it with its members in the order digestID, random,
+// elementIdentifier, elementValue, not sorted as encMode does. The digest is
+// over the bytes as issued, but the NL Wallet v0.7.2 encodes an item again, in
+// this order, before it checks the digest.
+func encodeItem(it issuerSignedItem) ([]byte, error) {
+	out := []byte{cborMap<<5 | 4}
+	for _, v := range []any{"digestID", it.DigestID, "random", it.Random,
+		"elementIdentifier", it.ElementIdentifier, "elementValue", it.ElementValue} {
+		raw, err := encMode.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, raw...)
+	}
+	return out, nil
 }
 
 // randomDigestID draws a digestID below 2^31 that the namespace does not

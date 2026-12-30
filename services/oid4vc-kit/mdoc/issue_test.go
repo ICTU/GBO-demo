@@ -98,6 +98,20 @@ func TestIssuedItemEncoding(t *testing.T) {
 			}
 		}
 	})
+	// The NL Wallet v0.7.2 encodes an item again in this order before it
+	// checks the digest, and refuses the mdoc when the bytes differ.
+	t.Run("the members of an item are in the order the NL Wallet encodes them", func(t *testing.T) {
+		for _, r := range decodeIssuerSigned(t, raw).NameSpaces[pidNS] {
+			at := -1
+			for _, name := range []string{"digestID", "random", "elementIdentifier", "elementValue"} {
+				i := bytes.Index(r, encode(t, name))
+				if i <= at {
+					t.Fatalf("%s is out of order in %x", name, r)
+				}
+				at = i
+			}
+		}
+	})
 	t.Run("digestIDs are random per copy, below 2^31", func(t *testing.T) {
 		ids := func(raw []byte) map[string]uint64 {
 			out := map[string]uint64{}

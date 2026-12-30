@@ -49,6 +49,9 @@ starts. The flat `package main` is not an exception to
   issuer's `/demo/settings` names it; a test card names its `configuration` and
   gets only that one. A revocation offer lists the status list of each
   configuration it offered (`lists`).
+- An offer in `/eudi-offers.json` with `mdoc_key` is two offers here and in the
+  developer portal: the SD-JWT VC under `key`, the mdoc under `mdoc_key`. The
+  landing page shows only the first.
 
 ## Pitfalls
 

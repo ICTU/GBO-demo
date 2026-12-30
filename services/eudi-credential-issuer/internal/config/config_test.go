@@ -263,7 +263,7 @@ func TestLoadMDoc(t *testing.T) {
 	with = strings.Replace(with, `"credential_configurations": [`,
 		`"credential_configurations": [{"id": "pid-mdoc", "format": "mso_mdoc", "doctype": "eu.europa.ec.eudi.pid.1", "scope": "pid-mdoc",
 	      "valid_days": 365, "source_url": "https://src.test/a", "status_list": "pid-mdoc",
-	      "claims": [{"path": ["eu.europa.ec.eudi.pid.1", "family_name"], "mandatory": true}], "display": [{"name": "PID", "locale": "en"}]},`, 1)
+	      "claims": [{"path": ["eu.europa.ec.eudi.pid.1", "family_name"], "mandatory": true}], "full_dates": ["birth_date"], "display": [{"name": "PID", "locale": "en"}]},`, 1)
 	mdocPath := filepath.Join(filepath.Dir(path), "mdoc.json")
 	if err := os.WriteFile(mdocPath, []byte(with), 0o600); err != nil {
 		t.Fatal(err)
@@ -277,7 +277,8 @@ func TestLoadMDoc(t *testing.T) {
 		t.Errorf("document signer %v, %d certificates", p.DocumentSignerKey, len(p.DocumentSignerChain))
 	}
 	c := loaded.Issuer.Configurations[0]
-	if c.ID != "pid-mdoc" || c.Format != issuance.FormatMDoc || c.DocType != "eu.europa.ec.eudi.pid.1" || c.VCT != "" {
+	if c.ID != "pid-mdoc" || c.Format != issuance.FormatMDoc || c.DocType != "eu.europa.ec.eudi.pid.1" || c.VCT != "" ||
+		!slices.Equal(c.FullDates, []string{"birth_date"}) {
 		t.Errorf("configuration %+v", c)
 	}
 	if loaded.Issuer.Configurations[1].Format != "" {

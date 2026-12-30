@@ -53,10 +53,11 @@ func (c CredentialConfiguration) attestationType() string {
 	return c.VCT
 }
 
-// offeredOn reports whether profile p offers c: an mdoc only on KindEUDI.
-// On KindNL the NL Wallet wants a preview of every credential it is granted
-// and refuses the whole offer without one; the issuer gives none for an mdoc.
-func (c CredentialConfiguration) offeredOn(p Profile) bool { return !c.isMDoc() || p.Kind == KindEUDI }
+// offeredOn reports whether profile p offers c: everything, but the PID as
+// an mdoc only on KindEUDI, since the NL Wallet has a PID of its own.
+func (c CredentialConfiguration) offeredOn(p Profile) bool {
+	return !c.isMDoc() || c.PIDMetadata == nil || p.Kind == KindEUDI
+}
 
 // pidMetadataPaths are the claim paths of the PID metadata the issuer
 // adds to c (CIR 2024/2977 annex as amended): top-level claims of an
@@ -310,9 +311,9 @@ func mdocItems(c CredentialConfiguration, attrs map[string]any, expires time.Tim
 
 // mdocValue converts a JSON value from the source to an mdoc value: text,
 // booleans and whole numbers as they are, arrays and objects element by
-// element, and the PID's dates as full-date.
+// element, and the dates of the PID and of c.FullDates as full-date.
 func mdocValue(c CredentialConfiguration, ns, id string, v any, depth int) (any, error) {
-	if depth == 0 && c.PIDMetadata != nil && ns == c.DocType && slices.Contains(pidFullDates, id) {
+	if depth == 0 && ns == c.DocType && (slices.Contains(c.FullDates, id) || c.PIDMetadata != nil && slices.Contains(pidFullDates, id)) {
 		s, ok := v.(string)
 		if !ok {
 			return nil, errors.New("a date must be text YYYY-MM-DD")

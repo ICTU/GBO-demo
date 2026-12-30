@@ -43,12 +43,11 @@ func validate(cfg Config) error {
 	}
 	vcts := map[string][]string{}
 	counts := map[string]int{}
-	mdocs := map[string]bool{}
+	docTypes := map[string][]string{}
 	for _, c := range cfg.Configurations {
 		counts[c.Provider]++
-		// The registration certificate is checked for the vcts only.
 		if c.isMDoc() {
-			mdocs[c.Provider] = true
+			docTypes[c.Provider] = append(docTypes[c.Provider], c.DocType)
 		} else {
 			vcts[c.Provider] = append(vcts[c.Provider], c.VCT)
 		}
@@ -63,7 +62,7 @@ func validate(cfg Config) error {
 		if counts[p.Name] == 0 {
 			return fmt.Errorf("provider %q has no credential configurations", p.Name)
 		}
-		if err := validateProvider(p, kinds, vcts[p.Name], mdocs[p.Name]); err != nil {
+		if err := validateProvider(p, kinds, vcts[p.Name], docTypes[p.Name]); err != nil {
 			return fmt.Errorf("provider %q: %w", p.Name, err)
 		}
 	}
@@ -136,8 +135,8 @@ func validateProcess(cfg Config) error {
 // validateProvider checks a provider's signing material, its request
 // encryption key and its registration certificate, which a KindNL profile
 // requires. A provider of mdocs needs a Document Signer.
-func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool) error {
-	if mdocs {
+func validateProvider(p Provider, kinds map[Kind]bool, vcts, docTypes []string) error {
+	if len(docTypes) > 0 {
 		if err := validateDocumentSigner(p); err != nil {
 			return err
 		}
@@ -175,7 +174,7 @@ func validateProvider(p Provider, kinds map[Kind]bool, vcts []string, mdocs bool
 	if len(p.RegistrationCertificate) == 0 {
 		return nil
 	}
-	return checkRegistrationCertificate(p.RegistrationCertificate, p.AccessChain[0], vcts)
+	return checkRegistrationCertificate(p.RegistrationCertificate, p.AccessChain[0], vcts, docTypes)
 }
 
 // validateDisclosure checks the disclosure offers: unique keys, a provider
@@ -476,6 +475,11 @@ func validateConfiguration(c CredentialConfiguration) error {
 	if c.isMDoc() && c.DocType == PIDDocType {
 		if err := validatePIDClaims(c); err != nil {
 			return err
+		}
+	}
+	for _, id := range c.FullDates {
+		if !c.isMDoc() || !paths[c.DocType+"\x00"+id] {
+			return fmt.Errorf("full_dates names %q, which is no claim in the namespace of an mso_mdoc's doctype", id)
 		}
 	}
 	return validatePIDMetadata(c, paths)

@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -240,7 +241,7 @@ func validateSourcePayload(registration sourceRegistration, payload []byte, meta
 	if document.SourceOIN != registration.SourceOIN {
 		return nil, fmt.Errorf("source metadata OIN %q does not match registered OIN %q", document.SourceOIN, registration.SourceOIN)
 	}
-	if document.SchemaVersion != "1.0" && document.SchemaVersion != "1.1" {
+	if !slices.Contains([]string{"1.0", "1.1", "1.2"}, document.SchemaVersion) {
 		return nil, fmt.Errorf("unsupported source metadata schema_version %q", document.SchemaVersion)
 	}
 	if document.Capabilities.EUDI == nil && document.Capabilities.ASI != nil {
@@ -266,6 +267,7 @@ func validateSourcePayload(registration sourceRegistration, payload []byte, meta
 		}
 	}
 	seenTypes := make(map[string]bool, len(attestations))
+	seenDocTypes := make(map[string]bool, len(attestations))
 	publications := make([]*typeMetadataPublication, 0, len(attestations))
 	var expiresAt time.Time
 	for _, definition := range attestations {
@@ -273,6 +275,12 @@ func validateSourcePayload(registration sourceRegistration, payload []byte, meta
 			return nil, fmt.Errorf("source metadata contains duplicate type_id %q", definition.TypeID)
 		}
 		seenTypes[definition.TypeID] = true
+		if docType := definition.mdocDocType(); docType != "" {
+			if seenDocTypes[docType] {
+				return nil, fmt.Errorf("source metadata contains duplicate doctype %q", docType)
+			}
+			seenDocTypes[docType] = true
+		}
 		if err := validateSourceAttestation(definition); err != nil {
 			return nil, fmt.Errorf("attestation %q: %w", definition.TypeID, err)
 		}

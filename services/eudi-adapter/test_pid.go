@@ -128,7 +128,7 @@ func provisionTestPID(options walletRegistrationOptions, dirs testPIDDirs) error
 		return err
 	}
 	return registerWallet(options, walletRegistrationSource{
-		SourceID: testPIDID, Name: testPIDName, CertificateSet: testPIDID, VCTs: []string{testPIDType},
+		SourceID: testPIDID, Name: testPIDName, CertificateSet: testPIDID, VCTs: []string{testPIDType}, DocTypes: []string{testPIDDocType},
 	}, wrprcPIDEntitlement, false)
 }
 
@@ -246,10 +246,20 @@ func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuer
 	if provider.TestPersonsFile == "" {
 		provider.TestPersonsFile = "/test-pid-persons/personen.json"
 	}
-	if err := copyWalletRegistration(options, testPIDID, testPIDID, []string{testPIDType}, &provider, "make provision-test-pid"); err != nil {
+	eudi, err := rootsMounted(filepath.Join(options.rootsDir, eudiWalletProvidersFile))
+	if err != nil {
+		return provider, false, fmt.Errorf("%s: %w", eudiWalletProvidersFile, err)
+	}
+	// An SD-JWT VC only when provisioned before the mdoc PID, for an issuer
+	// without https, and for one that trusts no EUDI wallet, whose eudi
+	// profile, if any, serves the NL Wallet only.
+	var docTypes []string
+	if fileExists(filepath.Join(dir, testPIDDocumentSignerRole+"-chain.pem")) && options.issuesMDocs() && eudi {
+		docTypes = []string{testPIDDocType}
+	}
+	if err := copyWalletRegistration(options, testPIDID, testPIDID, []string{testPIDType}, docTypes, &provider, "make provision-test-pid"); err != nil {
 		return provider, false, err
 	}
-	var err error
 	if provider.Issuer, err = copyTestPIDLeaf(options, dir, "issuer"); err != nil {
 		return provider, false, err
 	}
@@ -263,14 +273,7 @@ func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuer
 		ValidDays: credentialValidDays, StatusList: "pid", SourceURL: options.testPIDSourceURL,
 		PIDMetadata: &testPIDMetadata,
 	}}
-	eudi, err := rootsMounted(filepath.Join(options.rootsDir, eudiWalletProvidersFile))
-	if err != nil {
-		return provider, false, fmt.Errorf("%s: %w", eudiWalletProvidersFile, err)
-	}
-	if !fileExists(filepath.Join(dir, testPIDDocumentSignerRole+"-chain.pem")) || !strings.HasPrefix(options.issuerPublicURL, "https://") || !eudi {
-		// Provisioned before the mdoc PID, an issuer without https, or one
-		// that trusts no EUDI wallet, whose eudi profile, if any, serves the
-		// NL Wallet only: the test PID is an SD-JWT VC only.
+	if len(docTypes) == 0 {
 		return provider, true, nil
 	}
 	signer, err := copyTestPIDLeaf(options, dir, testPIDDocumentSignerRole)
@@ -279,7 +282,7 @@ func testPIDProvider(options credentialIssuerOptions, seen derivedNames) (issuer
 	}
 	provider.DocumentSigner = &signer
 	provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
-		ID: testPIDID + "-pid-mdoc", Format: "mso_mdoc", DocType: testPIDDocType, Scope: testPIDID + "-pid-mdoc",
+		ID: testPIDID + "-pid-mdoc", Format: mdocFormat, DocType: testPIDDocType, Scope: testPIDID + "-pid-mdoc",
 		Display:   []issuerDisplay{{Name: "GBO test-PID (mdoc)", Locale: "nl"}, {Name: "GBO test PID (mdoc)", Locale: "en"}},
 		Claims:    testPIDMDocClaims,
 		ValidDays: credentialValidDays, StatusList: "pid-mdoc", SourceURL: options.testPIDSourceURL,

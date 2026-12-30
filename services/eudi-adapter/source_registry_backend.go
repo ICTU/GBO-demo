@@ -295,11 +295,15 @@ func registryCandidateFromActivation(activation *sourceActivation, certificateSe
 	offers := make([]publicIssuanceOffer, 0)
 	for _, activatedType := range activation.Types {
 		for _, offer := range activatedType.Offers {
-			offers = append(offers, publicIssuanceOffer{
+			public := publicIssuanceOffer{
 				Key: offer.ID, Label: offer.Label, Description: offer.Description,
 				AttestationType: activatedType.VCT, SourceID: activation.Source.SourceID,
 				SourceOIN: activation.Source.SourceOIN, TypeID: activatedType.TypeID, Parameters: offer.Parameters,
-			})
+			}
+			if activatedType.Definition.MDoc != nil {
+				public.MDocKey = offer.ID + mdocSuffix
+			}
+			offers = append(offers, public)
 		}
 	}
 	sort.Slice(offers, func(i, j int) bool { return offers[i].Key < offers[j].Key })
