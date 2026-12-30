@@ -174,6 +174,11 @@ func (d sourceAttestationDefinition) subjectArgument() string {
 // names, under the disclosed subject.
 func asksAboutTheSubject(query *ast.OperationDefinition, definition sourceAttestationDefinition) error {
 	name, variable := definition.subjectArgument(), definition.GraphQL.SubjectVariable
+	// The policies take a company from the variable of that name only, so any
+	// other would be refused at every issuance.
+	if definition.Subject == subjectOrganisation && variable != name {
+		return fmt.Errorf("graphql.subject_variable of an attestation about an organisation must be %q, not %q", name, variable)
+	}
 	for _, selection := range query.SelectionSet.Selections {
 		field, ok := selection.(*ast.Field)
 		if !ok {

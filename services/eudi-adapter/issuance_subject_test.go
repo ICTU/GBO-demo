@@ -222,19 +222,19 @@ func TestACompanyIssuanceLogsTheEBWOIDExtraction(t *testing.T) {
 }
 
 func TestAQueryThatIsNotAboutTheDisclosedSubjectIsRefused(t *testing.T) {
-	const declared = "query Q($kvkNummer: KvkNummer!, $subject: KvkNummer!) "
+	const declared = "query Q($kvkNummer: KvkNummer!, $other: KvkNummer!) "
 	for name, tc := range map[string]struct {
 		document string
 		valid    bool
 	}{
-		"about the subject":               {declared + "{ btwRegistratie(kvkNummer: $subject) { euid } }", true},
-		"about an offer's company":        {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
-		"the subject in another argument": {declared + "{ btwRegistratie(kvkNummer: $kvkNummer, gemachtigde: $subject) { euid } }", false},
-		"the subject as a citizen":        {declared + "{ btwRegistratie(bsn: $subject) { euid } }", false},
+		"about the subject":               {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid } }", true},
+		"about an offer's company":        {declared + "{ btwRegistratie(kvkNummer: $other) { euid } }", false},
+		"the subject in another argument": {declared + "{ btwRegistratie(kvkNummer: $other, gemachtigde: $kvkNummer) { euid } }", false},
+		"the subject as a citizen":        {declared + "{ btwRegistratie(bsn: $kvkNummer) { euid } }", false},
 		"about a fixed company":           {declared + `{ btwRegistratie(kvkNummer: "00000001") { euid } }`, false},
-		"a second lookup":                 {declared + "{ a: btwRegistratie(kvkNummer: $subject) { euid } b: btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
-		"a lookup in a fragment":          {declared + "{ ...F } fragment F on Query { btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
-		"the subject below the lookup":    {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid(of: $subject) } }", false},
+		"a second lookup":                 {declared + "{ a: btwRegistratie(kvkNummer: $kvkNummer) { euid } b: btwRegistratie(kvkNummer: $other) { euid } }", false},
+		"a lookup in a fragment":          {declared + "{ ...F } fragment F on Query { btwRegistratie(kvkNummer: $other) { euid } }", false},
+		"the subject below the lookup":    {declared + "{ btwRegistratie(kvkNummer: $other) { euid(of: $kvkNummer) } }", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var document sourceMetadataDocument
@@ -243,11 +243,28 @@ func TestAQueryThatIsNotAboutTheDisclosedSubjectIsRefused(t *testing.T) {
 			}
 			definition := document.eudiAttestations()[0]
 			definition.Subject = subjectOrganisation
-			definition.GraphQL.SubjectVariable, definition.GraphQL.Document = "subject", tc.document
+			definition.GraphQL.SubjectVariable, definition.GraphQL.Document = "kvkNummer", tc.document
 			if err := validateSourceAttestation(definition); (err == nil) != tc.valid {
 				t.Errorf("%v, want valid %v", err, tc.valid)
 			}
 		})
+	}
+}
+
+// The policies read a company from the variable $kvkNummer only.
+func TestACompanyIsAskedForInTheVariableThePoliciesRead(t *testing.T) {
+	for variable, valid := range map[string]bool{"kvkNummer": true, "subject": false} {
+		var document sourceMetadataDocument
+		if err := json.Unmarshal(mutateShippedIncomeAttestation(t, func(map[string]any) {}), &document); err != nil {
+			t.Fatal(err)
+		}
+		definition := document.eudiAttestations()[0]
+		definition.Subject = subjectOrganisation
+		definition.GraphQL.SubjectVariable = variable
+		definition.GraphQL.Document = "query Q($" + variable + ": KvkNummer!) { btwRegistratie(kvkNummer: $" + variable + ") { euid } }"
+		if err := validateSourceAttestation(definition); (err == nil) != valid {
+			t.Errorf("$%s: %v, want valid %v", variable, err, valid)
+		}
 	}
 }
 
