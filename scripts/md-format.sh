@@ -42,7 +42,7 @@ done < <(git ls-files -z --cached --others --exclude-standard -- '*.md')
 if ! npx --yes "oxfmt@${OXFMT_VERSION}" "${mode}" --disable-nested-config \
   -- "${files[@]}"; then
   if [ "$1" = check ]; then
-    echo "Markdown is not formatted: run 'make md-fmt' and commit the result." >&2
+    echo "Markdown is not formatted: run 'scripts/md-format.sh fmt' and commit the result." >&2
   fi
   exit 1
 fi

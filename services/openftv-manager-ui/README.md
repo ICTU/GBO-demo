@@ -25,12 +25,11 @@ must not contain personal data, tokens or secrets. The Manager API enforces the
 same permissions with Cedar, so bypassing the UI does not bypass the read-only
 restriction.
 
-Set `KEYCLOAK_ADMIN_PASSWORD`, `FTV_MANAGER_AUDITOR_PASSWORD` and
-`FTV_MANAGER_DEPLOY_PASSWORD` before running `make demo-manager`
-(`FTV_POSTGRES_PASSWORD` is needed by every demo target, not just this one).
-Store them as CI/CD secrets; none belongs in frontend configuration. The
-deployment identity uses a short-lived OIDC access token and is only intended
-for `scripts/seed-openftv-manager.py`.
+The AppHost generates these passwords and Keycloak's admin password on the first
+run; read one with `aspire secret get Parameters:ftv-manager-auditor-password`.
+A deployment stores them as CI/CD secrets; none belongs in frontend
+configuration. The deployment identity uses a short-lived OIDC access token and
+is only intended for `scripts/seed-openftv-manager.py`.
 
 ## Demo-only shortcuts
 
@@ -44,16 +43,16 @@ for `scripts/seed-openftv-manager.py`.
 ## Reaching it from another machine
 
 `VITE_OIDC_AUTHORITY`, `VITE_PAP_BASE_URL` and `VITE_PIP_BASE_URL` are read by
-the **browser**, not from inside the compose network. Set `GBO_PUBLIC_HOST` to
-the host's LAN address before `docker compose up`, or the page will try to reach
+the **browser**, not from inside the container network. Start the AppHost with
+`--Gbo:PublicHost=<the host's LAN address>`, or the page will try to reach
 `localhost` on the machine you are browsing from. The login needs a secure
 context, so off localhost serve the demo over https with
-`GBO_PUBLIC_SCHEME=https` (see "HTTPS behind a reverse proxy" in the main
+`--Gbo:PublicScheme=https` (see "HTTPS behind a reverse proxy" in the main
 README).
 
 Keycloak runs with a fixed frontend URL: that browser-facing authority
-(`GBO_FTV_OIDC_AUTHORITY`, or derived from `GBO_PUBLIC_SCHEME`,
-`GBO_PUBLIC_HOST` and `GBO_PORT_KEYCLOAK`). Every token it issues carries that
-issuer, whichever URL a client used, and the Manager accepts only that issuer.
-So the seed script fetches its token from the local Keycloak on its published
-port, and the Docker host never needs to reach its own public URL.
+(`Gbo:FtvOidcAuthority`, or derived from `Gbo:PublicScheme` and
+`Gbo:PublicHost`). Every token it issues carries that issuer, whichever URL a
+client used, and the Manager accepts only that issuer. So the seed script
+fetches its token from the local Keycloak on its published port, and the Docker
+host never needs to reach its own public URL.
