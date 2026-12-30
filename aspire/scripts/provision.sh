@@ -15,12 +15,15 @@
 #   test-pid                           test PID provider of the issuer            (ISSUER_PUBLIC_URL)
 #   qtsp-wallet-registration           the reference QTSP as provider of the issuer
 #   test-relying-parties               the two parties of the test relying party  (EUDI_TRUST_PUBLIC_URL)
-#   asi-eudi-wallet-verifier           wallet verifier of the ASI route           (EUDI_TRUST_PUBLIC_URL)
+#   asi-eudi-wallet-verifier           wallet verifier of the ASI route           (EUDI_TRUST_PUBLIC_URL,
+#                                      ASI_AUTHORIZATION_SERVER_PUBLIC_URL or Gbo:AsiAuthorizationServerPublicUrl)
 #
 # Signing runs here, with go run, so no CA or signer key ever enters a
 # container. Settings come from NAME=value arguments or the environment;
-# the defaults match apphost.go (Gbo:SecretsDir and friends), and the public
-# URLs default to the AppHost's parameters (aspire secret get).
+# otherwise from the AppHost's own settings and parameters: its Gbo__* and
+# Parameters__* environment variables, or aspire secret set. The remaining
+# defaults match apphost.go. A setting passed to one run only (aspire run --
+# --Gbo:PublicHost=…) is not seen here: pass it to this script too.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -28,7 +31,7 @@ repo="$PWD"
 self="$repo/aspire/scripts/provision.sh"
 
 step="${1:-}"
-[ -n "$step" ] || { sed -n '2,23p' "$self" | sed 's/^# \{0,1\}//'; exit 2; }
+[ -n "$step" ] || { sed -n '2,26p' "$self" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 for assignment in "$@"; do
   case "$assignment" in
@@ -37,24 +40,50 @@ for assignment in "$@"; do
   esac
 done
 
-# A parameter of the AppHost (aspire secret get), empty when it has none.
-apphost_parameter() {
-  (cd "$repo/aspire" && aspire secret get "Parameters:$1" --non-interactive 2>/dev/null | tail -1) || true
+# apphost_setting KEY: a setting or parameter of the AppHost, read as the
+# AppHost reads it (its environment variable, then its user secrets); empty when
+# it has none.
+apphost_secrets=$(cd "$repo/aspire" && aspire secret list --format Json --non-interactive 2>/dev/null) || true
+apphost_setting() {
+  local variable="${1//:/__}"
+  variable="${variable//-/_}"
+  if [ -n "${!variable:-}" ]; then
+    echo "${!variable}"
+  else
+    jq -r --arg key "$1" \
+      'to_entries[] | select((.key | ascii_downcase) == ($key | ascii_downcase)) | .value' \
+      <<<"$apphost_secrets" 2>/dev/null || true
+  fi
+}
+# apphost_dir KEY DEFAULT: a directory setting; a relative one is relative to
+# aspire/, where the AppHost runs.
+apphost_dir() {
+  local dir
+  dir=$(apphost_setting "$1")
+  case "$dir" in
+    "") echo "$2" ;;
+    /*) echo "$dir" ;;
+    *) echo "$repo/aspire/$dir" ;;
+  esac
 }
 # The Go commands read them from the environment too.
-if [ -z "${EUDI_TRUST_PUBLIC_URL:-}" ]; then EUDI_TRUST_PUBLIC_URL=$(apphost_parameter eudi-trust-public-url); fi
-if [ -z "${ISSUER_PUBLIC_URL:-}" ]; then ISSUER_PUBLIC_URL=$(apphost_parameter issuer-public-url); fi
+if [ -z "${EUDI_TRUST_PUBLIC_URL:-}" ]; then EUDI_TRUST_PUBLIC_URL=$(apphost_setting Parameters:eudi-trust-public-url); fi
+if [ -z "${ISSUER_PUBLIC_URL:-}" ]; then ISSUER_PUBLIC_URL=$(apphost_setting Parameters:issuer-public-url); fi
 export EUDI_TRUST_PUBLIC_URL ISSUER_PUBLIC_URL
 
-SECRETS_DIR="${ONBOARDING_SECRETS_DIR:-$repo/.local/secrets}"
-PUBLIC_CERTIFICATES_DIR="${ONBOARDING_PUBLIC_CERTIFICATES_DIR:-$repo/.local/public-certificates}"
-TRUST_PUBLISH_DIR="${EUDI_TRUST_PUBLISH_DIR:-$repo/.local/public-trust}"
+SECRETS_DIR="${ONBOARDING_SECRETS_DIR:-$(apphost_dir Gbo:SecretsDir "$repo/.local/secrets")}"
+PUBLIC_CERTIFICATES_DIR="${ONBOARDING_PUBLIC_CERTIFICATES_DIR:-$(apphost_dir Gbo:PublicCertificatesDir "$repo/.local/public-certificates")}"
+TRUST_PUBLISH_DIR="${EUDI_TRUST_PUBLISH_DIR:-$(apphost_dir Gbo:TrustPublishDir "$repo/.local/public-trust")}"
 LOTE_SIGNER_DIR="${GBO_LOTE_SIGNER_DIR:-$repo/.local/lote-signer}"
 LOTE_SIGNER_ROOT_FILE="${GBO_LOTE_SIGNER_ROOT_FILE:-$PUBLIC_CERTIFICATES_DIR/development-ca/lote-ca-cert.pem}"
-PID_TRUST_LIST_URL="${GBO_PID_TRUST_LIST_URL:-${EUDI_TRUST_PUBLIC_URL:+${EUDI_TRUST_PUBLIC_URL%/}/lote/PIDProviders.jwt}}"
+PID_TRUST_LIST_URL="${GBO_PID_TRUST_LIST_URL:-$(apphost_setting Gbo:PidTrustListUrl)}"
+PID_TRUST_LIST_URL="${PID_TRUST_LIST_URL:-${EUDI_TRUST_PUBLIC_URL:+${EUDI_TRUST_PUBLIC_URL%/}/lote/PIDProviders.jwt}}"
 DEVELOPMENT_CA_DIR="$SECRETS_DIR/development-ca"
-PUBLIC_HOST="${GBO_PUBLIC_HOST:-localhost}"
-PUBLIC_SCHEME="${GBO_PUBLIC_SCHEME:-http}"
+PUBLIC_HOST="${GBO_PUBLIC_HOST:-$(apphost_setting Gbo:PublicHost)}"
+PUBLIC_SCHEME="${GBO_PUBLIC_SCHEME:-$(apphost_setting Gbo:PublicScheme)}"
+# As apphost.go puts the authorization server's address together.
+ASI_AUTHORIZATION_SERVER_PUBLIC_URL="${ASI_AUTHORIZATION_SERVER_PUBLIC_URL:-$(apphost_setting Gbo:AsiAuthorizationServerPublicUrl)}"
+ASI_AUTHORIZATION_SERVER_PUBLIC_URL="${ASI_AUTHORIZATION_SERVER_PUBLIC_URL:-${PUBLIC_SCHEME:-http}://${PUBLIC_HOST:-localhost}:9425}"
 
 eudi_adapter() { (cd "$repo/services/eudi-adapter" && go run . "$@"); }
 
@@ -77,7 +106,7 @@ source_registry_url() {
     --filter label=com.docker.compose.service=postgres-eudi | head -1)
   [ -n "$id" ] || { echo "ERROR: postgres-eudi is not running; start the AppHost with an eudi profile" >&2; exit 1; }
   port=$(docker port "$id" 5432/tcp | head -1 | sed 's/.*://')
-  password=$(cd "$repo/aspire" && aspire secret get Parameters:source-registry-reader-password --non-interactive 2>/dev/null | tail -1)
+  password=$(apphost_setting Parameters:source-registry-reader-password)
   [ -n "$password" ] || { echo "ERROR: no source-registry-reader-password in the AppHost secrets" >&2; exit 1; }
   echo "postgres://source_registry_reader:${password}@localhost:${port}/source_registry"
 }
@@ -172,7 +201,7 @@ case "$step" in
       --secrets-dir "$SECRETS_DIR" --publish-dir "$TRUST_PUBLISH_DIR" \
       --pid-trust-list-url "$PID_TRUST_LIST_URL" --lote-signer-root "$LOTE_SIGNER_ROOT_FILE" \
       --public-url "${ASI_EUDI_WALLET_VERIFIER_PUBLIC_URL:-http://localhost:9432}" \
-      --authorization-server-url "${ASI_AUTHORIZATION_SERVER_PUBLIC_URL:-$PUBLIC_SCHEME://$PUBLIC_HOST:9425}"
+      --authorization-server-url "$ASI_AUTHORIZATION_SERVER_PUBLIC_URL"
     ;;
   *)
     echo "ERROR: unknown step $step" >&2

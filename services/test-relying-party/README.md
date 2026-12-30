@@ -75,13 +75,13 @@ have, such as the test PID when it is not provisioned; a list given with
 ## Run
 
 ```bash
-cd aspire && Gbo__Profiles=eudi,credential-issuer aspire run
+cd aspire && Gbo__Profiles=eudi aspire run
 # TEST_RP_PUBLIC_URL: the public https URL the wallet reaches
 aspire/scripts/provision.sh test-relying-parties EUDI_TRUST_PUBLIC_URL=... TEST_RP_PUBLIC_URL=...
 ```
 
 Then start the AppHost again: `test-relying-party` starts once its configuration
-exists. Set `Gbo:TestRpInternalUrl` to `http://test-relying-party:8081` for the
-portal's form, and route the `TEST_RP_PUBLIC_URL` host to
-`test-relying-party:8080` in the tunnel. `go test ./...` runs the cases of #737
-with a test wallet.
+exists. Set `Gbo:TestRpInternalUrl` to
+`http://test-relying-party.eudi-internal:8081` for the portal's form, and route
+the `TEST_RP_PUBLIC_URL` host to `test-relying-party:8080` in the tunnel.
+`go test ./...` runs the cases of #737 with a test wallet.

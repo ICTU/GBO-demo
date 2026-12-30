@@ -22,7 +22,7 @@ type Client struct {
 }
 
 // New returns a client for the issuer's offer endpoint, for example
-// http://eudi-credential-issuer:8081/offers.
+// http://eudi-credential-issuer.eudi-internal:8081/offers.
 func New(offersURL string, timeout time.Duration) *Client {
 	return &Client{offersURL: offersURL, http: &http.Client{Timeout: timeout}}
 }
@@ -89,7 +89,7 @@ type Configurations struct {
 }
 
 // NewConfigurations returns a client for the issuer's settings endpoint,
-// for example http://eudi-credential-issuer:8081/demo/settings.
+// for example http://eudi-credential-issuer.eudi-internal:8081/demo/settings.
 func NewConfigurations(settingsURL string, timeout time.Duration) *Configurations {
 	return &Configurations{url: settingsURL, http: &http.Client{Timeout: timeout}}
 }
@@ -137,7 +137,7 @@ type Revocations struct {
 }
 
 // NewRevocations returns a client for the issuer's revocation endpoint, for
-// example http://eudi-credential-issuer:8081/revocations.
+// example http://eudi-credential-issuer.eudi-internal:8081/revocations.
 func NewRevocations(revocationsURL string, timeout time.Duration) *Revocations {
 	return &Revocations{url: revocationsURL, http: &http.Client{Timeout: timeout}}
 }

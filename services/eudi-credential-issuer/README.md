@@ -558,17 +558,19 @@ job creates its database in `postgres-eudi`, `credential-issuer-migrations` its
 tables, `credential-issuer-materialize` its configuration (handed to the
 issuer's user 1000), and `trust-host` serves the reader-root CRL, the WRPRC
 status list and the pages a registration certificate names. The public port is
-9429; the internal API is published on `127.0.0.1:9431` only, and is reachable
-without authentication from every container. `dev-portal-backend` uses it to
-make test PID offers for the developer portal (`TEST_PID_OFFERS_URL`, empty to
-turn it off), and to revoke the credentials of the portal's offers and to change
-the batch settings and show the timeline (`CREDENTIAL_ISSUER_INTERNAL_URL`,
-empty to turn it off). The tunnel routes are those of the `eudi-tunnel` resource
-in `aspire/apphost.go`. Start it with `Gbo__Profiles=eudi aspire run`: the
-AppHost asks for `issuer-public-url` and `eudi-trust-public-url`, generates the
-database password, and materializes the configuration before the issuer starts,
-which reads it only at start. After a change of the active release, a
-registration or a setting, restart `credential-issuer-materialize` and then
+9429; the internal API has no authentication. It is published on
+`127.0.0.1:9431` only, and answers only on the Docker network `eudi-internal`
+([docs/fsc-service-isolation.md](../../docs/fsc-service-isolation.md#apis-without-a-login)).
+`dev-portal-backend` uses it to make test PID offers for the developer portal
+(`TEST_PID_OFFERS_URL`; an empty `Gbo:TestPidOffersUrl` turns it off), and to
+revoke the credentials of the portal's offers and to change the batch settings
+and show the timeline (`CREDENTIAL_ISSUER_INTERNAL_URL`, empty to turn it off).
+The tunnel routes are those of the `eudi-tunnel` resource in
+`aspire/apphost.go`. Start it with `Gbo__Profiles=eudi aspire run`: the AppHost
+asks for `issuer-public-url` and `eudi-trust-public-url`, generates the database
+password, and materializes the configuration before the issuer starts, which
+reads it only at start. After a change of the active release, a registration or
+a setting, restart `credential-issuer-materialize` and then
 `eudi-credential-issuer` in the dashboard. Run
 `aspire/scripts/provision.sh demo-wallet-registrations` first: it registers the
 three demo sources and creates `.local/public-trust` as your user, where Docker
