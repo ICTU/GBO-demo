@@ -10,6 +10,7 @@ import (
 	"encoding/asn1"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -24,6 +25,8 @@ type Anchors struct {
 	Roots *x509.CertPool
 	// certs are the certificates of Roots, which a CertPool does not list.
 	certs []*x509.Certificate
+	// excluded are the public keys that may not issue on a path to Roots.
+	excluded map[string]bool
 }
 
 // NewAnchors returns anchors with the given root certificates.
@@ -49,18 +52,21 @@ func SharedRoot(a, b []Anchors) *x509.Certificate {
 	return nil
 }
 
-// Without returns a without the roots whose key a root of b has too, so that a
-// chain to such a root is not accepted. A set that keeps no root stays, and
-// accepts nothing.
+// Without returns a without trust in the keys of the roots of b: they are no
+// root of a any more, and a chain with one of them as an intermediate is not
+// accepted either. A set that keeps no root stays, and accepts nothing.
 func Without(a, b []Anchors) []Anchors {
 	keys := rootKeys(b)
 	kept := make([]Anchors, 0, len(a))
 	for _, set := range a {
+		excluded := maps.Clone(keys)
+		maps.Copy(excluded, set.excluded)
 		if roots := slices.DeleteFunc(slices.Clone(set.certs), func(c *x509.Certificate) bool {
 			return keys[string(c.RawSubjectPublicKeyInfo)]
 		}); len(roots) < len(set.certs) {
 			set = NewAnchors(set.Name, roots...)
 		}
+		set.excluded = excluded
 		kept = append(kept, set)
 	}
 	return kept
@@ -75,6 +81,15 @@ func rootKeys(sets []Anchors) map[string]bool {
 		}
 	}
 	return keys
+}
+
+// allowed are the paths, leaf first, on which no excluded key issues.
+func (a Anchors) allowed(paths [][]*x509.Certificate) [][]*x509.Certificate {
+	return slices.DeleteFunc(paths, func(path []*x509.Certificate) bool {
+		return slices.ContainsFunc(path[1:], func(c *x509.Certificate) bool {
+			return a.excluded[string(c.RawSubjectPublicKeyInfo)]
+		})
+	})
 }
 
 // Verify checks the x5c chain in h against the anchors at time now and
@@ -94,7 +109,10 @@ func Verify(h jose.Header, anchors []Anchors, now time.Time, eku asn1.ObjectIden
 			CurrentTime: now,
 			KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 		})
-		if err != nil || len(chains) == 0 {
+		if err != nil {
+			continue
+		}
+		if chains = a.allowed(chains); len(chains) == 0 {
 			continue
 		}
 		if len(eku) > 0 && len(allowedChains(chains, eku)) == 0 {
@@ -155,6 +173,7 @@ func VerifyChainWith(chain []*x509.Certificate, anchors []Anchors, now time.Time
 		}
 		// Only the paths that allow the EKU go on to accept, so one path
 		// meets every check.
+		chains = a.allowed(chains)
 		if len(eku) > 0 {
 			chains = allowedChains(chains, eku)
 		}
