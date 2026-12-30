@@ -157,12 +157,11 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
 
 ## Not checked at run time
 
-The `eudi` and `asi` profiles ran on 2026-12-28 with throwaway CAs and without
-public URLs: source onboarding, the wallet registrations, the credential issuer,
-and the ASI route from the reference QTSP up to the QR code of the offer. No
-wallet has scanned a code from this AppHost, because that needs public URLs and
-CAs the wallet trusts. The `manager` profile was checked through
-`aspire publish` only. `core` was started; `full` as a whole was not.
+`full,asi` ran on 2026-12-30 with the managed CAs and public URLs. A GBO demo
+wallet in the iOS simulator got the test PID, two income statements (one by
+sharing the BSN, one by logging in) and logged in on the ASI route. The NL
+Wallet has not been tried with this AppHost. The `manager` profile was checked
+through `aspire publish` only.
 
 ## Upstream issues
 

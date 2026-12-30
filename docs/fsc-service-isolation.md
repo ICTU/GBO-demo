@@ -131,9 +131,11 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
   OrbStack.** Aspire publishes every endpoint on `127.0.0.1`, and there a
   container reaches the host's loopback address as `host.docker.internal`, so it
   can reach an isolated listener through its published port (tested on
-  OrbStack). Docker Engine on Linux should not give containers that route (not
-  tested). The ports are random per run. A real deployment publishes no port of
-  these listeners.
+  OrbStack). Docker Engine on Linux does not give containers that route: on
+  Ubuntu 24.04 with Docker Engine 29.1 no container network reached an isolated
+  listener through the host's addresses, the network gateways or
+  `host.docker.internal`. The ports are random per run. A real deployment
+  publishes no port of these listeners.
 - Everything else is on Aspire's one network: the Outways, the Managers and
   Controllers, the source logbooks (`logboek-*`, behind their tokens), the
   decryption component and the service providers. A container there can call any
