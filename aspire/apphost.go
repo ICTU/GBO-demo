@@ -202,6 +202,7 @@ func (m *model) build() {
 		}
 		if len(missing) > 0 {
 			delete(profiles, "business-wallet")
+			delete(profiles, "qerds")
 			eudiNotices = append(eudiNotices, "Left out: the business wallet. Missing: "+strings.Join(missing, ", ")+". Its README says where "+
 				"eudi-wallet-providers.pem comes from (services/business-wallet-demo/README.md); the others come from "+
 				"aspire/scripts/provision.sh business-wallet, while this AppHost runs. Then start it again.")
