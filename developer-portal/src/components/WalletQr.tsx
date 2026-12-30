@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { createTestPidOffer, loadTestPersons, requestPresentation } from '../api/devClient'
-import { answerText, requestState, type RPEvent, type RPRequest } from '../lib/lifecycle'
+import { answerText, claimText, requestState, type RPEvent, type RPRequest } from '../lib/lifecycle'
 import { personLabel, type TestPersons, type TestPidOffer } from '../lib/testPid'
 import { OFFERS_CHANGED } from '../lib/revocation'
 
@@ -24,8 +24,9 @@ export function QrBlock({ link, lines }: { link: string; lines: React.ReactNode[
 
 // An offer of the attestation type for a wallet. The portal makes offers
 // itself for the test PID only; any other type comes from its source and
-// takes the EUDI request at the top of the page.
-export function OfferQr({ provider, label }: { provider: string; label: string }) {
+// takes the EUDI request at the top of the page. With a configuration the
+// offer has only that type, as a test card that follows one type needs.
+export function OfferQr({ provider, label, configuration }: { provider: string; label: string; configuration?: string }) {
   const [persons, setPersons] = useState<TestPersons>({ enabled: false })
   const [bsn, setBsn] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,7 +52,7 @@ export function OfferQr({ provider, label }: { provider: string; label: string }
   const make = async () => {
     setBusy(true)
     setOffer(null)
-    const made = await createTestPidOffer(bsn)
+    const made = await createTestPidOffer(bsn, configuration)
     setOffer(made)
     setBusy(false)
     if ('reference' in made) window.dispatchEvent(new Event(OFFERS_CHANGED))
@@ -76,12 +77,14 @@ export function OfferQr({ provider, label }: { provider: string; label: string }
 
 // A presentation request of a test relying party. The request is answered
 // once; then the timeline shows what the wallet did.
-export function PresentQr({ party, partyName, credential, claims, events, label, autoStart }: {
+export function PresentQr({ party, partyName, credential, format, claims, events, label, autoStart }: {
   /** Ask for a presentation at once, as a step's button already did. */
   autoStart?: boolean
   party: string
   partyName: string
   credential: string
+  /** The format of the credential, so an mdoc's claims show as elements. */
+  format?: string
   claims: string[][]
   events: RPEvent[]
   label?: string
@@ -120,7 +123,7 @@ export function PresentQr({ party, partyName, credential, claims, events, label,
         )}
         {state?.state === 'expired' && <div className="lc-note">Verlopen zonder antwoord. Vraag een nieuwe.</div>}
         {state?.state === 'open' && result && 'link' in result && (
-          <QrBlock link={result.link} lines={[`${partyName} vraagt ${claims.map((c) => c.join('.')).join(', ')}.`,
+          <QrBlock link={result.link} lines={[`${partyName} vraagt ${claims.map((c) => claimText(c, format)).join(', ')}.`,
             `Geldig tot ${new Date(result.expires_at).toLocaleTimeString('nl-NL')}.`]} />
         )}
       </div>

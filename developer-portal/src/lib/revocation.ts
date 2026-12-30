@@ -11,7 +11,9 @@ export type RevocationOffer = {
   label: string
   bsn: string
   provider: string
-  list: string
+  /** One status list per offered configuration: two for a test PID offer
+      with both formats. */
+  lists: string[]
   offered_at: string
   revoked_at?: string
   revoked_entries: number
@@ -91,6 +93,11 @@ export function revokeOutcomeFrom(status: number | null, body: unknown): RevokeO
 /** The answer to a single entry's revocation: '' when it worked. */
 export function revokeEntryErrorFrom(status: number | null, body: unknown): string {
   return status === 204 ? '' : errorFrom(status, body)
+}
+
+/** The status lists of an offer, as provider/list. */
+export function offerLists(offer: RevocationOffer): string {
+  return (offer.lists ?? []).map((l) => `${offer.provider}/${l}`).join(', ')
 }
 
 /** What a revoked offer reports: how many entries, or why none. */

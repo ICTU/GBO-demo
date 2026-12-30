@@ -39,7 +39,16 @@ func newHandler(persons map[string]person, now func() time.Time) http.Handler {
 				http.Error(w, "the mock person cannot be mapped", http.StatusInternalServerError)
 				return
 			}
-			docs = append(docs, issuableDocument{Format: "dc+sd-jwt", AttestationType: PIDType, Attributes: attrs})
+			elements, err := mdocAttributes(p)
+			if err != nil {
+				slog.Error("mapping person", "err", err)
+				http.Error(w, "the mock person cannot be mapped", http.StatusInternalServerError)
+				return
+			}
+			// One document per format: the issuer takes the one of the
+			// configuration it issues.
+			docs = append(docs, issuableDocument{Format: "dc+sd-jwt", AttestationType: PIDType, Attributes: attrs},
+				issuableDocument{Format: "mso_mdoc", AttestationType: PIDDocType, Attributes: elements})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(docs)

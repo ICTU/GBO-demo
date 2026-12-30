@@ -8,10 +8,10 @@ package rp
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"slices"
@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 )
@@ -67,8 +68,13 @@ type Event struct {
 	RelyingParty     string    `json:"relying_party"`
 	RelyingPartyName string    `json:"relying_party_name"`
 	Configuration    string    `json:"configuration"`
-	VCT              string    `json:"vct"`
-	// Claims are the paths asked for, dotted.
+	// Format is that of the configuration; an SD-JWT VC is named by its
+	// VCT, an mdoc by its DocType.
+	Format  string `json:"format"`
+	VCT     string `json:"vct,omitempty"`
+	DocType string `json:"doctype,omitempty"`
+	// Claims are the paths asked for, dotted; of an mdoc the element
+	// identifiers.
 	Claims           []string `json:"claims"`
 	KeyFingerprint   string   `json:"key_fingerprint,omitempty"`
 	Status           string   `json:"status,omitempty"`
@@ -99,10 +105,10 @@ type session struct {
 }
 
 // New returns the service. fetch reads the status lists of presented
-// credentials.
-func New(cfg Config, fetch oid4vp.StatusFetcher, now func() time.Time) *Service {
+// SD-JWT VCs, fetchCWT those of presented mdocs, in CWT form.
+func New(cfg Config, fetch oid4vp.StatusFetcher, fetchCWT oid4vp.CWTStatusFetcher, now func() time.Time) *Service {
 	s := &Service{cfg: cfg, parties: map[string]Party{}, creds: map[string]Credential{}, now: now,
-		verifier: oid4vp.Verifier{Anchors: cfg.Anchors, FetchStatus: fetch, ReportStatus: true, AcceptShortLived: true},
+		verifier: oid4vp.Verifier{Anchors: cfg.Anchors, FetchStatus: fetch, FetchStatusCWT: fetchCWT, ReportStatus: true, AcceptShortLived: true},
 		sessions: map[string]*session{}}
 	for _, p := range cfg.Parties {
 		s.parties[p.ID] = p
@@ -185,12 +191,14 @@ func (s *Service) Create(req PresentationRequest) (Created, error) {
 	for i, p := range asked {
 		claims[i] = oid4vp.ClaimQuery{Path: p}
 	}
+	query := oid4vp.CredentialQuery{ID: queryID, Format: sdjwtvc.Type, Meta: oid4vp.Meta{VCTValues: []string{cred.VCT}}, Claims: claims}
+	if cred.IsMDoc() {
+		query.Format, query.Meta = mdoc.Format, oid4vp.Meta{DocTypeValue: cred.DocType}
+	}
 	now := s.now()
 	ses := &session{id: id, party: party, cred: cred, claims: asked, expires: now.Add(RequestTTL),
 		oid: oid4vp.Session{ClientID: party.Signer.ClientID(), Nonce: nonce, State: state, Key: key,
-			Query: oid4vp.Query{Credentials: []oid4vp.CredentialQuery{{
-				ID: queryID, Format: sdjwtvc.Type, Meta: oid4vp.Meta{VCTValues: []string{cred.VCT}}, Claims: claims,
-			}}}}}
+			ResponseURI: s.responseURI(id), Query: oid4vp.Query{Credentials: []oid4vp.CredentialQuery{query}}}}
 	s.mu.Lock()
 	for k, v := range s.sessions {
 		if !now.Before(v.expires) {
@@ -204,6 +212,10 @@ func (s *Service) Create(req PresentationRequest) (Created, error) {
 	return Created{Link: link, RequestURI: requestURI, Session: label(id), ExpiresAt: ses.expires}, nil
 }
 
+// responseURI is where the wallet posts its answer to request id; an mdoc's
+// device signature covers it.
+func (s *Service) responseURI(id string) string { return s.cfg.PublicURL + "/response/" + id }
+
 // RequestObject returns the signed request object of an open request.
 func (s *Service) RequestObject(id string) (string, error) {
 	ses, ok := s.open(id, false)
@@ -212,7 +224,7 @@ func (s *Service) RequestObject(id string) (string, error) {
 	}
 	return ses.party.Signer.Sign(oid4vp.Request{
 		Session:                 ses.oid,
-		ResponseURI:             s.cfg.PublicURL + "/response/" + id,
+		ResponseURI:             s.responseURI(id),
 		RegistrationCertificate: ses.party.Registration,
 		Encoding:                oid4vp.RegistrationJWT,
 		IssuedAt:                s.now(),
@@ -237,8 +249,14 @@ func (s *Service) Respond(ctx context.Context, id string, r Response) error {
 		return ErrUnknownSession
 	}
 	e := Event{Kind: EventPresented, Session: label(id), RelyingParty: ses.party.ID, RelyingPartyName: ses.party.Name,
-		Configuration: ses.cred.ID, VCT: ses.cred.VCT}
+		Configuration: ses.cred.ID, Format: sdjwtvc.Type, VCT: ses.cred.VCT}
+	if ses.cred.IsMDoc() {
+		e.Format, e.DocType = mdoc.Format, ses.cred.DocType
+	}
 	for _, p := range ses.claims {
+		if ses.cred.IsMDoc() {
+			p = p[1:]
+		}
 		e.Claims = append(e.Claims, strings.Join(p, "."))
 	}
 	if r.Error != "" {
@@ -257,7 +275,7 @@ func (s *Service) Respond(ctx context.Context, id string, r Response) error {
 	}
 	// The disclosed values are dropped here: only the status and the
 	// fingerprint of the holder key are kept.
-	e.Status, e.KeyFingerprint = d.Status, holderFingerprint(d.Claims)
+	e.Status, e.KeyFingerprint = d.Status, holderFingerprint(d.HolderKey)
 	s.record(e)
 	return nil
 }
@@ -334,17 +352,13 @@ func walletErrorCode(code string) string {
 	return "other"
 }
 
-// holderFingerprint is the shortened JWK thumbprint of cnf.jwk.
-func holderFingerprint(claims map[string]any) string {
-	cnf, _ := claims["cnf"].(map[string]any)
-	raw, err := json.Marshal(cnf["jwk"])
-	if err != nil {
+// holderFingerprint is the shortened JWK thumbprint of the holder key: cnf.jwk
+// of an SD-JWT VC, the deviceKey of an mdoc.
+func holderFingerprint(key *ecdsa.PublicKey) string {
+	if key == nil {
 		return ""
 	}
-	var k jose.JSONWebKey
-	if err := k.UnmarshalJSON(raw); err != nil {
-		return ""
-	}
+	k := jose.JSONWebKey{Key: key}
 	tp, err := k.Thumbprint(crypto.SHA256)
 	if err != nil {
 		return ""

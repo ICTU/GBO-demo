@@ -165,3 +165,34 @@ func TestARevocationRefusal(t *testing.T) {
 		t.Errorf("err = %v, want ErrUnreachable", err)
 	}
 }
+
+// The test PID's configurations from the issuer's settings: only those of
+// the test PID provider.
+func TestConfigurations(t *testing.T) {
+	var gotPath string
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.Method + " " + r.URL.Path
+		_, _ = io.WriteString(w, `{"providers":[],"configurations":[{"id":"belastingdienst-income","provider":"belastingdienst"},`+
+			`{"id":"test-pid-pid","provider":"test-pid"},{"id":"test-pid-pid-mdoc","provider":"test-pid"}]}`)
+	}))
+	defer issuer.Close()
+	ids, err := NewConfigurations(issuer.URL+"/demo/settings", time.Second).ConfigurationIDs(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "GET /demo/settings" || !reflect.DeepEqual(ids, []string{"test-pid-pid", "test-pid-pid-mdoc"}) {
+		t.Errorf("%s: %v", gotPath, ids)
+	}
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
+	defer failing.Close()
+	var refusal *testpid.Refusal
+	if _, err := NewConfigurations(failing.URL, time.Second).ConfigurationIDs(context.Background()); !errors.As(err, &refusal) || refusal.Status != 500 {
+		t.Errorf("an error answer: %v, want a refusal", err)
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	if _, err := NewConfigurations(closed.URL, time.Second).ConfigurationIDs(context.Background()); !errors.Is(err, testpid.ErrUnreachable) {
+		t.Errorf("a closed issuer: %v, want unreachable", err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,6 +22,14 @@ const (
 // vatAdapter is the adapter with one activated type about an organisation.
 // asked holds the variables of every query that reached the source.
 func vatAdapter(t *testing.T, logbook *ldvtest.Logbook, answer string) (endpoint string, asked *[]map[string]any) {
+	t.Helper()
+	if logbook == nil {
+		return vatAdapterWith(t, nil, answer)
+	}
+	return vatAdapterWith(t, logbook.Client(t, "eudi-adapter"), answer)
+}
+
+func vatAdapterWith(t *testing.T, client *ldv.Client, answer string) (endpoint string, asked *[]map[string]any) {
 	t.Helper()
 	asked = &[]map[string]any{}
 	outway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,8 +65,8 @@ func vatAdapter(t *testing.T, logbook *ldvtest.Logbook, answer string) (endpoint
 		SourceDataFSCServiceReference: "bri", SourceDataFSCGrantHash: "data-grant",
 	}
 	var books []*issuanceLogbook
-	if logbook != nil {
-		books = append(books, newIssuanceLogbook(logbook.Client(t, "eudi-adapter"), nil))
+	if client != nil {
+		books = append(books, newIssuanceLogbook(client, nil))
 	}
 	server := httptest.NewServer(testMux(cfg, http.DefaultClient, metadata, books...))
 	t.Cleanup(server.Close)
@@ -212,15 +221,51 @@ func TestACompanyIssuanceLogsTheEBWOIDExtraction(t *testing.T) {
 	}
 }
 
-func TestACompanyIssuanceThatCannotBeLoggedNeverReachesTheSource(t *testing.T) {
-	logbook := ldvtest.New(t, allGBOActivities()...)
-	endpoint, asked := vatAdapter(t, logbook, vatSourceAnswer)
-	logbook.RefuseEverything()
+func TestAQueryThatIsNotAboutTheDisclosedSubjectIsRefused(t *testing.T) {
+	const declared = "query Q($kvkNummer: KvkNummer!, $subject: KvkNummer!) "
+	for name, tc := range map[string]struct {
+		document string
+		valid    bool
+	}{
+		"about the subject":            {declared + "{ btwRegistratie(kvkNummer: $subject) { euid } }", true},
+		"about an offer's company":     {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
+		"about a fixed company":        {declared + `{ btwRegistratie(kvkNummer: "00000001") { euid } }`, false},
+		"a second lookup":              {declared + "{ a: btwRegistratie(kvkNummer: $subject) { euid } b: btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
+		"a lookup in a fragment":       {declared + "{ ...F } fragment F on Query { btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
+		"the subject below the lookup": {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid(of: $subject) } }", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var document sourceMetadataDocument
+			if err := json.Unmarshal(mutateShippedIncomeAttestation(t, func(map[string]any) {}), &document); err != nil {
+				t.Fatal(err)
+			}
+			definition := document.eudiAttestations()[0]
+			definition.GraphQL.SubjectVariable, definition.GraphQL.Document = "subject", tc.document
+			if err := validateSourceAttestation(definition); (err == nil) != tc.valid {
+				t.Errorf("%v, want valid %v", err, tc.valid)
+			}
+		})
+	}
+}
+
+// As the adapter runs: a record is kept in its outbox before the source is
+// asked, and delivered to the logbook later.
+func TestACompanyIssuanceWhoseRecordCannotBeKeptNeverReachesTheSource(t *testing.T) {
+	client := ldvtest.New(t, allGBOActivities()...).Client(t, "eudi-adapter")
+	outbox, err := ldv.OpenOutbox(filepath.Join(t.TempDir(), "outbox.jsonl"), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.UseOutbox(outbox)
+	endpoint, asked := vatAdapterWith(t, client, vatSourceAnswer)
+	if err := outbox.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if status, body := postSubject(t, endpoint, ebwoidDisclosure("NLNHR."+companyKvkNumber)); status != http.StatusInternalServerError {
 		t.Errorf("status = %d, body = %s, want 500", status, body)
 	}
 	if len(*asked) != 0 {
-		t.Errorf("the source was asked despite the refused record: %v", *asked)
+		t.Errorf("the source was asked although the record was not kept: %v", *asked)
 	}
 }
 
