@@ -14,8 +14,9 @@ and this project adheres to
   shows the Dutch name of a claim next to its technical name, such as "BSN" for
   `bsn` and `personal_administrative_number`.
   `aspire/scripts/provision.sh test-relying-parties` reads the names from the
-  issuer metadata; run it again, and then start the AppHost again, to get them.
-  Without names the form shows the technical name.
+  issuer metadata; run it again with the same `EUDI_TRUST_PUBLIC_URL` and
+  `TEST_RP_PUBLIC_URL`, and then start the AppHost again, to get them. Without
+  names the form shows the technical name.
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
   take the caller's `traceparent` over.
 - **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the

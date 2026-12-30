@@ -296,7 +296,7 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 		sort.Strings(ids)
 		for _, id := range ids {
 			c := md.Configurations[id]
-			cred := testRPCredential{ID: id, Name: id, Format: c.Format, VCT: c.VCT, DocType: c.DocType}
+			cred := testRPCredential{ID: id, Name: id, Format: c.Format, VCT: c.VCT, DocType: c.DocType, ClaimNames: map[string]string{}}
 			if len(c.Metadata.Display) > 0 && c.Metadata.Display[0].Name != "" {
 				cred.Name = c.Metadata.Display[0].Name
 			}
@@ -306,9 +306,6 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 				}
 				cred.Claims = append(cred.Claims, cl.Path)
 				if name := dutchName(cl.Display); name != "" {
-					if cred.ClaimNames == nil {
-						cred.ClaimNames = map[string]string{}
-					}
 					cred.ClaimNames[strings.Join(cl.Path, ".")] = name
 				}
 			}

@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gbo-demo/oid4vc-kit/testpki"
@@ -81,6 +82,9 @@ func TestLoadCredentials(t *testing.T) {
 	}
 	if got := cfg.Credentials[0].ClaimNames[ns+".family_name"]; got != "Achternaam" {
 		t.Errorf("claim name %q", got)
+	}
+	if raw, err := json.Marshal(cfg.Credentials[0]); err != nil || !strings.Contains(string(raw), `"claim_names":{`) {
+		t.Errorf("the catalog has no claim_names, which the portal reads: %s %v", raw, err)
 	}
 	// A configuration from before the claim names.
 	if cfg, err := load(Credential{ID: "income", Name: "Income", VCT: "urn:income", Claims: [][]string{{"year"}}}); err != nil || cfg.Credentials[0].ClaimNames != nil {

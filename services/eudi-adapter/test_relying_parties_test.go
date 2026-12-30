@@ -51,8 +51,12 @@ func TestProvisionTestRelyingParties(t *testing.T) {
 		Credentials    []testRPCredential  `json:"credentials"`
 		IssuerAnchors  []map[string]string `json:"issuer_anchors"`
 	}
-	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(base, "config.json"))), &config); err != nil {
+	raw := readFile(t, filepath.Join(base, "config.json"))
+	if err := json.Unmarshal(raw, &config); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"claim_names": {`) {
+		t.Error("the configuration has no claim_names, which the test relying party reads")
 	}
 	if config.PublicURL != "https://rp.example" || len(config.RelyingParties) != 2 || len(config.Credentials) != 4 ||
 		len(config.IssuerAnchors) != 1 || config.IssuerAnchors[0]["name"] != "gbo-sources" {
