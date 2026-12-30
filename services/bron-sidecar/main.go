@@ -54,6 +54,8 @@ import (
 	"time"
 
 	"errors"
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/lexer"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/filters"
 	"go.opentelemetry.io/otel"
@@ -492,14 +494,25 @@ func companyNamed(body []byte, variable string) string {
 }
 
 // usesVariable reports whether query names $variable. The PDP refuses a query
-// that declares a variable without using it.
+// that declares a variable without using it. It reads tokens, as GraphQL
+// allows spaces and comments inside `$variable`. A query it cannot read counts
+// as one that does: a record too many, never one too few.
 func usesVariable(query, variable string) bool {
-	for _, after := range strings.Split(query, "$"+variable)[1:] {
-		if after == "" || !graphQLVariableName.MatchString("_"+after[:1]) {
+	tokens := lexer.New(&ast.Source{Input: query})
+	for afterDollar := false; ; {
+		token, err := tokens.ReadToken()
+		switch {
+		case err != nil:
+			return true
+		case token.Kind == lexer.EOF:
+			return false
+		case token.Kind == lexer.Comment:
+			continue
+		case afterDollar && token.Kind == lexer.Name && token.Value == variable:
 			return true
 		}
+		afterDollar = token.Kind == lexer.Dollar
 	}
-	return false
 }
 
 // logForward spools the forward record before the response leaves: one per

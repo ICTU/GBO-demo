@@ -10,15 +10,15 @@ and this project adheres to
 
 ### Added
 
-- **The mock Belastingdienst knows VAT registrations.** `btwRegistratie` answers
-  the current VAT registration of a company by KvK number, for the VAT number
-  attestation of a business wallet that follows. Policy `EUD0003` grants it to
-  the designated issuers, without a consent token. Without a valid KvK number it
-  refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of a company is
-  recorded under the new activity `bd-btw-registratie`, and its forward by the
-  sidecar under `bd-bronquery-doorgifte-bedrijf`. A deployment with a logbook
-  sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a query about a
-  company returns no data, and `LDV_COMPANY_VAR=kvkNummer` with
+- **The mock Belastingdienst knows VAT registrations** (#889). `btwRegistratie`
+  answers the current VAT registration of a company by KvK number, for the VAT
+  number attestation of a business wallet that follows. Policy `EUD0003` grants
+  it to the designated issuers, without a consent token. Without a valid KvK
+  number it refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of a
+  company is recorded under the new activity `bd-btw-registratie`, and its
+  forward by the sidecar under `bd-bronquery-doorgifte-bedrijf`. A deployment
+  with a logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a
+  query about a company returns no data, and `LDV_COMPANY_VAR=kvkNummer` with
   `LDV_COMPANY_FORWARD_ACTIVITY` on its `bron-sidecar`, without which the
   forward is not recorded.
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
