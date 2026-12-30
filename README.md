@@ -77,13 +77,31 @@ run takes a few minutes. The Aspire dashboard (<http://localhost:15126>) lists
 every resource with its state, logs and URLs, and holds the traces, logs and
 metrics. Open the demo at:
 
-| Entry point                                | URL                      |
-| ------------------------------------------ | ------------------------ |
-| Demo landing page                          | <http://localhost:9000>  |
-| Consumer mock                              | <http://localhost:9001>  |
-| Consent portal                             | <http://localhost:9002>  |
-| Developer portal                           | <http://localhost:9003>  |
-| Aspire dashboard (traces, logs, resources) | <http://localhost:15126> |
+| Entry point                                | http                     | https                     |
+| ------------------------------------------ | ------------------------ | ------------------------- |
+| Demo landing page                          | <http://localhost:9000>  | <https://localhost:19000> |
+| Consumer mock                              | <http://localhost:9001>  | <https://localhost:19001> |
+| Consent portal                             | <http://localhost:9002>  | <https://localhost:19002> |
+| Developer portal                           | <http://localhost:9003>  | <https://localhost:19003> |
+| Installatie Register                       | <http://localhost:9004>  | <https://localhost:19004> |
+| Aspire dashboard (traces, logs, resources) | <http://localhost:15126> | <https://localhost:19005> |
+
+Both work next to each other; the https port of a frontend is its http port with
+a 1 in front. The frontends link to each other on the scheme you started on. The
+FSC Controllers and the other services that the browser opens are on http only.
+
+https uses Aspire's development certificate. The first `aspire run` creates it
+and asks you to trust it: a Keychain password on macOS, a dialog on Windows. No
+.NET SDK is needed. If the browser still warns, or the https ports do not
+answer, run this once in a terminal and start again:
+
+```bash
+aspire certs trust
+```
+
+On Linux, Chrome and Firefox only trust it when `certutil` is installed
+(`libnss3-tools` on Debian and Ubuntu, `nss-tools` on Fedora) before you run the
+command.
 
 Then follow the [DvTP consent walkthrough](#dvtp-consent).
 
@@ -111,8 +129,10 @@ scheme:
 aspire run -- --Gbo:PublicHost=demo.example.org --Gbo:PublicScheme=https
 ```
 
-The plain http ports stay on the loopback interface, so only the proxy reaches
-them.
+The containers' plain http ports stay on the loopback interface, so only the
+proxy reaches them. The frontends (9000–9004) listen on every interface: block
+those ports in the firewall when others share your network. The https ports for
+localhost (19000–19004) are not served with another public host.
 
 For the EUDI flows some containers call the public URLs themselves
 (`eudi-bri-url` and `eudi-trust-public-url`), so those hostnames must also

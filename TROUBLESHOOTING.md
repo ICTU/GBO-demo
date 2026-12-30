@@ -22,18 +22,36 @@ steps and the seeds are idempotent.
 
 The AppHost publishes fixed ports where a URL or certificate depends on them:
 
-- the frontends: 9000–9004;
+- the frontends: 9000–9004, and 19000–19004 for https;
 - the FSC Controllers and certportal: 8091–8102, and the EDI Outway on 8087 (the
   EDI peer only with an EUDI profile);
 - the EUDI and ASI services: 9409, 9424–9427 and 9429–9433;
-- the dashboard: 15126, 19025 and 20111.
+- the dashboard: 15126, 19005 (https), 19025 and 20111.
 
 Every other port is assigned per run and listed in the dashboard. If a resource
 fails with "address already in use", find the other listener:
 
 ```bash
-lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(9[0-9]{3}|8[01][0-9]{2}|15126)\b'
+lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(9[0-9]{3}|8[01][0-9]{2}|1900[0-5]|15126)\b'
 ```
+
+## https on localhost does not answer, or the browser warns
+
+The https ports (19000–19005) use Aspire's development certificate, which has to
+be trusted; the http ports work without it. `aspire run` trusts it, unless you
+cancel its prompt. On macOS and Windows it cannot ask without a terminal (a
+script, or an agent), so it skips the trust there. The `https-proxy` resource
+then stops with a message. `aspire doctor` shows whether the certificate is
+trusted. If it is not, run this once in a terminal, then restart the AppHost and
+the browser:
+
+```bash
+aspire certs trust
+```
+
+On Linux nothing is asked, but Chrome and Firefox keep certificates of their
+own: install `certutil` first (`libnss3-tools` on Debian and Ubuntu, `nss-tools`
+on Fedora), then run the command.
 
 ## "Blocked request" or 403 from another machine
 

@@ -133,8 +133,9 @@ Checked with Aspire CLI 17.0.0, Go 1.27.4 on macOS (arm64), 2026-11-20.
   The repository root has no `go.mod` and the AppHost lives in `aspire/` with
   its own module, so this AppHost was written by hand and never needed init.
 - **Certificate-trust and OTel Collector APIs being C#-first.** The plan
-  expected these to matter. The AppHost uses neither: the FSC PKI is made by the
-  `fsc-infra/pki` scripts and the collector is a plain container.
+  expected these to matter. The FSC PKI is made by the `fsc-infra/pki` scripts
+  and the collector is a plain container. What `https-proxy` needs, the
+  development certificate's paths, is in the Go SDK.
 - **The custom-Dockerfile entrypoint bug and Kubernetes publish** concern
   `AddGoApp` and the Kubernetes publisher. The services are `AddDockerfile`
   containers and the AppHost only publishes to Docker Compose.

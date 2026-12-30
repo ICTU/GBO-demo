@@ -101,13 +101,14 @@ jobs:
       - name: generate the Go SDK
         working-directory: aspire
         run: aspire restore --non-interactive --nologo
-      - name: gofmt, vet and build
+      - name: gofmt, vet, build and test
         working-directory: aspire
         run: |
-          unformatted="$(gofmt -l ./*.go)"
+          unformatted="$(gofmt -l ./*.go https-proxy)"
           [[ -z "${unformatted}" ]] || { echo "not gofmt'd: ${unformatted}"; exit 1; }
-          go vet .
+          go vet ./...
           go build -o /dev/null .
+          go test ./...
 
   conformance:
     name: ETSI TS 119 478 — conformance matrix

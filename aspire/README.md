@@ -38,8 +38,9 @@ Gbo__Profiles=core aspire run      # core only (was: make demo-minimal)
 Gbo__Profiles=full aspire run      # DvTP and EUDI (was: make demo-full)
 ```
 
-The dashboard opens at <http://localhost:15126>. Stop with Ctrl+C.
-`aspire start` runs the same in the background, and `aspire stop` stops it.
+The dashboard opens at <http://localhost:15126>, and over https at
+<https://localhost:19005>. Stop with Ctrl+C. `aspire start` runs the same in the
+background, and `aspire stop` stops it.
 
 `aspire stop` returns a few seconds before the containers are gone. Wait until
 `docker ps -q --filter label=com.docker.compose.project=gbo-demo-aspire` prints
@@ -141,10 +142,11 @@ Fixed and not proxied:
 | Ports                      | What                                                                                                                                               |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 9000–9004                  | the landing page, consumer mock, consent portal, developer portal and Installatie Register                                                         |
+| 19000–19004, on localhost  | the same five over https (`https-proxy`)                                                                                                           |
 | 8091–8102                  | certportal, the directory UI and the FSC Controllers; the EDI Outway on 8087 (the EDI Controller on 8094 and its Outway only with an EUDI profile) |
 | 9409, 9424–9427, 9429–9433 | the EUDI adapter, the ASI route, the credential issuer, trust host and test relying party                                                          |
 | 9280–9284                  | the OpenFTV Manager, its UI and Keycloak                                                                                                           |
-| 15126                      | the dashboard                                                                                                                                      |
+| 15126, 19005               | the dashboard, http and https                                                                                                                      |
 
 ## The dashboard
 
@@ -208,6 +210,19 @@ http://localhost:15126/resources?resource=openftv-pdp&resource=bron-sidecar&reso
 - **Run-once containers:** migrations, database bootstraps, materialisation and
   the FSC contract seeds. Restart one from the dashboard to rerun it.
 
+### https on localhost
+
+The frontends serve plain http. `https-proxy` (`aspire/https-proxy`, a host
+process) serves each of them over https as well, on its port with a 1 in front,
+with Aspire's development certificate ([Quick start](../README.md#quick-start)
+says how to trust it). The backends and the registered return locations know the
+http URLs only, so the proxy replaces those in the pages, scripts and redirects
+it passes on (in JSON only `redirect_to`, the next address in the consent flow):
+a browser that starts on https stays there through the consent flow. That is a
+demo shortcut; a real deployment gives each service its own https URL. It runs
+only with `Gbo:PublicHost` and `Gbo:PublicScheme` on their defaults: elsewhere a
+reverse proxy does this. The dashboard serves https itself.
+
 ### Networks
 
 Aspire puts every container on one network of its own. The FSC listeners, the
@@ -263,8 +278,8 @@ portal's PDP lookup (`resource=openftv-pdp`) ambiguous. See
 `../OBSERVABILITY.md` for the simulation deployment, which keeps Jaeger and
 Loki.
 
-The launch profile in `aspire.config.json` uses plain http, since the collector
-forwards to the dashboard over plaintext OTLP.
+The launch profile in `aspire.config.json` keeps OTLP on plain http, since the
+collector forwards to the dashboard over plaintext OTLP.
 
 No container reaches the dashboard through `host.docker.internal`: on Docker
 Engine on Linux that is the bridge address, where the dashboard does not listen.
