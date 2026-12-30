@@ -6,14 +6,23 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	_ "time/tzdata" // the image has none
 )
+
+var amsterdam = func() *time.Location {
+	l, err := time.LoadLocation("Europe/Amsterdam")
+	if err != nil {
+		panic(err)
+	}
+	return l
+}()
 
 // Decision is a one-page PDF for a company.
 func Decision(company, euid string, date time.Time) []byte {
 	var text strings.Builder
 	for i, line := range []string{
 		"Besluit op uw aanvraag (test)", "",
-		"Aan: " + company, "Bedrijfsnummer: " + euid, "Datum: " + date.Format("02-01-2006"), "",
+		"Aan: " + company, "Bedrijfsnummer: " + euid, "Datum: " + date.In(amsterdam).Format("02-01-2006"), "",
 		"Uw aanvraag is goedgekeurd.", "",
 		"Dit besluit is verzonnen, voor een demonstratie van aangetekende",
 		"digitale bezorging. Er kunnen geen rechten aan worden ontleend.",

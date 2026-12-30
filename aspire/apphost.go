@@ -346,7 +346,7 @@ func (m *model) build() {
 		return goServiceHealth("/health", name, dockerfile, port, context, hostPort)
 	}
 
-	if on("qerds") {
+	if on("qerds") && issuerOn {
 		m.createDockerNetworks(qerdsTest)
 	} else {
 		m.createDockerNetworks()
