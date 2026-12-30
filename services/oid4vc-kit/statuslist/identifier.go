@@ -16,6 +16,9 @@ import (
 // Annex II as amended by CIR 2026/1731, EAA-6.2.10.1-09).
 const IdentifierListMediaType = "application/identifierlist+cwt"
 
+// cborTextString is the CBOR major type of text.
+const cborTextString = 3
+
 // IdentifierReference is the identifier_list element of an MSO
 // (EAA-6.2.10.1-11): the copy's identifier and the list it is on once
 // revoked.
@@ -32,7 +35,7 @@ type IdentifierList struct {
 	TTL     time.Duration
 	Expires time.Time
 
-	identifiers map[cbor.ByteString]cbor.RawMessage
+	identifiers map[cbor.ByteString]identifierInfo
 }
 
 // Revoked reports whether id is on the list (EAA-6.2.10.1-10.1).
@@ -44,12 +47,26 @@ func (l IdentifierList) Revoked(id []byte) bool {
 // identifierClaims is the claims set of an identifier list.
 type identifierClaims struct {
 	cwtCommon
-	// IdentifierList holds what is known about each identifier; nothing is
-	// defined yet, so only the identifiers are read (EAA-6.2.10.1-10).
 	IdentifierList *struct {
-		Identifiers map[cbor.ByteString]cbor.RawMessage `cbor:"identifiers"`
+		Identifiers    map[cbor.ByteString]identifierInfo `cbor:"identifiers"`
+		AggregationURI cbor.RawMessage                    `cbor:"aggregation_uri"`
 	} `cbor:"65530,keyasint,omitempty"`
 	StatusList cbor.RawMessage `cbor:"65533,keyasint,omitempty"`
+}
+
+// identifierInfo is what a list says about an identifier: a map with text
+// and integer keys, of which none is defined yet (EAA-6.2.10.1-10).
+type identifierInfo map[any]cbor.RawMessage
+
+func (i identifierInfo) valid() bool {
+	for key := range i {
+		switch key.(type) {
+		case string, int64, uint64:
+		default:
+			return false
+		}
+	}
+	return i != nil // null is no map
 }
 
 // VerifyIdentifierList checks an identifier list that was fetched from uri,
@@ -73,6 +90,14 @@ func VerifyIdentifierList(token []byte, uri string, anchors []x5c.Anchors, now t
 	}
 	if c.IdentifierList == nil || c.IdentifierList.Identifiers == nil {
 		return IdentifierList{}, errors.New("statuslist: the identifier list claim is missing")
+	}
+	for _, info := range c.IdentifierList.Identifiers {
+		if !info.valid() {
+			return IdentifierList{}, errors.New("statuslist: the information about an identifier must be a map with text or integer keys")
+		}
+	}
+	if uri := c.IdentifierList.AggregationURI; uri != nil && uri[0]>>5 != cborTextString {
+		return IdentifierList{}, errors.New("statuslist: aggregation_uri must be text")
 	}
 	return IdentifierList{Signer: leaf, TTL: c.ttl(), Expires: c.Exp.Time, identifiers: c.IdentifierList.Identifiers}, nil
 }

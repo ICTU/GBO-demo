@@ -93,9 +93,9 @@ func checkElements(items map[string]map[string]any, q CredentialQuery) error {
 }
 
 // checkMDocStatus requires the copy to be valid by each mechanism its MSO
-// names: the status list, then the identifier list. Revoked by either is
-// revoked, and a list that cannot be fetched or verified is an error, also
-// when the other says valid (a verifier supports both, EAA-6.2.10.1-05.1).
+// names (a verifier supports both, EAA-6.2.10.1-05.1): the status list, then
+// the identifier list, which is not read when the status list says revoked. A
+// list that is read and cannot be fetched or verified is an error.
 func (v Verifier) checkMDocStatus(ctx context.Context, doc mdoc.Verified, now time.Time) error {
 	if ref := doc.Status; ref != nil {
 		token, anchors, err := v.fetchMDocList(ctx, ref.URI, statuslist.CWTMediaType, doc.StatusCertificate, doc)

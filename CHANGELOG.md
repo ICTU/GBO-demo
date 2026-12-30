@@ -16,10 +16,11 @@ and this project adheres to
   (`application/identifierlist+cwt`), `mdoc.Verify` returns the
   `identifier_list` entry of the MSO, and `oid4vp.Verifier` checks it: a copy
   whose identifier is on the list is revoked. With a status list and an
-  identifier list in one MSO both are checked: revoked by either is revoked, and
-  a list that cannot be read is a refusal. `FetchCWT` and the CWT status fetcher
-  take the media type to ask for. The test relying party records these copies as
-  `valid` or `revoked`. Our own issuer writes no identifier list.
+  identifier list in one MSO the status list is read first: revoked there is
+  revoked, else the identifier list decides, and a list that is needed and
+  cannot be read is a refusal. `FetchCWT` and the CWT status fetcher take the
+  media type to ask for. The test relying party records these copies as `valid`
+  or `revoked`. Our own issuer writes no identifier list.
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to

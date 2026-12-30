@@ -76,6 +76,18 @@ func TestIdentifierListOptionalMembers(t *testing.T) {
 	}
 }
 
+// withInfo and withAggregation change what the list says about onList, and
+// its aggregation_uri.
+func withInfo(info any) func(map[int]any) {
+	return func(c map[int]any) {
+		c[65530] = map[string]any{"identifiers": map[cbor.ByteString]any{cbor.ByteString(onList): info}}
+	}
+}
+
+func withAggregation(uri any) func(map[int]any) {
+	return func(c map[int]any) { c[65530].(map[string]any)["aggregation_uri"] = uri }
+}
+
 func TestIdentifierListRefusals(t *testing.T) {
 	f := newCWTFixture(t)
 	other := testpki.NewRoot(t, "other root")
@@ -94,6 +106,11 @@ func TestIdentifierListRefusals(t *testing.T) {
 		"no identifier list":              {claims: func(c map[int]any) { delete(c, 65530) }, want: "identifier list claim is missing"},
 		"no identifiers":                  {claims: func(c map[int]any) { c[65530] = map[string]any{} }, want: "identifier list claim is missing"},
 		"an identifier as text":           {claims: func(c map[int]any) { c[65530] = map[string]any{"identifiers": map[string]any{"1": map[string]any{}}} }, want: "claims"},
+		"information that is a number":    {claims: withInfo(1), want: "claims"},
+		"information that is null":        {claims: withInfo(nil), want: "about an identifier"},
+		"information with a byte key":     {claims: withInfo(map[cbor.ByteString]any{"a": 1}), want: "about an identifier"},
+		"aggregation_uri as a number":     {claims: withAggregation(1), want: "aggregation_uri"},
+		"aggregation_uri that is null":    {claims: withAggregation(nil), want: "aggregation_uri"},
 		"sub of another list":             {claims: func(c map[int]any) { c[2] = uri + "/other" }, want: "sub"},
 		"no iat":                          {claims: func(c map[int]any) { delete(c, 6) }, want: "iat"},
 		"no exp":                          {claims: func(c map[int]any) { delete(c, 4) }, want: "exp is missing"},

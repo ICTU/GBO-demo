@@ -32,9 +32,10 @@ session transcript of the request. Its status list
 (`Accept: application/statuslist+cwt`) and its identifier list
 (`Accept: application/identifierlist+cwt`) are read, each anchored at the
 certificate the MSO names for it or else at the CA that issued the Document
-Signer certificate. A copy with both is revoked when either says so, and
-rejected when either cannot be read. No issuer of the demo writes an identifier
-list. A device MAC is rejected.
+Signer certificate. Of a copy with both, the status list is read first. When it
+says revoked, the copy is revoked and the identifier list is not read; else the
+identifier list decides. A copy is rejected when a list that is needed cannot be
+read. No issuer of the demo writes an identifier list. A device MAC is rejected.
 
 ## Endpoints
 
