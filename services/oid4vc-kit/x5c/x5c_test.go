@@ -75,3 +75,26 @@ func TestSelfSigned(t *testing.T) {
 		}
 	}
 }
+
+// Two trust domains can meet in a CA that is an anchor of one and an
+// intermediate below an anchor of the other.
+func TestWithoutTrustsNoPathThroughTheOtherDomain(t *testing.T) {
+	root := testpki.NewRoot(t, "root")
+	shared, own := root.IssueCA(t, "shared"), root.IssueCA(t, "own")
+	ours := x5c.Without([]x5c.Anchors{x5c.NewAnchors("ours", root.Cert, shared.Cert)}, []x5c.Anchors{x5c.NewAnchors("theirs", shared.Cert)})
+	for name, tc := range map[string]struct {
+		leaf testpki.Cert
+		ok   bool
+	}{
+		"issued by a CA of our own":       {own.Issue(t, testpki.Options{}), true},
+		"issued by the shared CA":         {shared.Issue(t, testpki.Options{}), false},
+		"issued by a CA below the shared": {shared.IssueCA(t, "below").Issue(t, testpki.Options{}), false},
+	} {
+		if _, _, err := x5c.Verify(header(t, tc.leaf), ours, time.Now(), nil); (err == nil) != tc.ok {
+			t.Errorf("%s, in a JOSE header: %v, want accepted %v", name, err, tc.ok)
+		}
+		if _, _, err := x5c.VerifyChain(tc.leaf.Chain, ours, time.Now(), nil); (err == nil) != tc.ok {
+			t.Errorf("%s, as a chain: %v, want accepted %v", name, err, tc.ok)
+		}
+	}
+}

@@ -8,6 +8,7 @@ conformance/check/conformance-check
 !services/*/Dockerfile
 !services/*/Dockerfile.dockerignore
 !services/*/main.go
+!services/*/start.sh
 # Trust anchors of PID issuers (base64 DER, one per line).
 !services/eudi-adapter/config/pid-issuer-anchors.txt
 # Web assets baked into a binary with go:embed — the binary-catching pattern

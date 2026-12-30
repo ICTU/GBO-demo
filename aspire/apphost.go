@@ -186,10 +186,26 @@ func (m *model) build() {
 				strings.Join(missing, "; ")+". Add them and start the AppHost again. See \"The complete demo, with EUDI\" in README.md.")
 		}
 	}
-	if issuerOn && profiles["business-wallet"] && !fileExists(filepath.Join(businessWalletDir, "root.pem")) {
-		delete(profiles, "business-wallet")
-		eudiNotices = append(eudiNotices, "Left out: the business wallet. Its test register does not exist yet: "+
-			"run aspire/scripts/provision.sh business-wallet while this AppHost runs, and start it again. See services/business-wallet-demo/README.md.")
+	if issuerOn && profiles["business-wallet"] {
+		// The register's root, its two signing certificates with their keys,
+		// and the provider of the wallet's attestation.
+		var missing []string
+		for _, f := range []string{"root.pem", "signer.pem", "signer-key.pem", "status.pem", "status-key.pem"} {
+			if path := filepath.Join(businessWalletDir, f); !fileExists(path) {
+				missing = append(missing, path)
+			}
+		}
+		for _, f := range []string{"ebwoid-issuers.pem", "eudi-wallet-providers.pem"} {
+			if path := filepath.Join(walletRootsDir, f); !fileExists(path) {
+				missing = append(missing, path)
+			}
+		}
+		if len(missing) > 0 {
+			delete(profiles, "business-wallet")
+			eudiNotices = append(eudiNotices, "Left out: the business wallet. Missing: "+strings.Join(missing, ", ")+". Its README says where "+
+				"eudi-wallet-providers.pem comes from (services/business-wallet-demo/README.md); the others come from "+
+				"aspire/scripts/provision.sh business-wallet, while this AppHost runs. Then start it again.")
+		}
 	}
 	on := func(p string) bool { return profiles[p] }
 	fscOn := on("dvtp") || on("eudi") || on("onboarding") || on("integrator") || on("asi")
