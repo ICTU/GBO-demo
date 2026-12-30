@@ -257,13 +257,15 @@ func TestAPIDFromAnEBWOIDIssuerIsRefused(t *testing.T) {
 	c := newCompanyFixtureWith(t, func(cfg *issuance.Config) { cfg.PIDAnchors, cfg.PIDTrust = nil, trust })
 	c.setSource(http.StatusOK, newFixture(t).sourceDocs)
 	trust.set([]x5c.Anchors{x5c.NewAnchors("pid-list", c.pidRoot.Cert, c.kvkRoot.Cert)}, nil)
+	// Named as the signer of the PID status list, so only its root is wrong.
+	shared := c.kvkRoot.Issue(t, testpki.Options{Subject: c.pidIssuer.Cert.Subject, EKU: []asn1.ObjectIdentifier{mdlIssuerEKU}})
 	for _, tc := range []struct {
 		name   string
 		issuer testpki.Cert
 		status int
 		asked  int
 	}{
-		{"an EBWOID issuer", c.register, http.StatusBadRequest, 0},
+		{"an EBWOID issuer", shared, http.StatusBadRequest, 0},
 		{"a PID issuer", c.pidIssuer, http.StatusOK, 1},
 	} {
 		_, r := c.fetchRequest(t, "tax", "eudi", incomeOffer)
