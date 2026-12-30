@@ -17,7 +17,10 @@ and this project adheres to
   are then for the credential configurations it names, and the issuer drops the
   claims of the others. A configuration the code is not for is
   `invalid_authorization_details` and leaves the code unused. Without the
-  parameter a token covers the whole offer, as before.
+  parameter a token covers the whole offer, as before. A `claims` member that is
+  not a non-empty array of claims descriptions is refused in the same way, also
+  in a pushed authorization request. Both endpoints refuse a parameter that is
+  sent twice with `invalid_request` (RFC 6749 section 3.2).
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to

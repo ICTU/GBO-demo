@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -132,6 +133,11 @@ func (h *handler) token(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, &issuance.Error{Code: oid4vci.ErrInvalidRequest, Description: "the body must be a form"})
 		return
 	}
+	if err := sentOnce(r.PostForm, "grant_type", "pre-authorized_code", "tx_code", "code", "code_verifier",
+		"redirect_uri", "refresh_token", "client_id", "authorization_details"); err != nil {
+		h.fail(w, err)
+		return
+	}
 	resp, err := h.svc.Token(r.Context(), issuance.TokenRequest{
 		Target:               target(r),
 		GrantType:            r.PostForm.Get("grant_type"),
@@ -153,6 +159,17 @@ func (h *handler) token(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// sentOnce refuses a form that has one of the parameters more than once
+// (RFC 6749 sections 3.1 and 3.2). Others are ignored, also when repeated.
+func sentOnce(form url.Values, parameters ...string) error {
+	for _, p := range parameters {
+		if len(form[p]) > 1 {
+			return &issuance.Error{Code: oid4vci.ErrInvalidRequest, Description: p + " is sent more than once"}
+		}
+	}
+	return nil
 }
 
 func (h *handler) nonce(w http.ResponseWriter, r *http.Request) {

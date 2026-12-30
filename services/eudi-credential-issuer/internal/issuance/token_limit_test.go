@@ -24,6 +24,11 @@ const (
 	mdocDetail   = `{"type":"openid_credential","credential_configuration_id":"` + mdocConfig + `"}`
 )
 
+// withClaims is authorization_details for the mdoc with a claims member.
+func withClaims(claims string) string {
+	return `[{"type":"openid_credential","credential_configuration_id":"` + mdocConfig + `","claims":` + claims + `}]`
+}
+
 // configurationsOf are the configurations a token is for, in order.
 func configurationsOf(tok oid4vci.TokenResponse) string {
 	out := ""
@@ -42,6 +47,7 @@ func TestTokenLimitedToConfigurations(t *testing.T) {
 		"one of two":                      {"[" + mdocDetail + "]", mdocConfig + " "},
 		"the same one twice":              {"[" + mdocDetail + "," + mdocDetail + "]", mdocConfig + " "},
 		"both":                            {"[" + mdocDetail + "," + incomeDetail + "]", "income " + mdocConfig + " "},
+		"claims do not limit it":          {withClaims(`[{"path":["bsn"]},{"path":["a",null,0],"mandatory":true}]`), mdocConfig + " "},
 		"no authorization_details: whole": {"", "income " + mdocConfig + " "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -142,6 +148,14 @@ func TestLimitedTokenRefusals(t *testing.T) {
 		"another type":                              `[{"type":"payment_initiation","credential_configuration_id":"` + mdocConfig + `"}]`,
 		"no details":                                `[]`,
 		"no array":                                  mdocDetail,
+		"claims that are text":                      withClaims(`"bsn"`),
+		"claims that are null":                      withClaims(`null`),
+		"no claims in the array":                    withClaims(`[]`),
+		"a claim without a path":                    withClaims(`[{"mandatory":true}]`),
+		"a path that is text":                       withClaims(`[{"path":"bsn"}]`),
+		"a path with an object":                     withClaims(`[{"path":[{}]}]`),
+		"a path with a negative index":              withClaims(`[{"path":["a",-1]}]`),
+		"a mandatory that is text":                  withClaims(`[{"path":["bsn"],"mandatory":"yes"}]`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantPreAuthorizedCode, c, nil, testpki.NewKey(t), limitedTo(details))

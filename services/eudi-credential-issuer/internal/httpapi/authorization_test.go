@@ -314,6 +314,7 @@ func TestPushedAuthorizationRefusals(t *testing.T) { // P5-P8
 		"P6: plain PKCE":                         {func(q url.Values) { q.Set("code_challenge_method", "plain") }, nil, http.StatusBadRequest, "invalid_request"},
 		"P7: redirect_uri of another wallet":     {func(q url.Values) { q.Set("redirect_uri", "https://evil.test/cb") }, nil, http.StatusBadRequest, "invalid_request"},
 		"P8: unknown issuer_state":               {func(q url.Values) { q.Set("issuer_state", "no-such-offer") }, nil, http.StatusBadRequest, "invalid_request"},
+		"a scope sent twice":                     {func(q url.Values) { q["scope"] = []string{incomeConfig, incomeConfig} }, nil, http.StatusBadRequest, "invalid_request"},
 		"response_type token":                    {func(q url.Values) { q.Set("response_type", "token") }, nil, http.StatusBadRequest, "invalid_request"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -223,6 +223,23 @@ func TestConformanceTokenForASubset(t *testing.T) {
 	}
 }
 
+// A parameter sent twice is refused and leaves the code unused (RFC 6749
+// section 3.2); one the endpoint does not know may repeat.
+func TestTokenParameterSentTwice(t *testing.T) {
+	f := newFixture(t)
+	detail := `[{"type":"openid_credential","credential_configuration_id":"` + incomeConfig + `"}]`
+	for _, profile := range []string{"nl", "eudi"} {
+		code := f.preAuthCode(profile)
+		w := f.wallet(profile)
+		if status, body := w.tokenRequestForm(code, url.Values{"authorization_details": {detail, detail}}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidRequest {
+			t.Errorf("%s: token = %d %v, want invalid_request", profile, status, body)
+		}
+		if status, body := w.tokenRequestForm(code, url.Values{"authorization_details": {detail}, "resource": {"a", "b"}}); status != http.StatusOK {
+			t.Errorf("%s: the code after the refusal = %d %v, want a token", profile, status, body)
+		}
+	}
+}
+
 // OID4VCI-5.1.3-02: the PAR and authorization endpoints ignore parameters
 // they do not know (eudi only: the other profiles have no authorization
 // code flow).
