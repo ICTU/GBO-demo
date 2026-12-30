@@ -48,8 +48,8 @@ register, as it does the test PID: to end that, take the register's root out of
 `ebwoid-issuers.pem` in `Gbo:WalletRootsDir`, or delete the file when it holds
 no other root (the issuer does not start with an empty one), and restart
 `credential-issuer-materialize` and then `eudi-credential-issuer` in the
-dashboard. Without any EBWOID issuer the credential issuer also stops serving the
-status list of the VAT attestations, so those it issued can no longer be
+dashboard. Without any EBWOID issuer the credential issuer also stops serving
+the status list of the VAT attestations, so those it issued can no longer be
 checked.
 
 ## What to show
