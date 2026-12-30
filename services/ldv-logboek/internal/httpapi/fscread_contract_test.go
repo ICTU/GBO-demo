@@ -121,7 +121,9 @@ func TestTheReducedAnswerValidatesAgainstTheReadExtension(t *testing.T) {
 	fsc := NewFSCReadHandler(handler.logbook, testLogbookID)
 
 	request := httptest.NewRequest(http.MethodPost, "/data-processing-operations",
-		bytes.NewBufferString(`{"traceId":"0af7651916cd43dd8448eb211c80319c"}`))
+		bytes.NewBufferString(` {
+			"trace\u0049d" : "0af7651916cd43dd8448eb211c80319\u0063"
+		} `))
 	recorder := httptest.NewRecorder()
 	fsc.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
@@ -159,17 +161,33 @@ func TestTheReducedAnswerValidatesAgainstTheReadExtension(t *testing.T) {
 func TestTheFSCListenerTakesOneTraceIDAndNothingElse(t *testing.T) {
 	handler, _ := newTestHandler(t)
 	fsc := NewFSCReadHandler(handler.logbook, testLogbookID)
-	for name, body := range map[string]string{
-		"no trace":           `{}`,
-		"uuid trace":         `{"traceId":"0af76519-16cd-43dd-8448-eb211c80319c"}`,
-		"trace and selector": `{"traceId":"0af7651916cd43dd8448eb211c80319c","startTime":"2026-01-01T00:00:00Z"}`,
-		"by subject":         `{"dpl":{"core":{"dataSubjectId":"LP-abc123"}}}`,
+	// Send raw JSON so the test client cannot collapse repeated names.
+	for _, tt := range []struct{ name, body, code string }{
+		{"trace A then B", `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","traceId":"0af7651916cd43dd8448eb211c80319c"}`, "malformed_request"},
+		{"trace B then A", `{"traceId":"0af7651916cd43dd8448eb211c80319c","traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`, "malformed_request"},
+		{"same trace twice", `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`, "malformed_request"},
+		{"escaped duplicate", `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","trace\u0049d":"0af7651916cd43dd8448eb211c80319c"}`, "malformed_request"},
+		{"wrong key case", `{"TraceId":"0af7651916cd43dd8448eb211c80319c"}`, "malformed_request"},
+		{"second object", `{"traceId":"0af7651916cd43dd8448eb211c80319c"} {}`, "malformed_request"},
+		{"trace array", `{"traceId":["0af7651916cd43dd8448eb211c80319c"]}`, "malformed_request"},
+		{"trace and selector", `{"traceId":"0af7651916cd43dd8448eb211c80319c","startTime":"2026-01-01T00:00:00Z"}`, "malformed_request"},
+		{"by subject", `{"dpl":{"core":{"dataSubjectId":"LP-abc123"}}}`, "malformed_request"},
+		{"no trace", `{}`, "invalid_trace_id"},
+		{"null", `null`, "invalid_trace_id"},
+		{"uuid trace", `{"traceId":"0af76519-16cd-43dd-8448-eb211c80319c"}`, "invalid_trace_id"},
+		{"uppercase trace", `{"traceId":"4BF92F3577B34DA6A3CE929D0E0E4736"}`, "invalid_trace_id"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			fsc.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/data-processing-operations", bytes.NewBufferString(body)))
+			fsc.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/data-processing-operations", bytes.NewBufferString(tt.body)))
 			if recorder.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400", recorder.Code)
+			}
+			var problem struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(recorder.Body.Bytes(), &problem); err != nil || problem.Error != tt.code {
+				t.Fatalf("body = %s, want %s", recorder.Body, tt.code)
 			}
 		})
 	}
