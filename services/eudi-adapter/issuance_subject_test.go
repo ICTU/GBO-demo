@@ -227,12 +227,14 @@ func TestAQueryThatIsNotAboutTheDisclosedSubjectIsRefused(t *testing.T) {
 		document string
 		valid    bool
 	}{
-		"about the subject":            {declared + "{ btwRegistratie(kvkNummer: $subject) { euid } }", true},
-		"about an offer's company":     {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
-		"about a fixed company":        {declared + `{ btwRegistratie(kvkNummer: "00000001") { euid } }`, false},
-		"a second lookup":              {declared + "{ a: btwRegistratie(kvkNummer: $subject) { euid } b: btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
-		"a lookup in a fragment":       {declared + "{ ...F } fragment F on Query { btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
-		"the subject below the lookup": {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid(of: $subject) } }", false},
+		"about the subject":               {declared + "{ btwRegistratie(kvkNummer: $subject) { euid } }", true},
+		"about an offer's company":        {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
+		"the subject in another argument": {declared + "{ btwRegistratie(kvkNummer: $kvkNummer, gemachtigde: $subject) { euid } }", false},
+		"the subject as a citizen":        {declared + "{ btwRegistratie(bsn: $subject) { euid } }", false},
+		"about a fixed company":           {declared + `{ btwRegistratie(kvkNummer: "00000001") { euid } }`, false},
+		"a second lookup":                 {declared + "{ a: btwRegistratie(kvkNummer: $subject) { euid } b: btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
+		"a lookup in a fragment":          {declared + "{ ...F } fragment F on Query { btwRegistratie(kvkNummer: $kvkNummer) { euid } }", false},
+		"the subject below the lookup":    {declared + "{ btwRegistratie(kvkNummer: $kvkNummer) { euid(of: $subject) } }", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var document sourceMetadataDocument
@@ -240,6 +242,7 @@ func TestAQueryThatIsNotAboutTheDisclosedSubjectIsRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			definition := document.eudiAttestations()[0]
+			definition.Subject = subjectOrganisation
 			definition.GraphQL.SubjectVariable, definition.GraphQL.Document = "subject", tc.document
 			if err := validateSourceAttestation(definition); (err == nil) != tc.valid {
 				t.Errorf("%v, want valid %v", err, tc.valid)
