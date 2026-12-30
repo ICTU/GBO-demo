@@ -135,6 +135,12 @@ func (c Client) Receive(ctx context.Context, id, offer string) error {
 		IDs []string `json:"credentialIds"`
 	}
 	if err := c.call(ctx, http.MethodPost, path(id, "credentials/receive"), map[string]string{"offerUrl": offer}, &out); err != nil {
+		// The wallet's answer may quote the offer, with the code that
+		// redeems it. The wallet logs the reason itself.
+		var answer statusError
+		if errors.As(err, &answer) {
+			return fmt.Errorf("the wallet answered %d", answer.code)
+		}
 		return err
 	}
 	if len(out.IDs) == 0 {

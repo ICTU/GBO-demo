@@ -338,7 +338,9 @@ type ConfigurationSettings struct {
 	ID       string `json:"id"`
 	Provider string `json:"provider"`
 	// Name is the first display name of the configuration.
-	Name        string       `json:"name"`
+	Name string `json:"name"`
+	// Subject is who the attestation is about; empty for a person.
+	Subject     string       `json:"subject,omitempty"`
 	ReusePolicy *reusePolicy `json:"reuse_policy"`
 	// BatchSize is the most credentials per request for the EUDI wallets:
 	// the policy's, or the provider's.
@@ -378,7 +380,7 @@ func (o *Overrides) View() View {
 		v.Providers = append(v.Providers, ProviderSettings{Name: name, BatchSize: n, Overridden: overridden})
 	}
 	for _, c := range o.configs {
-		cs := ConfigurationSettings{ID: c.ID, Provider: c.Provider}
+		cs := ConfigurationSettings{ID: c.ID, Provider: c.Provider, Subject: c.Subject}
 		if len(c.Display) > 0 {
 			cs.Name = c.Display[0].Name
 		}

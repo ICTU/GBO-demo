@@ -75,6 +75,9 @@ var (
 	ErrNoData  = errors.New("the source has no data for this company")
 	ErrRefused = errors.New("the issuer refused the EBWOID")
 	ErrUnknown = errors.New("no such company, wallet or offer")
+	// ErrReplaced means that the company got another wallet since the page
+	// that asks for the step was made. That page showed what is in the old one.
+	ErrReplaced = errors.New("the company has another wallet by now")
 )
 
 type holding struct {
@@ -131,19 +134,34 @@ func (d *Demo) Open(ctx context.Context, company string) error {
 	return nil
 }
 
-func (d *Demo) holding(company string) (holding, error) {
+func (d *Demo) holding(company string) (holding, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	h, ok := d.held[company]
-	if !ok {
-		return holding{}, ErrUnknown
+	return h, ok
+}
+
+// shown returns the holding of company if it is of the wallet the page showed.
+func (d *Demo) shown(company, wallet string) (holding, error) {
+	h, ok := d.holding(company)
+	return h, check(h, ok, wallet)
+}
+
+func check(h holding, ok bool, wallet string) error {
+	switch {
+	case !ok:
+		return ErrUnknown
+	case h.wallet != wallet:
+		return ErrReplaced
 	}
-	return h, nil
+	return nil
 }
 
 // State is what the page of a company shows.
 type State struct {
 	Company Company
+	// Wallet names the wallet shown; a step has to name the same one.
+	Wallet string
 	// Open is whether the company has a wallet yet.
 	Open, Revoked bool
 	Cards         []Card
@@ -155,11 +173,12 @@ func (d *Demo) State(ctx context.Context, company string) (State, error) {
 	if !ok {
 		return State{}, ErrUnknown
 	}
-	h, err := d.holding(company)
-	if err != nil {
+	h, open := d.holding(company)
+	if !open {
 		return State{Company: c}, nil
 	}
-	out := State{Company: c, Open: true, Revoked: h.revoked}
+	out := State{Company: c, Wallet: h.wallet, Open: true, Revoked: h.revoked}
+	var err error
 	if out.Cards, err = d.wallet.Cards(ctx, h.wallet); err != nil {
 		return out, fmt.Errorf("read the wallet: %w", err)
 	}
@@ -171,12 +190,12 @@ func (d *Demo) State(ctx context.Context, company string) (State, error) {
 
 // RevokeEBWOID has the register revoke the company's EBWOID; the wallet
 // keeps it.
-func (d *Demo) RevokeEBWOID(company string) error {
+func (d *Demo) RevokeEBWOID(company, wallet string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	h, ok := d.held[company]
-	if !ok {
-		return ErrUnknown
+	if err := check(h, ok, wallet); err != nil {
+		return err
 	}
 	d.register.Revoke(h.ebwoid)
 	h.revoked = true
@@ -199,8 +218,8 @@ func (d *Demo) offer(ctx context.Context, key string) (Offer, error) {
 
 // Get shows the EBWOID to GBO and puts the attestation in the wallet. Where
 // a person would press the button on the issuer's page, the demo follows it.
-func (d *Demo) Get(ctx context.Context, company, offer string) error {
-	h, err := d.holding(company)
+func (d *Demo) Get(ctx context.Context, company, wallet, offer string) error {
+	h, err := d.shown(company, wallet)
 	if err != nil {
 		return err
 	}
@@ -219,15 +238,17 @@ func (d *Demo) Get(ctx context.Context, company, offer string) error {
 	if err := d.wallet.Receive(ctx, h.wallet, link); err != nil {
 		return fmt.Errorf("receive the attestation: %w", err)
 	}
-	if now, err := d.holding(company); err != nil || now.wallet != h.wallet {
+	// The attestation is in the old wallet, so ErrReplaced would say too
+	// little: that nothing was shared.
+	if _, err := d.shown(company, wallet); err != nil {
 		return errors.New("the company got a new wallet in the meantime")
 	}
 	return nil
 }
 
 // Decline refuses to show the EBWOID.
-func (d *Demo) Decline(ctx context.Context, company, offer string) error {
-	h, err := d.holding(company)
+func (d *Demo) Decline(ctx context.Context, company, wallet, offer string) error {
+	h, err := d.shown(company, wallet)
 	if err != nil {
 		return err
 	}

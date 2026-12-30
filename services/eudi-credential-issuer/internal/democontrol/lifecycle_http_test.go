@@ -201,7 +201,7 @@ func TestSettingsOfACompanyAttestationShowWhatTheIssuerDoes(t *testing.T) {
 			t.Errorf("%s: %d %v", path, status, out)
 		}
 	}
-	if c := configuration(view(t, h), id); c.BatchSize != 1 || c.ReusePolicy != nil || c.Refresh.Enabled {
+	if c := configuration(view(t, h), id); c.BatchSize != 1 || c.ReusePolicy != nil || c.Refresh.Enabled || c.Subject != issuance.SubjectOrganisation {
 		t.Errorf("%+v", c)
 	}
 	if c := configuration(view(t, h), cfg.Configurations[1].ID); c.BatchSize != 4 || !c.Refresh.Enabled {

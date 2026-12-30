@@ -311,7 +311,7 @@ requirements:
       - "services/eudi-credential-issuer/internal/httpapi:TestConformanceTokenParameters"
   OID4VCI-6.1.1-01:
     status: not-applicable
-    reason: "The token endpoint does not take authorization_details (optional, section 6.1.1): a token covers every credential of its offer or authorization request, which names one credential type."
+    reason: "The token endpoint does not take authorization_details (optional, section 6.1.1): a token covers every credential of its offer or authorization request. Most offers name one credential type; the test PID offer of the developer portal names the SD-JWT VC and the mdoc, and a wallet that asks for one of them still gets a token for both."
   OID4VCI-6.2-01:
     status: passed
     tests:
@@ -455,8 +455,13 @@ requirements:
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
   OID4VCI-8.3-07:
-    status: not-applicable
-    reason: "An SD-JWT VC is a string, not binary data; the issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocIssuance"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "An SD-JWT VC is a string, not binary data; the nl profile neither publishes nor offers an mso_mdoc configuration."
   OID4VCI-8.3-08:
     status: passed
     tests:
@@ -1155,14 +1160,30 @@ requirements:
     status: not-applicable
     reason: "The issuer issues SD-JWT VC only; W3C VCDM formats are not issued."
   OID4VCI-A.2.2-01:
-    status: not-applicable
-    reason: "The issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocMetadata"
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocIssuance"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "The nl profile neither publishes nor offers an mso_mdoc configuration."
   OID4VCI-A.2.2-02:
-    status: not-applicable
-    reason: "The issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocMetadata"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "The nl profile neither publishes nor offers an mso_mdoc configuration."
   OID4VCI-A.2.4-01:
-    status: not-applicable
-    reason: "The issuer issues SD-JWT VC only."
+    status: passed
+    tests:
+      - "services/eudi-credential-issuer/internal/issuance:TestMDocIssuance"
+    profiles:
+      nl:
+        status: not-applicable
+        reason: "The nl profile neither publishes nor offers an mso_mdoc configuration."
   OID4VCI-A.3.2-01:
     status: passed
     tests:

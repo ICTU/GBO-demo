@@ -44,6 +44,11 @@ func TestALocalIssuerIsReachedAtItsPublicAddress(t *testing.T) {
 	if err := forwardLocal(t.Context(), "https://issuer.example", "issuer:1", log); err != nil {
 		t.Errorf("a public issuer needs no forward: %v", err)
 	}
+	for _, public := range []string{"https://localhost:" + freePort(t), "https://127.0.0.1:" + freePort(t)} {
+		if err := forwardLocal(t.Context(), public, "issuer:1", log); err == nil {
+			t.Errorf("%s was accepted: no connection to it can work", public)
+		}
+	}
 	if err := forwardLocal(t.Context(), "", "issuer:1", log); err == nil {
 		t.Error("a missing ISSUER_PUBLIC_URL was accepted")
 	}

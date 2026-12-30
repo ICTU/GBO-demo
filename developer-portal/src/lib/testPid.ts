@@ -15,6 +15,7 @@ export type TestPidOffer = { link: string; reference?: string } | { error: strin
 
 const MESSAGES: Record<string, string> = {
   unknown_person: 'Deze persoon staat niet in de lijst met testpersonen.',
+  unknown_configuration: 'Dit type is geen test-PID; het portal maakt er geen offer voor.',
   no_data: 'test-pid-source kent dit BSN niet; de issuer maakte geen offer.',
   test_pid_not_configured:
     'De credential issuer biedt geen test-PID aan: de provider test-pid ontbreekt op het eudi-profiel (make provision-test-pid).',
@@ -22,6 +23,13 @@ const MESSAGES: Record<string, string> = {
   bad_source_data: 'test-pid-source gaf gegevens die de credential issuer niet kon gebruiken.',
   issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het compose-profiel credential-issuer?',
   issuer_error: 'De credential issuer gaf een onverwacht antwoord.',
+}
+
+/** The offer request: a test card names its own configuration, so the
+    offer has only that type; without, the backend offers every format of the
+    test PID the issuer has. */
+export function testPidOfferRequest(bsn: string, configuration?: string): { bsn: string; configuration?: string } {
+  return configuration ? { bsn, configuration } : { bsn }
 }
 
 export function testPidMessage(code: string): string {

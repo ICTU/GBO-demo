@@ -247,7 +247,11 @@ outside every container mount, created once, its certificate copied to
 `.local/public-certificates/development-ca/`), which only the demo's wallet
 builds and verifier trust. It is registered like a source, with the
 `PID_Provider` entitlement and the fictional KvK number `99990100`, and fed by
-`test-pid-source` from the BRP mock persons. It is a test fixture, not a PID
+`test-pid-source` from the BRP mock persons. It also gets a Document Signer
+certificate under the same root: behind an https `ISSUER_PUBLIC_URL`, with
+`eudi-wallet-providers.pem` mounted, the test PID is then also an ISO mdoc
+(`test-pid-pid-mdoc`, `eu.europa.ec.eudi.pid.1`) on the `eudi` profile, in the
+developer portal's offer next to the SD-JWT VC. It is a test fixture, not a PID
 Provider.
 
 `EUDI_BRI_URL` must route to the EUDI adapter: the issuer asks it for the data,
@@ -572,13 +576,6 @@ its own log.
 The citizen screen shows the trace-id, which is something to quote to a
 helpdesk, and not the reason code, which is operator detail. The developer
 portal is where the full decision, its reason and the policy path are shown.
-
-One caveat while running this demo: the FSC Inway drops the PDP's reason before
-it reaches the consumer
-([OpenFSC #308](https://gitlab.com/rinis-oss/fsc/open-fsc/-/issues/308)), so
-until that fix lands upstream every denial degrades to the generic message. The
-backend handles both cases; the specific messages appear once the Inway forwards
-the reason.
 
 ## Testing
 

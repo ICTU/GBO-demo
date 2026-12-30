@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  attestationOfferFrom, confirmRevocation, entryFrom, revocationMessage, revocationOffersFrom,
+  attestationOfferFrom, confirmRevocation, entryFrom, offerLists, revocationMessage, revocationOffersFrom,
   revokeEntryErrorFrom, revokeOutcomeFrom, revokedSummary, type RevocationOffer,
 } from '../src/lib/revocation.ts'
 
 const offer: RevocationOffer = {
-  reference: 'devportal-1', kind: 'test_pid', label: 'Test-PID', bsn: '999991772', provider: 'test-pid', list: 'pid',
+  reference: 'devportal-1', kind: 'test_pid', label: 'Test-PID', bsn: '999991772', provider: 'test-pid', lists: ['pid'],
   offered_at: '2026-11-17T10:00:00Z', revoked_entries: 0,
 }
 
@@ -69,4 +69,9 @@ test('B7/U4: the entry form takes a provider, a list and an index of 0 or more',
 test('B15: an offer for a BSN outside the test persons says so', () => {
   const answer = attestationOfferFrom(400, { error: 'unknown_person' })
   assert.ok('error' in answer && answer.error.includes('testpersoon'), JSON.stringify(answer))
+})
+
+test('an offer names each status list it uses: both formats of a test PID', () => {
+  assert.equal(offerLists(offer), 'test-pid/pid')
+  assert.equal(offerLists({ ...offer, lists: ['pid', 'pid-mdoc'] }), 'test-pid/pid, test-pid/pid-mdoc')
 })

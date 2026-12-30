@@ -44,6 +44,13 @@ test_deny_a_bsn_in_place_of_a_company_number if {
 	_reasons_about(fx.variable("kvkNummer", "999991772")) == {"ORG_ID_NOT_PRESENT"}
 }
 
+# The sidecar would not log these.
+test_deny_a_company_number_outside_its_own_variable if {
+	every argument in [fx.literal(_company), fx.variable("company", _company), fx.variable("bsn", _company)] {
+		_reasons_about(argument) == {"ORG_ID_NOT_PRESENT"}
+	}
+}
+
 test_deny_a_company_number_from_a_schema_default if {
 	_reasons_about(fx.schema_default(_company)) == {"ORG_ID_NOT_PRESENT"}
 }

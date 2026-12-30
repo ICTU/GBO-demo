@@ -179,6 +179,17 @@ func (s *Service) pidExpiry(c CredentialConfiguration, notBefore, expires time.T
 	return capPID(notBefore, expires, wia, ka, now)
 }
 
+// copyValidity is the validity of a copy of c: its expiry from pidExpiry,
+// and for an mdoc fitted into its Document Signer certificate by
+// signerValidity. It returns what capped the expiry.
+func (s *Service) copyValidity(prov *provider, c CredentialConfiguration, notBefore, expires time.Time, wia, ka *statuslist.Maintained, now time.Time) (time.Time, time.Time, string, error) {
+	expires, by, err := s.pidExpiry(c, notBefore, expires, wia, ka, now)
+	if err != nil || !c.isMDoc() {
+		return notBefore, expires, by, err
+	}
+	return signerValidity(prov, notBefore, expires, by, now)
+}
+
 // capPID ends a PID copy before the wallet provider stops keeping the
 // status of its Wallet Instance and key storage (LC_GEN-3). It returns the
 // new expiry and which entry capped it, "" when none did. A copy that

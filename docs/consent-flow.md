@@ -541,9 +541,9 @@ sequenceDiagram
     BE->>BE: Lees scopes, zet de plaatshouder als subject
     Note right of BE: Dit is geen verificatie
 
-    BE->>OUT: GraphQL met consent-token en scope
+    BE->>OUT: GraphQL, consent-token in Authorization (Bearer)
     OUT->>IN: Verstuur via FSC-contract en mTLS
-    IN->>MAP: Vraag autorisatiebesluit met FSC-context
+    IN->>MAP: Vraag autorisatiebesluit met FSC-context en alle headers
     MAP->>POL: Verstrek query-, FSC-context en consent-token
 
     opt Sleutelcache is leeg, verlopen of kid is onbekend
@@ -559,7 +559,7 @@ sequenceDiagram
 
     alt Alle controles slagen
         POL-->>IN: ALLOW
-        IN->>SC: Stuur de aanvraag door, met consent-token
+        IN->>SC: Stuur de aanvraag door, Authorization ongewijzigd
         SC->>DEC: Ontsleutel de waarde voor deze bron, met de eigen sleutels
         DEC-->>SC: BSN
         SC->>SRC: GraphQL-aanvraag met het BSN op de plek van de plaatshouder
@@ -572,6 +572,23 @@ sequenceDiagram
         BE-->>UI: Toon afwijzing en trace
     end
 ```
+
+Het consent-token reist alleen als `Authorization: Bearer <token>` (NL GOV OAuth
+profile §4.2, RFC 6750); FSC laat die header ongemoeid. Elk Bearer-token brengt
+het verzoek onder het consent-regime, dus een Bearer-token dat geen geldig
+consent-token is, weigert de policy (bijvoorbeeld met
+`CONSENT_SIGNATURE_INVALID`). Twee `Authorization`-waarden voegt de Inway samen
+met `,`; zo'n waarde is nooit een geldig token.
+
+PDP en sidecar moeten hetzelfde token gebruiken: anders zou de sidecar een token
+lezen dat de PDP nooit controleerde. Policy en sidecar (`consentTokenFrom`)
+lezen het daarom met dezelfde regels uit dezelfde samengevoegde header, en
+draaien dezelfde testgevallen (`_token_cases` in
+`policies/gbo/consent_test.rego`). De Inway haalt elke header die de aanvrager
+in `Connection` noemt weg, maar pas nadat de PDP besliste. Noemt hij daar
+`Authorization`, dan beoordeelt de PDP het token terwijl de sidecar het nooit
+krijgt. De mapper van de PDP weigert daarom elke `Connection`-waarde behalve
+`close` en `keep-alive` (`COVERAGE_UNVERIFIABLE UNSUPPORTED_TRANSPORT`).
 
 De policy haalt het consent zelf op, tijdens de evaluatie (`http.send` vanuit
 `policies/gbo/consent.rego`); de mapper verifieert en raadpleegt niets. De
@@ -610,14 +627,16 @@ nog een pseudoniem aan.
 De plaatshouder moet meekomen in de variabele `bsn` (`variables.bsn`), niet in
 een andere variabele (`bsn: $x`), niet letterlijk in de querytekst
 (`ingeschrevenPersoon(bsn: "consent:identity")`) en niet als default van de
-variabele in de operatie. De sidecar vervangt alleen de variabelen uit zijn
-`PSEUDONYM_VARS` (bij elke demobron `bsn`); een plaatshouder op een andere plek
-bereikt de bron ongewijzigd en noemt daar niemand. De policy weigert zo'n
-verzoek daarom ook met `CONSTRAINT_MISMATCH`. `lib.subject_variables` in de
-policy moet gelijk blijven aan die configuratie van de sidecars. Een
-uitzondering is `kvkNummer` bij de Belastingdienst: die staat er alleen in om
-een bevraging over een bedrijf te loggen, en geen toestemmingsregel staat die
-vraag toe.
+variabele in de operatie. Een plaatshouder op een andere plek bereikt de bron
+ongewijzigd en noemt daar niemand. De policy weigert zo'n verzoek daarom ook met
+`CONSTRAINT_MISMATCH`. `lib.subject_variables` in de policy moet gelijk blijven
+aan de configuratie van de sidecars.
+
+De sidecar start alleen als `PSEUDONYM_VARS` één variabele aanwijst (standaard
+`bsn` bij elke demobron). Krijgt de sidecar in die variabele een lijst, dan
+antwoordt hij met `400` voordat hij iets ontsleutelt of doorstuurt. Dit geldt
+ook zonder consent-token. De controle beperkt zich tot die ene variabele. Andere
+variabelen mogen lijsten bevatten, bijvoorbeeld voor belastingjaren.
 
 Pas na de `ALLOW` zet de sidecar bij de bron het BSN of haar eigen pseudoniem op
 de plek van de plaatshouder. De bron ontsleutelt daarvoor zelf de waarde van die
@@ -626,8 +645,9 @@ gekregen en zonder BSNk aan te roepen. Als pseudoniem gebruikt de sidecar de
 pseudoniemwaarde (`pseudonymValue`): die blijft gelijk als de bron nieuwe
 sleutels krijgt. Een waarde die voor een andere partij is gemaakt, accepteert de
 bron niet. Een bron die niet op de Autorisatielijst BSN staat, heeft alleen een
-pseudoniem: een vraag naar haar identiteit faalt bij de sidecar. Een aanvraag
-zonder consent-token (de EUDI-route) gaat ongewijzigd door.
+pseudoniem: een vraag naar haar identiteit faalt bij de sidecar. Zonder
+consent-token (de EUDI-route) stuurt de sidecar de aanvraag na de controle
+ongewijzigd door.
 
 Dat de vervanging pas na de beslissing komt, hangt eraan dat alleen de Inway de
 sidecar kan bereiken. In de demo luistert de sidecar daarom alleen op zijn adres

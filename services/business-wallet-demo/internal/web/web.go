@@ -30,9 +30,9 @@ const StatusPath = "/register/status"
 type Demo interface {
 	State(ctx context.Context, company string) (demo.State, error)
 	Open(ctx context.Context, company string) error
-	Get(ctx context.Context, company, offer string) error
-	Decline(ctx context.Context, company, offer string) error
-	RevokeEBWOID(company string) error
+	Get(ctx context.Context, company, wallet, offer string) error
+	Decline(ctx context.Context, company, wallet, offer string) error
+	RevokeEBWOID(company, wallet string) error
 }
 
 // Mailbox is where registered deliveries for companies arrive
@@ -59,6 +59,9 @@ type handler struct {
 	page       *template.Template
 }
 
+// walletField names, in each form, the wallet the page showed.
+const walletField = "wallet"
+
 // claimNames are the Dutch names of what the page shows.
 var claimNames = map[string]string{
 	"id": "Europees bedrijfsnummer (EUID)", "name": "Naam",
@@ -82,6 +85,7 @@ var messages = map[string]struct {
 	"revoked":  {true, "Het testregister heeft de EBWOID ingetrokken. De wallet heeft hem nog wel."},
 	"no-data":  {false, "De bron heeft geen gegevens voor dit bedrijf. Er is niets aan de wallet toegevoegd."},
 	"refused":  {false, "GBO heeft de EBWOID geweigerd. Er is niets bij de bron opgevraagd."},
+	"replaced": {false, "Dit bedrijf heeft intussen een andere wallet, die u hier ziet. Er is niets gedeeld en niets ingetrokken."},
 	"error":    {false, "Het ophalen is niet gelukt. Probeer het later opnieuw."},
 }
 
@@ -129,14 +133,14 @@ func New(d Demo, box Mailbox, statusList func() (string, error), log *slog.Logge
 	mux.HandleFunc("POST /companies/{company}/wallet", h.act("opened", func(r *http.Request, company string) error {
 		return d.Open(r.Context(), company)
 	}))
-	mux.HandleFunc("POST /companies/{company}/revoke", h.act("revoked", func(_ *http.Request, company string) error {
-		return d.RevokeEBWOID(company)
+	mux.HandleFunc("POST /companies/{company}/revoke", h.act("revoked", func(r *http.Request, company string) error {
+		return d.RevokeEBWOID(company, r.PostFormValue(walletField))
 	}))
 	mux.HandleFunc("POST /companies/{company}/offers/{offer}/share", h.act("received", func(r *http.Request, company string) error {
-		return d.Get(r.Context(), company, r.PathValue("offer"))
+		return d.Get(r.Context(), company, r.PostFormValue(walletField), r.PathValue("offer"))
 	}))
 	mux.HandleFunc("POST /companies/{company}/offers/{offer}/decline", h.act("declined", func(r *http.Request, company string) error {
-		return d.Decline(r.Context(), company, r.PathValue("offer"))
+		return d.Decline(r.Context(), company, r.PostFormValue(walletField), r.PathValue("offer"))
 	}))
 	mux.HandleFunc("GET /companies/{company}/messages/{id}", h.document)
 	mux.HandleFunc("GET "+StatusPath, h.status)
@@ -256,6 +260,8 @@ func (h *handler) act(done string, step func(*http.Request, string) error) http.
 				return
 			case errors.Is(err, demo.ErrNoData):
 				outcome = "no-data"
+			case errors.Is(err, demo.ErrReplaced):
+				outcome = "replaced"
 			case errors.Is(err, demo.ErrRefused):
 				outcome = "refused"
 			default:

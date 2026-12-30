@@ -19,6 +19,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"gbo-demo/oid4vc-kit/jwttyp"
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
 	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/x5c"
@@ -35,6 +36,10 @@ var (
 // StatusFetcher returns the Status List Token served at uri.
 type StatusFetcher func(ctx context.Context, uri string) (string, error)
 
+// CWTStatusFetcher returns the Status List Token in CWT form served at uri,
+// as an mdoc refers to it.
+type CWTStatusFetcher func(ctx context.Context, uri string) ([]byte, error)
+
 // Verifier checks responses against the issuers it trusts.
 type Verifier struct {
 	// Anchors are the roots of the credential issuers, for example the NL
@@ -42,6 +47,9 @@ type Verifier struct {
 	// list must chain to the same anchor set as the credential.
 	Anchors     []x5c.Anchors
 	FetchStatus StatusFetcher
+	// FetchStatusCWT reads the status list of an mdoc; a session that
+	// asks for an mdoc needs it.
+	FetchStatusCWT CWTStatusFetcher
 	// ReportStatus accepts a revoked or expired credential and reports it
 	// in Disclosure.Status, for a verifier that records what a wallet
 	// presents. Without it, both are refused.
@@ -71,8 +79,14 @@ const (
 
 // Disclosure is a verified presentation.
 type Disclosure struct {
-	// Claims are the issuer-signed claims with the disclosed ones in place.
+	// Claims are the issuer-signed claims of an SD-JWT VC with the
+	// disclosed ones in place.
 	Claims map[string]any
+	// Items are the disclosed data elements of an mdoc, per namespace.
+	Items map[string]map[string]any
+	// HolderKey is the key the credential is bound to: cnf.jwk of an
+	// SD-JWT VC, the deviceKey of an mdoc.
+	HolderKey *ecdsa.PublicKey
 	// Anchor names the anchor set that accepted the credential.
 	Anchor string
 	Issuer *x509.Certificate
@@ -108,6 +122,9 @@ func (v Verifier) VerifyResponse(ctx context.Context, compact string, s Session,
 	if !ok || len(vpToken) != 1 || len(presentations) != 1 {
 		return Disclosure{}, errors.New("oid4vp: vp_token must hold exactly one presentation for the query")
 	}
+	if q.Format == mdoc.Format {
+		return v.verifyMDoc(ctx, presentations[0], s, now)
+	}
 	sdjwt, kb, err := split(presentations[0])
 	if err != nil {
 		return Disclosure{}, err
@@ -140,22 +157,34 @@ func (v Verifier) VerifyResponse(ctx context.Context, compact string, s Session,
 		if !expired {
 			status = StatusShortLived
 		}
-		return Disclosure{Claims: parsed.Claims, Anchor: parsed.Anchor, Issuer: parsed.Issuer, Status: status}, nil
+		return v.disclosure(parsed, status)
 	}
 	if err := v.checkStatus(ctx, parsed, now); errors.Is(err, ErrRevoked) && v.ReportStatus {
 		status = StatusRevoked
 	} else if err != nil {
 		return Disclosure{}, err
 	}
-	return Disclosure{Claims: parsed.Claims, Anchor: parsed.Anchor, Issuer: parsed.Issuer, Status: status}, nil
+	return v.disclosure(parsed, status)
+}
+
+func (v Verifier) disclosure(parsed sdjwtvc.Parsed, status string) (Disclosure, error) {
+	holder, err := holderKey(parsed.Claims)
+	if err != nil {
+		return Disclosure{}, err
+	}
+	return Disclosure{Claims: parsed.Claims, HolderKey: holder, Anchor: parsed.Anchor, Issuer: parsed.Issuer, Status: status}, nil
 }
 
 // validate refuses a verifier or session the caller set up wrongly: anchor
 // set names must be unique, since a status list is checked against the
 // anchor set that accepted the credential.
 func (v Verifier) validate(s Session) error {
-	if v.FetchStatus == nil {
+	mdocQuery := len(s.Query.Credentials) == 1 && s.Query.Credentials[0].Format == mdoc.Format
+	if !mdocQuery && v.FetchStatus == nil {
 		return errors.New("oid4vp: the verifier has no status fetcher")
+	}
+	if mdocQuery && v.FetchStatusCWT == nil {
+		return errors.New("oid4vp: the verifier has no status fetcher for an mdoc")
 	}
 	names := map[string]bool{}
 	for _, a := range v.Anchors {

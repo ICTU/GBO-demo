@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { checkWalletsNow, loadLifecycleEvents, loadLifecycleSettings, loadRPCatalog, loadRPEvents, serverNow } from '../api/devClient'
 import { roundText } from '../lib/walletStatus'
 import {
-  hasLifetimeSettings, nextRPEvents, pollOrder, type LifecycleEvent, type LifecycleSettings, type RPCatalog, type RPEvent,
+  credentialType, hasLifetimeSettings, nextRPEvents, pollOrder, type LifecycleEvent, type LifecycleSettings, type RPCatalog, type RPEvent,
 } from '../lib/lifecycle'
 import { rootIssuance, type CardRun } from '../lib/testCards'
 import IssuerSettings from './IssuerSettings'
@@ -103,10 +103,13 @@ export default function CredentialLifecyclePanel() {
   const type = types.find((t) => t.id === typeId)
   const configuration = issuerOn ? settings.configurations.find((c) => c.id === typeId) : undefined
   const lifetime = issuerOn && hasLifetimeSettings(settings.configurations)
-  // The VCT of each issuer configuration, from the test relying party's
-  // catalog: a presentation is matched to an issuance by type, not by the
-  // configuration chosen in the form.
-  const vctOf = (id: string) => rpCatalog.enabled ? rpCatalog.credentials.find((c) => c.id === id)?.vct : undefined
+  // The type of each issuer configuration (the VCT, or an mdoc's doctype),
+  // from the test relying party's catalog: a presentation is matched to an
+  // issuance by type, not by the configuration chosen in the form.
+  const vctOf = (id: string) => {
+    const c = rpCatalog.enabled ? rpCatalog.credentials.find((c) => c.id === id) : undefined
+    return c ? credentialType(c) : undefined
+  }
   const clockOffset = issuerOn && settings.clock ? settings.clock.offset_seconds : null
   const cred = rpCatalog.enabled ? rpCatalog.credentials.find((c) => c.id === typeId) : undefined
   const runHere = run && run.configuration === typeId && !run.restoring ? run : null
@@ -163,7 +166,7 @@ export default function CredentialLifecyclePanel() {
           {cards && settings.enabled && (
             <div hidden={mode !== 'card'}>
               <TestCards configuration={typeId} configurations={settings.configurations} providers={settings.providers}
-                parties={rpCatalog.enabled ? rpCatalog.parties : []} claims={cred?.claims.slice(0, 1) ?? []}
+                parties={rpCatalog.enabled ? rpCatalog.parties : []} claims={cred?.claims.slice(0, 1) ?? []} format={cred?.format}
                 clockOffset={clockOffset} events={Array.isArray(events) ? events : []} timelineAt={eventsAt}
                 presentations={rpEvents} vctOf={vctOf} onChanged={reloadSettings} onPickType={setChosenType} onRun={onRun} />
             </div>

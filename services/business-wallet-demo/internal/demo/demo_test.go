@@ -113,7 +113,7 @@ func opened(t *testing.T, f *fake) *demo.Demo {
 
 func TestACompanyGetsTheAttestationWithItsEBWOID(t *testing.T) {
 	f := &fake{}
-	if err := opened(t, f).Get(t.Context(), "installatie", "vat"); err != nil {
+	if err := opened(t, f).Get(t.Context(), "installatie", "w1", "vat"); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"present w1 link", "follow page", "receive w1 offer"}; !slices.Equal(f.steps, want) {
@@ -126,7 +126,7 @@ func TestNothingIsReceivedWhenTheIssuerGivesNothing(t *testing.T) {
 		"refused": {presentErr: demo.ErrRefused}, "no data": {cardErr: demo.ErrNoData},
 	} {
 		want := errors.Join(f.presentErr, f.cardErr)
-		err := opened(t, f).Get(t.Context(), "installatie", "vat")
+		err := opened(t, f).Get(t.Context(), "installatie", "w1", "vat")
 		if err == nil || !errors.Is(want, errors.Unwrap(err)) && !errors.Is(want, err) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -141,14 +141,39 @@ func TestAWalletReplacedWhileReceivingIsNotASuccess(t *testing.T) {
 	f := &fake{}
 	d := opened(t, f)
 	f.receiving = func() { _ = d.Open(t.Context(), "installatie") }
-	if err := d.Get(t.Context(), "installatie", "vat"); err == nil {
+	if err := d.Get(t.Context(), "installatie", "w1", "vat"); err == nil {
 		t.Error("the page would say that the new wallet has the attestation")
+	}
+}
+
+// A page left open in another tab shows a wallet the company no longer has, and
+// must not act on the new one.
+func TestAPageOfAReplacedWalletCannotAct(t *testing.T) {
+	f := &fake{}
+	d := opened(t, f)
+	if err := d.Open(t.Context(), "installatie"); err != nil {
+		t.Fatal(err)
+	}
+	f.steps = nil
+	for _, wallet := range []string{"w1", ""} {
+		for name, err := range map[string]error{
+			"get": d.Get(t.Context(), "installatie", wallet, "vat"), "decline": d.Decline(t.Context(), "installatie", wallet, "vat"),
+			"revoke": d.RevokeEBWOID("installatie", wallet),
+		} {
+			if !errors.Is(err, demo.ErrReplaced) {
+				t.Errorf("%s with wallet %q: %v", name, wallet, err)
+			}
+		}
+	}
+	state, err := d.State(t.Context(), "installatie")
+	if err != nil || state.Wallet != "w2" || state.Revoked || len(f.steps) != 0 {
+		t.Errorf("%+v %v, steps %v", state, err, f.steps)
 	}
 }
 
 func TestDecliningSharesNothing(t *testing.T) {
 	f := &fake{}
-	if err := opened(t, f).Decline(t.Context(), "installatie", "vat"); err != nil {
+	if err := opened(t, f).Decline(t.Context(), "installatie", "w1", "vat"); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"decline w1 link"}; !slices.Equal(f.steps, want) {
@@ -160,8 +185,8 @@ func TestACompanyWithoutAWalletGetsNothing(t *testing.T) {
 	f := &fake{}
 	d := demo.New(f, f, f)
 	for name, err := range map[string]error{
-		"get": d.Get(t.Context(), "beheer", "vat"), "decline": d.Decline(t.Context(), "beheer", "vat"),
-		"revoke": d.RevokeEBWOID("beheer"), "another company": d.Open(t.Context(), "x"),
+		"get": d.Get(t.Context(), "beheer", "", "vat"), "decline": d.Decline(t.Context(), "beheer", "", "vat"),
+		"revoke": d.RevokeEBWOID("beheer", ""), "another company": d.Open(t.Context(), "x"),
 	} {
 		if !errors.Is(err, demo.ErrUnknown) {
 			t.Errorf("%s: %v", name, err)

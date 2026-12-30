@@ -132,6 +132,10 @@ func forwardLocal(ctx context.Context, public, target string, log *slog.Logger) 
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() || target == "" {
 		return nil
 	}
+	// Connections are passed on as they are, to an issuer that speaks http.
+	if u.Scheme != "http" {
+		return fmt.Errorf("ISSUER_PUBLIC_URL %q: use http on a local address, or a public address for %s", public, u.Scheme)
+	}
 	port := u.Port()
 	if port == "" {
 		port = "80"

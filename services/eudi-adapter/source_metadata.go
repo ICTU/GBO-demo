@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -147,10 +148,32 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 			if operation.Operation != ast.OperationTypeQuery {
 				return fmt.Errorf("GraphQL document must contain a query operation")
 			}
+			if err := asksAboutTheSubject(operation, definition.GraphQL.SubjectVariable); err != nil {
+				return err
+			}
 		}
 	}
 	if operationCount != 1 {
 		return fmt.Errorf("GraphQL document must contain exactly one query operation")
+	}
+	return nil
+}
+
+// asksAboutTheSubject checks that every lookup of the query is about the
+// subject the wallet disclosed. Otherwise the source would answer about
+// whomever the query or an offer names, under the disclosed subject.
+func asksAboutTheSubject(query *ast.OperationDefinition, variable string) error {
+	for _, selection := range query.SelectionSet.Selections {
+		field, ok := selection.(*ast.Field)
+		if !ok {
+			return fmt.Errorf("the GraphQL query must name its lookups itself, not in a fragment")
+		}
+		if !slices.ContainsFunc(field.Arguments, func(argument *ast.Argument) bool {
+			value, ok := argument.Value.(*ast.Variable)
+			return ok && value.Name.Value == variable
+		}) {
+			return fmt.Errorf("the lookup %q does not take the subject variable $%s", field.Name.Value, variable)
+		}
 	}
 	return nil
 }

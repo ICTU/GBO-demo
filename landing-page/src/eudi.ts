@@ -47,14 +47,14 @@ function walletOfferRank(offer: WalletUsecase): number {
 export async function loadWalletUsecases(): Promise<WalletUsecase[]> {
   const response = await fetch('/eudi-offers.json', { cache: 'no-store' })
   if (!response.ok) throw new Error(`issuance-aanbod is niet beschikbaar (HTTP ${response.status})`)
-  const offers = (await response.json()) as WalletUsecase[]
-  if (!Array.isArray(offers) || offers.length === 0) {
+  const answer = (await response.json()) as WalletUsecase[]
+  // Deze pagina is voor burgers.
+  const offers = Array.isArray(answer) ? answer.filter((offer) => offer.subject !== 'organisation') : []
+  if (offers.length === 0) {
     throw new Error('issuance-aanbod bevat geen producten')
   }
 
-  // Deze pagina is voor burgers.
   return offers
-    .filter((offer) => offer.subject !== 'organisation')
     .map((offer) => {
       const sourceName = walletSourceNames.get(offer.source_id)
       if (!sourceName) return offer
