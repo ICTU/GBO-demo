@@ -40,8 +40,9 @@ list root or of one of the two URLs needs a new app. See
 
 ## 1. Create the CAs
 
-Do this in a new checkout of this repository, before the first `make demo-full`.
-Certificates that the demo issued under other CAs stay signed by those CAs.
+Do this in a new checkout of this repository, before the first
+`Gbo__Profiles=full aspire run`. Certificates that the demo issued under other
+CAs stay signed by those CAs.
 
 The demo never creates the issuer and reader CA for you. The script below does.
 It stops when a file is already there.
@@ -79,30 +80,30 @@ CNF
 ```
 
 Replace `Example organisation` with your own name. Keep the two common names:
-`make publish-trust-lists` recognizes the role of a CA by them and refuses
-others. If you bring existing CAs, they need these names too, and a P-256 key in
-an unencrypted PKCS#8 PEM file.
+`aspire/scripts/provision.sh publish-trust-lists` recognizes the role of a CA by
+them and refuses others. If you bring existing CAs, they need these names too,
+and a P-256 key in an unencrypted PKCS#8 PEM file.
 
-| CA                     | Signs                                                    | Created by                               |
-| ---------------------- | -------------------------------------------------------- | ---------------------------------------- |
-| Issuer, `ca.gbo-eaa`   | the certificates that sign attestations and status lists | the script above                         |
-| Reader, `ca.gbo-wrpac` | the access certificates of issuers and verifiers         | the script above                         |
-| Registrar              | the registration certificates                            | `make create-development-registrar-root` |
-| Test PID               | the test PID                                             | `make provision-test-pid`                |
-| Trust list root        | the certificate that signs the trust lists               | `make provision-trust-list-signer`       |
+| CA                     | Signs                                                    | Created by                                               |
+| ---------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
+| Issuer, `ca.gbo-eaa`   | the certificates that sign attestations and status lists | the script above                                         |
+| Reader, `ca.gbo-wrpac` | the access certificates of issuers and verifiers         | the script above                                         |
+| Registrar              | the registration certificates                            | `aspire/scripts/provision.sh development-registrar-root` |
+| Test PID               | the test PID                                             | `aspire/scripts/provision.sh test-pid`                   |
+| Trust list root        | the certificate that signs the trust lists               | `aspire/scripts/provision.sh trust-list-signer`          |
 
 ## 2. Set up the demo and publish the lists
 
-Fill in `.env` as in
+Set the parameters as in
 [the complete demo, with EUDI](../README.md#the-complete-demo-with-eudi). The
 addresses go into certificates and into the app, so choose them first. Then
 create the other roots and publish the lists:
 
 ```bash
-make create-development-registrar-root
-make provision-test-pid
-make provision-trust-list-signer
-make publish-trust-lists
+aspire/scripts/provision.sh development-registrar-root
+aspire/scripts/provision.sh test-pid
+aspire/scripts/provision.sh trust-list-signer
+aspire/scripts/provision.sh publish-trust-lists
 ```
 
 The issuer also checks who made the wallet, and whether that wallet was revoked.
@@ -129,11 +130,14 @@ Compare the fingerprints:
 | `eudi-wallet-providers.pem`    | EU      | `3B:0A:22:3E:87:48:F3:C4:22:17:29:8A:D9:05:EC:F1:A1:04:E7:3C:D2:C5:4F:F2:1D:A1:6F:DA:80:70:B2:97` |
 | `eudi-wallet-status-roots.pem` | LU      | `7D:87:13:F9:AE:AA:82:12:44:A2:2E:35:59:E0:95:E5:BB:84:CC:E6:D7:32:84:0A:9D:37:10:55:A3:05:91:78` |
 
-Start the demo with `make demo-full` and check from outside, preferably in the
-browser of the phone, that the lists and the issuer answer:
+Start the demo with `Gbo__Profiles=full aspire run` (in `aspire/`) and register
+the demo sources as in [the complete demo, with EUDI](../README.md#start). Then
+check from outside, preferably in the browser of the phone, that the lists and
+the issuer answer:
 
 ```bash
-set -a; . ./.env; set +a
+ISSUER_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:issuer-public-url --non-interactive | tail -1)
+EUDI_TRUST_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:eudi-trust-public-url --non-interactive | tail -1)
 for role in PID PubEAA WRPAC WRPRC; do
   curl -fsS -o /dev/null -w "%{http_code} $role\n" "${EUDI_TRUST_PUBLIC_URL%/}/lote/${role}Providers.jwt"
 done
@@ -150,7 +154,8 @@ the root from your own disk. Do not take it from the trust host instead: the
 root is what lets the app check that host.
 
 ```bash
-set -a; . ./.env; set +a
+ISSUER_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:issuer-public-url --non-interactive | tail -1)
+EUDI_TRUST_PUBLIC_URL=$(cd aspire && aspire secret get Parameters:eudi-trust-public-url --non-interactive | tail -1)
 root=.local/public-certificates/development-ca/lote-ca-cert.pem
 export GBO_TRUST_URL="${EUDI_TRUST_PUBLIC_URL%/}"
 export GBO_ISSUER_URL="${ISSUER_PUBLIC_URL%/}"
@@ -280,26 +285,27 @@ xcrun devicectl device install app --device "$IPHONE_ID" \
    there is no such warning.
 
 An income statement that you add from the list in the app logs in at the
-authorization server of the ASI route. That needs `make demo-asi` on top of
-`make demo-full`; see [the ASI route](asi-route.md).
+authorization server of the ASI route. That needs the `asi` profile on top of
+`full` (`Gbo__Profiles=full,asi`); see [the ASI route](asi-route.md).
 
-| Symptom                                           | Look at                                                                                                         |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| No issuers, or nothing is trusted                 | the three build inputs, the fingerprint of the root, the four list addresses and whether the lists have expired |
-| The issuer refuses the wallet                     | `eudi-wallet-providers.pem`; after a change run `make credential-issuer-up`                                     |
-| The test PID fails with `temporarily_unavailable` | `eudi-wallet-status-roots.pem`, or the wallet provider's status list cannot be reached                          |
-| `requires its own GBO root` while publishing      | the common names of your CAs                                                                                    |
-| A new CA is not trusted yet                       | the app keeps a list for an hour                                                                                |
+| Symptom                                           | Look at                                                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| No issuers, or nothing is trusted                 | the three build inputs, the fingerprint of the root, the four list addresses and whether the lists have expired       |
+| The issuer refuses the wallet                     | `eudi-wallet-providers.pem`; after a change restart `credential-issuer-materialize` and then `eudi-credential-issuer` |
+| The test PID fails with `temporarily_unavailable` | `eudi-wallet-status-roots.pem`, or the wallet provider's status list cannot be reached                                |
+| `requires its own GBO root` while publishing      | the common names of your CAs                                                                                          |
+| A new CA is not trusted yet                       | the app keeps a list for an hour                                                                                      |
 
 [The debugging runbook](debugging-eudi-wallet.md) goes further.
 
 ## Keep it working
 
-- A list is valid for at most 30 days. `make publish-trust-lists` prints the end
-  as `next-update`, and with unchanged CAs it renews only within the last day.
-  Run it daily, or renew earlier with
-  `make publish-trust-lists GBO_LOTE_PUBLISH_FLAGS=--renew`. The app does not
-  need a new build.
+- A list is valid for at most 30 days.
+  `aspire/scripts/provision.sh publish-trust-lists` prints the end as
+  `next-update`, and with unchanged CAs it renews only within the last day. Run
+  it daily, or renew earlier with
+  `aspire/scripts/provision.sh publish-trust-lists GBO_LOTE_PUBLISH_FLAGS=--renew`.
+  The app does not need a new build.
 - Back up `.local/lote-signer/`. Without it you cannot sign lists that your
   installed apps accept, and every app needs a new build.
 - Keep all private keys out of version control and out of the app.
@@ -307,8 +313,9 @@ authorization server of the ASI route. That needs `make demo-asi` on top of
 ## Limits
 
 - **Your lists also contain the CAs of the NL Wallet's pre-production
-  environment**, among them the managed GBO CAs. `make publish-trust-lists`
-  always adds them, so your wallet trusts those as well.
+  environment**, among them the managed GBO CAs.
+  `aspire/scripts/provision.sh publish-trust-lists` always adds them, so your
+  wallet trusts those as well.
 - The app accepts cards only from the issuers built into it: `rvig`,
   `belastingdienst`, `demo-unsecured` and `test-pid`. It refuses an offer or QR
   code of any other source. For a source you onboard yourself, add it to

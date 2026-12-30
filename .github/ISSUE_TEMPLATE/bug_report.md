@@ -14,16 +14,16 @@ labels: bug
 
 ## Steps to reproduce
 
-1. `make demo` (or a specific target / curl / UI action)
+1. `aspire run` (or another profile / curl / UI action)
 2. …
 
 ## Environment
 
 - OS + arch:
 - Docker version:
-- Compose plugin version:
+- Aspire CLI version:
 
-<!-- Logs from `docker compose logs <service>` help. -->
+<!-- Logs from `aspire logs <resource>` (in `aspire/`) or the Aspire dashboard help. -->
 
 ## Acceptance criteria (optional; maintainers complete this when triaging)
 

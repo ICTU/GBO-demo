@@ -91,12 +91,12 @@ PDP schrijft per evaluatie één record in de Authorization Decision Log (ADL).
 Dat record is de autoritatieve vastlegging van de beslissing. Andere stromen
 over dezelfde beslissing zijn observability en gelden niet als audit-bron.
 
-|           | ADL                                                                              | Console-decision-log van de embedded OPA                          |
-| --------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Schrijver | OpenFTV, per evaluatie                                                           | de embedded OPA, per evaluatie                                    |
-| Opslag    | Postgres, database `ftv_adl`                                                     | stdout, via promtail naar Loki                                    |
-| Inhoud    | het AuthZEN-request en -antwoord: de uitkomst en bij een weigering de reden-code | de volledige policy-uitkomst, met per veld de regel en de stappen |
-| Rol       | audit-bron                                                                       | observability: best-effort, korte bewaartermijn                   |
+|           | ADL                                                                              | Console-decision-log van de embedded OPA                                                                       |
+| --------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Schrijver | OpenFTV, per evaluatie                                                           | de embedded OPA, per evaluatie                                                                                 |
+| Opslag    | Postgres, database `ftv_adl`                                                     | stdout, als OTLP-logs naar het Aspire-dashboard (lokaal) of via de containerlogs naar Loki (simulatieomgeving) |
+| Inhoud    | het AuthZEN-request en -antwoord: de uitkomst en bij een weigering de reden-code | de volledige policy-uitkomst, met per veld de regel en de stappen                                              |
+| Rol       | audit-bron                                                                       | observability: best-effort, korte bewaartermijn                                                                |
 
 De reden-code komt in de ADL doordat de policy hem als `reason` teruggeeft en
 OpenFTV hem in `reason_user.en` van het antwoord zet. Meer draagt OpenFTV niet

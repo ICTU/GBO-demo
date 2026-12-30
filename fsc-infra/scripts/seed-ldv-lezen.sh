@@ -16,7 +16,8 @@
 # Inway then puts every read to the source's PDP (LDV_READ_FSC).
 #
 # Parameterised and idempotent like seed-bri-contract.sh, which does the
-# work. Set SERVICES to seed a subset.
+# work. Set SERVICES to seed a subset, and LDV_LEZEN_<BD|LVG|BRP>_ENDPOINT_URL
+# when a logbook answers under another name.
 
 set -euo pipefail
 
@@ -28,9 +29,9 @@ SERVICES="${SERVICES:-ldv-lezen-bd ldv-lezen-lvg ldv-lezen-brp}"
 # service | endpoint | Inway | provider peer | Controller | Manager | internal certs dir
 provider() {
   case "$1" in
-    ldv-lezen-bd) echo "http://logboek-levering-bd.bd-inway:4018|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
-    ldv-lezen-lvg) echo "http://logboek-levering-lvg.bd-inway:4018|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
-    ldv-lezen-brp) echo "http://logboek-levering-brp.brp-inway:4018|https://brp-inway:443|99999999900000000400|https://brp-controller:9444|https://brp-manager:9443|orgs/brp-mock/pki/internal" ;;
+    ldv-lezen-bd) echo "${LDV_LEZEN_BD_ENDPOINT_URL:-http://logboek-levering-bd.bd-inway:4018}|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
+    ldv-lezen-lvg) echo "${LDV_LEZEN_LVG_ENDPOINT_URL:-http://logboek-levering-lvg.bd-inway:4018}|https://bd-inway:443|99999999900000000200|https://bd-controller:9444|https://bd-manager:9443|orgs/belastingdienst-mock/pki/internal" ;;
+    ldv-lezen-brp) echo "${LDV_LEZEN_BRP_ENDPOINT_URL:-http://logboek-levering-brp.brp-inway:4018}|https://brp-inway:443|99999999900000000400|https://brp-controller:9444|https://brp-manager:9443|orgs/brp-mock/pki/internal" ;;
     *) echo "unknown service: $1" >&2; return 1 ;;
   esac
 }
