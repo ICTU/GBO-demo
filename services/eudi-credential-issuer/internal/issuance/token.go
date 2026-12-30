@@ -366,6 +366,11 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	} else if revoked {
 		return refused("the offer has been revoked")
 	}
+	for _, doc := range old.Documents {
+		if _, err := s.documentConfiguration(s.providers[g.Provider], p, doc); err != nil {
+			return refused("the credential configuration is no longer offered, or has changed since the offer")
+		}
+	}
 	// A session whose source has not answered yet has no claims to re-issue.
 	// Its refresh gives a new access token for the same session, so the
 	// wallet can go on with its deferred transactions after the first token

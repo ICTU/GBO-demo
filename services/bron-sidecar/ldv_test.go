@@ -591,23 +591,26 @@ func withCompanies(cfg *config) {
 // citizen's.
 func TestAForwardIsLoggedPerBetrokkeneUnderItsOwnActivity(t *testing.T) {
 	const kvkNummer = "00000001"
+	const vat = "query($kvkNummer: KvkNummer!) {btwRegistratie(kvkNummer: $kvkNummer) {euid}}"
 	for name, tc := range map[string]struct {
-		variables string
+		query, variables string
 		// want is the subject per activity.
 		want     map[string]string
 		passedOn string
 	}{
-		"a company": {`{"kvkNummer":"` + kvkNummer + `"}`, map[string]string{companyForwardActivity: kvkNummer}, ""},
-		"a citizen": {`{"bsn":"` + demoBSN + `"}`, map[string]string{forwardActivity: demoBSN}, demoBSN},
-		"a citizen and a company": {`{"bsn":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`,
+		"a company": {vat, `{"kvkNummer":"` + kvkNummer + `"}`, map[string]string{companyForwardActivity: kvkNummer}, ""},
+		"a citizen": {"{a}", `{"bsn":"` + demoBSN + `"}`, map[string]string{forwardActivity: demoBSN}, demoBSN},
+		"a citizen and a company": {vat, `{"bsn":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`,
 			map[string]string{forwardActivity: demoBSN, companyForwardActivity: kvkNummer}, demoBSN},
-		"a citizen in another variable, and a company": {`{"citizen":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`,
+		"a citizen, and a company the query does not ask about": {"query($kvkNummers: [ID]) {a(b: $kvkNummers)}",
+			`{"bsn":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`, map[string]string{forwardActivity: demoBSN}, demoBSN},
+		"a citizen in another variable, and a company": {vat, `{"citizen":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`,
 			map[string]string{companyForwardActivity: kvkNummer}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			logbook := ldvtest.New(t, decryptionActivity, forwardActivity, companyForwardActivity)
 			c := sidecarUnderTest(t, logbook, withCompanies)
-			if response := postQuery(t, c.url, nil, `{"query":"{a}","variables":`+tc.variables+`}`); response.StatusCode != http.StatusOK {
+			if response := postQuery(t, c.url, nil, `{"query":"`+tc.query+`","variables":`+tc.variables+`}`); response.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d, want 200", response.StatusCode)
 			}
 			pseudonym := func(number string) string {

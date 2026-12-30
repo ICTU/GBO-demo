@@ -56,7 +56,7 @@ form { display: inline-block; margin: 8px 8px 0 0; }
 {{if not .Bound}}<small>Niet gebonden aan een sleutel van de wallet: toon hem samen met de EBWOID.</small>{{end}}
 </div>{{else}}{{if not $.Down}}<p>De wallet is leeg.</p>{{end}}{{end}}
 {{end}}
-<form method="post" action="{{$url}}/wallet"><button{{if .Open}} class="tweede"{{end}}>{{if .Open}}Nieuwe wallet{{else}}Maak een wallet met EBWOID{{end}}</button></form>
+<form method="post" action="{{$url}}/wallet"><input type="hidden" name="wallet" value="{{.Wallet}}"><button{{if .Open}} class="tweede"{{end}}>{{if .Open}}Nieuwe wallet{{else}}Maak een wallet met EBWOID{{end}}</button></form>
 {{if and .Open (not .Revoked)}}<form method="post" action="{{$url}}/revoke"><input type="hidden" name="wallet" value="{{.Wallet}}"><button class="tweede">Trek de EBWOID in</button></form>{{end}}
 <p class="uitleg">Een testregister met een eigen certificaat geeft de EBWOID uit, in plaats van de KVK. De wallet is de Wallet API van walt.id.</p>
 </section>

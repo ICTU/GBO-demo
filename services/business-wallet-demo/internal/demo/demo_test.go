@@ -101,7 +101,7 @@ func (f *fake) CardOffer(_ context.Context, page string) (string, error) {
 func opened(t *testing.T, f *fake) *demo.Demo {
 	t.Helper()
 	d := demo.New(f, f, f)
-	if err := d.Open(t.Context(), "installatie"); err != nil {
+	if err := d.Open(t.Context(), "installatie", ""); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"create", "issue NLNHR.00000001 Voorbeeld Installatietechniek B.V.", "import w1 ebwoid"}; !slices.Equal(f.steps, want) {
@@ -140,7 +140,7 @@ func TestNothingIsReceivedWhenTheIssuerGivesNothing(t *testing.T) {
 func TestAWalletReplacedWhileReceivingIsNotASuccess(t *testing.T) {
 	f := &fake{}
 	d := opened(t, f)
-	f.receiving = func() { _ = d.Open(t.Context(), "installatie") }
+	f.receiving = func() { _ = d.Open(t.Context(), "installatie", "w1") }
 	if err := d.Get(t.Context(), "installatie", "w1", "vat"); err == nil {
 		t.Error("the page would say that the new wallet has the attestation")
 	}
@@ -151,14 +151,14 @@ func TestAWalletReplacedWhileReceivingIsNotASuccess(t *testing.T) {
 func TestAPageOfAReplacedWalletCannotAct(t *testing.T) {
 	f := &fake{}
 	d := opened(t, f)
-	if err := d.Open(t.Context(), "installatie"); err != nil {
+	if err := d.Open(t.Context(), "installatie", "w1"); err != nil {
 		t.Fatal(err)
 	}
 	f.steps = nil
 	for _, wallet := range []string{"w1", ""} {
 		for name, err := range map[string]error{
 			"get": d.Get(t.Context(), "installatie", wallet, "vat"), "decline": d.Decline(t.Context(), "installatie", wallet, "vat"),
-			"revoke": d.RevokeEBWOID("installatie", wallet),
+			"revoke": d.RevokeEBWOID("installatie", wallet), "open": d.Open(t.Context(), "installatie", wallet),
 		} {
 			if !errors.Is(err, demo.ErrReplaced) {
 				t.Errorf("%s with wallet %q: %v", name, wallet, err)
@@ -168,6 +168,14 @@ func TestAPageOfAReplacedWalletCannotAct(t *testing.T) {
 	state, err := d.State(t.Context(), "installatie")
 	if err != nil || state.Wallet != "w2" || state.Revoked || len(f.steps) != 0 {
 		t.Errorf("%+v %v, steps %v", state, err, f.steps)
+	}
+}
+
+// After a restart of the demo there is nothing an old page could replace.
+func TestAnOldPageCanOpenAWalletWhenThereIsNone(t *testing.T) {
+	f := &fake{}
+	if err := demo.New(f, f, f).Open(t.Context(), "installatie", "gone"); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -186,7 +194,7 @@ func TestACompanyWithoutAWalletGetsNothing(t *testing.T) {
 	d := demo.New(f, f, f)
 	for name, err := range map[string]error{
 		"get": d.Get(t.Context(), "beheer", "", "vat"), "decline": d.Decline(t.Context(), "beheer", "", "vat"),
-		"revoke": d.RevokeEBWOID("beheer", ""), "another company": d.Open(t.Context(), "x"),
+		"revoke": d.RevokeEBWOID("beheer", ""), "another company": d.Open(t.Context(), "x", ""),
 	} {
 		if !errors.Is(err, demo.ErrUnknown) {
 			t.Errorf("%s: %v", name, err)
