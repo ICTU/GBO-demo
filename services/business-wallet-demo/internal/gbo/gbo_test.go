@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"gbo-demo/business-wallet-demo/internal/demo"
@@ -39,6 +40,20 @@ func TestOnlyOffersToACompanyWithALinkAreShown(t *testing.T) {
 	want := demo.Offer{Key: "vat", Type: "https://a.example/vat", Label: "VAT number", Source: "tax", Link: "openid4vp://vat"}
 	if len(offers) != 1 || offers[0] != want {
 		t.Errorf("%+v, want %+v", offers, want)
+	}
+}
+
+// What goes wrong is logged; the address of the page is for the wallet only.
+func TestAnErrorDoesNotNameThePageOfAnAttestation(t *testing.T) {
+	const code = "secret-code"
+	stopped := httptest.NewServer(http.NotFoundHandler())
+	issuer := stopped.URL
+	stopped.Close()
+	c := gbo.Client{Issuer: issuer, HTTP: http.DefaultClient}
+	for _, page := range []string{issuer + "/vp/vat/card/" + code, issuer + "/vp/vat/card/" + code + "%zz", "http://[" + code} {
+		if _, err := c.CardOffer(t.Context(), page); err == nil || strings.Contains(err.Error(), code) {
+			t.Errorf("%v", err)
+		}
 	}
 }
 

@@ -36,8 +36,9 @@ Instance Attestation from the EU test service `wallet-provider.eudiw.dev`, so:
 The wallet needs a few seconds after the start. `make demo-down` stops it, and
 the wallets and the revocations are gone after a restart. The credential issuer
 keeps trusting the test register, as it does the test PID: to end that, take the
-register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and run
-`make credential-issuer-up`.
+register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR`, or delete the
+file when it holds no other root (the issuer does not start with an empty one),
+and run `make credential-issuer-up`.
 
 ## What to show
 
@@ -58,6 +59,8 @@ register's root out of `ebwoid-issuers.pem` in `WALLET_ROOTS_DIR` and run
   service follows that page itself.
 - The attestation comes straight over OpenID4VCI, not over a qualified
   electronic registered delivery service.
+- A local issuer (`localhost` or a loopback address) is reached over http, not
+  https: this service passes its connections on and has no certificate.
 - A local issuer cannot be on port 8080 or 7006: this service and the wallet use
   those in their own container.
 - There is no login on the page: whoever reaches port 9434 acts for the made-up

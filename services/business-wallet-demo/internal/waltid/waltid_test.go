@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"gbo-demo/business-wallet-demo/internal/demo"
@@ -89,5 +90,18 @@ func TestCardsShowWhetherAnAttestationIsBoundToTheWallet(t *testing.T) {
 	if e, v := cards[0], cards[1]; e.Type != "uri:eu.ebw.oid.1" || !e.Bound || v.Type != "https://a.example/vat" || v.Bound ||
 		len(v.Claims) != 2 || v.Claims[0] != (demo.Claim{Name: "cross_border", Value: "true"}) {
 		t.Errorf("%+v", cards)
+	}
+}
+
+// What goes wrong is logged; the wallet's answer may quote the offer.
+func TestAnErrorDoesNotHoldTheOffer(t *testing.T) {
+	const code = "secret-code"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "cannot redeem "+code, http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	err := waltid.Client{Base: srv.URL, HTTP: srv.Client()}.Receive(t.Context(), "w1", "openid-credential-offer://"+code)
+	if err == nil || strings.Contains(err.Error(), code) || !strings.Contains(err.Error(), "400") {
+		t.Errorf("%v", err)
 	}
 }

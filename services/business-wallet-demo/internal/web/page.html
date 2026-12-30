@@ -57,15 +57,15 @@ form { display: inline-block; margin: 8px 8px 0 0; }
 </div>{{else}}{{if not $.Down}}<p>De wallet is leeg.</p>{{end}}{{end}}
 {{end}}
 <form method="post" action="{{$url}}/wallet"><button{{if .Open}} class="tweede"{{end}}>{{if .Open}}Nieuwe wallet{{else}}Maak een wallet met EBWOID{{end}}</button></form>
-{{if and .Open (not .Revoked)}}<form method="post" action="{{$url}}/revoke"><button class="tweede">Trek de EBWOID in</button></form>{{end}}
+{{if and .Open (not .Revoked)}}<form method="post" action="{{$url}}/revoke"><input type="hidden" name="wallet" value="{{.Wallet}}"><button class="tweede">Trek de EBWOID in</button></form>{{end}}
 <p class="uitleg">Een testregister met een eigen certificaat geeft de EBWOID uit, in plaats van de KVK. De wallet is de Wallet API van walt.id.</p>
 </section>
 {{if .Open}}<section>
 <h2>Attestaties voor bedrijven</h2>
 {{if $.Asked}}<p><strong>GBO vraagt namens de bron om uw EBWOID</strong> voor: {{$.Asked.Label}}.</p>
 <p>U deelt het Europees bedrijfsnummer (EUID) en de naam van uw bedrijf. Daarmee zoekt GBO uw gegevens op.</p>
-<form method="post" action="{{$url}}/offers/{{$.Asked.Key}}/share"><button>Delen en ophalen</button></form>
-<form method="post" action="{{$url}}/offers/{{$.Asked.Key}}/decline"><button class="tweede">Weigeren</button></form>
+<form method="post" action="{{$url}}/offers/{{$.Asked.Key}}/share"><input type="hidden" name="wallet" value="{{.Wallet}}"><button>Delen en ophalen</button></form>
+<form method="post" action="{{$url}}/offers/{{$.Asked.Key}}/decline"><input type="hidden" name="wallet" value="{{.Wallet}}"><button class="tweede">Weigeren</button></form>
 {{else}}{{range .Offers}}<p><strong>{{.Label}}</strong><br>{{.Description}}</p>
 <a class="knop" href="{{$url}}?ask={{.Key}}">{{.Label}} ophalen</a>
 {{else}}{{if not $.Down}}<p>Er is nu geen aanbod voor bedrijven.</p>{{end}}{{end}}{{end}}

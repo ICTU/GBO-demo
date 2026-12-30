@@ -8,6 +8,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,13 +35,15 @@ func (f *fake) do(step string) error { f.steps = append(f.steps, step); return f
 func (f *fake) Open(_ context.Context, company string) error {
 	return f.do("open " + company)
 }
-func (f *fake) Get(_ context.Context, company, offer string) error {
-	return f.do("get " + company + " " + offer)
+func (f *fake) Get(_ context.Context, company, wallet, offer string) error {
+	return f.do("get " + company + " " + wallet + " " + offer)
 }
-func (f *fake) Decline(_ context.Context, company, offer string) error {
-	return f.do("decline " + company + " " + offer)
+func (f *fake) Decline(_ context.Context, company, wallet, offer string) error {
+	return f.do("decline " + company + " " + wallet + " " + offer)
 }
-func (f *fake) RevokeEBWOID(company string) error { return f.do("revoke " + company) }
+func (f *fake) RevokeEBWOID(company, wallet string) error {
+	return f.do("revoke " + company + " " + wallet)
+}
 
 func request(t *testing.T, f *fake, method, path string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -64,6 +68,7 @@ func TestEachOutcomeHasItsOwnMessage(t *testing.T) {
 		"received":      {share, nil, "staat in de business wallet"},
 		"no data":       {share, fmt.Errorf("x: %w", demo.ErrNoData), "geen gegevens"},
 		"refused":       {share, fmt.Errorf("x: %w", demo.ErrRefused), "geweigerd. Er is niets bij de bron opgevraagd"},
+		"replaced":      {share, demo.ErrReplaced, "intussen een andere wallet"},
 		"source is out": {share, errors.New("bad gateway"), "Probeer het later opnieuw"},
 		"declined":      {"/companies/installatie/offers/vat/decline", nil, "heeft geweigerd de EBWOID te delen"},
 	} {
@@ -118,6 +123,23 @@ func TestSharingIsAskedFirst(t *testing.T) {
 	}
 	if len(f.steps) != 0 {
 		t.Errorf("steps %v", f.steps)
+	}
+}
+
+// Each form names the wallet of its page, so that a step in an old tab is told
+// from one in the current page.
+func TestEachFormActsOnTheWalletItShows(t *testing.T) {
+	f := &fake{state: demo.State{Open: true, Wallet: "w1", Offers: []demo.Offer{{Key: "vat"}}}}
+	page := request(t, f, http.MethodGet, "/companies/installatie?ask=vat", nil).Body.String()
+	form := regexp.MustCompile(`action="([^"]+)"><input type="hidden" name="wallet" value="([^"]+)">`)
+	for _, m := range form.FindAllStringSubmatch(page, -1) {
+		r := httptest.NewRequest(http.MethodPost, m[1], strings.NewReader("wallet="+m[2]))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		web.New(f, nil, slog.New(slog.DiscardHandler)).ServeHTTP(httptest.NewRecorder(), r)
+	}
+	slices.Sort(f.steps)
+	if want := []string{"decline installatie w1 vat", "get installatie w1 vat", "revoke installatie w1"}; !slices.Equal(f.steps, want) {
+		t.Errorf("steps %v, want %v", f.steps, want)
 	}
 }
 

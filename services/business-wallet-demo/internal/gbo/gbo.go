@@ -5,6 +5,7 @@ package gbo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -29,15 +30,25 @@ type Client struct {
 func (c Client) get(ctx context.Context, address string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, withoutURL(err)
 	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, withoutURL(err)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
 	return res.StatusCode, body, err
+}
+
+// withoutURL drops the address from an error of net/http or net/url: that of a
+// page after a disclosure holds the code that opens it, and errors are logged.
+func withoutURL(err error) error {
+	var u *url.Error
+	if errors.As(err, &u) {
+		return fmt.Errorf("the request failed: %w", u.Err)
+	}
+	return err
 }
 
 func (c Client) list(ctx context.Context, address string, out any) error {
@@ -94,7 +105,7 @@ var offerLink = regexp.MustCompile(`href="(openid-credential-offer://[^"]+)"`)
 func (c Client) CardOffer(ctx context.Context, page string) (string, error) {
 	u, err := url.Parse(page)
 	if err != nil {
-		return "", err
+		return "", withoutURL(err)
 	}
 	issuer, err := url.Parse(c.Issuer)
 	if err != nil {
