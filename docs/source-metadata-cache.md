@@ -90,8 +90,9 @@ uit dezelfde release en vereisen geen restart.
 De credential issuer leest zijn configuratie alleen bij startup. Een
 init-container leest de actieve release en combineert die met het gemounte
 certificaat-Secret in een pod-lokale `emptyDir`. Een gewijzigde release vereist
-daarom nog steeds een gecontroleerde restart van de issuer. Lokaal voert
-`make credential-issuer-up` die materialisatie en restart uit. Automatisch een
+daarom nog steeds een gecontroleerde restart van de issuer. Lokaal voert een
+restart van `credential-issuer-materialize` en daarna `eudi-credential-issuer`
+in het Aspire-dashboard die materialisatie en restart uit. Automatisch een
 rollout triggeren blijft bewust buiten deze implementatie.
 
 Rollback zet `active_release_id` op een bewaarde vorige release en onthoudt van

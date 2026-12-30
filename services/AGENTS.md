@@ -52,4 +52,5 @@ A listener that is published as an FSC service must be reachable only through
 its Inway: it binds to `FSC_LISTEN_HOST`, the service's alias on the network of
 that Inway. Read
 [docs/fsc-service-isolation.md](../docs/fsc-service-isolation.md) before you
-publish a listener over FSC or change a service's compose networks.
+publish a listener over FSC or change the networks a service joins (`m.isolate`
+in `aspire/apphost.go`).

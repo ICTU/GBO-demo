@@ -17,8 +17,8 @@ the issuer treats it like any wallet and any EBWOID provider. How to run it:
   never as a PID issuer.
 - `demo.Companies` equals `services/graphql-server/mockdata/companies.json`,
   plus one company of another register.
-- The wallet API has no login: it shares this container's network and publishes
-  no port.
+- The wallet API has no login: it runs in this container and listens on the
+  loopback interface only.
 - `demo.ErrRefused` is an `invalid_request` or `access_denied` of the issuer. An
   unreachable source or wallet is another error, because the page says something
   else.
@@ -29,7 +29,7 @@ the issuer treats it like any wallet and any EBWOID provider. How to run it:
   `https://kvk.test` to this service.
 - `gbo.CardOffer` reads the button of the issuer's card page
   (`internal/httpapi/card.html` there) and its `/no-data` address.
-- `internal/waltid` follows the image pinned in `docker-compose.yml`; check it
+- `internal/waltid` follows the image pinned in the `Dockerfile`; check it
   against the API when you change that version.
 
 ## Verify

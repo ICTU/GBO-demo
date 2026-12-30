@@ -602,7 +602,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 		vcts = append(vcts, t.VCT)
 		asksEBWOID = asksEBWOID || t.Definition.Subject == subjectOrganisation
 	}
-	provision := "make provision-wallet-registration SOURCE_ID=" + source.SourceID
+	provision := "aspire/scripts/provision.sh wallet-registration SOURCE_ID=" + source.SourceID
 	if err := copyWalletRegistration(options, source.SourceID, source.CertificateSet.ID, vcts, &provider, provision); err != nil {
 		return provider, nil, err
 	}

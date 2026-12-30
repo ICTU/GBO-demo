@@ -599,6 +599,12 @@ func TestAForwardIsLoggedPerBetrokkeneUnderItsOwnActivity(t *testing.T) {
 		passedOn string
 	}{
 		"a company": {vat, `{"kvkNummer":"` + kvkNummer + `"}`, map[string]string{companyForwardActivity: kvkNummer}, ""},
+		"a company, in a query written with a space and a comment": {`query($ kvkNummer: KvkNummer!) {btwRegistratie(kvkNummer: $ # who\nkvkNummer) {euid}}`,
+			`{"kvkNummer":"` + kvkNummer + `"}`, map[string]string{companyForwardActivity: kvkNummer}, ""},
+		"a company, in a query that cannot be read": {`{a(b: ?)}`,
+			`{"kvkNummer":"` + kvkNummer + `"}`, map[string]string{companyForwardActivity: kvkNummer}, ""},
+		"a company the query names only in a text": {`{a(b: \"$kvkNummer\")}`,
+			`{"kvkNummer":"` + kvkNummer + `"}`, nil, ""},
 		"a citizen": {"{a}", `{"bsn":"` + demoBSN + `"}`, map[string]string{forwardActivity: demoBSN}, demoBSN},
 		"a citizen and a company": {vat, `{"bsn":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`,
 			map[string]string{forwardActivity: demoBSN, companyForwardActivity: kvkNummer}, demoBSN},

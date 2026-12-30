@@ -77,7 +77,7 @@ func TestACompanyOfferNeedsARegistrationForTheEBWOID(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = materializeCredentialIssuer(f.options, f.release)
-	if err == nil || !strings.Contains(err.Error(), "does not authorize the id of the EBWOID") || !strings.Contains(err.Error(), "make provision-wallet-registration SOURCE_ID=belastingdienst") {
+	if err == nil || !strings.Contains(err.Error(), "does not authorize the id of the EBWOID") || !strings.Contains(err.Error(), "provision.sh wallet-registration SOURCE_ID=belastingdienst") {
 		t.Fatalf("got %v", err)
 	}
 }

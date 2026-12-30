@@ -563,6 +563,8 @@ func testReleaseWithOffers(t *testing.T, secrets string, now time.Time, vcts []s
 		}
 		if vct == testCompanyType {
 			definition.Subject = subjectOrganisation
+			definition.GraphQL.SubjectVariable = "kvkNummer"
+			definition.GraphQL.Document = "query Company($kvkNummer: KvkNummer!) { income(kvkNummer: $kvkNummer) { value } }"
 		}
 		activation.Types = append(activation.Types, activatedType{TypeID: definition.TypeID, TypeVersion: "1.0", VCT: vct,
 			VCTIntegrity: integrity, Offers: typeOffers, Definition: definition})
