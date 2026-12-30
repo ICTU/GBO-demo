@@ -36,8 +36,8 @@ what they mean.
 
   ```bash
   cd aspire && Gbo__Profiles=eudi \
-    Gbo__CredentialIssuerInternalUrl=http://eudi-credential-issuer:8081 \
-    Gbo__TestRpInternalUrl=http://test-relying-party:8081 \
+    Gbo__CredentialIssuerInternalUrl=http://eudi-credential-issuer.eudi-internal:8081 \
+    Gbo__TestRpInternalUrl=http://test-relying-party.eudi-internal:8081 \
     aspire run
   ```
 

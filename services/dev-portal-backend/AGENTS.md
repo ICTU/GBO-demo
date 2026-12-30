@@ -42,16 +42,18 @@ starts. The flat `package main` is not an exception to
   provider's peer-facing Manager from a consumer peer's view (no `group_id`),
   for the simulation deployment; the AppHost reads BD's own txlog-api (`BD`) and
   sets none of them.
-- Test PID (`TEST_PID_OFFERS_URL`) and revocation
-  (`CREDENTIAL_ISSUER_INTERNAL_URL`) are demo shortcuts: anyone reaching the
-  backend gets a PID or revokes anything. Never on in a shared environment. With
-  both, a test PID offer also takes the mdoc PID (`test-pid-pid-mdoc`) when the
-  issuer's `/demo/settings` names it; a test card names its `configuration` and
-  gets only that one. A revocation offer lists the status list of each
-  configuration it offered (`lists`).
+- Test PID (`TEST_PID_OFFERS_URL`, on by default in the AppHost;
+  `Gbo:TestPidOffersUrl`) and revocation (`CREDENTIAL_ISSUER_INTERNAL_URL`) are
+  demo shortcuts: anyone reaching the backend gets a PID or revokes anything.
+  Never on in a shared environment. With both, a test PID offer also takes the
+  mdoc PID (`test-pid-pid-mdoc`) when the issuer's `/demo/settings` names it; a
+  test card names its `configuration` and gets only that one. A revocation offer
+  lists the status list of each configuration it offered (`lists`).
 
 ## Pitfalls
 
+- The dashboard's telemetry API answers with the latest 200 records unless the
+  request filters: always pass `search`, or an older transaction shows nothing.
 - Promtail splices timestamps into console lines over 16 KiB, so denials showed
   no engine detail; `repairDockerSplits` undoes it:
   [#373](https://github.com/ICTU/GBO-demo/pull/373).
