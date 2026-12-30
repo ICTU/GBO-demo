@@ -163,31 +163,40 @@ func TestABtwRegistratieQueryLogsTheCompany(t *testing.T) {
 	}
 }
 
-// One request about a citizen and a company is two Betrokkenen, and the
-// reference the sidecar passed on may be the company's.
-func TestAQueryAboutACitizenAndACompanyLogsBoth(t *testing.T) {
-	logbook := ldvtest.New(t, vatActivity, activity2025)
-	url := vatSource(t, logbook, vatActivity, "2026-12-28")
-	body := `{"query":"{ingeschrevenPersoon(bsn:\"` + demoBSN + `\"){heeftBelastingjaarAangifte(belastingjaren:[2025]){belastingjaar}} btwRegistratie(kvkNummer:\"` + companyWithVAT + `\"){naam}}"}`
-	sidecar := logbook.Client(t, "sidecar")
-	want := map[any]any{}
-	for activity, number := range map[string]string{vatActivity: companyWithVAT, activity2025: demoBSN} {
-		pseudonym, err := sidecar.LocalPseudonym(number)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want[activity] = pseudonym
-	}
-	passedOn := map[string]string{ldv.HeaderSubjectID: want[vatActivity].(string), ldv.HeaderSubjectIDType: ldv.SubjectTypePseudonym}
-	if response := queryYear(t, url, passedOn, body); response.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d", response.StatusCode)
-	}
-	subjects := map[any]any{}
-	for _, record := range logbook.Written() {
-		subjects[record.Attributes[ldv.AttrProcessingActivityID]] = record.Attributes[ldv.AttrDataSubjectID]
-	}
-	if !maps.Equal(subjects, want) {
-		t.Fatalf("subjects per activity = %v, want %v", subjects, want)
+// One request about a citizen and a company is two Betrokkenen, each named by
+// their own reference, also when the query skips the company.
+func TestAQueryAboutACitizenAndACompanyLogsEachOnThemselves(t *testing.T) {
+	for name, tc := range map[string]struct {
+		skip      string
+		companies int
+	}{"both": {"", 1}, "the company skipped": {" @skip(if: true)", 0}} {
+		t.Run(name, func(t *testing.T) {
+			logbook := ldvtest.New(t, vatActivity, activity2025)
+			url := vatSource(t, logbook, vatActivity, "2026-12-28")
+			body := `{"query":"query($citizen: BSN!, $kvkNummer: KvkNummer!){ingeschrevenPersoon(bsn:$citizen){heeftBelastingjaarAangifte(belastingjaren:[2025]){belastingjaar}} btwRegistratie(kvkNummer:$kvkNummer)` +
+				tc.skip + `{naam}}","variables":{"citizen":"` + demoBSN + `","kvkNummer":"` + companyWithVAT + `"}}`
+			if response := queryYear(t, url, nil, body); response.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", response.StatusCode)
+			}
+			want := map[any]any{}
+			for activity, number := range map[string]string{vatActivity: companyWithVAT, activity2025: demoBSN} {
+				if activity == vatActivity && tc.companies == 0 {
+					continue
+				}
+				pseudonym, err := logbook.Client(t, "sidecar").LocalPseudonym(number)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want[activity] = pseudonym
+			}
+			subjects := map[any]any{}
+			for _, record := range logbook.Written() {
+				subjects[record.Attributes[ldv.AttrProcessingActivityID]] = record.Attributes[ldv.AttrDataSubjectID]
+			}
+			if !maps.Equal(subjects, want) {
+				t.Fatalf("subjects per activity = %v, want %v", subjects, want)
+			}
+		})
 	}
 }
 

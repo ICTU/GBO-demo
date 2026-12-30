@@ -216,14 +216,15 @@ references below and in the trees under
 [Which flow lands where](#which-flow-lands-where) are short for the full URI a
 record carries, `<base_uri>/<activiteitcode>/<versie>`. The Belastingdienst's:
 
-| reference                          | Dataverwerking                                        | logged by        |
-| ---------------------------------- | ----------------------------------------------------- | ---------------- |
-| `bd-identiteit-ontsleuteling/v1`   | reading the encrypted identity from the consent token | `bron-sidecar`   |
-| `bd-bronquery-doorgifte/v1`        | receiving and forwarding a bronbevraging              | `bron-sidecar`   |
-| `bd-ib-2025/v1`                    | verstrekking inkomensgegevens IB 2025                 | `graphql-server` |
-| `bd-ib-2024/v1`                    | verstrekking inkomensgegevens IB 2024                 | `graphql-server` |
-| `bd-btw-registratie/v1`            | verstrekking of the VAT registration of a company     | `graphql-server` |
-| `bd-levering-onder-toestemming/v1` | a delivery under a consent, in `logboek-levering-bd`  | `bron-sidecar`   |
+| reference                           | Dataverwerking                                        | logged by        |
+| ----------------------------------- | ----------------------------------------------------- | ---------------- |
+| `bd-identiteit-ontsleuteling/v1`    | reading the encrypted identity from the consent token | `bron-sidecar`   |
+| `bd-bronquery-doorgifte/v1`         | receiving and forwarding a bronbevraging              | `bron-sidecar`   |
+| `bd-bronquery-doorgifte-bedrijf/v1` | the same for a bronbevraging about a company          | `bron-sidecar`   |
+| `bd-ib-2025/v1`                     | verstrekking inkomensgegevens IB 2025                 | `graphql-server` |
+| `bd-ib-2024/v1`                     | verstrekking inkomensgegevens IB 2024                 | `graphql-server` |
+| `bd-btw-registratie/v1`             | verstrekking of the VAT registration of a company     | `graphql-server` |
+| `bd-levering-onder-toestemming/v1`  | a delivery under a consent, in `logboek-levering-bd`  | `bron-sidecar`   |
 
 RvIG's:
 
@@ -418,6 +419,7 @@ Producer configuration:
 | `LDV_WRITE_TOKEN`                                 | must match the logbook's                                                                                                                                                                                                                                                                                                                                         |
 | `LDV_SUBJECT_PSEUDONYM_KEY`                       | key for `logboek-pseudoniem` derivation                                                                                                                                                                                                                                                                                                                          |
 | `LDV_DECRYPTION_ACTIVITY`, `LDV_FORWARD_ACTIVITY` | the sidecars only (`bron-`, `brp-` and `lvg-sidecar`) — the same image runs in front of every bron, and each bron's register names its activities in its own terms                                                                                                                                                                                               |
+| `LDV_COMPANY_VAR`, `LDV_COMPANY_FORWARD_ACTIVITY` | `bron-sidecar` only, both or neither: the GraphQL variable that names a company, and the full URI of the activity its forward is logged under                                                                                                                                                                                                                    |
 | `LDV_YEAR_ACTIVITY_TEMPLATE`                      | `graphql-server` only, the full activity URI with the year as `%d`, e.g. `https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-ib-%d/v1`                                                                                                                                                                                                      |
 | `LDV_VAT_ACTIVITY`                                | `graphql-server` only, the full URI of the activity for the VAT registration of a company. Without it a query about a company is withheld                                                                                                                                                                                                                        |
 | `LDV_ACTIVITY_BASE`                               | `lvg-graphql-server` only; the source appends its fixed `lvg-vbo-eigendom/v1` activity. `LDV_SCOPE_ACTIVITY_BASE` remains a fallback for existing deployments                                                                                                                                                                                                    |
@@ -535,7 +537,7 @@ because what it did was GBO's processing, not BD's.
 | Component                | Logboek      | Verwerkingsactiviteit                                                                                                 | Betrokkene heet daar                   |
 | ------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | `dienstverlener-backend` | afnemer      | `hbv-inkomensgegevens-opvragen`                                                                                       | `consent-id`                           |
-| `bron-sidecar`           | bd           | `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte`                                                               | `logboek-pseudoniem`                   |
+| `bron-sidecar`           | bd           | `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte`, `bd-bronquery-doorgifte-bedrijf`                             | `logboek-pseudoniem`                   |
 | `bron-sidecar`           | levering-bd  | `bd-levering-onder-toestemming`                                                                                       | `logboek-pseudoniem`                   |
 | `graphql-server`         | bd           | `bd-ib-2024`, `bd-ib-2025`, `bd-btw-registratie`                                                                      | `logboek-pseudoniem`                   |
 | `brp-sidecar`            | brp          | `brp-identiteit-ontsleuteling`, `brp-bronquery-doorgifte`                                                             | `logboek-pseudoniem`                   |

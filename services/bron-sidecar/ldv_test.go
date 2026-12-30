@@ -578,3 +578,81 @@ func TestARequestWithoutASubjectWritesNoRecord(t *testing.T) {
 		t.Fatalf("wrote %d records for a subject-less query: %+v", len(records), records)
 	}
 }
+
+const companyForwardActivity = "bd-bronquery-doorgifte-bedrijf@v1"
+
+func withCompanies(cfg *config) {
+	cfg.CompanyVar, cfg.LDVCompanyForwardActivity = "kvkNummer", companyForwardActivity
+}
+
+// LDV counts a legal person as a Betrokkene, so a query about a company is
+// recorded: under its own activity, as a citizen reads the description of
+// the other one. The source gets no reference, which it would take for a
+// citizen's.
+func TestAForwardIsLoggedPerBetrokkeneUnderItsOwnActivity(t *testing.T) {
+	const kvkNummer = "00000001"
+	for name, tc := range map[string]struct {
+		variables string
+		// want is the subject per activity.
+		want     map[string]string
+		passedOn string
+	}{
+		"a company": {`{"kvkNummer":"` + kvkNummer + `"}`, map[string]string{companyForwardActivity: kvkNummer}, ""},
+		"a citizen": {`{"bsn":"` + demoBSN + `"}`, map[string]string{forwardActivity: demoBSN}, demoBSN},
+		"a citizen and a company": {`{"bsn":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`,
+			map[string]string{forwardActivity: demoBSN, companyForwardActivity: kvkNummer}, demoBSN},
+		"a citizen in another variable, and a company": {`{"citizen":"` + demoBSN + `","kvkNummer":"` + kvkNummer + `"}`,
+			map[string]string{companyForwardActivity: kvkNummer}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logbook := ldvtest.New(t, decryptionActivity, forwardActivity, companyForwardActivity)
+			c := sidecarUnderTest(t, logbook, withCompanies)
+			if response := postQuery(t, c.url, nil, `{"query":"{a}","variables":`+tc.variables+`}`); response.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", response.StatusCode)
+			}
+			pseudonym := func(number string) string {
+				if number == "" {
+					return ""
+				}
+				p, err := logbook.Client(t, "source").LocalPseudonym(number)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			records := logbook.Written()
+			if len(records) != len(tc.want) {
+				t.Fatalf("%d records, want %d: %+v", len(records), len(tc.want), records)
+			}
+			spans := map[string]bool{}
+			for _, r := range records {
+				activity, _ := r.Attributes[ldv.AttrProcessingActivityID].(string)
+				if got := r.Attributes[ldv.AttrDataSubjectID]; tc.want[activity] == "" || got != pseudonym(tc.want[activity]) {
+					t.Errorf("activity %s names %v", activity, got)
+				}
+				spans[r.SpanID] = true
+			}
+			if len(spans) != len(records) {
+				t.Error("two records share a span id")
+			}
+			if got := c.upstreamHeaders[0].Get(ldv.HeaderSubjectID); got != pseudonym(tc.passedOn) {
+				t.Errorf("the source got subject %q", got)
+			}
+		})
+	}
+}
+
+func TestTheCompanyVariableAndItsActivityBelongTogether(t *testing.T) {
+	for name, set := range map[string]func(*config){
+		"no activity":            func(cfg *config) { cfg.CompanyVar = "kvkNummer" },
+		"no variable":            func(cfg *config) { cfg.LDVCompanyForwardActivity = companyForwardActivity },
+		"a list":                 func(cfg *config) { withCompanies(cfg); cfg.CompanyVar = "kvkNummer,rsin" },
+		"the citizen's variable": func(cfg *config) { withCompanies(cfg); cfg.CompanyVar = "bsn" },
+	} {
+		cfg := config{UpstreamURL: "http://unused.invalid", DecryptionURL: "http://unused.invalid", PseudonymVars: "bsn"}
+		set(&cfg)
+		if _, err := newMux(cfg, http.DefaultClient, nil); err == nil || !strings.Contains(err.Error(), "LDV_COMPANY_VAR") {
+			t.Errorf("%s: %v, want a startup error", name, err)
+		}
+	}
+}

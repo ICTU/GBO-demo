@@ -32,12 +32,30 @@
         "toelichting": "Toestemming van de betrokkene (DvTP) dan wel de attestatie-uitgifte waarvoor de betrokkene zelf de opdracht geeft (EUDI)."
       },
       "categorieen_betrokkenen": [
-        "Belastingplichtigen met een aangifte inkomstenbelasting",
-        "Rechtspersonen waarvan de btw-registratie wordt opgevraagd"
+        "Belastingplichtigen met een aangifte inkomstenbelasting"
       ],
       "categorieen_persoonsgegevens": [
         "Versleutelde identiteit uit het toestemmingsbewijs",
-        "Gevraagde belastingjaren",
+        "Gevraagde belastingjaren"
+      ],
+      "ontvangers": [
+        "Bronservice Belastingdienst (bri)"
+      ]
+    },
+    {
+      "verantwoordelijke": "Belastingdienst",
+      "activiteitcode": "bd-bronquery-doorgifte-bedrijf",
+      "versie": "v1",
+      "naam": "Ontvangen en doorgeven van een bronbevraging over een onderneming",
+      "doel": "Een geautoriseerde bevraging over een rechtspersoon aannemen en doorzetten naar de bronservice.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "Attestatie-uitgifte waarvoor de onderneming zelf de opdracht geeft met haar business wallet (EUDI)."
+      },
+      "categorieen_betrokkenen": [
+        "Rechtspersonen waarvan de btw-registratie wordt opgevraagd"
+      ],
+      "categorieen_persoonsgegevens": [
         "KVK-nummer"
       ],
       "ontvangers": [

@@ -991,6 +991,9 @@ services:
       - LDV_SUBJECT_PSEUDONYM_KEY=${LDV_SUBJECT_PSEUDONYM_KEY:-local-demo-pseudonym-key}
       - LDV_DECRYPTION_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-identiteit-ontsleuteling/v1
       - LDV_FORWARD_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte/v1
+      # A query about a company is logged under an activity of its own.
+      - LDV_COMPANY_VAR=kvkNummer
+      - LDV_COMPANY_FORWARD_ACTIVITY=https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/bd-bronquery-doorgifte-bedrijf/v1
       # Deliveries under a consent (#687, #689): after a 200 on a request with
       # a consent token the sidecar registers the trace at the data usage
       # index through its peer's Outway, then writes a delivery record in a

@@ -15,9 +15,12 @@ and this project adheres to
   attestation of a business wallet that follows. Policy `EUD0003` grants it to
   the designated issuers, without a consent token. Without a valid KvK number it
   refuses with the new reason `ORG_ID_NOT_PRESENT`. Each lookup of a company is
-  recorded under the new activity `bd-btw-registratie`. A deployment with a
-  logbook sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a query
-  about a company returns no data.
+  recorded under the new activity `bd-btw-registratie`, and its forward by the
+  sidecar under `bd-bronquery-doorgifte-bedrijf`. A deployment with a logbook
+  sets `LDV_VAT_ACTIVITY` on `graphql-server`, without which a query about a
+  company returns no data, and `LDV_COMPANY_VAR=kvkNummer` with
+  `LDV_COMPANY_FORWARD_ACTIVITY` on its `bron-sidecar`, without which the
+  forward is not recorded.
 - **The registered certificate number for status lists in the kit** (#902).
   `statuslist.Verify` and `VerifyCWT` accept a signer with the extended key
   usage that IANA registered for status lists (`1.3.6.1.5.5.7.3.45`), next to
