@@ -38,12 +38,7 @@ func NewAnchors(name string, roots ...*x509.Certificate) Anchors {
 // SharedRoot returns a root of a whose key a root of b has too, or nil. Two
 // trust domains that must stay apart share none.
 func SharedRoot(a, b []Anchors) *x509.Certificate {
-	keys := map[string]bool{}
-	for _, set := range b {
-		for _, c := range set.certs {
-			keys[string(c.RawSubjectPublicKeyInfo)] = true
-		}
-	}
+	keys := rootKeys(b)
 	for _, set := range a {
 		for _, c := range set.certs {
 			if keys[string(c.RawSubjectPublicKeyInfo)] {
@@ -52,6 +47,34 @@ func SharedRoot(a, b []Anchors) *x509.Certificate {
 		}
 	}
 	return nil
+}
+
+// Without returns a without the roots whose key a root of b has too, so that a
+// chain to such a root is not accepted. A set that keeps no root stays, and
+// accepts nothing.
+func Without(a, b []Anchors) []Anchors {
+	keys := rootKeys(b)
+	kept := make([]Anchors, 0, len(a))
+	for _, set := range a {
+		if roots := slices.DeleteFunc(slices.Clone(set.certs), func(c *x509.Certificate) bool {
+			return keys[string(c.RawSubjectPublicKeyInfo)]
+		}); len(roots) < len(set.certs) {
+			set = NewAnchors(set.Name, roots...)
+		}
+		kept = append(kept, set)
+	}
+	return kept
+}
+
+// rootKeys returns the public keys of the roots in sets.
+func rootKeys(sets []Anchors) map[string]bool {
+	keys := map[string]bool{}
+	for _, set := range sets {
+		for _, c := range set.certs {
+			keys[string(c.RawSubjectPublicKeyInfo)] = true
+		}
+	}
+	return keys
 }
 
 // Verify checks the x5c chain in h against the anchors at time now and

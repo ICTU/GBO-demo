@@ -305,9 +305,10 @@ it already had `invalid_grant`. A session from before the issuer kept this is
 refused as well: the wallet starts again.
 
 A root that is trusted for EBWOIDs may not be trusted for PIDs as well: a PID
-issuer could then say which company someone acts for. The issuer checks this at
-the start and, with a PID trust list, at each EBWOID, so an EBWOID needs that
-list to be available.
+issuer could then say which company someone acts for, and the reverse. The
+issuer does not start with such a root. A PID trust list may change later: a
+root on both sides then counts for neither, and the other issuers keep working.
+So an EBWOID needs that list to be available too.
 
 The claims are flat (`vat_id`, `legal_name`), and the `vct` is GBO's own Type
 Metadata URL: that is what `gbo-simple-v1` makes of a source's answer. The

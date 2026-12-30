@@ -16,6 +16,7 @@ import (
 	"gbo-demo/oid4vc-kit/oid4vci"
 	"gbo-demo/oid4vc-kit/oid4vp"
 	"gbo-demo/oid4vc-kit/sdjwtvc"
+	"gbo-demo/oid4vc-kit/x5c"
 )
 
 // Disclosure-based issuance: the wallet discloses who it belongs to
@@ -102,11 +103,7 @@ func (s *Service) DisclosureRequest(ctx context.Context, t Target, offerKey stri
 	if !ok || prov.requestSigner == nil {
 		return "", ErrUnknownOffer
 	}
-	v, err := s.pidVerifier(ctx)
-	if err != nil {
-		return "", err
-	}
-	if _, err := s.subjectVerifier(s.subjectOf(o), v); err != nil {
+	if _, err := s.pidVerifier(ctx); err != nil {
 		return "", err
 	}
 	key, err := oid4vp.NewResponseKey()
@@ -202,9 +199,7 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 		return "", nil
 	}
 	subject := s.subjectOf(o)
-	if v, err = s.subjectVerifier(subject, v); err != nil {
-		return "", err
-	}
+	v = s.subjectVerifier(subject, v)
 	key, err := x509.ParsePKCS8PrivateKey(d.ResponseKey)
 	if err != nil {
 		return "", err
@@ -269,12 +264,15 @@ func disclosedSubject(subject string, claims map[string]any) (map[string]any, er
 
 // subjectVerifier checks what a wallet discloses about subject: a PID with
 // pid, an EBWOID against its own issuers. The PID issuers of a trust list may
-// change, so an EBWOID needs pid too: no issuer may be on both sides.
-func (s *Service) subjectVerifier(subject string, pid oid4vp.Verifier) (oid4vp.Verifier, error) {
-	if subject != SubjectOrganisation {
-		return pid, nil
+// change while the issuer runs. One that is trusted for both then counts for
+// neither, so it cannot say for a person which company they act for, nor the
+// reverse; every other issuer keeps working.
+func (s *Service) subjectVerifier(subject string, pid oid4vp.Verifier) oid4vp.Verifier {
+	if subject == SubjectOrganisation {
+		return oid4vp.Verifier{Anchors: x5c.Without(s.cfg.EBWOIDAnchors, pid.Anchors), FetchStatus: s.cfg.FetchPIDStatus}
 	}
-	return oid4vp.Verifier{Anchors: s.cfg.EBWOIDAnchors, FetchStatus: s.cfg.FetchPIDStatus}, apart(pid.Anchors, s.cfg.EBWOIDAnchors)
+	pid.Anchors = x5c.Without(pid.Anchors, s.cfg.EBWOIDAnchors)
+	return pid
 }
 
 func (s *Service) pidVerifier(ctx context.Context) (oid4vp.Verifier, error) {
