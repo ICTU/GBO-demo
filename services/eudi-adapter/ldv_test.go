@@ -109,7 +109,7 @@ func issue(t *testing.T, url string) *http.Response {
 }
 
 func allGBOActivities() []string {
-	return []string{pidExtractionActivity, subjectReceiptActivity, loginSubjectActivity, attestationBuildActivity}
+	return []string{pidExtractionActivity, subjectReceiptActivity, loginSubjectActivity, reissueSubjectActivity, attestationBuildActivity}
 }
 
 // One issuance is two Dataverwerkingen of the voorziening: reading the BSN
@@ -268,9 +268,10 @@ func TestAFailedSourceCallIsStillLogged(t *testing.T) {
 	for name, answer := range map[string]struct {
 		status int
 		body   string
+		want   int
 	}{
-		"refused by policy": {http.StatusForbidden, `{"reason":"CONSENT_REVOKED"}`},
-		"source failed":     {http.StatusInternalServerError, `boom`},
+		"refused by policy": {http.StatusUnauthorized, inwayDenial, http.StatusForbidden},
+		"source failed":     {http.StatusInternalServerError, `boom`, http.StatusBadGateway},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var received http.Header
@@ -281,8 +282,8 @@ func TestAFailedSourceCallIsStillLogged(t *testing.T) {
 				_, _ = w.Write([]byte(answer.body))
 			})
 
-			if response := issue(t, url); response.StatusCode != http.StatusBadGateway {
-				t.Fatalf("status = %d, want 502", response.StatusCode)
+			if response := issue(t, url); response.StatusCode != answer.want {
+				t.Fatalf("status = %d, want %d", response.StatusCode, answer.want)
 			}
 			assembly := ldvtest.ByName(logbook.Written(), "dataverwerking.attestatie-samenstellen")
 			if len(assembly) != 1 {
@@ -478,6 +479,73 @@ func TestALoginRequestLogsTheBSNFromTheLogin(t *testing.T) {
 	}
 	if assembly[0].ParentSpanID != login[0].SpanID {
 		t.Error("the assembly record should hang under the BSN from the login")
+	}
+}
+
+// On a re-issuance the credential issuer repeats the request of the first
+// issuance. Whatever that was, the citizen did not log in or disclose
+// anything now, so only the re-issuance is logged.
+func TestAReissuanceLogsItsOwnActivity(t *testing.T) {
+	for name, first := range map[string]string{
+		"after a login":          `{"subject": {"bsn": "` + walletBSN + `"}, "origin": "login"}`,
+		"after a disclosed PID":  pidDisclosure,
+		"after a prepared offer": `{"subject": {"bsn": "` + walletBSN + `"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			logbook := ldvtest.New(t, allGBOActivities()...)
+			url := issuanceUnderTest(t, logbook)
+			response, err := http.Post(url+"/attestations/belastingdienst/inkomensverklaring?jaar=2025",
+				"application/json", strings.NewReader(`{"reissue": `+first+`}`))
+			if err != nil {
+				t.Fatalf("post: %v", err)
+			}
+			defer func() { _ = response.Body.Close() }()
+			if response.StatusCode != http.StatusOK {
+				raw, _ := io.ReadAll(response.Body)
+				t.Fatalf("status = %d, body = %s", response.StatusCode, raw)
+			}
+			records := logbook.Written()
+			reissue := ldvtest.ByName(records, "dataverwerking.bsn-bij-heruitgifte")
+			assembly := ldvtest.ByName(records, "dataverwerking.attestatie-samenstellen")
+			if len(records) != 2 || len(reissue) != 1 || len(assembly) != 1 {
+				t.Fatalf("want one re-issuance and one assembly record and nothing else, got %+v", records)
+			}
+			if got := reissue[0].Attributes[ldv.AttrProcessingActivityID]; got != reissueSubjectActivity {
+				t.Errorf("processing_activity_id = %v, want %s", got, reissueSubjectActivity)
+			}
+			if assembly[0].ParentSpanID != reissue[0].SpanID {
+				t.Error("the assembly record should hang under the re-issuance")
+			}
+		})
+	}
+}
+
+// A re-issuance without a readable first request is refused before anything is
+// logged.
+func TestAnUnreadableReissuanceIsRefused(t *testing.T) {
+	logbook := ldvtest.New(t, allGBOActivities()...)
+	url := issuanceUnderTest(t, logbook)
+	first := `{"subject": {"bsn": "` + walletBSN + `"}}`
+	for name, body := range map[string]string{
+		"nothing to repeat":     `{"reissue": null}`,
+		"no BSN":                `{"reissue": {"subject": {}}}`,
+		"unknown origin":        `{"reissue": {"subject": {"bsn": "` + walletBSN + `"}, "origin": "pid"}}`,
+		"a repeated re-issue":   `{"reissue": {"reissue": ` + first + `}}`,
+		"a second subject":      `{"reissue": ` + first + `, "subject": {"bsn": "999990019"}}`,
+		"an origin of its own":  `{"reissue": ` + first + `, "origin": "login"}`,
+		"a flag, not a request": `{"reissue": true, "subject": {"bsn": "` + walletBSN + `"}}`,
+	} {
+		response, err := http.Post(url+"/attestations/belastingdienst/inkomensverklaring?jaar=2025", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", name, response.StatusCode)
+		}
+	}
+	if records := logbook.Written(); len(records) != 0 {
+		t.Fatalf("wrote %d records for refused requests", len(records))
 	}
 }
 

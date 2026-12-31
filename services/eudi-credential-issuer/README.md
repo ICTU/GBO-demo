@@ -366,6 +366,23 @@ the matching Dataverwerking (`gbo-bsn-ontvangst-aanvrager` for this request,
 comes from the citizen's login at GBO's authorization server, logged as
 `gbo-bsn-uit-inloggen`.
 
+`eudi-adapter` also takes `{"reissue": <request>}`, with a request in any of
+these shapes: the same question again because a wallet renews its attestation,
+logged as `gbo-bsn-bij-heruitgifte`. The issuer does not send it yet.
+
+When the source was asked and there is no attestation, `eudi-adapter` answers
+with a JSON body whose `error` says why:
+
+| Status | `error`              | Meaning                                                                                  |
+| ------ | -------------------- | ---------------------------------------------------------------------------------------- |
+| `404`  | `no_data`            | the source answered that it has nothing for this subject and these parameters            |
+| `403`  | `refused`            | the source's PDP refused the request                                                     |
+| `502`  | `source_unavailable` | no usable answer: source or PDP out of reach, an error, or an answer that cannot be read |
+
+Any other answer says nothing about the subject, such as a `500` when the
+request could not be logged. The issuer reads only the status for now: `404` is
+no data, any other error is an unavailable source.
+
 After a disclosure the issuer sends that array itself, in the form of
 nl-wallet's `issuance_server` v0.5.0 (plain attribute values; v0.6.0 tags each
 value as `{"type", "value"}`, which the backends do not read yet), with only the
