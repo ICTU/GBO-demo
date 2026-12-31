@@ -230,13 +230,14 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 	if p.nlWallet(walletProvider) {
 		doc.WithoutStatus = false
 	}
+	batch := session.batch(owner, doc)
 	var resp oid4vci.CredentialResponse
 	var indices []int
 	if c.isMDoc() {
-		resp, indices, err = s.issueMDoc(ctx, prov, c, doc, session.Reference, keys, now)
+		resp, indices, err = s.issueMDoc(ctx, prov, c, doc, batch, keys, now)
 	} else {
 		iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, p.Kind == KindNL)
-		resp, indices, err = s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
+		resp, indices, err = s.issue(ctx, prov, iss, claims, c, doc, batch, keys, now)
 	}
 	// The eudi profile tells the wallet where to notify (section 11); the
 	// id is good for one notification about this configuration's copies.
@@ -269,7 +270,7 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 	}
 	// A request that took longer than its reservation may have lost it to
 	// another; then the other issues, and this one returns nothing.
-	if completed, err := s.sessions.CompleteIssue(ctx, session.ID, doc.CredentialID, owner); err != nil {
+	if completed, err := s.sessions.CompleteIssue(ctx, session.ID, doc.CredentialID, batch, false); err != nil {
 		return CredentialResult{}, err
 	} else if !completed {
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "the reservation for this credential was lost to another request")
@@ -360,7 +361,7 @@ func credentialContent(prov *provider, id string, c CredentialConfiguration, doc
 // issue signs one credential per holder key, each with its own status list
 // entry unless the document goes without, with the iss and claims of
 // credentialContent.
-func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims map[string]any, c CredentialConfiguration, doc Document, reference string, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, []int, error) {
+func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims map[string]any, c CredentialConfiguration, doc Document, batch Batch, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, []int, error) {
 	// iat is rounded to the day, so the copies of a batch cannot be linked
 	// by it (RFC 9901 section 10.1).
 	issuedAt := now.UTC().Truncate(24 * time.Hour)
@@ -369,7 +370,7 @@ func (s *Service) issue(ctx context.Context, prov *provider, iss string, claims 
 	for _, k := range keys {
 		var status *sdjwtvc.StatusReference
 		if !doc.WithoutStatus {
-			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)
+			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, batch)
 			if err != nil {
 				return oid4vci.CredentialResponse{}, nil, err
 			}

@@ -42,7 +42,8 @@ type checkKey struct {
 
 type entry struct {
 	revoked   bool
-	reference string
+	batch     issuance.Batch
+	handedOut bool
 }
 
 // New returns an empty store.
@@ -217,15 +218,25 @@ func (s *Store) ReserveIssue(_ context.Context, sessionID, credentialID, owner s
 	return true, nil
 }
 
-func (s *Store) CompleteIssue(_ context.Context, sessionID, credentialID, owner string) (bool, error) {
+func (s *Store) CompleteIssue(_ context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := sessionID + "/" + credentialID
-	if r, ok := s.reserved[key]; !ok || r.owner != owner || s.issued[key] {
+	if r, ok := s.reserved[key]; !ok || r.owner != batch.ID || s.issued[key] {
 		return false, nil
 	}
 	delete(s.reserved, key)
 	s.issued[key] = true
+	if replace {
+		s.revokeHandedOut(batch)
+	}
+	for _, entries := range s.status {
+		for _, e := range entries {
+			if batch.Lineage != "" && e.batch == batch {
+				e.handedOut = true
+			}
+		}
+	}
 	return true, nil
 }
 
@@ -266,7 +277,7 @@ func (s *Store) FirstUse(_ context.Context, kind, id string, expiry, now time.Ti
 	return true, nil
 }
 
-func (s *Store) Allocate(_ context.Context, list string, size int, reference string) (int, error) {
+func (s *Store) Allocate(_ context.Context, list string, size int, batch issuance.Batch) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries := s.status[list]
@@ -284,7 +295,7 @@ func (s *Store) Allocate(_ context.Context, list string, size int, reference str
 		}
 		idx := int(n.Int64())
 		if _, taken := entries[idx]; !taken {
-			entries[idx] = &entry{reference: reference, revoked: reference != "" && s.revoked[reference]}
+			entries[idx] = &entry{batch: batch, revoked: batch.Reference != "" && s.revoked[batch.Reference]}
 			return idx, nil
 		}
 	}
@@ -312,13 +323,34 @@ func (s *Store) RevokeReference(_ context.Context, reference string) (int, error
 	n := 0
 	for _, entries := range s.status {
 		for _, e := range entries {
-			if reference != "" && e.reference == reference && !e.revoked {
+			if e.batch.Reference == reference && !e.revoked {
 				e.revoked = true
 				n++
 			}
 		}
 	}
 	return n, nil
+}
+
+func (s *Store) RevokeHandedOut(_ context.Context, batch issuance.Batch) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.revokeHandedOut(batch), nil
+}
+
+// revokeHandedOut revokes the entries of the copies handed out for batch's
+// lineage and configuration.
+func (s *Store) revokeHandedOut(batch issuance.Batch) int {
+	n := 0
+	for _, entries := range s.status {
+		for _, e := range entries {
+			if batch.Lineage != "" && e.batch.Lineage == batch.Lineage && e.batch.Configuration == batch.Configuration && e.handedOut && !e.revoked {
+				e.revoked = true
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func (s *Store) ReferenceRevoked(_ context.Context, reference string) (bool, error) {

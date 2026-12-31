@@ -219,6 +219,7 @@ func TestRowsOfThePreviousIssuer(t *testing.T) {
 			VALUES ($1, 'tax', 'eudi', $2, $3, '', '[]', NULL, '', NULL)`, []any{"old", "c1", inAnHour}},
 		{`INSERT INTO ` + table("sessions") + ` (id, provider, profile, code_hash, expires_at, reference, documents, code_binding, tx_code_hash, pending_source)
 			VALUES ($1, 'tax', 'eudi', $2, $3, '', '[]', NULL, '', NULL)`, []any{"old-gone", "c2", now.Add(-tokenTTL - time.Second)}},
+		{`INSERT INTO ` + table("status_entries") + ` (list, idx, reference, revoked) VALUES ('income', 1, $1, false)`, []any{"case-old"}},
 		{`INSERT INTO ` + table("access_tokens") + ` (hash, session_id, jkt, client_id, wallet_provider, expires_at) VALUES ($1, 'old', '', '', '', $2)`, []any{"t-old", inAnHour}},
 		{`INSERT INTO ` + table("access_tokens") + ` (hash, session_id, jkt, client_id, wallet_provider, expires_at) VALUES ($1, 'old', '', '', '', $2)`, []any{"t-old-gone", now.Add(-time.Second)}},
 		{`INSERT INTO ` + table("pending_authorizations") + ` (kind, id, payload, expires_at) VALUES ($1, $2, '\x7b7d', $3)`, []any{issuance.PendingRefresh, "r-old", inAnHour}},
@@ -234,6 +235,9 @@ func TestRowsOfThePreviousIssuer(t *testing.T) {
 	}
 	if !tok.RealExpiresAt.Equal(inAnHour) || !sess.RealExpiresAt.Equal(inAnHour) {
 		t.Errorf("real expiry: token %v, session %v, want %v", tok.RealExpiresAt, sess.RealExpiresAt, inAnHour)
+	}
+	if n, err := s.RevokeReference(ctx, "case-old"); err != nil || n != 1 {
+		t.Errorf("revoking its entry by reference: %d, %v; want 1", n, err)
 	}
 	p, err := s.Pending(ctx, issuance.PendingRefresh, "r-old", now)
 	if err != nil {

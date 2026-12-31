@@ -83,7 +83,7 @@ func (s *Service) createPendingSession(ctx context.Context, t Target, p Profile,
 	if sess.ID, err = randomToken(); err != nil {
 		return "", err
 	}
-	sess.CodeHash = hash(code)
+	sess.CodeHash, sess.Lineage = hash(code), sess.ID
 	if err := s.sessions.CreateSession(ctx, sess); err != nil {
 		return "", err
 	}

@@ -151,9 +151,9 @@ func (s *recordingStore) ReserveIssue(ctx context.Context, sessionID, credential
 	return s.Store.ReserveIssue(ctx, sessionID, credentialID, owner, now, until)
 }
 
-func (s *recordingStore) CompleteIssue(ctx context.Context, sessionID, credentialID, owner string) (bool, error) {
-	s.record("CompleteIssue", sessionID, credentialID, owner)
-	return s.Store.CompleteIssue(ctx, sessionID, credentialID, owner)
+func (s *recordingStore) CompleteIssue(ctx context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, error) {
+	s.record("CompleteIssue", sessionID, credentialID, batch.ID)
+	return s.Store.CompleteIssue(ctx, sessionID, credentialID, batch, replace)
 }
 
 func (s *recordingStore) PutPending(ctx context.Context, p issuance.PendingAuthorization) error {
@@ -194,9 +194,9 @@ func (s *recordingStore) FirstUse(ctx context.Context, kind, id string, expiry, 
 	return s.Store.FirstUse(ctx, kind, id, expiry, now)
 }
 
-func (s *recordingStore) Allocate(ctx context.Context, list string, size int, reference string) (int, error) {
-	s.record("Allocate", list, reference)
-	return s.Store.Allocate(ctx, list, size, reference)
+func (s *recordingStore) Allocate(ctx context.Context, list string, size int, batch issuance.Batch) (int, error) {
+	s.record("Allocate", list, batch.Reference)
+	return s.Store.Allocate(ctx, list, size, batch)
 }
 
 // holderKeyValues returns the x and y coordinates of key as a JWK carries

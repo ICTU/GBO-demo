@@ -79,18 +79,20 @@ func (s *fakeSource) FetchDisclosed(ctx context.Context, configurationID string,
 	return s.Fetch(ctx, configurationID, nil, parameters)
 }
 
-// countingStore counts status list allocations.
+// countingStore counts status list allocations, and keeps their batches.
 type countingStore struct {
 	*memstore.Store
 	mu          sync.Mutex
 	allocations int
+	batches     []issuance.Batch
 }
 
-func (s *countingStore) Allocate(ctx context.Context, list string, size int, reference string) (int, error) {
+func (s *countingStore) Allocate(ctx context.Context, list string, size int, batch issuance.Batch) (int, error) {
 	s.mu.Lock()
 	s.allocations++
+	s.batches = append(s.batches, batch)
 	s.mu.Unlock()
-	return s.Store.Allocate(ctx, list, size, reference)
+	return s.Store.Allocate(ctx, list, size, batch)
 }
 
 func (s *countingStore) count() int {
@@ -477,7 +479,7 @@ func TestChallengeRefusalCarriesFreshChallenge(t *testing.T) {
 // request completes, as when a request outlives its reservation.
 type lossyStore struct{ *countingStore }
 
-func (s lossyStore) CompleteIssue(context.Context, string, string, string) (bool, error) {
+func (s lossyStore) CompleteIssue(context.Context, string, string, issuance.Batch, bool) (bool, error) {
 	return false, nil
 }
 

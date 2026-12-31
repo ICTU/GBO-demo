@@ -1,6 +1,7 @@
 package issuance
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -123,10 +124,16 @@ type Sessions interface {
 	// It does not when the credential has been issued, or is reserved by
 	// another owner whose reservation has not expired.
 	ReserveIssue(ctx context.Context, sessionID, credentialID, owner string, now, until time.Time) (bool, error)
-	// CompleteIssue marks the credential as issued, for good, if owner still
-	// holds the reservation, and reports whether it did. An owner whose
+	// CompleteIssue marks the credential as issued, for good, if the owner
+	// batch.ID still holds the reservation, and the status list entries of
+	// batch as handed out. It reports whether it did. An owner whose
 	// reservation was taken over has lost it, also after it expired.
-	CompleteIssue(ctx context.Context, sessionID, credentialID, owner string) (bool, error)
+	//
+	// With replace it also revokes the copies handed out before for the
+	// batch's lineage and credential configuration. All of it happens or
+	// nothing: no copies are replaced without the new ones being issued. Of
+	// two batches completed at once, the second replaces the first.
+	CompleteIssue(ctx context.Context, sessionID, credentialID string, batch Batch, replace bool) (bool, error)
 	// ReleaseIssue removes the reservation if owner holds it.
 	ReleaseIssue(ctx context.Context, sessionID, credentialID, owner string) error
 	// PutPending stores a pending authorization: a pushed authorization
@@ -194,9 +201,8 @@ type OneTime interface {
 
 // StatusLists hands out and revokes entries of the Token Status Lists.
 type StatusLists interface {
-	// Allocate reserves a random free index in list, linked to reference
-	// when it is not empty.
-	Allocate(ctx context.Context, list string, size int, reference string) (int, error)
+	// Allocate reserves a random free index in list for a copy of batch.
+	Allocate(ctx context.Context, list string, size int, batch Batch) (int, error)
 	// Revoke revokes an entry, and reports whether it was valid until now:
 	// false for an entry already revoked.
 	Revoke(ctx context.Context, list string, index int) (bool, error)
@@ -204,10 +210,27 @@ type StatusLists interface {
 	// reference as revoked for good, and returns how many entries it
 	// revoked.
 	RevokeReference(ctx context.Context, reference string) (int, error)
+	// RevokeHandedOut revokes the copies handed out so far for the lineage
+	// and credential configuration of batch, and returns how many it revoked.
+	RevokeHandedOut(ctx context.Context, batch Batch) (int, error)
 	// ReferenceRevoked reports whether RevokeReference was called for it.
 	ReferenceRevoked(ctx context.Context, reference string) (bool, error)
 	// Revoked returns the revoked indices of list.
 	Revoked(ctx context.Context, list string) ([]int, error)
+}
+
+// Batch names the copies of one issued credential, for their revocation: all
+// those of an offer reference, or the earlier ones of a lineage.
+type Batch struct {
+	// ID is the owner of the reservation the copies are issued under
+	// (ReserveIssue): two attempts at one credential are two batches, of
+	// which one is handed out.
+	ID string
+	// Reference is the offer caller's reference, if any.
+	Reference string
+	// Lineage is that of the session (Session.Lineage).
+	Lineage       string
+	Configuration string
 }
 
 // ErrNotFound is returned by stores for an unknown or expired item.
@@ -240,6 +263,10 @@ type Session struct {
 	RealExpiresAt time.Time
 	// Reference is the offer caller's reference for revocation, if any.
 	Reference string
+	// Lineage is shared by the session of an offer and the sessions its
+	// refresh token started: they hand out the same credentials again. It is
+	// empty in sessions from before it was kept; use batch.
+	Lineage   string
 	Documents []Document
 	// Binding is set for an authorization code: what the token request
 	// must match. A session without it has a pre-authorized code.
@@ -250,6 +277,14 @@ type Session struct {
 	// then have no claims, and the credential request is deferred.
 	Pending *PendingSource
 }
+
+// batch names the copies issued for doc under the reservation of owner. A
+// session without a lineage is the first of its own.
+func (s Session) batch(owner string, doc Document) Batch {
+	return Batch{ID: owner, Reference: s.Reference, Lineage: s.lineage(), Configuration: doc.ConfigurationID}
+}
+
+func (s Session) lineage() string { return cmp.Or(s.Lineage, s.ID) }
 
 // PendingSource is the source offer a pending session waits for. It holds
 // no personal data: the BSN is kept apart, sealed, for at most DeferralTTL.

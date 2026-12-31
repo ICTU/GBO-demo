@@ -457,7 +457,7 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	// A session of its own: the credentials of the first issuance stay
 	// issued, these are new, with the validity in force now (H1, H2). Its
 	// code is random and handed to nobody.
-	next := Session{Provider: old.Provider, Profile: old.Profile, Reference: old.Reference, ExpiresAt: rec.ExpiresAt, RealExpiresAt: rec.RealExpiresAt}
+	next := Session{Provider: old.Provider, Profile: old.Profile, Reference: old.Reference, Lineage: old.lineage(), ExpiresAt: rec.ExpiresAt, RealExpiresAt: rec.RealExpiresAt}
 	var code string
 	if next.ID, err = randomToken(); err != nil {
 		return oid4vci.TokenResponse{}, err

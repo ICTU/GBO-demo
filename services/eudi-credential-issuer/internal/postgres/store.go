@@ -192,9 +192,9 @@ func (s *Store) CreateSession(ctx context.Context, sess issuance.Session) error 
 			return err
 		}
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO sessions (id, provider, profile, code_hash, expires_at, clock_expires_at, reference, documents, code_binding, tx_code_hash, pending_source)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		sess.ID, sess.Provider, sess.Profile, sess.CodeHash, realOr(sess.RealExpiresAt, sess.ExpiresAt), sess.ExpiresAt, sess.Reference, docs, binding, sess.TxCodeHash, pending)
+	_, err = s.pool.Exec(ctx, `INSERT INTO sessions (id, provider, profile, code_hash, expires_at, clock_expires_at, reference, documents, code_binding, tx_code_hash, pending_source, lineage)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		sess.ID, sess.Provider, sess.Profile, sess.CodeHash, realOr(sess.RealExpiresAt, sess.ExpiresAt), sess.ExpiresAt, sess.Reference, docs, binding, sess.TxCodeHash, pending, sess.Lineage)
 	return err
 }
 
@@ -206,10 +206,10 @@ func (s *Store) RedeemCode(ctx context.Context, provider, profile, codeHash, txC
 	defer func() { _ = tx.Rollback(ctx) }()
 	var sess issuance.Session
 	var docs, binding, pending []byte
-	err = tx.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, pending_source
+	err = tx.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, pending_source, lineage
 		FROM sessions WHERE code_hash = $1 AND provider = $2 AND profile = $3 AND NOT code_used AND `+clockExpiry+` > $4
 		FOR UPDATE`, codeHash, provider, profile, now).
-		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending)
+		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending, &sess.Lineage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.Session{}, issuance.ErrNotFound
 	}
@@ -388,11 +388,11 @@ func (s *Store) Token(ctx context.Context, tokenHash string) (issuance.AccessTok
 	var wiaUntil *time.Time
 	err := s.pool.QueryRow(ctx, `SELECT t.session_id, t.jkt, t.client_id, t.wallet_provider, coalesce(t.clock_expires_at, t.expires_at), t.expires_at,
 			t.wia_status_uri, t.wia_status_idx, t.wia_status_until,
-			s.id, s.provider, s.profile, s.code_hash, coalesce(s.clock_expires_at, s.expires_at), s.expires_at, s.reference, s.documents, s.pending_source
+			s.id, s.provider, s.profile, s.code_hash, coalesce(s.clock_expires_at, s.expires_at), s.expires_at, s.reference, s.documents, s.pending_source, s.lineage
 		FROM access_tokens t JOIN sessions s ON s.id = t.session_id
 		WHERE t.hash = $1`, tokenHash).
 		Scan(&t.SessionID, &t.JKT, &t.ClientID, &t.WalletProvider, &t.ExpiresAt, &t.RealExpiresAt, &wiaURI, &wiaIdx, &wiaUntil,
-			&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &pending)
+			&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &pending, &sess.Lineage)
 	t.WIAStatus = toMaintained(wiaURI, wiaIdx, wiaUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.AccessToken{}, issuance.Session{}, issuance.ErrNotFound
@@ -421,13 +421,42 @@ func (s *Store) ReserveIssue(ctx context.Context, sessionID, credentialID, owner
 	return reserved, err
 }
 
-func (s *Store) CompleteIssue(ctx context.Context, sessionID, credentialID, owner string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE issued_credentials SET state = 'issued', reserved_until = NULL
-		WHERE session_id = $1 AND credential_id = $2 AND state = 'reserved' AND owner = $3`, sessionID, credentialID, owner)
+func (s *Store) CompleteIssue(ctx context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
-	return tag.RowsAffected() == 1, nil
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockBatches(ctx, tx, batch); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE issued_credentials SET state = 'issued', reserved_until = NULL
+		WHERE session_id = $1 AND credential_id = $2 AND state = 'reserved' AND owner = $3`, sessionID, credentialID, batch.ID)
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	if replace {
+		if _, err := revokeHandedOut(ctx, tx, batch); err != nil {
+			return false, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE status_entries SET handed_out = true
+		WHERE lineage = $1 AND lineage <> '' AND configuration = $2 AND batch = $3`,
+		batch.Lineage, batch.Configuration, batch.ID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+// revokeHandedOut revokes the entries of the copies handed out for batch's
+// lineage and configuration, under lockBatches.
+func revokeHandedOut(ctx context.Context, tx pgx.Tx, batch issuance.Batch) (int, error) {
+	tag, err := tx.Exec(ctx, `UPDATE status_entries SET revoked = true
+		WHERE lineage = $1 AND lineage <> '' AND configuration = $2 AND handed_out AND NOT revoked`, batch.Lineage, batch.Configuration)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 func (s *Store) ReleaseIssue(ctx context.Context, sessionID, credentialID, owner string) error {
@@ -463,16 +492,16 @@ func (s *Store) FirstUse(ctx context.Context, kind, id string, expiry, now time.
 	return inserted, err
 }
 
-func (s *Store) Allocate(ctx context.Context, list string, size int, reference string) (int, error) {
+func (s *Store) Allocate(ctx context.Context, list string, size int, batch issuance.Batch) (int, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockReference(ctx, tx, reference); err != nil {
+	if err := lockReference(ctx, tx, batch.Reference); err != nil {
 		return 0, err
 	}
-	idx, err := allocate(ctx, tx, list, size, reference)
+	idx, err := allocate(ctx, tx, list, size, batch)
 	if err != nil {
 		return 0, err
 	}
@@ -491,15 +520,28 @@ func lockReference(ctx context.Context, tx pgx.Tx, reference string) error {
 	return err
 }
 
-func allocate(ctx context.Context, tx pgx.Tx, list string, size int, reference string) (int, error) {
+// lockBatches serialises the completion and revocation of the batches of
+// one lineage, until the transaction ends: the second of two batches waits
+// for the first, and then replaces it. It takes the reference lock first, as
+// RevokeReference does: two updates of the same entries at once could
+// deadlock.
+func lockBatches(ctx context.Context, tx pgx.Tx, batch issuance.Batch) error {
+	if err := lockReference(ctx, tx, batch.Reference); err != nil || batch.Lineage == "" {
+		return err
+	}
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('gbo_issuer_lineage:' || $1))`, batch.Lineage)
+	return err
+}
+
+func allocate(ctx context.Context, tx pgx.Tx, list string, size int, batch issuance.Batch) (int, error) {
 	for range allocateAttempts {
 		n, err := rand.Int(rand.Reader, big.NewInt(int64(size)))
 		if err != nil {
 			return 0, err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO status_entries (list, idx, reference, revoked)
-			VALUES ($1, $2, $3, $3 <> '' AND EXISTS (SELECT 1 FROM revoked_references WHERE reference = $3))
-			ON CONFLICT DO NOTHING`, list, n.Int64(), reference)
+		tag, err := tx.Exec(ctx, `INSERT INTO status_entries (list, idx, reference, revoked, lineage, configuration, batch)
+			VALUES ($1, $2, $3, $3 <> '' AND EXISTS (SELECT 1 FROM revoked_references WHERE reference = $3), $4, $5, $6)
+			ON CONFLICT DO NOTHING`, list, n.Int64(), batch.Reference, batch.Lineage, batch.Configuration, batch.ID)
 		if err != nil {
 			return 0, err
 		}
@@ -519,13 +561,13 @@ func allocate(ctx context.Context, tx pgx.Tx, list string, size int, reference s
 			return 0, fmt.Errorf("status list %q is full", list)
 		}
 		var idx int
-		err := tx.QueryRow(ctx, `INSERT INTO status_entries (list, idx, reference, revoked)
-			SELECT $1, g, $3, $3 <> '' AND EXISTS (SELECT 1 FROM revoked_references WHERE reference = $3)
+		err := tx.QueryRow(ctx, `INSERT INTO status_entries (list, idx, reference, revoked, lineage, configuration, batch)
+			SELECT $1, g, $3, $3 <> '' AND EXISTS (SELECT 1 FROM revoked_references WHERE reference = $3), $4, $5, $6
 			FROM generate_series(0, $2 - 1) g
 			WHERE NOT EXISTS (SELECT 1 FROM status_entries e WHERE e.list = $1 AND e.idx = g)
 			ORDER BY random() LIMIT 1
 			ON CONFLICT DO NOTHING
-			RETURNING idx`, list, size, reference).Scan(&idx)
+			RETURNING idx`, list, size, batch.Reference, batch.Lineage, batch.Configuration, batch.ID).Scan(&idx)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -576,6 +618,22 @@ func (s *Store) RevokeReference(ctx context.Context, reference string) (int, err
 		return 0, err
 	}
 	return int(tag.RowsAffected()), tx.Commit(ctx)
+}
+
+func (s *Store) RevokeHandedOut(ctx context.Context, batch issuance.Batch) (int, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockBatches(ctx, tx, batch); err != nil {
+		return 0, err
+	}
+	n, err := revokeHandedOut(ctx, tx, batch)
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit(ctx)
 }
 
 func (s *Store) ReferenceRevoked(ctx context.Context, reference string) (bool, error) {
@@ -655,9 +713,9 @@ func (s *Store) Pending(ctx context.Context, kind, id string, now time.Time) (is
 func (s *Store) Session(ctx context.Context, id string) (issuance.Session, error) {
 	var sess issuance.Session
 	var docs, binding, pending []byte
-	err := s.pool.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, pending_source
+	err := s.pool.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, pending_source, lineage
 		FROM sessions WHERE id = $1`, id).
-		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending)
+		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending, &sess.Lineage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.Session{}, issuance.ErrNotFound
 	}
