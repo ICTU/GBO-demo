@@ -447,7 +447,7 @@ const ExpiresCappedByDocumentSigner = "document_signer"
 // issueMDoc signs one mdoc per holder key, each with its own status list
 // entry unless the document goes without, valid as signerValidity made
 // doc.
-func (s *Service) issueMDoc(ctx context.Context, prov *provider, c CredentialConfiguration, doc Document, reference string, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, []int, error) {
+func (s *Service) issueMDoc(ctx context.Context, prov *provider, c CredentialConfiguration, doc Document, batch Batch, keys []jose.JSONWebKey, now time.Time) (oid4vci.CredentialResponse, []int, error) {
 	items, err := mdocItems(c, doc.Claims, doc.Expires)
 	if err != nil {
 		return oid4vci.CredentialResponse{}, nil, err
@@ -463,7 +463,7 @@ func (s *Service) issueMDoc(ctx context.Context, prov *provider, c CredentialCon
 		}
 		var status *statuslist.Reference
 		if !doc.WithoutStatus {
-			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, reference)
+			idx, err := s.status.Allocate(ctx, statusKey(prov.Name, c.StatusList), s.cfg.StatusListSize, batch)
 			if err != nil {
 				return oid4vci.CredentialResponse{}, nil, err
 			}

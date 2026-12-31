@@ -180,6 +180,123 @@ func TestPurgeByRealTime(t *testing.T) {
 	})
 }
 
+// The purge forgets which copies belong together once nothing needs it, and
+// only then: the copies of an open session can still be replaced, valid copies
+// can still be revoked by reference, and a revoked copy stays revoked.
+func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
+	s, admin, schema := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	tokenTTL := 10 * time.Minute
+	inAnHour, gone := now.Add(time.Hour), now.Add(-tokenTTL-time.Minute)
+	for _, sess := range []issuance.Session{
+		{ID: "open", CodeHash: "c1", ExpiresAt: inAnHour},
+		{ID: "gone", CodeHash: "c2", ExpiresAt: gone},
+		// The session of the offer has gone, one of its refreshes has not.
+		{ID: "refreshed", CodeHash: "c3", ExpiresAt: gone},
+		{ID: "refresh", CodeHash: "c4", ExpiresAt: inAnHour, Lineage: "refreshed"},
+	} {
+		sess.Provider, sess.Profile = "tax", "eudi"
+		if err := s.CreateSession(ctx, sess); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// issue hands out two copies in a session, as the batch id.
+	issue := func(session, lineage, id string, replace bool) issuance.Batch {
+		t.Helper()
+		b := issuance.Batch{ID: id, Reference: "ref-" + lineage, Lineage: lineage, Configuration: "income"}
+		if ok, err := s.ReserveIssue(ctx, session, id, id, now, inAnHour); err != nil || !ok {
+			t.Fatalf("reserve %s: %v %v", id, ok, err)
+		}
+		for range 2 {
+			if _, err := s.Allocate(ctx, "l", 4096, b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ok, err := s.CompleteIssue(ctx, session, id, b, replace); err != nil || !ok {
+			t.Fatalf("complete %s: %v %v", id, ok, err)
+		}
+		return b
+	}
+	issue("open", "open", "replaced", false)
+	open := issue("open", "open", "current", true)
+	issue("gone", "gone", "final", false)
+	// Every copy so far is a PID with a check of its wallet.
+	if _, err := admin.Exec(ctx, `INSERT INTO `+pgx.Identifier{schema, "wallet_checks"}.Sanitize()+`
+		(list, idx, provider, profile, session_id, configuration, expires_at, checked_at)
+		SELECT list, idx, 'tax', 'eudi', lineage, configuration, $1, $2 FROM `+pgx.Identifier{schema, "status_entries"}.Sanitize(), inAnHour, now); err != nil {
+		t.Fatal(err)
+	}
+	issue("refresh", "refreshed", "renewed", false)
+	purge := func() {
+		t.Helper()
+		if err := s.Purge(ctx, now, tokenTTL); err != nil {
+			t.Fatal(err)
+		}
+	}
+	purge()
+	const forgotten = "lineage = '' AND configuration = '' AND batch = ''"
+	expectRows(t, admin, schema, []rows{
+		{"status_entries", forgotten + " AND reference = '' AND revoked", 2},
+		{"wallet_checks", "TRUE", 4},
+		{"wallet_checks", "idx IN (SELECT idx FROM " + pgx.Identifier{schema, "status_entries"}.Sanitize() + " WHERE revoked)", 0},
+		{"status_entries", "batch = 'replaced'", 0},
+		{"status_entries", "batch = 'current' AND lineage = 'open' AND NOT revoked", 2},
+		{"status_entries", forgotten + " AND reference = 'ref-gone' AND NOT revoked", 2},
+		{"status_entries", "batch = 'renewed' AND lineage = 'refreshed' AND NOT revoked", 2},
+	})
+
+	if n, err := s.RevokeHandedOut(ctx, open); err != nil || n != 2 {
+		t.Errorf("replacing the copies of the open session: %d, %v; want 2", n, err)
+	}
+	if n, err := s.RevokeReference(ctx, "ref-gone"); err != nil || n != 2 {
+		t.Errorf("revoking by reference after the session: %d, %v; want 2", n, err)
+	}
+	purge()
+	expectRows(t, admin, schema, []rows{
+		{"status_entries", forgotten + " AND reference = '' AND revoked", 6},
+		{"wallet_checks", "TRUE", 0},
+		{"status_entries", "TRUE", 8},
+	})
+}
+
+// A purge does not wait for an entry that a revocation has locked: it takes
+// the others, and that one the next time.
+func TestPurgePassesLockedEntries(t *testing.T) {
+	s, admin, schema := openTestStore(t)
+	ctx := context.Background()
+	b := issuance.Batch{ID: "b", Lineage: "no-session", Configuration: "income"}
+	idx := make([]int, 2)
+	for i := range idx {
+		var err error
+		if idx[i], err = s.Allocate(ctx, "l", 4096, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := admin.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `UPDATE `+pgx.Identifier{schema, "status_entries"}.Sanitize()+` SET revoked = true WHERE idx = $1`, idx[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, left := range []int{1, 0} {
+		purgeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := s.Purge(purgeCtx, time.Now(), time.Minute)
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectRows(t, admin, schema, []rows{{"status_entries", "lineage <> ''", left}})
+		if left == 1 {
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // PU5: a token the clock expired early is valid again after a reset until
 // its real expiry, also when the purge ran while the clock was ahead.
 func TestResetAfterPurge(t *testing.T) {
@@ -219,6 +336,7 @@ func TestRowsOfThePreviousIssuer(t *testing.T) {
 			VALUES ($1, 'tax', 'eudi', $2, $3, '', '[]', NULL, '', NULL)`, []any{"old", "c1", inAnHour}},
 		{`INSERT INTO ` + table("sessions") + ` (id, provider, profile, code_hash, expires_at, reference, documents, code_binding, tx_code_hash, pending_source)
 			VALUES ($1, 'tax', 'eudi', $2, $3, '', '[]', NULL, '', NULL)`, []any{"old-gone", "c2", now.Add(-tokenTTL - time.Second)}},
+		{`INSERT INTO ` + table("status_entries") + ` (list, idx, reference, revoked) VALUES ('income', 1, $1, false)`, []any{"case-old"}},
 		{`INSERT INTO ` + table("access_tokens") + ` (hash, session_id, jkt, client_id, wallet_provider, expires_at) VALUES ($1, 'old', '', '', '', $2)`, []any{"t-old", inAnHour}},
 		{`INSERT INTO ` + table("access_tokens") + ` (hash, session_id, jkt, client_id, wallet_provider, expires_at) VALUES ($1, 'old', '', '', '', $2)`, []any{"t-old-gone", now.Add(-time.Second)}},
 		{`INSERT INTO ` + table("pending_authorizations") + ` (kind, id, payload, expires_at) VALUES ($1, $2, '\x7b7d', $3)`, []any{issuance.PendingRefresh, "r-old", inAnHour}},
@@ -234,6 +352,9 @@ func TestRowsOfThePreviousIssuer(t *testing.T) {
 	}
 	if !tok.RealExpiresAt.Equal(inAnHour) || !sess.RealExpiresAt.Equal(inAnHour) {
 		t.Errorf("real expiry: token %v, session %v, want %v", tok.RealExpiresAt, sess.RealExpiresAt, inAnHour)
+	}
+	if n, err := s.RevokeReference(ctx, "case-old"); err != nil || n != 1 {
+		t.Errorf("revoking its entry by reference: %d, %v; want 1", n, err)
 	}
 	p, err := s.Pending(ctx, issuance.PendingRefresh, "r-old", now)
 	if err != nil {

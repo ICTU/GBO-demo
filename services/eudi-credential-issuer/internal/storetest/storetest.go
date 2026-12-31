@@ -41,6 +41,11 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"status entries", statusEntries},
 		{"revocation by reference", revokeByReference},
 		{"revocation and concurrent allocation", revokeWhileAllocating},
+		{"a new batch replaces the earlier ones of its lineage and configuration", replaceBatches},
+		{"what a lineage handed out is revoked per configuration", revokeHandedOut},
+		{"a lost reservation replaces nothing", lostReservationReplacesNothing},
+		{"concurrent batches: the last one stays valid", replaceConcurrently},
+		{"a session keeps its lineage", sessionLineage},
 		{"a disclosure session is taken once and only before it expires", takeDisclosureOnce},
 		{"concurrent takes of a disclosure session: exactly one wins", takeDisclosureConcurrently},
 		{"a pending authorization is taken once and only before it expires", takePendingOnce},
@@ -195,7 +200,7 @@ func reserveIssue(t *testing.T, s Store) {
 	}
 	complete := func(owner string) bool {
 		t.Helper()
-		ok, err := s.CompleteIssue(ctx, "s1", "d1", owner)
+		ok, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: owner}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,14 +254,14 @@ func takeOver(t *testing.T, s Store) {
 		t.Fatal("A released B's reservation")
 	}
 	// A completes afterwards: refused, it no longer holds the reservation.
-	if ok, err := s.CompleteIssue(ctx, "s1", "d1", "a"); err != nil || ok {
+	if ok, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "a"}, false); err != nil || ok {
 		t.Fatalf("A completed B's reservation: %v %v", ok, err)
 	}
-	if ok, err := s.CompleteIssue(ctx, "s1", "d1", "b"); err != nil || !ok {
+	if ok, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "b"}, false); err != nil || !ok {
 		t.Fatalf("B completes: %v %v", ok, err)
 	}
 	// And after B completed, A still cannot.
-	if ok, _ := s.CompleteIssue(ctx, "s1", "d1", "a"); ok {
+	if ok, _ := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "a"}, false); ok {
 		t.Fatal("A completed an issued credential")
 	}
 }
@@ -316,7 +321,7 @@ func singleUse(t *testing.T, s Store) {
 func statusEntries(t *testing.T, s Store) {
 	seen := map[int]bool{}
 	for range 16 {
-		idx, err := s.Allocate(ctx, "income", 16, "")
+		idx, err := s.Allocate(ctx, "income", 16, issuance.Batch{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +330,7 @@ func statusEntries(t *testing.T, s Store) {
 		}
 		seen[idx] = true
 	}
-	if _, err := s.Allocate(ctx, "income", 16, ""); err == nil {
+	if _, err := s.Allocate(ctx, "income", 16, issuance.Batch{}); err == nil {
 		t.Fatal("a full list must refuse allocation")
 	}
 	if changed, err := s.Revoke(ctx, "income", 3); err != nil || !changed {
@@ -345,10 +350,10 @@ func statusEntries(t *testing.T, s Store) {
 }
 
 func revokeByReference(t *testing.T, s Store) {
-	a1, _ := s.Allocate(ctx, "income", 1024, "case-1")
-	a2, _ := s.Allocate(ctx, "tax", 1024, "case-1")
-	_, _ = s.Allocate(ctx, "income", 1024, "case-2")
-	_, _ = s.Allocate(ctx, "income", 1024, "")
+	a1, _ := s.Allocate(ctx, "income", 1024, issuance.Batch{Reference: "case-1"})
+	a2, _ := s.Allocate(ctx, "tax", 1024, issuance.Batch{Reference: "case-1"})
+	_, _ = s.Allocate(ctx, "income", 1024, issuance.Batch{Reference: "case-2"})
+	_, _ = s.Allocate(ctx, "income", 1024, issuance.Batch{})
 	n, err := s.RevokeReference(ctx, "case-1")
 	if err != nil || n != 2 {
 		t.Fatalf("revoked %d, %v; want 2", n, err)
@@ -368,7 +373,7 @@ func revokeByReference(t *testing.T, s Store) {
 		t.Fatal("case-3 is not revoked")
 	}
 	// An entry allocated after the revocation is born revoked.
-	late, _ := s.Allocate(ctx, "income", 1024, "case-1")
+	late, _ := s.Allocate(ctx, "income", 1024, issuance.Batch{Reference: "case-1"})
 	if income, _ := s.Revoked(ctx, "income"); !slices.Contains(income, late) {
 		t.Fatal("an entry allocated for a revoked reference must be revoked")
 	}
@@ -389,7 +394,7 @@ func revokeWhileAllocating(t *testing.T, s Store) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := s.Allocate(ctx, "income", 4096, "case-r"); err != nil {
+			if _, err := s.Allocate(ctx, "income", 4096, issuance.Batch{Reference: "case-r"}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -403,7 +408,7 @@ func revokeWhileAllocating(t *testing.T, s Store) {
 	}()
 	wg.Wait()
 	// Allocate once more for the reference: born revoked.
-	if _, err := s.Allocate(ctx, "income", 4096, "case-r"); err != nil {
+	if _, err := s.Allocate(ctx, "income", 4096, issuance.Batch{Reference: "case-r"}); err != nil {
 		t.Fatal(err)
 	}
 	revoked, err := s.Revoked(ctx, "income")
@@ -412,6 +417,188 @@ func revokeWhileAllocating(t *testing.T, s Store) {
 	}
 	if len(revoked) != 17 {
 		t.Fatalf("%d of 17 entries for the revoked reference are revoked", len(revoked))
+	}
+}
+
+// issueBatch reserves, allocates two copies and completes batch b in a
+// session of its own, and returns the indices.
+func issueBatch(t *testing.T, s Store, session string, b issuance.Batch, replace bool) []int {
+	t.Helper()
+	idx := reserveBatch(t, s, session, b)
+	if ok, err := s.CompleteIssue(ctx, session, credentialOf(session, b), b, replace); err != nil || !ok {
+		t.Fatalf("complete %s: %v %v", b.ID, ok, err)
+	}
+	return idx
+}
+
+// credentialOf is the credential a test batch is issued for: one per
+// configuration of a session.
+func credentialOf(session string, b issuance.Batch) string { return session + "/" + b.Configuration }
+
+// reserveBatch is issueBatch up to the completion.
+func reserveBatch(t *testing.T, s Store, session string, b issuance.Batch) []int {
+	t.Helper()
+	if _, err := s.Session(ctx, session); errors.Is(err, issuance.ErrNotFound) {
+		if err := s.CreateSession(ctx, issuance.Session{ID: session, Provider: "tax", Profile: "eudi", CodeHash: "c-" + session, ExpiresAt: now.Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, err := s.ReserveIssue(ctx, session, credentialOf(session, b), b.ID, now, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("reserve %s: %v %v", b.ID, ok, err)
+	}
+	var idx []int
+	for range 2 {
+		i, err := s.Allocate(ctx, "l", 4096, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idx = append(idx, i)
+	}
+	return idx
+}
+
+// expectRevoked fails unless exactly the entries of the batches are revoked.
+func expectRevoked(t *testing.T, s Store, batches ...[]int) {
+	t.Helper()
+	want := slices.Concat(batches...)
+	slices.Sort(want)
+	got, err := s.Revoked(ctx, "l")
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("revoked %v (%v), want %v", got, err, want)
+	}
+}
+
+func replaceBatches(t *testing.T, s Store) {
+	batch := func(id, lineage, configuration string) issuance.Batch {
+		return issuance.Batch{ID: id, Lineage: lineage, Configuration: configuration, Reference: "ref-" + lineage}
+	}
+	first := issueBatch(t, s, "s1", batch("d1", "s1", "income"), true)
+	issueBatch(t, s, "s1", batch("d2", "s1", "diploma"), true)
+	issueBatch(t, s, "x1", batch("d3", "x1", "income"), true)
+	expectRevoked(t, s)
+	// A batch that replaces nothing leaves the earlier one valid.
+	second := issueBatch(t, s, "s2", batch("d4", "s1", "income"), false)
+	expectRevoked(t, s)
+	// A batch that is still being issued is nobody's to replace.
+	reserveBatch(t, s, "s4", batch("d6", "s1", "income"))
+	third := issueBatch(t, s, "s3", batch("d5", "s1", "income"), true)
+	expectRevoked(t, s, first, second)
+	if ok, err := s.CompleteIssue(ctx, "s4", "s4/income", batch("d6", "s1", "income"), true); err != nil || !ok {
+		t.Fatalf("complete d6: %v %v", ok, err)
+	}
+	expectRevoked(t, s, first, second, third)
+	// Batches without a lineage are from before it was kept: never replaced.
+	issueBatch(t, s, "o1", batch("d7", "", "income"), true)
+	issueBatch(t, s, "o2", batch("d8", "", "income"), true)
+	expectRevoked(t, s, first, second, third)
+}
+
+func revokeHandedOut(t *testing.T, s Store) {
+	income := issuance.Batch{ID: "d1", Lineage: "s1", Configuration: "income", Reference: "case-1"}
+	diploma := issuance.Batch{ID: "d2", Lineage: "s1", Configuration: "diploma", Reference: "case-1"}
+	first := issueBatch(t, s, "s1", income, true)
+	other := issueBatch(t, s, "s1", diploma, true)
+	if n, err := s.RevokeHandedOut(ctx, income); err != nil || n != 2 {
+		t.Fatalf("revoked %d, %v; want 2", n, err)
+	}
+	expectRevoked(t, s, first)
+	if n, err := s.RevokeHandedOut(ctx, income); err != nil || n != 0 {
+		t.Fatalf("revoked again: %d, %v; want 0", n, err)
+	}
+	if n, err := s.RevokeHandedOut(ctx, issuance.Batch{Configuration: "income"}); err != nil || n != 0 {
+		t.Fatalf("no lineage: %d, %v; want 0", n, err)
+	}
+	// The offer reference still revokes every configuration.
+	if n, err := s.RevokeReference(ctx, "case-1"); err != nil || n != 2 {
+		t.Fatalf("by reference: %d, %v; want 2", n, err)
+	}
+	expectRevoked(t, s, first, other)
+}
+
+// lostReservationReplacesNothing: attempt a takes longer than its
+// reservation and b takes it over. Only b's copies are handed out: a revokes
+// nothing, and its entries, which no wallet got, are nobody's to replace.
+func lostReservationReplacesNothing(t *testing.T, s Store) {
+	first := issueBatch(t, s, "s1", issuance.Batch{ID: "first", Lineage: "s1", Configuration: "income"}, true)
+	a := issuance.Batch{ID: "a", Lineage: "s1", Configuration: "income"}
+	reserveBatch(t, s, "s2", a)
+	b := a
+	b.ID = "b"
+	later := now.Add(2 * time.Minute)
+	if ok, err := s.ReserveIssue(ctx, "s2", "s2/income", b.ID, later, later.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("b takes over: %v %v", ok, err)
+	}
+	if ok, err := s.CompleteIssue(ctx, "s2", "s2/income", a, true); err != nil || ok {
+		t.Fatalf("a completes without the reservation: %v %v", ok, err)
+	}
+	expectRevoked(t, s)
+	handedOut, err := s.Allocate(ctx, "l", 4096, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.CompleteIssue(ctx, "s2", "s2/income", b, true); err != nil || !ok {
+		t.Fatalf("b completes: %v %v", ok, err)
+	}
+	expectRevoked(t, s, first)
+	issueBatch(t, s, "s3", issuance.Batch{ID: "next", Lineage: "s1", Configuration: "income"}, true)
+	expectRevoked(t, s, first, []int{handedOut})
+}
+
+// replaceConcurrently: of batches completed at once, all but one are
+// revoked, so the wallet is never left with revoked copies only. Without an
+// offer reference, which would serialise them by itself.
+func replaceConcurrently(t *testing.T, s Store) {
+	const n = 8
+	var batches []issuance.Batch
+	var entries [][]int
+	for i := range n {
+		b := issuance.Batch{ID: fmt.Sprintf("b%d", i), Lineage: "s", Configuration: "income"}
+		entries = append(entries, reserveBatch(t, s, fmt.Sprintf("s%d", i), b))
+		batches = append(batches, b)
+	}
+	var wg sync.WaitGroup
+	for i, b := range batches {
+		wg.Go(func() {
+			session := fmt.Sprintf("s%d", i)
+			if ok, err := s.CompleteIssue(ctx, session, credentialOf(session, b), b, true); err != nil || !ok {
+				t.Errorf("complete %s: %v %v", b.ID, ok, err)
+			}
+		})
+	}
+	wg.Wait()
+	revoked, err := s.Revoked(ctx, "l")
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := 0
+	for i, e := range entries {
+		switch a, b := slices.Contains(revoked, e[0]), slices.Contains(revoked, e[1]); {
+		case a != b:
+			t.Errorf("batch %d is revoked in part", i)
+		case !a:
+			valid++
+		}
+	}
+	if valid != 1 {
+		t.Fatalf("%d batches are valid, want 1", valid)
+	}
+}
+
+func sessionLineage(t *testing.T, s Store) {
+	if err := s.CreateSession(ctx, issuance.Session{ID: "s2", Provider: "tax", Profile: "eudi", CodeHash: "c1", Lineage: "s1", ExpiresAt: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveToken(ctx, issuance.AccessToken{Hash: "t1", SessionID: "s2", ExpiresAt: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	byID, err1 := s.Session(ctx, "s2")
+	_, byToken, err2 := s.Token(ctx, "t1")
+	byCode, err3 := s.RedeemCode(ctx, "tax", "eudi", "c1", "", now)
+	if err := errors.Join(err1, err2, err3); err != nil {
+		t.Fatal(err)
+	}
+	if byID.Lineage != "s1" || byToken.Lineage != "s1" || byCode.Lineage != "s1" {
+		t.Fatalf("lineage by id %q, by token %q, by code %q; want s1", byID.Lineage, byToken.Lineage, byCode.Lineage)
 	}
 }
 
@@ -761,7 +948,7 @@ func walletChecks(t *testing.T, s Store) {
 	ka := &statuslist.Maintained{Reference: statuslist.Reference{URI: "https://wp.test/ka", Index: 2}, Until: now.Add(72 * time.Hour)}
 	var idx [3]int
 	for i := range idx {
-		n, err := s.Allocate(ctx, "tax/income", 16, "")
+		n, err := s.Allocate(ctx, "tax/income", 16, issuance.Batch{})
 		if err != nil {
 			t.Fatal(err)
 		}
