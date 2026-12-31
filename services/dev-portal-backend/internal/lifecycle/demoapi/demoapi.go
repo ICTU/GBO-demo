@@ -25,7 +25,7 @@ type Client struct {
 }
 
 // New returns a client for the issuer's internal address, for example
-// http://eudi-credential-issuer:8081.
+// http://eudi-credential-issuer.eudi-internal:8081.
 func New(internalURL string, timeout time.Duration) *Client {
 	return &Client{base: strings.TrimRight(internalURL, "/"), http: &http.Client{Timeout: timeout}}
 }

@@ -39,7 +39,7 @@ copies on purpose. Detail per endpoint and event in [README.md](README.md).
 
 - `go test ./...` here runs the cases of
   [#737](https://github.com/ICTU/GBO-demo/issues/737) against a test wallet.
-- With a wallet: the AppHost with `Gbo__Profiles=eudi,credential-issuer`,
+- With a wallet: the AppHost with `Gbo__Profiles=eudi`,
   `aspire/scripts/provision.sh test-relying-parties`, the AppHost again with
   `Gbo:TestRpInternalUrl` set, then the form in the developer portal.
 

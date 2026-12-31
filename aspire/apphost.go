@@ -19,6 +19,7 @@ import (
 	"log"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -76,11 +77,16 @@ func (m *model) build() {
 	if strings.TrimSpace(profileList) == "" {
 		profileList = "dvtp"
 	}
+	knownProfiles := []string{"core", "dvtp", "eudi", "full", "onboarding", "integrator", "asi", "manager"}
 	profiles := map[string]bool{}
 	for _, p := range strings.Split(profileList, ",") {
-		if p = strings.ToLower(strings.TrimSpace(p)); p != "" {
-			profiles[p] = true
+		if p = strings.ToLower(strings.TrimSpace(p)); p == "" {
+			continue
 		}
+		if !slices.Contains(knownProfiles, p) {
+			log.Fatalf("Gbo:Profiles names an unknown profile %q; the profiles are %s.", p, strings.Join(knownProfiles, ", "))
+		}
+		profiles[p] = true
 	}
 	if profiles["full"] {
 		profiles["dvtp"], profiles["eudi"] = true, true
@@ -403,6 +409,7 @@ func (m *model) build() {
 			WithEnvironment("LDV_FSC_READ_PORT", "4018").
 			WithVolume("/data", aspire.VolumeName("gbo-"+name+"-data"))
 		m.isolate(name, logboeken[name], isolation{api: source, fsc: []string{inway}})
+		m.restartAlways(name)
 	}
 
 	// ── OpenFTV: decision log database and PDP ───────────────────────────
@@ -439,8 +446,12 @@ func (m *model) build() {
 		WithEnvironment("DIENSTVERLENER_PUBLIC_URL", publicURL(dvMockPort)).
 		WithEnvironment("KEYPER_PUBLIC_URL", publicURL(keyperPort)).
 		WithVolume("/data", aspire.VolumeName("gbo-dvtp-onboarding-data"))
+	// Its admin forms have no login, and what they change decides which peers
+	// the PDP admits: only the services that read it are on its network.
+	m.isolate("dvtp-onboarding-register", dvtpOnboardingRegister, isolation{api: dvtpOnboarding})
+	onboardingRegisterURL := "http://" + m.aliasOn(dvtpOnboarding, "dvtp-onboarding-register") + ":4015"
 
-	consentRegister := goService("consent-register", "services/consent-register/Dockerfile", 4002, "", 0).
+	consentRegister := goService("consent-register", "services/consent-register/Dockerfile", 4002, "", 9402).
 		WithEnvironment("CONSENT_STORE", "memory").
 		WithEnvironment("CONSENT_TOKEN_ISSUER", "https://consent-register.gbo.test").
 		WithEnvironment("CONSENT_TOKEN_AUDIENCE", "gbo:dvtp:pdp").
@@ -481,6 +492,7 @@ func (m *model) build() {
 		WithEnvironment("LOOKUP_PEERS", "99999999900000000700").
 		WithVolume("/data", aspire.VolumeName("gbo-data-usage-index-data")))
 	m.isolate("data-usage-index", dataUsageIndex, isolation{fsc: []string{crInway}})
+	m.restartAlways("data-usage-index")
 
 	pdpBundleManager := ""
 	if on("manager") {
@@ -499,7 +511,7 @@ func (m *model) build() {
 		WithEnvironment("PDP_REQUEST_MAPPINGS", "ftvgraphql").
 		// The DvTP onboarding register, read by the policy on every decision
 		// that needs it (policies/gbo/register.rego).
-		WithEnvironment("GBO_REGISTER_URL", "http://dvtp-onboarding-register:4015/internal/openftv/participants").
+		WithEnvironment("GBO_REGISTER_URL", onboardingRegisterURL+"/internal/openftv/participants").
 		WithEnvironment("GBO_CONSENT_URL", "http://consent-register:4002").
 		WithEnvironment("GBO_CONSENT_STATUS_URL", "http://pdp-outway:8080/consent-status").
 		WithEnvironment("GBO_CONSENT_ISSUER", "https://consent-register.gbo.test").
@@ -518,6 +530,7 @@ func (m *model) build() {
 	// The image's logtee exports the PDP's console, the decision log among
 	// it, as OTLP log records of this resource.
 	otlpViaCollector(openftvPdp)
+	m.join("openftv-pdp", openftvPdp, dvtpOnboarding)
 
 	// ── Sources: Belastingdienst, RvIG, LVG and an unsecured demo source ─
 	// A source's API answers only on its organisation's network, its FSC
@@ -660,6 +673,7 @@ func (m *model) build() {
 		fscPostgres := m.postgres("fsc-postgres", "", fscPostgresPassword, "17.10-alpine", "gbo-fsc-postgres-data").
 			WithContainerNetworkAlias("postgres").
 			WithArgs([]string{"-c", "max_connections=300"})
+		m.restartAlways("fsc-postgres")
 
 		// One peer: certificates, migrations, controller, manager, txlog-api
 		// and an inway (provider) or outway (consumer).
@@ -803,6 +817,7 @@ func (m *model) build() {
 					gw.WithHttpEndpoint(aspire.HttpEndpointPort(p.outwayPort), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false))
 				}
 			}
+			m.restartAlways(p.prefix+"-txlog-api", p.prefix+"-manager", p.prefix+"-controller", p.prefix+"-inway", p.prefix+"-outway")
 			fscPeers = append(fscPeers, fscPeer{manager, controller})
 			if p.prefix == "directory" {
 				m.directoryManager = manager
@@ -856,6 +871,7 @@ func (m *model) build() {
 			WithEnvironment("TLS_GROUP_CERT", "/certs/org/directory-ui.pem").
 			WithEnvironment("TLS_GROUP_KEY", "/certs/org/directory-ui-key.pem").
 			WaitFor(m.directoryManager)
+		m.restartAlways("directory-ui")
 
 		// ── Contract seeds ───────────────────────────────────────────────
 		// Services, publications, connection contracts and grant links over
@@ -916,7 +932,10 @@ func (m *model) build() {
 			// register's Manager signs only for a peer the onboarding register
 			// admits; the precheck says so when an existing register volume
 			// predates that admission, instead of letting the seed time out.
-			step("consent-authorization-admission", m.container("consent-authorization-admission", "gbo-demo/pki-tools", "local").
+			admission := m.container("consent-authorization-admission", "gbo-demo/pki-tools", "local")
+			m.join("consent-authorization-admission", admission, dvtpOnboarding)
+			step("consent-authorization-admission", admission.
+				WithEnvironment("REGISTER_URL", onboardingRegisterURL).
 				WithImagePullPolicy(aspire.ImagePullPolicyNever).
 				WithBindMount(m.repo("scripts/check-consent-authorization-admission.sh"), "/check.sh", aspire.BindMountIsReadOnly(true)).
 				WithEntrypoint("bash").
@@ -1020,8 +1039,12 @@ func (m *model) build() {
 	}
 	ldvLogbooks := strings.Join(ldvLogbookList, ",")
 
+	// The credential issuer's internal API: offers, revocations and settings,
+	// without a login.
+	issuerInternalURL := "http://" + m.aliasOn(eudiInternal, "eudi-credential-issuer") + ":8081"
+
 	devPortalBackend := m.dockerfile("dev-portal-backend", "..", "services/dev-portal-backend/Dockerfile").
-		WithHttpEndpoint(aspire.HttpEndpointTargetPort(4007), aspire.HttpEndpointName("http")).
+		WithHttpEndpoint(aspire.HttpEndpointPort(9407), aspire.HttpEndpointTargetPort(4007), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
 		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")).
 		WithEnvironment("OTEL_SERVICE_NAME", "dev-portal-backend").
 		// Traces and the PDP's decision log, from the dashboard's telemetry API.
@@ -1036,14 +1059,18 @@ func (m *model) build() {
 		WithBindMount(m.repo("registers"), "/registers", aspire.BindMountIsReadOnly(true)).
 		WithEnvironment("LDV_READ_TOKEN", ldvReadToken).
 		WithEnvironment("QTSP_URL", "http://qtsp-reference:4023").
-		WithEnvironment("TEST_PID_OFFERS_URL", "http://eudi-credential-issuer:8081/offers").
+		// The test PID block. On by default; an empty Gbo:TestPidOffersUrl
+		// turns it off. Never on where others reach the portal: anyone who does
+		// gets a test PID for any test person.
+		WithEnvironment("TEST_PID_OFFERS_URL", m.configUnsetOr("Gbo:TestPidOffersUrl", issuerInternalURL+"/offers")).
 		WithEnvironment("TEST_PID_PERSONS_FILE", "/test-pid-persons/personen.json").
 		WithEnvironment("CREDENTIAL_ISSUER_STATUS_URL", "http://eudi-credential-issuer:8080").
 		// The revocation and credential lifecycle blocks, and the lifecycle
 		// block's test relying party. Off unless set: anyone who reaches
 		// this backend could then revoke any credential of the issuer and
-		// change its batch settings (http://eudi-credential-issuer:8081 and
-		// http://test-relying-party:8081 on your own machine only).
+		// change its batch settings
+		// (http://eudi-credential-issuer.eudi-internal:8081 and
+		// http://test-relying-party.eudi-internal:8081 on your own machine only).
 		WithEnvironment("CREDENTIAL_ISSUER_INTERNAL_URL", m.config("Gbo:CredentialIssuerInternalUrl")).
 		WithEnvironment("TEST_RP_INTERNAL_URL", m.config("Gbo:TestRpInternalUrl")).
 		WithEnvironment("EUDI_OFFERS_URL", "http://eudi-adapter:4009/eudi-offers.json").
@@ -1061,7 +1088,7 @@ func (m *model) build() {
 		WaitForCompletion(postgresFtvInit)
 	// Demo shortcut: it reads the delivery logbooks of all three sources, a
 	// debugging tool that is not deployed.
-	m.join("dev-portal-backend", devPortalBackend, bdSource, brpSource, lvgSource)
+	m.join("dev-portal-backend", devPortalBackend, bdSource, brpSource, lvgSource, eudiInternal)
 
 	// The FSC transaction logs it reads, per peer that runs, with that
 	// peer's internal certificates. The directories exist once the peer's
@@ -1084,7 +1111,7 @@ func (m *model) build() {
 	// ── Consumers and the consent portal (dvtp) ──────────────────────────
 	var consentPortalBackend, dienstverlenerBackend, irBackend aspire.ContainerResource
 	if on("dvtp") {
-		consentPortalBackend = goService("consent-portal-backend", "services/consent-portal-backend/Dockerfile", 4005, "", 0).
+		consentPortalBackend = goService("consent-portal-backend", "services/consent-portal-backend/Dockerfile", 4005, "", 9405).
 			WithEnvironment("BSNK_URL", "http://bsnk-mock:4003").
 			WithEnvironment("CONSENT_URL", "http://consent-register:4002").
 			WithEnvironment("DEV_PORTAL_BACKEND_URL", "http://dev-portal-backend:4007").
@@ -1097,7 +1124,7 @@ func (m *model) build() {
 			WithEnvironment("LDV_BSNK_NEXT_LOGBOOK_ID", "https://github.com/ICTU/GBO-demo/tree/main/services/bsnk-mock").
 			// A request to start a consent flow is checked against the
 			// provider's registration in the DvTP admission register.
-			WithEnvironment("ONBOARDING_REGISTER_URL", "http://dvtp-onboarding-register:4015").
+			WithEnvironment("ONBOARDING_REGISTER_URL", onboardingRegisterURL).
 			// Providers push their request (POST /par) to this listener,
 			// published as the FSC service consent-authorization through
 			// cr-inway. It trusts the Fsc-Authorization header the Inway
@@ -1110,7 +1137,7 @@ func (m *model) build() {
 			WaitFor(bsnkMock).
 			WaitFor(consentRegister).
 			WaitFor(logboeken["logboek-toestemming"])
-		m.isolate("consent-portal-backend", consentPortalBackend, isolation{fsc: []string{crInway}})
+		m.isolate("consent-portal-backend", consentPortalBackend, isolation{fsc: []string{crInway}, calls: []string{dvtpOnboarding}})
 		// The data sets the portal can describe to a citizen; a request for
 		// any other is refused. Unset, the service uses its built-in default.
 		if scopes := m.config("Gbo:ConsentKnownScopes"); scopes != "" {
@@ -1129,8 +1156,8 @@ func (m *model) build() {
 				WithEnvironment("CONSENT_PORTAL_URL", publicURL(consentPortalPort)).
 				WithEnvironment("CONSENT_AUTHORIZATION_URL", fmt.Sprintf("http://%s:8080/consent-authorization", outway))
 		}
-		consumer := func(name string, port int, outway, outwayPath, sector, logbook, nextLogbooks, queryKind string) aspire.ContainerResource {
-			c := goService(name, "services/dienstverlener-backend/Dockerfile", port, "", 0).
+		consumer := func(name string, port, hostPort int, outway, outwayPath, sector, logbook, nextLogbooks, queryKind string) aspire.ContainerResource {
+			c := goService(name, "services/dienstverlener-backend/Dockerfile", port, "", hostPort).
 				WithEnvironment("PORT", strconv.Itoa(port)).
 				WithEnvironment("OUTWAY_URL", fmt.Sprintf("http://%s:8080", outway)).
 				WithEnvironment("OUTWAY_PATH", outwayPath).
@@ -1147,14 +1174,14 @@ func (m *model) build() {
 			return afterFsc(c)
 		}
 
-		dienstverlenerBackend = withConsentClient(consumer("dienstverlener-backend", 4006, "hv-outway", "/bri/graphql", "hypotheekverlener",
+		dienstverlenerBackend = withConsentClient(consumer("dienstverlener-backend", 4006, 9406, "hv-outway", "/bri/graphql", "hypotheekverlener",
 			"logboek-afnemer", "bd=https://logboek.belastingdienst.nl/data-processing-operations", ""),
 			"99999999900000000300", publicURL(dvMockPort)+"/return", "hv-outway")
-		irBackend = withConsentClient(consumer("ir-backend", 4010, "ir-outway", "/lvg/graphql", "installatieregister",
+		irBackend = withConsentClient(consumer("ir-backend", 4010, 9410, "ir-outway", "/lvg/graphql", "installatieregister",
 			"logboek-ir", "lvg=https://logboek.lvg.test/data-processing-operations", "lvg"),
 			"99999999900000001000", publicURL(keyperPort)+"/verzoek/terug", "ir-outway")
 		if on("integrator") {
-			consumer("integrator-backend", 4023, "int-outway", "/bri/graphql", "hypotheekverlener",
+			consumer("integrator-backend", 4023, 9423, "int-outway", "/bri/graphql", "hypotheekverlener",
 				"logboek-afnemer", "bd=https://logboek.belastingdienst.nl/data-processing-operations", "")
 		}
 	}
@@ -1185,7 +1212,15 @@ func (m *model) build() {
 		sourceRegistryReaderPassword := m.generated("source-registry-reader-password")
 		// Public HTTPS URL where the credential issuer reaches the EUDI adapter;
 		// also the base of the attestation types, which the wallets resolve.
-		eudiBriURL := b.AddParameter("eudi-bri-url").
+		// Without the eudi profile no issuer and no wallet uses it, so source
+		// onboarding runs unattended on the adapter's local URL. With eudi it is
+		// asked for, also before the issuer runs: the wallet registrations name
+		// the attestation types under it.
+		var eudiBriURLDefault []aspire.AddParameterOption
+		if !on("eudi") && m.config("Parameters:eudi-bri-url") == "" {
+			eudiBriURLDefault = append(eudiBriURLDefault, aspire.AddParameterValue("http://localhost:9409"))
+		}
+		eudiBriURL := b.AddParameter("eudi-bri-url", eudiBriURLDefault...).
 			WithDescription("Public HTTPS URL where the credential issuer reaches the EUDI adapter, e.g. https://eudi-bri.example.org/")
 
 		postgresEudi := m.postgres("postgres-eudi", "wallet", eudiPostgresPassword, "16-alpine", "gbo-postgres-eudi-data")
@@ -1334,7 +1369,7 @@ func (m *model) build() {
 				WithEnvironment("ISSUER_EUDI_PID_TRUSTED_AUTHORITIES", m.config("Gbo:IssuerEudiPidTrustedAuthorities")).
 				// The NL Wallet's universal link on the nl profile, without a path per flow.
 				WithEnvironment("ISSUER_NL_UNIVERSAL_LINK_BASE", m.configOr("Gbo:IssuerNlUniversalLinkBase", "https://app.preproductie.wallet.edi.bzk.nl/deeplink")).
-				WithEnvironment("TEST_PID_SOURCE_URL", "http://test-pid-source:8080/attestations").
+				WithEnvironment("TEST_PID_SOURCE_URL", "http://"+m.aliasOn(eudiInternal, "test-pid-source")+":8080/attestations").
 				// The test PID is also an mdoc only behind an https issuer URL.
 				WithEnvironment("ISSUER_PUBLIC_URL", issuerPublicURL).
 				WithEnvironment("EUDI_TRUST_PUBLIC_URL", trustPublicURL).
@@ -1350,11 +1385,13 @@ func (m *model) build() {
 				WaitForCompletion(sourceReconciler).
 				WaitForCompletion(qtspIssuanceCertificates)
 
-			goServiceHealth("/healthz", "test-pid-source", "Dockerfile", 8080, "../services/test-pid-source", 0).
+			m.join("test-pid-source", goServiceHealth("/healthz", "test-pid-source", "Dockerfile", 8080, "../services/test-pid-source", 0).
+				WithEnvironment("ADDR", m.listenAddr(eudiInternal, "test-pid-source", 8080)).
 				WithEnvironment("PERSONS_FILE", "/persons/personen.json").
-				WithBindMount(m.repo("services/brp-graphql-server/mockdata/personen.json"), "/persons/personen.json", aspire.BindMountIsReadOnly(true))
+				WithBindMount(m.repo("services/brp-graphql-server/mockdata/personen.json"), "/persons/personen.json", aspire.BindMountIsReadOnly(true)),
+				eudiInternal)
 
-			m.dockerfile("eudi-credential-issuer", "..", "services/eudi-credential-issuer/Dockerfile").
+			credentialIssuer := m.dockerfile("eudi-credential-issuer", "..", "services/eudi-credential-issuer/Dockerfile").
 				WithHttpEndpoint(aspire.HttpEndpointPort(9429), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
 				WithHttpEndpoint(aspire.HttpEndpointPort(9431), aspire.HttpEndpointTargetPort(8081), aspire.HttpEndpointName("internal"), aspire.HttpEndpointIsProxied(false)).
 				WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
@@ -1362,7 +1399,7 @@ func (m *model) build() {
 				WithEnvironment("ISSUER_CONFIG_FILE", "/config/issuer.json").
 				WithEnvironment("ISSUER_DATABASE_URL", issuerDbURL).
 				WithEnvironment("ISSUER_LISTEN_ADDR", ":8080").
-				WithEnvironment("ISSUER_INTERNAL_ADDR", ":8081").
+				WithEnvironment("ISSUER_INTERNAL_ADDR", m.listenAddr(eudiInternal, "eudi-credential-issuer", 8081)).
 				// An empty Gbo:IssuerLoginServer turns the authorization code flow off.
 				WithEnvironment("ISSUER_LOGIN_SERVER", m.configUnsetOr("Gbo:IssuerLoginServer", asiAuthorizationServerURL)).
 				WithEnvironment("ISSUER_LOGIN_URL_MAP", asiAuthorizationServerURL+"=http://asi-authorization-server:4021").
@@ -1370,6 +1407,7 @@ func (m *model) build() {
 				WithBindMount(m.repo("services/brp-graphql-server/mockdata"), "/test-pid-persons", aspire.BindMountIsReadOnly(true)).
 				WaitForCompletion(credentialIssuerMigrations).
 				WaitForCompletion(credentialIssuerMaterialize)
+			m.join("eudi-credential-issuer", credentialIssuer, eudiInternal)
 
 			m.container("trust-host", "nginx", "1.27-alpine").
 				WithHttpEndpoint(aspire.HttpEndpointPort(9430), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
@@ -1393,15 +1431,17 @@ func (m *model) build() {
 					WithArgs([]string{"./eudi-adapter", "project-runtime", "--from=/provisioned", "--to=/runtime", "--owner=1000"}).
 					WithBindMount(testRPDir, "/provisioned", aspire.BindMountIsReadOnly(true)).
 					WithVolume("/runtime", aspire.VolumeName("gbo-test-relying-party-runtime"))
-				m.dockerfile("test-relying-party", "..", "services/test-relying-party/Dockerfile").
+				testRP := m.dockerfile("test-relying-party", "..", "services/test-relying-party/Dockerfile").
 					WithHttpEndpoint(aspire.HttpEndpointPort(9433), aspire.HttpEndpointTargetPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
 					WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
 					WithEnvironment("RP_CONFIG_FILE", "/config/config.json").
+					WithEnvironment("RP_INTERNAL_ADDR", m.listenAddr(eudiInternal, "test-relying-party", 8081)).
 					// Status lists under the issuer's public URL are read
 					// from the issuer next to it, not through the tunnel.
 					WithEnvironment("RP_STATUS_URL_MAP", aspire.RefExpr("%v=http://eudi-credential-issuer:8080", issuerPublicURL)).
 					WithVolume("/config", aspire.VolumeName("gbo-test-relying-party-runtime"), aspire.VolumeIsReadOnly(true)).
 					WaitForCompletion(testRPRuntime)
+				m.join("test-relying-party", testRP, eudiInternal)
 			}
 		}
 	}
@@ -1481,7 +1521,7 @@ func (m *model) build() {
 			WithEnvironment("DIP_SOURCES", "http://asi-provider:4020/brp/dataservices").
 			WaitFor(asiProvider)
 
-		m.dockerfile("qtsp-reference", "../services/qtsp-reference", "").
+		qtsp := m.dockerfile("qtsp-reference", "../services/qtsp-reference", "").
 			WithHttpEndpoint(aspire.HttpEndpointPort(9427), aspire.HttpEndpointTargetPort(4023), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false)).
 			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
 			WithEnvironment("QTSP_PUBLIC_URL", qtspURL).
@@ -1505,7 +1545,7 @@ func (m *model) build() {
 			WithEnvironment("QTSP_ISSUANCE_TLS_CERT_FILE", "/issuance/tls-cert.der.b64").
 			WithEnvironment("QTSP_ISSUANCE_CALLBACK_PATH_FILE", "/issuance/callback-path").
 			// An empty Gbo:QtspIssuerOffersUrl turns the wallet action off.
-			WithEnvironment("QTSP_ISSUER_OFFERS_URL", m.configUnsetOr("Gbo:QtspIssuerOffersUrl", "http://eudi-credential-issuer:8081/offers")).
+			WithEnvironment("QTSP_ISSUER_OFFERS_URL", m.configUnsetOr("Gbo:QtspIssuerOffersUrl", issuerInternalURL+"/offers")).
 			WithEnvironment("QTSP_ISSUER_PROFILE", m.configOr("Gbo:QtspIssuerProfile", "eudi")).
 			WithBindMount(filepath.Join(secretsDir, "asi-qtsp"), "/qtsp", aspire.BindMountIsReadOnly(true)).
 			WithBindMount(filepath.Join(developmentCaDir, "issuer-ca-cert.pem"), "/anchors/issuer-ca-cert.pem", aspire.BindMountIsReadOnly(true)).
@@ -1514,6 +1554,7 @@ func (m *model) build() {
 			WaitForCompletion(qtspCertificate).
 			WaitForCompletion(qtspIssuanceCertificates).
 			WaitFor(asiDiscovery)
+		m.join("qtsp-reference", qtsp, eudiInternal)
 
 		// The wallet verifier of the authorization server and the reference
 		// QTSP, for the NL Wallet and the EUDI wallets, runs once it is
@@ -1858,10 +1899,14 @@ func (m *model) build() {
 	// touch these containers.
 	const composeProject = "gbo-demo-aspire"
 	for _, c := range m.containers {
-		c.runtimeArgs([]string{
+		args := []string{
 			"--label", "com.docker.compose.project=" + composeProject,
 			"--label", "com.docker.compose.service=" + c.name,
-		})
+		}
+		if m.restarts[c.name] {
+			args = append(args, "--restart", "unless-stopped")
+		}
+		c.runtimeArgs(args)
 	}
 }
 

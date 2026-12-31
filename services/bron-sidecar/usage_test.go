@@ -188,19 +188,56 @@ func TestARequestWithoutAConsentTokenLeavesNoDelivery(t *testing.T) {
 	}
 }
 
-// A source that answers anything but 200 delivered nothing.
-func TestAnotherStatusLeavesNoDelivery(t *testing.T) {
-	deliveryLogbook := ldvtest.New(t, deliveryActivity)
-	index := newFakeIndex(t)
-	c := sidecarUnderTest(t, ldvtest.New(t, decryptionActivity, forwardActivity), withDeliveries(index, deliveryLogbook))
-	c.upstreamStatus = http.StatusBadGateway
+// Only the source's own 200 counts, even when it carries GraphQL errors.
+func TestDeliveryDependsOnTheSourceHTTPStatus(t *testing.T) {
+	const body = `{"errors":[{"message":"source response"}]}`
+	for _, tc := range []struct {
+		status         int
+		location       string
+		wantDeliveries int
+	}{
+		{http.StatusBadGateway, "", 0},
+		{http.StatusFound, "/moved", 0},
+		{http.StatusTemporaryRedirect, "/moved", 0},
+		{http.StatusOK, "", 1},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			logbook := ldvtest.New(t, decryptionActivity, forwardActivity)
+			deliveryLogbook := ldvtest.New(t, deliveryActivity)
+			index := newFakeIndex(t)
+			c := sidecarUnderTest(t, logbook, withDeliveries(index, deliveryLogbook))
+			c.respond = func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/graphql" {
+					t.Errorf("sidecar followed the redirect with %s %s", r.Method, r.URL.Path)
+					_, _ = w.Write([]byte(`{"data":{"result":1}}`))
+					return
+				}
+				if tc.location != "" {
+					w.Header().Set("Location", tc.location)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(body))
+			}
 
-	response := postQuery(t, c.url, consentHeaders(t), consentQuery)
-	if response.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status = %d, want the source's 502", response.StatusCode)
-	}
-	if index.count() != 0 || len(deliveryLogbook.Written()) != 0 {
-		t.Fatalf("registrations = %d, delivery records = %d, want none", index.count(), len(deliveryLogbook.Written()))
+			response := postQuery(t, c.url, consentHeaders(t), consentQuery)
+			got, err := io.ReadAll(response.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != tc.status || string(got) != body {
+				t.Errorf("got %d %s, want %d %s", response.StatusCode, got, tc.status, body)
+			}
+			if response.Header.Get("Location") != tc.location || response.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("response headers = %v, want Location %q and application/json", response.Header, tc.location)
+			}
+			if forwards := ldvtest.ByName(logbook.Written(), "dataverwerking.bronquery-doorgifte"); len(forwards) != 1 {
+				t.Errorf("forward records = %d, want 1", len(forwards))
+			}
+			if index.count() != tc.wantDeliveries || len(deliveryLogbook.Written()) != tc.wantDeliveries {
+				t.Errorf("registrations = %d, delivery records = %d, want %d of each", index.count(), len(deliveryLogbook.Written()), tc.wantDeliveries)
+			}
+		})
 	}
 }
 

@@ -281,6 +281,11 @@ func consentTokenFrom(h http.Header) string {
 // forward record and before the response leaves: a delivery that cannot be
 // registered and recorded is withheld like an unlogged one.
 func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substitute substitution.Substituter, delivered *deliveries) http.HandlerFunc {
+	// Only the source's first response determines whether it delivered.
+	// Decryption and registration keep the shared client's redirect policy.
+	sourceClient := *client
+	sourceClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		span := trace.SpanFromContext(r.Context())
 
@@ -374,7 +379,7 @@ func forwardHandler(cfg config, client *http.Client, logbook *ldv.Client, substi
 			passSubject(req.Header, logbook, result.Subject)
 		}
 
-		resp, err := client.Do(req)
+		resp, err := sourceClient.Do(req)
 		if err != nil {
 			http.Error(w, "upstream unreachable: "+err.Error(), http.StatusBadGateway)
 			return

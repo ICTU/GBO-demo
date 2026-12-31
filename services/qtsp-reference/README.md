@@ -277,9 +277,9 @@ Configuration:
   `QTSP_WALLET_VERIFIER_API_KEY_FILE`; without the key file only the mock login
   is offered;
 - `QTSP_ISSUER_OFFERS_URL` (the credential issuer's internal offer endpoint,
-  `http://eudi-credential-issuer:8081/offers` in the AppHost; empty, the
-  service's default, turns the wallet action off) and `QTSP_ISSUER_PROFILE`
-  (default `eudi`);
+  `http://eudi-credential-issuer.eudi-internal:8081/offers` in the AppHost;
+  empty, the service's default, turns the wallet action off) and
+  `QTSP_ISSUER_PROFILE` (default `eudi`);
 - `QTSP_ISSUANCE_ADDR` (default `:4443`), `QTSP_ISSUANCE_TLS_KEY_FILE`,
   `QTSP_ISSUANCE_TLS_CERT_FILE` and `QTSP_ISSUANCE_CALLBACK_PATH_FILE`, for the
   internal HTTPS callback;

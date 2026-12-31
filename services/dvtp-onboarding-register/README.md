@@ -13,8 +13,8 @@ The register stores only:
 
 Source holders, technical system participants and optional demo seeds are
 deployment configuration, loaded from `ONBOARDING_CONFIG_PATH` (default:
-`/config/onboarding.json`). The image contains `config/demo.json` for local
-Compose; a deployment should mount its own file. Technical participants are
+`/config/onboarding.json`). The image contains `config/demo.json` for the local
+demo; a deployment should mount its own file. Technical participants are
 included in the internal OpenFTV feed but are neither persisted nor editable
 through the UI.
 
@@ -86,14 +86,17 @@ and
 The ConfigMap is deployment-owned because Peer IDs identify the actual FSC
 organizations in that environment; it must be deployed with the register.
 
-The server-rendered UI is available at `http://localhost:9415`. Compose binds
-that port to host loopback only. Mutating forms require a per-process CSRF token
-and a same-origin browser request. The PDP's policy reads
-`/internal/openftv/participants` over a dedicated Docker network on every
-decision that needs the register (`policies/gbo/register.rego`); the endpoint is
-not published as a public internet endpoint by this deployment. The register
-shares a dedicated network with the PDP and the consent portal backend, and no
-other backend service joins it. The consent portal backend reads
+The server-rendered UI is the register's endpoint in the Aspire dashboard: a
+port on the host's loopback address, another one each run. Mutating forms
+require a per-process CSRF token and a same-origin browser request. The PDP's
+policy reads `/internal/openftv/participants` over a dedicated Docker network on
+every decision that needs the register (`policies/gbo/register.rego`); the
+endpoint is not published as a public internet endpoint by this deployment. The
+register shares a dedicated network with the PDP and the consent portal backend,
+and no other backend service joins it: `API_LISTEN_HOST` binds the listener to
+that network, so it does not answer on the network every container is on
+([docs/fsc-service-isolation.md](../../docs/fsc-service-isolation.md#apis-without-a-login)).
+The consent portal backend reads
 `/internal/consent-portal/participants/{peer_id}` over that network to check a
 request to start a consent flow. Demo shortcut: on that network the backend
 could also reach the admin forms (the Origin check and CSRF token can be

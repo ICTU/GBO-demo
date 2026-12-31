@@ -4,7 +4,9 @@
 # delivery logbooks' write APIs answer only on their own organisation's source
 # network: not on Aspire's network, which every container is on, and not on a
 # network another organisation is on (REQ-81,
-# docs/fsc-service-isolation.md).
+# docs/fsc-service-isolation.md). The same for the APIs that have no login of
+# their own: the DvTP onboarding register, with its admin forms, and the
+# internal APIs of the credential issuer and the test relying party.
 #
 # For each listener below it connects to the container's address on every
 # network the container is on, from a throwaway container on that network.
@@ -12,7 +14,7 @@
 # and the container must be on every listed network.
 # Then it checks that the source APIs publish their port on the host's
 # loopback address only. From every network of the service provider backends
-# it tries each source API and FSC listener by name: none may answer. Last,
+# it tries each of these listeners by name: none may answer. Last,
 # from every network of each source organisation's containers, it tries the
 # source APIs and delivery logbooks of the other organisations: none may
 # answer. A service that is not running (another profile) is skipped.
@@ -48,6 +50,10 @@ lvg-graphql-server|4008|lvg-source
 logboek-levering-bd|4016|bd-source
 logboek-levering-brp|4016|brp-source
 logboek-levering-lvg|4016|lvg-source
+dvtp-onboarding-register|4015|dvtp-onboarding
+eudi-credential-issuer|8081|eudi-internal
+test-relying-party|8081|eudi-internal
+test-pid-source|8080|eudi-internal
 "
 
 CONSUMERS="dienstverlener-backend ir-backend integrator-backend"
@@ -57,7 +63,11 @@ consent-register:4012 consent-portal-backend:4013
 data-usage-index:4019 data-usage-index:4020
 logboek-levering-bd:4018 logboek-levering-brp:4018 logboek-levering-lvg:4018
 logboek-levering-bd:4016 logboek-levering-brp:4016 logboek-levering-lvg:4016
-graphql-server.bd-inway:4100 consent-register.cr-inway:4012"
+graphql-server.bd-inway:4100 consent-register.cr-inway:4012
+dvtp-onboarding-register:4015 dvtp-onboarding-register.dvtp-onboarding:4015
+eudi-credential-issuer:8081 eudi-credential-issuer.eudi-internal:8081
+test-relying-party:8081 test-relying-party.eudi-internal:8081
+test-pid-source:8080 test-pid-source.eudi-internal:8080"
 # Source APIs, which may publish their port on the host's loopback address
 # only: on any other address it reaches the container from every network
 # through the host. Aspire publishes them for its health checks and for the

@@ -37,8 +37,9 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
-// maxLine bounds one line: the decision-log lines carry the whole request
-// and policy result and can be large.
+// maxLine bounds the exported record of one line: the decision-log lines
+// carry the whole request and policy result and can be large. The console gets
+// every line whole.
 const maxLine = 8 << 20
 
 func main() {
@@ -93,21 +94,40 @@ func main() {
 	}
 }
 
-// tee copies r to w line by line and emits each line as a log record.
+// tee copies r to w and emits each line as a log record, cut at maxLine. It
+// reads until r ends, whatever a line's length: once it stops reading, the
+// pipe fills and the PDP blocks on its next write to the console.
 func tee(r io.Reader, w io.Writer, logger otellog.Logger, severity otellog.Severity) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), maxLine)
-	for scanner.Scan() {
-		line := scanner.Text()
-		_, _ = fmt.Fprintln(w, line)
-		if logger == nil || strings.TrimSpace(line) == "" {
+	reader := bufio.NewReaderSize(r, 64*1024)
+	var line []byte
+	open := false // part of a line was written, without its newline
+	for {
+		// A line longer than the buffer arrives in parts (ErrBufferFull).
+		part, err := reader.ReadSlice('\n')
+		_, _ = w.Write(part)
+		if logger != nil {
+			line = append(line, part[:min(len(part), maxLine-len(line))]...)
+		}
+		if len(part) > 0 {
+			open = part[len(part)-1] != '\n'
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		var record otellog.Record
-		record.SetTimestamp(time.Now())
-		record.SetSeverity(severity)
-		record.SetBody(attribute.StringValue(line))
-		logger.Emit(context.Background(), record)
+		if err != nil && open {
+			_, _ = fmt.Fprintln(w)
+		}
+		if text := strings.TrimRight(string(line), "\r\n"); strings.TrimSpace(text) != "" {
+			var record otellog.Record
+			record.SetTimestamp(time.Now())
+			record.SetSeverity(severity)
+			record.SetBody(attribute.StringValue(text))
+			logger.Emit(context.Background(), record)
+		}
+		line = line[:0]
+		if err != nil {
+			return
+		}
 	}
 }
 
