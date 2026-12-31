@@ -53,8 +53,23 @@ func New(sourceID, outwayURL, path string, describe func(sourceID string) (*asim
 		sourceID: sourceID,
 		endpoint: strings.TrimRight(outwayURL, "/") + "/" + strings.TrimLeft(path, "/"),
 		describe: describe,
-		client:   &http.Client{Timeout: requestTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)},
+		client:   &http.Client{Timeout: requestTimeout, Transport: withoutLocation{otelhttp.NewTransport(http.DefaultTransport)}},
 	}
+}
+
+// withoutLocation drops the address of a redirect from the answer. The client
+// then returns the redirect as it is: following it could take the query, with
+// the BSN, past FSC. With CheckRedirect alone the client still reads the
+// address first, and quotes one that is no URL in its error.
+type withoutLocation struct{ base http.RoundTripper }
+
+func (t withoutLocation) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Header.Del("Location")
+	return resp, nil
 }
 
 // Description returns the source's current description; without one the
@@ -114,7 +129,8 @@ func (s *Source) Ask(ctx context.Context, bsn string, asi *asimapping.Capability
 		return nil, fmt.Errorf("%w: read response: %v", verification.ErrSourceUnavailable, err)
 	}
 	switch {
-	case resp.StatusCode >= http.StatusInternalServerError:
+	case resp.StatusCode >= http.StatusInternalServerError,
+		resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest:
 		return nil, fmt.Errorf("%w: status %d (Fsc-Transaction-Id %s)", verification.ErrSourceUnavailable, resp.StatusCode, txID)
 	case resp.StatusCode != http.StatusOK:
 		// The Inway answers a PDP denial with 401; any refusal is a fault
