@@ -7,7 +7,7 @@
 # check the seed waits 30 s for a signature that never comes.
 #
 # The AppHost runs it as the consent-authorization-admission step, in the
-# pki-tools image on its container network. REGISTER_URL is the register's
+# pki-tools image on the register's network. REGISTER_URL is the register's
 # internal listener; ADMIN_URL is where a person opens its admin forms.
 
 set -euo pipefail

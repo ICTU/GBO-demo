@@ -52,7 +52,7 @@ stopped with `no such host`).
 
 A profile picks which parts run, as the compose profiles did. Set it with
 `Gbo__Profiles` (a Go AppHost has no `--launch-profile`; see GO-APPHOST.md),
-comma-separated:
+comma-separated. An unknown name stops the AppHost with the list of profiles:
 
 | Profile              | Adds                                                                                                                                                                                                                                                                                                                                                                                      | Was                    |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
@@ -83,7 +83,9 @@ done
 
 Settings are configuration keys. Pass them after `--`
 (`aspire run -- --Gbo:PublicHost=demo.example.org`) or as environment variables
-(`Gbo__PublicHost=demo.example.org`).
+(`Gbo__PublicHost=demo.example.org`), or keep them with
+`aspire secret set Gbo:PublicHost demo.example.org`. `scripts/provision.sh`
+reads the last two as well, not the first.
 
 | Setting                                                                                                                                                         | Default                                                   | Purpose                                                                                                                                                                                            |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,10 +97,11 @@ Settings are configuration keys. Pass them after `--`
 | `Gbo:AsiAuthorizationServerPublicUrl`, `Gbo:AsiProviderPublicUrl`, `Gbo:QtspPublicUrl`                                                                          | public host on 9425, 9424, 9427                           | Public base URLs of the ASI route                                                                                                                                                                  |
 | `Gbo:FtvManagerUrl`, `Gbo:FtvOidcAuthority`                                                                                                                     | public host on 9280, 9284                                 | Browser URLs of the OpenFTV Manager and its IdP                                                                                                                                                    |
 | `Gbo:CredentialIssuerInternalUrl`, `Gbo:TestRpInternalUrl`                                                                                                      |                                                           | The developer portal's revocation and credential lifecycle blocks and its test relying party, off unless set; your own machine only (was `CREDENTIAL_ISSUER_INTERNAL_URL`, `TEST_RP_INTERNAL_URL`) |
+| `Gbo:TestPidOffersUrl`                                                                                                                                          | the issuer's offer API                                    | The developer portal's test PID block; empty turns it off. Turn it off where others reach the portal: anyone who does gets a test PID for any test person (was `TEST_PID_OFFERS_URL`)              |
 | `Gbo:ConsentKnownScopes`, `Gbo:ParRequestLifetime`                                                                                                              | `bd:ib:2025,bd:ib:2024,lvg:vbo:eigendom`, `10m`           | Data sets the consent portal can describe, and how long a pushed consent request waits (was `CONSENT_KNOWN_SCOPES`, `PAR_REQUEST_LIFETIME`)                                                        |
 | `Gbo:ConsentProofLifetime`                                                                                                                                      | `5m`                                                      | How long one consent token is valid, as a duration; `0` makes it valid until its consent ends (was `CONSENT_PROOF_LIFETIME`)                                                                       |
 | `Gbo:IssuerEudiKeyStorage`, `Gbo:IssuerEudiUserAuthentication`                                                                                                  | `iso_18045_high`                                          | Key attestation levels every wallet must assert (was `ISSUER_EUDI_KEY_STORAGE`, `ISSUER_EUDI_USER_AUTHENTICATION`)                                                                                 |
-| `Gbo:QtspIssuerOffersUrl`                                                                                                                                       | `http://eudi-credential-issuer:8081/offers`               | The offer API with which the reference QTSP makes one QR code for every wallet; empty turns its wallet action off                                                                                  |
+| `Gbo:QtspIssuerOffersUrl`                                                                                                                                       | `http://eudi-credential-issuer.eudi-internal:8081/offers` | The offer API with which the reference QTSP makes one QR code for every wallet; empty turns its wallet action off                                                                                  |
 | `Gbo:VersionString`, `Gbo:Issuer*`, `Gbo:Pid*`, `Gbo:WalletRootsDir`, `Gbo:QtspIssuerProfile`, `Gbo:AsiIssuanceResources`, `Gbo:AsiRequireAuthorizationDetails` | as before                                                 | The remaining former `.env` settings, one to one                                                                                                                                                   |
 
 ### Secrets and parameters
@@ -115,6 +118,8 @@ secrets (`aspire secret list`, `aspire secret set <key> <value>`):
 - **Asked for when the profile needs them**, in the dashboard or with
   `aspire secret set Parameters:<name> <value>`: `eudi-bri-url`,
   `issuer-public-url`, `eudi-trust-public-url` and `cloudflare-tunnel-token`.
+  Without the `eudi` profile `eudi-bri-url` defaults to `http://localhost:9409`,
+  so `onboarding` runs unattended.
 - **Also generated on first run:** the logbook tokens `ldv-write-token` and
   `ldv-read-token`, the `ldv-subject-pseudonym-key*` keys and `subject-ref-key`.
   No secret value is in the repository. A pseudonym key decides how a citizen
@@ -138,13 +143,14 @@ not run them.
 
 Fixed and not proxied:
 
-| Ports                      | What                                                                                                                                               |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 9000–9004                  | the landing page, consumer mock, consent portal, developer portal and Installatie Register                                                         |
-| 8091–8102                  | certportal, the directory UI and the FSC Controllers; the EDI Outway on 8087 (the EDI Controller on 8094 and its Outway only with an EUDI profile) |
-| 9409, 9424–9427, 9429–9433 | the EUDI adapter, the ASI route, the credential issuer, trust host and test relying party                                                          |
-| 9280–9284                  | the OpenFTV Manager, its UI and Keycloak                                                                                                           |
-| 15126                      | the dashboard                                                                                                                                      |
+| Ports                       | What                                                                                                                                                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9000–9004                   | the landing page, consumer mock, consent portal, developer portal and Installatie Register                                                                                                                                 |
+| 8091–8102                   | certportal, the directory UI and the FSC Controllers; the EDI Outway on 8087 (the EDI Controller on 8094 and its Outway only with an EUDI profile)                                                                         |
+| 9402, 9405–9407, 9410, 9423 | the consent register, the consent portal's backend, the developer portal's backend and the consumer backends (Hypotheek-BV, Installatie Register, integrator): the developer portal's curl commands and the docs name them |
+| 9409, 9424–9427, 9429–9433  | the EUDI adapter, the ASI route, the credential issuer, trust host and test relying party                                                                                                                                  |
+| 9280–9284                   | the OpenFTV Manager, its UI and Keycloak                                                                                                                                                                                   |
+| 15126                       | the dashboard                                                                                                                                                                                                              |
 
 ## The dashboard
 
@@ -211,9 +217,10 @@ http://localhost:15126/resources?resource=openftv-pdp&resource=bron-sidecar&reso
 ### Networks
 
 Aspire puts every container on one network of its own. The FSC listeners, the
-source APIs and the delivery logbooks' write APIs do not answer there: each
-binds to a second network, `gbo-demo-aspire_<name>`, shared only with the Inway
-that publishes it or with its own organisation's containers.
+source APIs, the delivery logbooks' write APIs and the APIs without a login (the
+onboarding register, the credential issuer's internal API) do not answer there:
+each binds to a second network, `gbo-demo-aspire_<name>`, shared only with the
+Inway that publishes it, its own organisation's containers or its callers.
 [docs/fsc-service-isolation.md](../docs/fsc-service-isolation.md) says which,
 and what is still open. `../scripts/check-fsc-isolation.sh` proves it on a
 running demo.
@@ -227,6 +234,12 @@ the next run creates them again.
 Every container carries `com.docker.compose.project=gbo-demo-aspire` and
 `com.docker.compose.service=<resource>`, so Docker Desktop and OrbStack group
 them.
+
+The FSC components with their PostgreSQL, the data usage index and the delivery
+logbooks start again by themselves after a crash (`--restart unless-stopped`,
+`m.restartAlways`): without them every delivery under a consent is withheld. The
+other containers stay down until you start them from the dashboard. Stopping one
+there keeps it stopped.
 
 Sizes measured on macOS (arm64):
 
@@ -242,10 +255,10 @@ Sizes measured on macOS (arm64):
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `../scripts/policy-check.sh [--test]` | Rego structure check and `opa check`; with `--test` also `opa fmt --diff` and `opa test`                                                             | `make policy-check`, `make policy-test`                                                  |
 | `scripts/provision.sh <step>`         | One-off host provisioning: trust lists, registrar root, wallet registrations, test PID, QTSP registration, test relying parties, ASI wallet verifier | the `provision-*`, `publish-trust-lists` and `create-development-registrar-root` targets |
-| `scripts/fsc-clean.sh`                | Wipes the FSC certificates and contracts                                                                                                             | `make fsc-clean`                                                                         |
+| `scripts/fsc-clean.sh`                | Wipes the FSC certificates and contracts; refuses while containers of the AppHost still exist                                                        | `make fsc-clean`                                                                         |
 | `scripts/fsc-pki.sh`                  | Used by the AppHost                                                                                                                                  | `make fsc-certs`                                                                         |
 | `scripts/networks.sh`                 | Used by the AppHost: creates the Docker networks (see Networks)                                                                                      | `make fsc-networks`                                                                      |
-| `../scripts/check-fsc-isolation.sh`   | Checks on a running demo that every FSC listener and source API answers only on its own network                                                      | `make check-fsc-isolation`                                                               |
+| `../scripts/check-fsc-isolation.sh`   | Checks on a running demo that every FSC listener and source API answers only on its own network, and so do the APIs without a login                  | `make check-fsc-isolation`                                                               |
 
 ## Telemetry
 

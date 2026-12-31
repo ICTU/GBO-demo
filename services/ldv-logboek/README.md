@@ -640,7 +640,8 @@ and the panel shows it as such rather than hiding the gap. How a reader follows
 a chain is written up in [`docs/ldv`](../../docs/ldv/README.md).
 
 ```bash
-curl -s -X POST http://localhost:9416/data-processing-operations \
+# LOGBOOK_URL: the endpoint of a logbook, such as logboek-bd, in the Aspire dashboard
+curl -s -X POST "$LOGBOOK_URL/data-processing-operations" \
   -H "Authorization: Bearer $LDV_READ_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"traceId":"<trace-id>"}' | jq

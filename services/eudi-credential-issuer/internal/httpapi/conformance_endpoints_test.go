@@ -189,6 +189,60 @@ func TestConformanceTokenParameters(t *testing.T) {
 	}
 }
 
+// OID4VCI-6.1.1-01: authorization_details in the token request asks for a
+// subset of what the code is for, and the token is for that subset: for an
+// authorization code and for a pre-authorized code.
+func TestConformanceTokenForASubset(t *testing.T) {
+	const second = incomeConfig + "-second"
+	f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) {
+		c := cfg.Configurations[0]
+		c.ID, c.Scope = second, second
+		cfg.Configurations = append(cfg.Configurations, c)
+		cfg.DisclosureOffers[0].ConfigurationIDs = []string{incomeConfig, second}
+	})
+	details := func(id string) url.Values {
+		return url.Values{"authorization_details": {`[{"type":"openid_credential","credential_configuration_id":"` + id + `"}]`}}
+	}
+	check := func(what, want string, status int, body map[string]any) {
+		t.Helper()
+		got, _ := body["authorization_details"].([]any)
+		if status != http.StatusOK || len(got) != 1 || got[0].(map[string]any)["credential_configuration_id"] != want {
+			t.Errorf("%s: token = %d %v, want %s alone", what, status, body, want)
+		}
+	}
+	w := f.acfWallet()
+	status, body := w.tokenForCode(w.code(nil), details(second), nil)
+	check("authorization code", second, status, body)
+	for _, profile := range []string{"nl", "eudi"} {
+		code := f.preAuthCode(profile)
+		if status, body := f.wallet(profile).tokenRequestForm(code, details(second)); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidAuthorizationDetails {
+			t.Errorf("%s, a configuration the offer does not name: token = %d %v", profile, status, body)
+		}
+		status, body := f.wallet(profile).tokenRequestForm(code, details(incomeConfig))
+		check(profile+", pre-authorized code", incomeConfig, status, body)
+	}
+}
+
+// A parameter sent twice is refused and leaves the code unused (RFC 6749
+// section 3.2); one the endpoint does not know may repeat.
+func TestTokenParameterSentTwice(t *testing.T) {
+	f := newFixture(t)
+	detail := `[{"type":"openid_credential","credential_configuration_id":"` + incomeConfig + `"}]`
+	for _, profile := range []string{"nl", "eudi"} {
+		code := f.preAuthCode(profile)
+		w := f.wallet(profile)
+		if status, body := w.tokenRequestForm(code, url.Values{"authorization_details": {detail, detail}}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidRequest {
+			t.Errorf("%s: token = %d %v, want invalid_request", profile, status, body)
+		}
+		if status, body := w.tokenRequestForm(code, url.Values{"scope": {"a", "a"}}); status != http.StatusBadRequest || body["error"] != oid4vci.ErrInvalidRequest {
+			t.Errorf("%s, scope: token = %d %v, want invalid_request", profile, status, body)
+		}
+		if status, body := w.tokenRequestForm(code, url.Values{"authorization_details": {detail}, "resource": {"a", "b"}}); status != http.StatusOK {
+			t.Errorf("%s: the code after the refusal = %d %v, want a token", profile, status, body)
+		}
+	}
+}
+
 // OID4VCI-5.1.3-02: the PAR and authorization endpoints ignore parameters
 // they do not know (eudi only: the other profiles have no authorization
 // code flow).
@@ -237,8 +291,52 @@ func TestConformanceAuthorizationDetailsType(t *testing.T) {
 			t.Errorf("%s: PAR = %d %v, want invalid_authorization_details", name, status, body)
 		}
 	}
+	// With the issuer_state of an offer the details are checked all the same.
+	for name, tc := range map[string]struct {
+		details string
+		status  int
+	}{
+		"valid details":            {`[` + valid + `]`, http.StatusCreated},
+		"another type":             {`[{"type":"payment_initiation","credential_configuration_id":"` + incomeConfig + `"}]`, http.StatusBadRequest},
+		"claims that are empty":    {`[{"type":"openid_credential","credential_configuration_id":"` + incomeConfig + `","claims":[]}]`, http.StatusBadRequest},
+		"an unknown configuration": {`[{"type":"openid_credential","credential_configuration_id":"nope"}]`, http.StatusBadRequest},
+	} {
+		form := w.parForm()
+		form.Set("authorization_details", tc.details)
+		if status, body := w.par(form, nil); status != tc.status || status == http.StatusBadRequest && body["error"] != oid4vci.ErrInvalidAuthorizationDetails {
+			t.Errorf("issuer_state with %s: PAR = %d %v, want %d", name, status, body, tc.status)
+		}
+	}
 	if status, body := par(`[` + valid + `]`); status != http.StatusCreated {
 		t.Fatalf("type openid_credential: PAR = %d %v, want 201", status, body)
+	}
+}
+
+// The issuer_state decides what a pushed authorization request is for: details
+// that name another configuration of the issuer do not change it.
+func TestAuthorizationDetailsOutsideTheOffer(t *testing.T) {
+	const second = incomeConfig + "-second"
+	f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) {
+		c := cfg.Configurations[0]
+		c.ID, c.Scope = second, second
+		cfg.Configurations = append(cfg.Configurations, c)
+	})
+	w := f.acfWallet()
+	form := w.parForm()
+	form.Set("authorization_details", `[{"type":"openid_credential","credential_configuration_id":"`+second+`"}]`)
+	status, body := w.par(form, nil)
+	if status != http.StatusCreated {
+		t.Fatalf("PAR = %d %v, want 201", status, body)
+	}
+	_, location, _ := w.login(w.authorize(body["request_uri"].(string)))
+	u, err := url.Parse(location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, body = w.tokenForCode(u.Query().Get("code"), nil, nil)
+	got, _ := body["authorization_details"].([]any)
+	if status != http.StatusOK || len(got) != 1 || got[0].(map[string]any)["credential_configuration_id"] != incomeConfig {
+		t.Errorf("token = %d %v, want %s alone", status, body, incomeConfig)
 	}
 }
 

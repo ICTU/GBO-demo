@@ -81,6 +81,13 @@ test('C1: an issuance says how many copies, keys and which batch size, and where
   )
 })
 
+test('a notification names the type and format of the copies it is about', () => {
+  const note = { configuration: 'test-pid-pid', notification: 'credential_accepted' }
+  assert.equal(describe(event(0, 'notification_received', 'a', { ...note, format: 'mso_mdoc' })), 'test-pid-pid (mdoc): credential_accepted')
+  assert.equal(describe(event(0, 'notification_received', 'a', { ...note, format: 'dc+sd-jwt' })), 'test-pid-pid (SD-JWT VC): credential_accepted')
+  assert.equal(describe(event(0, 'notification_received', 'a', { notification: 'credential_accepted' })), 'credential_accepted')
+})
+
 test('#737: a backend without the test relying party hides its form', async () => {
   const { rpCatalogFrom } = await import('../src/lib/lifecycle.ts')
   assert.deepEqual(rpCatalogFrom(404, {}), { enabled: false })
@@ -316,4 +323,19 @@ test('#743: the type of a credential is its vct, or its doctype marked as an mdo
   assert.equal(claimText(['eu.europa.ec.eudi.pid.1', 'family_name'], 'mso_mdoc'), 'family_name')
   assert.equal(claimText(['address', 'city'], 'dc+sd-jwt'), 'address.city')
   assert.equal(claimText(['address', 'city']), 'address.city')
+})
+
+test('#903: a claim has a Dutch name in both formats, or none', async () => {
+  const { claimName } = await import('../src/lib/lifecycle.ts')
+  const sdjwt = { claim_names: { bsn: 'BSN', 'address.locality': 'Stad' } }
+  assert.equal(claimName(sdjwt, ['bsn']), 'BSN')
+  assert.equal(claimName(sdjwt, ['address', 'locality']), 'Stad')
+  const mdoc = { claim_names: { 'eu.europa.ec.eudi.pid.1.personal_administrative_number': 'BSN' } }
+  assert.equal(claimName(mdoc, ['eu.europa.ec.eudi.pid.1', 'personal_administrative_number']), 'BSN')
+  // A claim without a name, and a configuration from before the names.
+  assert.equal(claimName(sdjwt, ['age_over_18']), '')
+  assert.equal(claimName({}, ['bsn']), '')
+  // Names that every JavaScript object has are no Dutch names.
+  assert.equal(claimName(sdjwt, ['__proto__']), '')
+  assert.equal(claimName(sdjwt, ['constructor']), '')
 })

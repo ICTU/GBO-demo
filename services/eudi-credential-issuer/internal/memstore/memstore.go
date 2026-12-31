@@ -426,14 +426,28 @@ func (s *Store) ExtendSession(_ context.Context, id string, until, realUntil tim
 	return nil
 }
 
+func (s *Store) LimitSession(_ context.Context, id string, configurations []string) error {
+	return s.updateDocuments(id, func(docs []issuance.Document) ([]issuance.Document, error) {
+		return issuance.LimitDocuments(docs, configurations), nil
+	})
+}
+
 func (s *Store) CompleteDocument(_ context.Context, id string, doc issuance.Document) error {
+	return s.updateDocuments(id, func(docs []issuance.Document) ([]issuance.Document, error) {
+		return issuance.CompleteDocuments(docs, doc)
+	})
+}
+
+// updateDocuments replaces the documents of a session by update of them. A
+// session whose documents all have their claims is no longer pending.
+func (s *Store) updateDocuments(id string, update func([]issuance.Document) ([]issuance.Document, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[id]
 	if !ok {
 		return issuance.ErrNotFound
 	}
-	docs, err := issuance.CompleteDocuments(sess.Documents, doc)
+	docs, err := update(sess.Documents)
 	if err != nil {
 		return err
 	}

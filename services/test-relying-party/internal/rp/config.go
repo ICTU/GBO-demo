@@ -49,6 +49,9 @@ type Credential struct {
 	VCT     string     `json:"vct,omitempty"`
 	DocType string     `json:"doctype,omitempty"`
 	Claims  [][]string `json:"claims"`
+	// ClaimNames are names of claims for people, by their dotted path. A
+	// claim may have none.
+	ClaimNames map[string]string `json:"claim_names,omitempty"`
 }
 
 // IsMDoc reports whether c is an mdoc.

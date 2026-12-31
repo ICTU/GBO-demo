@@ -81,8 +81,8 @@ type chain struct {
 	// refuseDecryption makes the component answer as it does for a value it
 	// cannot read.
 	refuseDecryption bool
-	// upstreamStatus, when set, is the status the source answers with.
-	upstreamStatus int
+	// respond, when set, replaces the source's usual GraphQL answer.
+	respond http.HandlerFunc
 }
 
 // sidecarUnderTest wires the sidecar against a stub source and a stub
@@ -100,12 +100,13 @@ func sidecarUnderTest(t *testing.T, logbook *ldvtest.Logbook, configure ...func(
 		c.mu.Lock()
 		c.upstreamBodies = append(c.upstreamBodies, string(body))
 		c.upstreamHeaders = append(c.upstreamHeaders, r.Header.Clone())
-		status := c.upstreamStatus
+		respond := c.respond
 		c.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		if status != 0 {
-			w.WriteHeader(status)
+		if respond != nil {
+			respond(w, r)
+			return
 		}
+		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":{"ingeschrevenPersoon":{"bsn":"` + demoBSN + `"}}}`))
 	}))
 	t.Cleanup(upstream.Close)
@@ -179,7 +180,9 @@ func postQuery(t *testing.T, url string, headers map[string]string, body string)
 	for key, value := range headers {
 		request.Header.Set(key, value)
 	}
-	response, err := http.DefaultClient.Do(request)
+	// Observe the sidecar's own response, even when it is a redirect.
+	caller := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := caller.Do(request)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}

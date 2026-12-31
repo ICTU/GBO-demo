@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,6 +94,47 @@ func TestDashboardDecisionsForTrace(t *testing.T) {
 	}
 	if len(got) != 2 || got[0]["decision_id"] != "d1" || got[1]["decision_id"] != "d2" {
 		t.Fatalf("decisions = %v, want d1 then d2 once", got)
+	}
+}
+
+// The dashboard answers with the latest 200 matching records unless asked for
+// more, so an older transaction is found only when the API filters on it.
+func TestDashboardDecisionsForAnOlderTransaction(t *testing.T) {
+	line := func(tx, id string) string {
+		b, _ := json.Marshal(map[string]any{
+			"msg": "Decision Log", "decision_id": id,
+			"input": map[string]any{"context": map[string]any{"headers": map[string]any{"Fsc-Transaction-Id": tx}}},
+		})
+		return string(b)
+	}
+	stored := []string{line("tx-old", "d-old")}
+	for range 600 {
+		stored = append(stored, `{"msg":"authorization granted"}`)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := 200
+		if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil {
+			limit = v
+		}
+		records := []map[string]any{}
+		for i := len(stored) - 1; i >= 0 && len(records) < limit; i-- {
+			if strings.Contains(stored[i], r.URL.Query().Get("search")) {
+				records = append(records, map[string]any{"timeUnixNano": json.Number(itoa(time.Now().UnixNano())), "body": map[string]any{"stringValue": stored[i]}})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"resourceLogs": []any{
+			map[string]any{"scopeLogs": []any{map[string]any{"logRecords": records}}},
+		}}})
+	}))
+	defer srv.Close()
+
+	cfg := config{TelemetryAPIURL: srv.URL, PdpResourceName: "openftv-pdp"}
+	got, err := dashboardDecisionsForTrace(context.Background(), cfg, "tx-old", time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0]["decision_id"] != "d-old" {
+		t.Fatalf("decisions = %v, want d-old", got)
 	}
 }
 

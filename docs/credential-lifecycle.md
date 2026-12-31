@@ -36,8 +36,8 @@ what they mean.
 
   ```bash
   cd aspire && Gbo__Profiles=eudi \
-    Gbo__CredentialIssuerInternalUrl=http://eudi-credential-issuer:8081 \
-    Gbo__TestRpInternalUrl=http://test-relying-party:8081 \
+    Gbo__CredentialIssuerInternalUrl=http://eudi-credential-issuer.eudi-internal:8081 \
+    Gbo__TestRpInternalUrl=http://test-relying-party.eudi-internal:8081 \
     aspire run
   ```
 
@@ -171,9 +171,10 @@ part 1 as they are. **Ophalen** has the offer QR of the type. **Tonen aan een
 testpartij** ("show to a test relying party") asks a wallet for the type on
 behalf of test relying party A or B, for the claims you choose; the request is
 valid for 5 minutes. For the mdoc of the test PID the claims are its data
-elements, such as `family_name`. The test relying party keeps no claim values:
-it records which copy was presented, to whom, and with which status (`valid`,
-`revoked`, `expired`, `short_lived`).
+elements, such as `family_name`. The form shows the Dutch name that the issuer
+publishes for a claim, with its technical name next to it. The test relying
+party keeps no claim values: it records which copy was presented, to whom, and
+with which status (`valid`, `revoked`, `expired`, `short_lived`).
 
 ## 6. Reading the timeline
 
@@ -194,7 +195,7 @@ follows is tagged **testkaart**.
 | **status onbekend**           | a round could not read a wallet provider's status list; nothing was revoked, the next round tries again                                                                                                                                                                                                                               |
 | **uitgesteld**                | deferred: the source had not answered yet                                                                                                                                                                                                                                                                                             |
 | **geweigerd**                 | a credential request refused, with the error: also an access token that has expired, by the test clock or in real time                                                                                                                                                                                                                |
-| **notificatie**               | the wallet's notification about a copy, for example `credential_accepted`                                                                                                                                                                                                                                                             |
+| **notificatie**               | the wallet's notification about the copies of one credential response: their type and format (**SD-JWT VC** or **mdoc**) and, for example, `credential_accepted`                                                                                                                                                                      |
 | **getoond**                   | a presentation to a test relying party: the type and format (**SD-JWT VC** or **mdoc**) with the claims asked, which copy (by colour and key fingerprint) and its status                                                                                                                                                              |
 | **geweigerd** / **afgewezen** | the wallet declined a presentation request, or the test relying party could not verify the answer                                                                                                                                                                                                                                     |
 

@@ -106,6 +106,10 @@ type Sessions interface {
 	// ExtendSession keeps a session, and its claims, at least until until,
 	// and in real time at least until realUntil.
 	ExtendSession(ctx context.Context, id string, until, realUntil time.Time) error
+	// LimitSession removes the documents of a session, and their claims, that
+	// are not of one of the credential configurations. ErrNotFound for an
+	// unknown session.
+	LimitSession(ctx context.Context, id string, configurations []string) error
 	// CompleteDocument replaces the document of a pending session that has
 	// doc's credential id; once every document has its claims, the session
 	// is no longer pending. ErrNotFound for an unknown session or document.

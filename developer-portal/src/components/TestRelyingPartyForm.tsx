@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { claimLabel, claimText, formatText, type RPCatalog, type RPEvent } from '../lib/lifecycle'
+import { claimLabel, claimName, claimText, formatText, type RPCatalog, type RPEvent } from '../lib/lifecycle'
 import { OfferQr, PresentQr } from './WalletQr'
 
 type Catalog = Extract<RPCatalog, { enabled: true }>
@@ -56,7 +56,12 @@ export default function TestRelyingPartyForm({ catalog, events, configuration, p
             <div className="lc-claims" role="group" aria-label="claims">
               {cred.claims.map((p) => {
                 const l = claimLabel(p)
-                return <button key={l} className={chosen.includes(l) ? 'lc-claim on' : 'lc-claim'} aria-pressed={chosen.includes(l)} onClick={() => toggle(l)}>{claimText(p, cred.format)}</button>
+                const name = claimName(cred, p)
+                return (
+                  <button key={l} className={chosen.includes(l) ? 'lc-claim on' : 'lc-claim'} aria-pressed={chosen.includes(l)} onClick={() => toggle(l)}>
+                    {name && <><span className="lc-claim-name">{name}</span>{' '}</>}{claimText(p, cred.format)}
+                  </button>
+                )
               })}
             </div>
             <PresentQr party={party} partyName={partyName} credential={cred.id} format={cred.format} claims={claims} events={events} label="Presentatie-QR" />

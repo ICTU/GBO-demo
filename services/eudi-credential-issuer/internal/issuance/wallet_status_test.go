@@ -139,8 +139,8 @@ func offerAt(t *testing.T, w walletEnv, target issuance.Target, reference string
 }
 
 // tokenWith redeems c with a WIA whose client_status is wia (none when
-// nil), and returns the token, the DPoP key and the WIA key.
-func tokenWith(t *testing.T, w walletEnv, target issuance.Target, grant, c string, wia *statuslist.Maintained, dpopKey *ecdsa.PrivateKey) (oid4vci.TokenResponse, error) {
+// nil), and returns the token. edit changes the request.
+func tokenWith(t *testing.T, w walletEnv, target issuance.Target, grant, c string, wia *statuslist.Maintained, dpopKey *ecdsa.PrivateKey, edit ...func(*issuance.TokenRequest)) (oid4vci.TokenResponse, error) {
 	t.Helper()
 	ctx := context.Background()
 	wiaKey := testpki.NewKey(t)
@@ -163,6 +163,9 @@ func tokenWith(t *testing.T, w walletEnv, target issuance.Target, grant, c strin
 		req.RefreshToken = c
 	} else {
 		req.PreAuthorizedCode = c
+	}
+	for _, f := range edit {
+		f(&req)
 	}
 	return w.svc.Token(ctx, req)
 }

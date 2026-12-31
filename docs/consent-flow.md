@@ -270,7 +270,8 @@ location:
   de browser te zien is. Een echte provider kiest zelf zijn melding voor de
   burger en legt de reden vast in zijn eigen log.
 - consent-portal-backend leest het toelatingsregister rechtstreeks over het
-  Docker-netwerk `dvtp-onboarding`, zonder eigen read-listener of mTLS.
+  Docker-netwerk `dvtp-onboarding`, zonder eigen read-listener of mTLS (zie
+  [API's zonder login](fsc-service-isolation.md#apis-without-a-login)).
 - Request store en code store zijn in-memory, met één replica: een herstart laat
   open verzoeken en codes vervallen.
 - De FSC-listener van het portaal (`/par`, `/token`) vertrouwt

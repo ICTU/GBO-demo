@@ -1199,6 +1199,68 @@ func TestMDocEventFormat(t *testing.T) {
 	}
 }
 
+// In a session with both formats each notification names the configuration
+// and format of the credentials it is about, also when the wallet notifies in
+// another order than it got them.
+func TestMDocNotificationFormat(t *testing.T) {
+	m := newMDocEnv(t, nil)
+	target := tax("eudi")
+	dpopKey := testpki.NewKey(t)
+	tok, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantPreAuthorizedCode, offerBoth(t, m.walletEnv, target, "ref"), nil, dpopKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, configuration := range []string{"income", mdocConfig} {
+		res, err := credentialOf(t, m.walletEnv, target, tok, dpopKey, identifierOf(t, tok, configuration), keys(t, 1, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[configuration] = res.NotificationID
+	}
+	for _, want := range []struct{ configuration, format, event string }{
+		{mdocConfig, "mso_mdoc", oid4vci.EventCredentialAccepted},
+		{"income", "dc+sd-jwt", oid4vci.EventCredentialDeleted},
+	} {
+		notify(t, m.env, target, tok, dpopKey, ids[want.configuration], want.event)
+		if ev := lastOf(t, m.events, issuance.EventNotificationReceived); ev.Configuration != want.configuration || ev.Format != want.format || ev.Notification != want.event {
+			t.Errorf("notification_received %+v, want %+v", ev, want)
+		}
+	}
+}
+
+// A notification names the format the credentials were issued in, also after a
+// restart that no longer has their configuration, or has another under its ID.
+func TestMDocNotificationAfterConfigurationChange(t *testing.T) {
+	isMDoc := func(c issuance.CredentialConfiguration) bool { return c.ID == mdocConfig }
+	for name, edit := range map[string]func(*issuance.Config){
+		"the configuration is removed": func(cfg *issuance.Config) { cfg.Configurations = slices.DeleteFunc(cfg.Configurations, isMDoc) },
+		"its ID is for an SD-JWT VC": func(cfg *issuance.Config) {
+			cfg.Configurations = slices.DeleteFunc(cfg.Configurations, isMDoc)
+			cfg.Configurations[0].ID, cfg.Configurations[0].Scope = mdocConfig, mdocConfig
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMDocEnv(t, nil)
+			target := tax("eudi")
+			dpopKey := testpki.NewKey(t)
+			tok, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantPreAuthorizedCode, offerBoth(t, m.walletEnv, target, "ref"), nil, dpopKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := credentialOf(t, m.walletEnv, target, tok, dpopKey, identifierOf(t, tok, mdocConfig), keys(t, 1, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.svc = m.restart(t, edit)
+			notify(t, m.env, target, tok, dpopKey, res.NotificationID, oid4vci.EventCredentialAccepted)
+			if ev := lastOf(t, m.events, issuance.EventNotificationReceived); ev.Configuration != mdocConfig || ev.Format != "mso_mdoc" {
+				t.Errorf("notification_received %+v", ev)
+			}
+		})
+	}
+}
+
 // readTestdata decodes a testdata file of another service as the source
 // client decodes an answer: numbers as json.Number.
 func readTestdata(t *testing.T, path string, v any) {
