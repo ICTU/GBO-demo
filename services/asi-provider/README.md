@@ -349,7 +349,10 @@ Where ETSI TS 119 478 leaves room, this mock chooses as follows (D10 in #336):
   writing: it matches exactly or not.
 - **Arrays** (such as nationalities) are compared as sets: order does not
   matter.
-- **Fragments** support the JSONPath subset `$`, `.name`, `['name']` and `[n]`.
+- **Fragments** support a subset of JSONPath: `$`, then a member (`.name` or
+  `['name']`), then any number of members and indexes (`[n]`, from 0). The
+  contract describes it. Any other expression is 400; one that selects nothing
+  in the source value is `Unknown`.
   The schema requires a fragment `value` to be an object; this mock reads it as
   `{"<last member name>": value}`, for example location `$.city` with value
   `{"city": "Rotterdam"}`.

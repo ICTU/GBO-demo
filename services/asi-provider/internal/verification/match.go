@@ -204,7 +204,7 @@ func parsePath(location string) (path, error) {
 				return nil, fmt.Errorf("unterminated index in %q", location)
 			}
 			n, err := strconv.Atoi(rest[1:end])
-			if err != nil {
+			if err != nil || n < 0 {
 				return nil, fmt.Errorf("unsupported selector in %q", location)
 			}
 			p, rest = append(p, step{index: true, n: n}), rest[end+1:]
@@ -229,28 +229,26 @@ func parsePath(location string) (path, error) {
 	return p, nil
 }
 
-// selectIn returns the value at the path in doc.
-func (p path) selectIn(doc any) (any, error) {
+// selectIn returns the value at the path in doc, false when the path selects
+// nothing there: there is no source data for that fragment.
+func (p path) selectIn(doc any) (any, bool) {
 	cur := doc
 	for _, s := range p {
 		if s.index {
-			arr, ok := cur.([]any)
-			if !ok || s.n < 0 || s.n >= len(arr) {
-				return nil, fmt.Errorf("index %d selects nothing", s.n)
+			arr, _ := cur.([]any)
+			if s.n >= len(arr) {
+				return nil, false
 			}
 			cur = arr[s.n]
 		} else {
-			obj, ok := cur.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("%q is not an object member", s.member)
-			}
+			obj, _ := cur.(map[string]any)
 			cur = obj[s.member]
 		}
 		if cur == nil {
-			return nil, errPathEmpty
+			return nil, false
 		}
 	}
-	return cur, nil
+	return cur, true
 }
 
 // schemaIn returns the schema of the value at the path.
@@ -275,7 +273,3 @@ func (p path) lastMember() string {
 	}
 	return ""
 }
-
-// errPathEmpty means the path is well formed but selects no value in the
-// stored attribute: there is no source data for that fragment.
-var errPathEmpty = fmt.Errorf("path selects no value")
