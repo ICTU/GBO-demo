@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -28,9 +29,13 @@ const (
 func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var logged bytes.Buffer
-	previous := slog.Default()
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	t.Cleanup(func() { // SetDefault also points the log package at the buffer
+		slog.SetDefault(previous)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
 	return &logged
 }
 
@@ -159,14 +164,22 @@ func TestAFailedAnswerWithoutFSCIsLoggedWithoutItsText(t *testing.T) {
 // A redirect takes the query, with the BSN, past FSC to an address the source
 // names.
 func TestARedirectOverFSCIsRefused(t *testing.T) {
-	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		suffix string
+	}{
+		{"302", http.StatusFound, ""},
+		{"307", http.StatusTemporaryRedirect, ""},
+		{"307 to an address that is no URL", http.StatusTemporaryRedirect, "/%zz"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			var reached atomic.Bool
 			elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Store(true) }))
 			defer elsewhere.Close()
 			url := issuanceUnderTestWithOutway(t, ldvtest.New(t, allGBOActivities()...), func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Location", elsewhere.URL+"/"+leakedName)
-				w.WriteHeader(status)
+				w.Header().Set("Location", elsewhere.URL+"/"+leakedName+tc.suffix)
+				w.WriteHeader(tc.status)
 			})
 			logged := captureLog(t)
 			if response := issue(t, url); response.StatusCode != http.StatusBadGateway {
@@ -176,7 +189,7 @@ func TestARedirectOverFSCIsRefused(t *testing.T) {
 				t.Error("the adapter followed the redirect")
 			}
 			line := failureLogged(t, logged)
-			if want := fmt.Sprintf("fsc proxy status %d", status); line["err"] != want {
+			if want := fmt.Sprintf("fsc proxy status %d", tc.status); line["err"] != want {
 				t.Errorf("err = %q, want %q", line["err"], want)
 			}
 			if strings.Contains(logged.String(), elsewhere.URL) {

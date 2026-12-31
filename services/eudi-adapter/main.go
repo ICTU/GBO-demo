@@ -560,7 +560,7 @@ func callUnsecuredSource(ctx context.Context, client *http.Client, plan sourceQu
 	}
 	request.Header.Set("Content-Type", "application/json")
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(request.Header))
-	response, err := doSourceRequest(client, request, true)
+	response, err := doSourceRequest(client, request)
 	if err != nil {
 		return fscResult{}, err
 	}
@@ -643,8 +643,7 @@ func callViaFSC(ctx context.Context, client *http.Client, cfg config, plan sourc
 		httpReq = ldv.CarryTraceparent(httpReq, sourceCall)
 	}
 
-	// A redirect would take the query, with the BSN, past FSC.
-	resp, err := doSourceRequest(client, httpReq, true)
+	resp, err := doSourceRequest(client, httpReq)
 	if err != nil {
 		return fscResult{}, err
 	}

@@ -133,6 +133,10 @@ worden automatisch ingevuld. De twintigcijferige juridische OIN en
 organisatienaam komen uit de vooraf beheerde certificaatset en moeten
 overeenkomen met het brondocument.
 
+GBO volgt geen redirects, ook niet via FSC: het document zou dan van een ander
+adres komen en toch als geauthenticeerd gelden. Een redirect telt als een
+mislukte verversing (`METADATA_FETCH_FAILED`).
+
 Meerdere logische bronnen mogen hetzelfde FSC-Peer ID gebruiken. `source_id`, de
 metadata-service en gelijknamige certificaatset blijven per bron uniek. De
 lokale Belastingdienst- en RvIG-bronnen gebruiken dit model.
