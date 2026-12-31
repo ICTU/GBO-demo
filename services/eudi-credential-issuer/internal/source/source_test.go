@@ -130,6 +130,35 @@ func TestReissueAnswers(t *testing.T) {
 	}
 }
 
+// An answer longer than the client reads has no consequences: what follows
+// the part it reads may make it another answer. One of just that length is
+// read.
+func TestReissueAnswerTooLong(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		body      string
+		limit     int
+		read, not error
+	}{
+		{http.StatusNotFound, `{"error":"no_data"}`, 1 << 16, issuance.ErrNoData, issuance.ErrSourceUnavailable},
+		{http.StatusForbidden, `{"error":"refused"}`, 1 << 16, issuance.ErrRefused, issuance.ErrSourceUnavailable},
+		{http.StatusOK, `[]`, 1 << 20, issuance.ErrNoData, issuance.ErrBadSourceData},
+	} {
+		padded := tc.body + strings.Repeat(" ", tc.limit-len(tc.body))
+		for body, want := range map[string]error{padded: tc.read, padded + "x": tc.not, padded + " ": tc.not} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, body)
+			}))
+			c := &source.Client{HTTP: srv.Client(), Endpoints: map[string]string{"income": srv.URL}}
+			if _, err := c.Fetch(context.Background(), "income", issuance.SourceRequest{BSN: "1", Reissue: true}); !errors.Is(err, want) {
+				t.Errorf("%d %s of %d bytes: got %v, want %v", tc.status, tc.body, len(body), err, want)
+			}
+			srv.Close()
+		}
+	}
+}
+
 // An answer of which the end did not arrive has no consequences, also when
 // what did arrive reads as no data or a refusal.
 func TestReissueAnswerCutOff(t *testing.T) {

@@ -97,20 +97,18 @@ func (s *countingStore) SaveRenewal(ctx context.Context, r issuance.Renewal) err
 	return s.Store.SaveRenewal(ctx, r)
 }
 
-func (s *countingStore) Renewals(ctx context.Context, lineage string, now time.Time) ([]issuance.Renewal, error) {
-	list, err := s.Store.Renewals(ctx, lineage, now)
+func (s *countingStore) Renewal(ctx context.Context, lineage, configuration string) (issuance.Renewal, error) {
+	r, err := s.Store.Renewal(ctx, lineage, configuration)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.swapped {
-		for i := range list {
-			for _, other := range s.renewals {
-				if other.Lineage != lineage {
-					list[i].Request = other.Request
-				}
+		for _, other := range s.renewals {
+			if other.Lineage != lineage {
+				r.Request = other.Request
 			}
 		}
 	}
-	return list, err
+	return r, err
 }
 
 // swapRenewals makes every lineage get the sealed request of another.

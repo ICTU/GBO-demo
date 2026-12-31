@@ -89,7 +89,7 @@ var (
 	ErrNoData = errors.New("the source has no data for this subject")
 	// ErrRefused means the policy of the source refused a re-issuance.
 	ErrRefused = errors.New("the source refused the request")
-	// ErrHandedOut means that the wallet has valid copies already
+	// ErrHandedOut means that the wallet has got copies already
 	// (StatusLists.RevokeHandedOut).
 	ErrHandedOut = errors.New("copies of the credential have been handed out")
 	// ErrSourceUnavailable means the backend could not be reached or failed,
@@ -146,12 +146,13 @@ type Sessions interface {
 	// reservation was taken over has lost it, also after it expired.
 	//
 	// With replace it also revokes the copies handed out before for the
-	// batch's lineage and credential configuration, and returns how many;
-	// it does nothing when their renewal has ended meanwhile. The claims the
-	// lineage's sessions still hold for the configuration are then out of
-	// date, and wiped (SupersededDocuments). All of it happens or nothing: no copies are replaced without the new ones being
-	// issued. Of two batches completed at once, the second replaces the
-	// first.
+	// batch's lineage and credential configuration, and returns how many,
+	// and marks their renewal as handed out; it does nothing when the
+	// renewal has ended meanwhile. The claims the lineage's sessions still
+	// hold for the configuration are then out of date, and wiped
+	// (SupersededDocuments). All of it happens or nothing: no copies are
+	// replaced without the new ones being issued. Of two batches completed
+	// at once, the second replaces the first.
 	CompleteIssue(ctx context.Context, sessionID, credentialID string, batch Batch, replace bool) (completed bool, replaced int, err error)
 	// ReleaseIssue removes the reservation if owner holds it.
 	ReleaseIssue(ctx context.Context, sessionID, credentialID, owner string) error
@@ -235,12 +236,10 @@ type StatusLists interface {
 	// lineage's sessions lose the data and the source requests they still
 	// hold for the configuration (EndedDocuments).
 	//
-	// Without reissue nothing should have been handed out yet. If valid
-	// copies have been, it changes nothing and returns ErrHandedOut.
+	// Without reissue nothing should have been handed out yet. If copies
+	// have been (Renewal.HandedOut), it changes nothing and returns
+	// ErrHandedOut.
 	RevokeHandedOut(ctx context.Context, batch Batch, reissue bool) (int, error)
-	// HandedOut reports whether valid copies have been handed out for the
-	// lineage and credential configuration of batch.
-	HandedOut(ctx context.Context, batch Batch) (bool, error)
 	// ReferenceRevoked reports whether RevokeReference was called for it.
 	ReferenceRevoked(ctx context.Context, reference string) (bool, error)
 	// Revoked returns the revoked indices of list.
@@ -329,6 +328,9 @@ type Renewal struct {
 	// Ended tells that the source has no data any more
 	// (StatusLists.RevokeHandedOut); the request is gone.
 	Ended bool
+	// HandedOut tells that the wallet has got copies (Sessions.CompleteIssue),
+	// also when those have no status list entry.
+	HandedOut bool
 }
 
 // CodeBinding binds an authorization code to the pushed authorization
@@ -354,7 +356,8 @@ type Document struct {
 	// at the login.
 	Claims map[string]any
 	// Request is the source request, sealed (sealRequest), for a credential
-	// that can be issued again.
+	// that can be issued again. After a refresh it is empty: the Renewal has
+	// it.
 	Request string `json:",omitempty"`
 	// Reissue tells that the wallet may have copies already, so the source
 	// is asked for a re-issuance: after a refresh, and for a credential

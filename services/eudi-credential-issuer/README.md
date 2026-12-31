@@ -327,12 +327,14 @@ not asked for a new disclosure.
 1. When a wallet gets its first token, the issuer keeps the source request of
    each credential for as long as the refresh token lives, sealed: AES-256-GCM,
    with a key derived with HKDF from the provider's request encryption key, and
-   bound to the provider, the issuance and the credential configuration. The
-   claims are not kept: they go when the copies have been issued. After a change
-   of the provider's request encryption key the kept requests cannot be opened,
-   so a re-issuance is refused and the earlier copies stay valid.
+   bound to the provider, the issuance and the credential configuration with its
+   format and type. The claims are not kept: they go when the copies have been
+   issued. After a change of the provider's request encryption key the kept
+   requests cannot be opened, so a re-issuance is refused and the earlier copies
+   stay valid.
 2. A refresh gives an access token with new credential identifiers. It asks no
-   source and revokes nothing: a wallet may only need the token.
+   source and revokes nothing: a wallet may only need the token. Once the
+   refresh token has expired, that access token gives no credential either.
 3. The credential request asks the source, as `{"reissue": <request>}`:
 
 | The source                                           | The wallet gets                               | The earlier copies |
@@ -385,7 +387,7 @@ re-issuance, the issuer defers the issuance (OpenID4VCI 1.0 section 9):
 Other requests of the wallet may go on meanwhile. The deferral ends with
 `credential_request_denied`, and asks no source, once its refresh token has
 expired or the source has told that it has no data. When the wallet has got
-copies meanwhile, it goes on as a re-issuance.
+copies meanwhile, with a status or without, it goes on as a re-issuance.
 
 The access token expires before the deferral does: a refresh gives a new one,
 which works for the open transactions of the same issuance. After 24 hours the

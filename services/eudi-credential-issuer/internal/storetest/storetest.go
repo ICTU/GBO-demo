@@ -47,6 +47,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"a new batch replaces the earlier ones of its lineage and configuration", replaceBatches},
 		{"what a lineage handed out is revoked per configuration", revokeHandedOut},
 		{"what the source has no data for at a first issuance revokes no copies", noDataAtAFirstIssuance},
+		{"copies without a status are handed out too", copiesWithoutStatus},
 		{"a lost reservation replaces nothing", lostReservationReplacesNothing},
 		{"concurrent batches: the last one stays valid", replaceConcurrently},
 		{"a session keeps its lineage", sessionLineage},
@@ -530,18 +531,20 @@ func noDataAtAFirstIssuance(t *testing.T, s Store) {
 	if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: "s1", Configuration: "income", Request: "sealed", ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	handedOut := func(want bool, batch issuance.Batch) {
+	handedOut := func(want bool) {
 		t.Helper()
-		if got, err := s.HandedOut(ctx, batch); err != nil || got != want {
-			t.Errorf("handed out %v, %v; want %v", got, err, want)
+		if r, err := s.Renewal(ctx, "s1", "income"); err != nil || r.HandedOut != want {
+			t.Errorf("renewal = %+v, %v; want handed out %v", r, err, want)
 		}
 	}
 	reserveBatch(t, s, "s1", issuance.Batch{ID: "open", Lineage: "s1", Configuration: "income"})
-	handedOut(false, income)
+	issueBatch(t, s, "x1", issuance.Batch{ID: "x", Lineage: "x1", Configuration: "income"}, true)
+	issueBatch(t, s, "s3", issuance.Batch{ID: "y", Lineage: "s1", Configuration: "diploma"}, true)
+	// A deferral completes the credential too, without copies.
+	completeWithoutEntries(t, s, "s4", issuance.Batch{ID: "deferred", Lineage: "s1", Configuration: "income"}, false)
+	handedOut(false)
 	copies := issueBatch(t, s, "s2", income, true)
-	handedOut(true, income)
-	handedOut(false, issuance.Batch{Lineage: "s1", Configuration: "diploma"})
-	handedOut(false, issuance.Batch{Configuration: "income"})
+	handedOut(true)
 
 	if _, err := s.RevokeHandedOut(ctx, income, false); !errors.Is(err, issuance.ErrHandedOut) {
 		t.Errorf("no data at a first issuance: %v, want ErrHandedOut", err)
@@ -553,9 +556,36 @@ func noDataAtAFirstIssuance(t *testing.T, s Store) {
 	if n, err := s.RevokeHandedOut(ctx, income, true); err != nil || n != len(copies) {
 		t.Errorf("no data at a re-issuance: %d, %v; want %d", n, err, len(copies))
 	}
-	handedOut(false, income)
-	if n, err := s.RevokeHandedOut(ctx, income, false); err != nil || n != 0 {
-		t.Errorf("with no valid copies left: %d, %v; want 0", n, err)
+}
+
+// completeWithoutEntries completes a credential of a new session for which no
+// status list entry was allocated.
+func completeWithoutEntries(t *testing.T, s Store, session string, b issuance.Batch, replace bool) {
+	t.Helper()
+	if err := s.CreateSession(ctx, issuance.Session{ID: session, Lineage: b.Lineage, Provider: "tax", Profile: "eudi", CodeHash: "c-" + session, ExpiresAt: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.ReserveIssue(ctx, session, credentialOf(session, b), b.ID, now, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("reserve %s: %v %v", b.ID, ok, err)
+	}
+	if ok, _, err := s.CompleteIssue(ctx, session, credentialOf(session, b), b, replace); err != nil || !ok {
+		t.Fatalf("complete %s: %v %v", b.ID, ok, err)
+	}
+}
+
+// copiesWithoutStatus: a short-lived credential has no status list entries.
+// Its copies are handed out all the same.
+func copiesWithoutStatus(t *testing.T, s Store) {
+	if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: "s1", Configuration: "income", Request: "sealed", ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	batch := issuance.Batch{ID: "a", Lineage: "s1", Configuration: "income"}
+	completeWithoutEntries(t, s, "s2", batch, true)
+	if _, err := s.RevokeHandedOut(ctx, batch, false); !errors.Is(err, issuance.ErrHandedOut) {
+		t.Errorf("no data at a first issuance: %v, want ErrHandedOut", err)
+	}
+	if r, err := s.Renewal(ctx, "s1", "income"); err != nil || !r.HandedOut || r.Ended || r.Request != "sealed" {
+		t.Errorf("renewal = %+v, %v; want it handed out and not ended", r, err)
 	}
 }
 

@@ -133,6 +133,27 @@ func (c *Client) Fetch(ctx context.Context, configurationID string, req issuance
 	return c.post(ctx, configurationID, body, req.Parameters, req.Reissue)
 }
 
+// The longest answers that are read: a document list, and the reason why
+// there is none.
+const (
+	maxDocuments = 1 << 20
+	maxReason    = 1 << 16
+)
+
+// readWhole reads an answer to its end. One that was cut off, or that is
+// longer than limit, is an error: what was read of it may say something else
+// than the whole.
+func readWhole(r io.Reader, limit int64) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("the answer is longer than %d bytes", limit)
+	}
+	return body, nil
+}
+
 // noDocuments is the error of an answer other than 200. For a first
 // issuance 404 is no data, and any other status an unavailable source. A
 // re-issuance goes by the reason in the body: only an answer that says so
@@ -147,9 +168,8 @@ func noDocuments(resp *http.Response, reissue bool) error {
 	var answer struct {
 		Error string `json:"error"`
 	}
-	// An answer that was cut off, or that is not JSON as a whole, says
-	// nothing.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	// An answer that is not whole, or not JSON as a whole, says nothing.
+	body, err := readWhole(resp.Body, maxReason)
 	if err != nil || json.Unmarshal(body, &answer) != nil {
 		answer.Error = ""
 	}
@@ -207,14 +227,18 @@ func (c *Client) post(ctx context.Context, configurationID string, request any, 
 		return nil, noDocuments(resp, reissue)
 	}
 	var docs []issuableDocument
+	answer, err := readWhole(resp.Body, maxDocuments)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", issuance.ErrBadSourceData, err)
+	}
 	// Numbers stay json.Number: whole numbers beyond 2^53 keep their value.
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
+	dec := json.NewDecoder(bytes.NewReader(answer))
 	dec.UseNumber()
 	if err := dec.Decode(&docs); err != nil {
 		return nil, fmt.Errorf("%w: %v", issuance.ErrBadSourceData, err)
 	}
-	// The list is the whole answer, received to its end: an empty list that
-	// more follows, or that was cut off after, is not one without data.
+	// The list is the whole answer: an empty list that more follows is not
+	// one without data.
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: the answer does not end after the list", issuance.ErrBadSourceData)
 	}

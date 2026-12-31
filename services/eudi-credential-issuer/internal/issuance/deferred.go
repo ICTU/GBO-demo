@@ -35,7 +35,7 @@ type deferral struct {
 	Keys            []json.RawMessage `json:"keys"`
 	// Request is the source request, sealed, of an issuance without a
 	// refresh token. Otherwise the renewal has it, and it goes with that:
-	// it is not kept twice (sourceRequest).
+	// it is not kept twice (Service.current).
 	Request string `json:"request,omitempty"`
 	// Reissue is that of issuing, when the transaction started.
 	Reissue bool `json:"reissue"`
@@ -77,22 +77,6 @@ func (s *Service) deferCredential(ctx context.Context, i issuing, batch Batch, n
 		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "another request for this credential came before this one")
 	}
 	return deferredResult(i.encrypter, txID)
-}
-
-// sourceRequest is the sealed source request of a deferred transaction, or
-// empty when nothing can be issued for it any more: its refresh token has
-// expired, or the source has told since that it has no data.
-func (s *Service) sourceRequest(ctx context.Context, d deferral, now time.Time) (string, error) {
-	r, err := s.sessions.Renewal(ctx, d.Lineage, d.ConfigurationID)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return d.Request, nil
-	case err != nil:
-		return "", err
-	case r.Ended || !s.timers(now).Before(r.ExpiresAt) || !now.Before(r.RealExpiresAt):
-		return "", nil
-	}
-	return r.Request, nil
 }
 
 func deferredResult(encrypter jose.Encrypter, txID string) (CredentialResult, error) {
@@ -214,20 +198,6 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
 	}
-	// What was true when the transaction started may have changed since:
-	// other requests of the wallet went on. Copies it got meanwhile make
-	// this a re-issuance.
-	request, err := s.sourceRequest(ctx, d, now)
-	if err != nil {
-		return CredentialResult{}, errors.Join(err, keep())
-	}
-	if request == "" {
-		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "this credential can no longer be issued; ask for a new offer")
-	}
-	handedOut, err := s.status.HandedOut(ctx, Batch{Lineage: d.Lineage, Configuration: d.ConfigurationID})
-	if err != nil {
-		return CredentialResult{}, errors.Join(err, keep())
-	}
 	// The wallet provider may have revoked the Wallet Instance or the key
 	// storage while the issuance waited: read their status again before the
 	// source is asked. A list that cannot be read is one more wait.
@@ -242,13 +212,13 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 		return CredentialResult{}, err
 	}
 	c, ok := s.configs[d.ConfigurationID]
-	if !ok || !c.offeredOn(p) {
+	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
 		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the credential configuration is no longer offered")
 	}
 	// The transaction is reserved under a credential identifier of its own:
 	// the one the wallet asked for was done with when it was deferred.
-	doc := Document{CredentialID: "deferred " + hash(req.TransactionID), ConfigurationID: c.ID, Request: request}
-	out, err := s.issueOnce(ctx, issuing{prov: prov, p: p, c: c, session: session, doc: doc, reissue: d.Reissue || handedOut, deferred: true,
+	doc := Document{CredentialID: "deferred " + hash(req.TransactionID), ConfigurationID: c.ID, Request: d.Request}
+	out, err := s.issueOnce(ctx, issuing{prov: prov, p: p, c: c, session: session, doc: doc, reissue: d.Reissue, deferred: true,
 		walletProvider: token.WalletProvider, keys: keys, encrypter: encrypter, wia: d.WIA, kas: d.KAs, ev: ev}, now)
 	var refusal *Error
 	switch {

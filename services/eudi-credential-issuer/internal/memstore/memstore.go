@@ -233,8 +233,13 @@ func (s *Store) CompleteIssue(_ context.Context, sessionID, credentialID string,
 	}
 	replaced := 0
 	if replace {
-		if r, ok := s.renewals[renewalKey{batch.Lineage, batch.Configuration}]; ok && r.Ended {
-			return false, 0, nil
+		key := renewalKey{batch.Lineage, batch.Configuration}
+		if r, ok := s.renewals[key]; ok {
+			if r.Ended {
+				return false, 0, nil
+			}
+			r.HandedOut = true
+			s.renewals[key] = r
 		}
 		replaced = s.revokeHandedOut(batch)
 	}
@@ -351,12 +356,11 @@ func (s *Store) RevokeReference(_ context.Context, reference string) (int, error
 func (s *Store) RevokeHandedOut(_ context.Context, batch issuance.Batch, reissue bool) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	copies := s.handedOut(batch)
-	if len(copies) > 0 && !reissue {
-		return 0, issuance.ErrHandedOut
-	}
 	key := renewalKey{batch.Lineage, batch.Configuration}
 	if r, ok := s.renewals[key]; ok {
+		if r.HandedOut && !reissue {
+			return 0, issuance.ErrHandedOut
+		}
 		r.Request, r.Ended = "", true
 		s.renewals[key] = r
 	}
@@ -381,31 +385,16 @@ func (s *Store) updateLineage(batch issuance.Batch, update func([]issuance.Docum
 // revokeHandedOut revokes the entries of the copies handed out for batch's
 // lineage and configuration.
 func (s *Store) revokeHandedOut(batch issuance.Batch) int {
-	copies := s.handedOut(batch)
-	for _, e := range copies {
-		e.revoked = true
-	}
-	return len(copies)
-}
-
-// handedOut are the valid entries of the copies handed out for batch's
-// lineage and configuration; s.mu is held.
-func (s *Store) handedOut(batch issuance.Batch) []*entry {
-	var out []*entry
+	n := 0
 	for _, entries := range s.status {
 		for _, e := range entries {
 			if batch.Lineage != "" && e.batch.Lineage == batch.Lineage && e.batch.Configuration == batch.Configuration && e.handedOut && !e.revoked {
-				out = append(out, e)
+				e.revoked = true
+				n++
 			}
 		}
 	}
-	return out
-}
-
-func (s *Store) HandedOut(_ context.Context, batch issuance.Batch) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.handedOut(batch)) > 0, nil
+	return n
 }
 
 func (s *Store) ReferenceRevoked(_ context.Context, reference string) (bool, error) {

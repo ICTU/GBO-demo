@@ -3,6 +3,7 @@ package issuance_test
 import (
 	"context"
 	"crypto/ecdsa"
+	"slices"
 	"testing"
 	"time"
 
@@ -89,9 +90,7 @@ func TestWhatIsKeptForAReissuance(t *testing.T) {
 	}
 	kept("after the issuance")
 	tok = refresh(t, e, target, tok.RefreshToken, dpopKey)
-	if session := store.sessionWith(t, tok.AuthorizationDetails[0].CredentialIdentifiers[0]); session.Documents[0].Claims != nil {
-		t.Error("a refreshed session holds claims before the source is asked")
-	}
+	kept("after a refresh")
 	if _, err := credentialAt(t, e, target, tok, dpopKey, attestedProof(t, e, target, newKeys(t, 1))); err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +149,54 @@ func TestADeferralKeepsNoRequestOfItsOwn(t *testing.T) {
 	}
 	if store.stillHeld(renewal.Request) {
 		t.Error("the deferred transaction holds the source request too")
+	}
+}
+
+// A deferred issuance gives the credential of the provider it was asked for:
+// after a restart in which the configuration is another provider's, it is
+// refused and the source is not asked.
+func TestADeferralOfAConfigurationThatMoved(t *testing.T) {
+	ctx := context.Background()
+	store := newRecordingStore()
+	cfg, provider := validConfig(t)
+	cfg.Providers[1] = testProvider(t, "civil", vct, vct+"/death")
+	// tax keeps a configuration of its own.
+	other := cfg.Configurations[0]
+	other.ID, other.Scope = "income-2025", "income-2025"
+	cfg.Configurations = append(cfg.Configurations, other)
+	src := &awaySource{}
+	start := func(cfg issuance.Config) *issuance.Service {
+		t.Helper()
+		svc, err := issuance.New(cfg, src, store, store, store, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return svc
+	}
+	e, target := env{svc: start(cfg), provider: provider}, tax("eudi")
+	offer, err := e.svc.CreateOffer(ctx, issuance.OfferRequest{Profile: "eudi", ConfigurationIDs: []string{"income"}, Subject: map[string]any{"bsn": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, dpopKey, err := token(t, e, "eudi", offer.CredentialOffer.Grants[oid4vci.GrantPreAuthorizedCode].(oid4vci.PreAuthorizedCodeGrant).PreAuthorizedCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok = refresh(t, e, target, tok.RefreshToken, dpopKey)
+	src.away = true
+	waiting, err := credentialAt(t, e, target, tok, dpopKey, attestedProof(t, e, target, newKeys(t, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.away = false
+	calls := src.calls
+	cfg.Configurations = slices.Clone(cfg.Configurations)
+	cfg.Configurations[0].Provider = "civil"
+	flow := deferredFlow{svc: start(cfg), target: target, tok: tok, dpopKey: dpopKey, txID: waiting.TransactionID}
+	_, err = flow.deferredRequest(t)
+	refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
+	if src.calls != calls {
+		t.Error("the source was asked for the credential of another provider")
 	}
 }
 

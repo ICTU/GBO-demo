@@ -439,6 +439,46 @@ func TestADeferralAfterOtherRequests(t *testing.T) {
 	})
 }
 
+// An access token from a refresh may outlive the refresh token. It gives no
+// credential then: the source request ended with the refresh token.
+func TestAnAccessTokenAfterTheRefreshTokenExpired(t *testing.T) {
+	f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) { cfg.RefreshTTL = time.Minute })
+	f.clock.Advance(-59 * time.Second)
+	h := issued(t, f, applicant())
+	tok := h.refreshed(t, h.refreshToken)
+	f.clock.Advance(61 * time.Second)
+	calls := f.sourceCallCount()
+	status, body := h.issueWith(t, tok)
+	wantDenied(t, status, body)
+	if got := f.sourceCallCount(); got != calls {
+		t.Errorf("the source was asked %d times", got-calls)
+	}
+	wantValid(t, f, "the earlier credential", h.credential)
+}
+
+// A credential without a status leaves no status list entry that tells the
+// wallet has it. An earlier deferred issuance is a re-issuance all the same:
+// a bare 404 does not end the refresh token.
+func TestADeferralAfterCopiesWithoutStatus(t *testing.T) {
+	f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) {
+		cfg.Settings = shortSettings{issuance.ConfiguredSettings(*cfg)}
+	})
+	w, tok, _, waiting := deferredStart(t, f)
+	f.setSource(http.StatusOK, f.sourceDocs)
+	status, body := w.issueWith(t, w.refreshed(t, tok.RefreshToken))
+	if parseCredential(t, f, credentialOf(t, status, body))["status"] != nil {
+		t.Fatal("the credential has a status")
+	}
+	f.failSource(http.StatusNotFound, "")
+	status, body = w.deferred(tok.AccessToken, nil, map[string]any{"transaction_id": waiting["transaction_id"]})
+	if status != http.StatusAccepted {
+		t.Fatalf("deferred = %d %v, want 202", status, body)
+	}
+	f.setSource(http.StatusOK, f.sourceDocs)
+	status, body = w.issueWith(t, w.refreshed(t, tok.RefreshToken))
+	credentialOf(t, status, body)
+}
+
 // A refresh alone asks no source and revokes nothing: the wallet may only
 // need an access token. Neither does a refresh that is refused.
 func TestARefreshAsksNoSource(t *testing.T) {

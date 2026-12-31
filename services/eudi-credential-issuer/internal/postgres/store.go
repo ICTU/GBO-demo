@@ -463,6 +463,10 @@ func (s *Store) CompleteIssue(ctx context.Context, sessionID, credentialID strin
 		if replaced, err = revokeHandedOut(ctx, tx, batch); err != nil {
 			return false, 0, err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE renewals SET handed_out = true WHERE lineage = $1 AND configuration = $2`,
+			batch.Lineage, batch.Configuration); err != nil {
+			return false, 0, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE status_entries SET handed_out = true
 		WHERE lineage = $1 AND lineage <> '' AND configuration = $2 AND batch = $3`,
@@ -665,12 +669,17 @@ func (s *Store) RevokeHandedOut(ctx context.Context, batch issuance.Batch, reiss
 	if err := lockBatches(ctx, tx, batch); err != nil {
 		return 0, err
 	}
+	var handedOut bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM renewals WHERE lineage = $1 AND configuration = $2 AND handed_out)`,
+		batch.Lineage, batch.Configuration).Scan(&handedOut); err != nil {
+		return 0, err
+	}
+	if handedOut && !reissue {
+		return 0, issuance.ErrHandedOut
+	}
 	n, err := revokeHandedOut(ctx, tx, batch)
 	if err != nil {
 		return 0, err
-	}
-	if n > 0 && !reissue {
-		return 0, issuance.ErrHandedOut
 	}
 	if _, err := tx.Exec(ctx, `UPDATE renewals SET ended = true, request = '' WHERE lineage = $1 AND configuration = $2`,
 		batch.Lineage, batch.Configuration); err != nil {
@@ -680,13 +689,6 @@ func (s *Store) RevokeHandedOut(ctx context.Context, batch issuance.Batch, reiss
 		return 0, err
 	}
 	return n, tx.Commit(ctx)
-}
-
-func (s *Store) HandedOut(ctx context.Context, batch issuance.Batch) (bool, error) {
-	var found bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM status_entries
-		WHERE lineage = $1 AND lineage <> '' AND configuration = $2 AND handed_out AND NOT revoked)`, batch.Lineage, batch.Configuration).Scan(&found)
-	return found, err
 }
 
 func (s *Store) ReferenceRevoked(ctx context.Context, reference string) (bool, error) {
@@ -785,7 +787,7 @@ func (s *Store) SaveRenewal(ctx context.Context, r issuance.Renewal) error {
 }
 
 func (s *Store) Renewals(ctx context.Context, lineage string, now time.Time) ([]issuance.Renewal, error) {
-	rows, err := s.pool.Query(ctx, `SELECT lineage, configuration, request, clock_expires_at, expires_at, ended FROM renewals
+	rows, err := s.pool.Query(ctx, `SELECT lineage, configuration, request, clock_expires_at, expires_at, ended, handed_out FROM renewals
 		WHERE lineage = $1 AND NOT ended AND clock_expires_at > $2 ORDER BY configuration`, lineage, now)
 	if err != nil {
 		return nil, err
@@ -794,7 +796,7 @@ func (s *Store) Renewals(ctx context.Context, lineage string, now time.Time) ([]
 }
 
 func (s *Store) Renewal(ctx context.Context, lineage, configuration string) (issuance.Renewal, error) {
-	rows, err := s.pool.Query(ctx, `SELECT lineage, configuration, request, clock_expires_at, expires_at, ended FROM renewals
+	rows, err := s.pool.Query(ctx, `SELECT lineage, configuration, request, clock_expires_at, expires_at, ended, handed_out FROM renewals
 		WHERE lineage = $1 AND configuration = $2`, lineage, configuration)
 	if err != nil {
 		return issuance.Renewal{}, err

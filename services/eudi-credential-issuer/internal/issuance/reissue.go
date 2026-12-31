@@ -98,6 +98,26 @@ func sealedFor(prov *provider, lineage string, c CredentialConfiguration) []byte
 	return b
 }
 
+// current completes i with what is true now: other requests of the wallet
+// went on since its session or its deferred transaction started. With a
+// refresh token the renewal has the source request, and it is gone when the
+// refresh token has expired or the source has told that it has no data.
+// Copies the wallet has got meanwhile make this a re-issuance.
+func (s *Service) current(ctx context.Context, i issuing, now time.Time) (issuing, error) {
+	r, err := s.sessions.Renewal(ctx, i.session.lineage(), i.c.ID)
+	if errors.Is(err, ErrNotFound) {
+		return i, nil
+	}
+	if err != nil {
+		return issuing{}, err
+	}
+	i.doc.Request, i.reissue = r.Request, i.reissue || r.HandedOut
+	if r.Ended || !s.timers(now).Before(r.ExpiresAt) || !now.Before(r.RealExpiresAt) {
+		i.doc.Request = ""
+	}
+	return i, nil
+}
+
 // fromSource completes the document of i with a new answer of the source:
 // its claims and a validity from now. It returns ErrSourceUnavailable when
 // the source did not answer, and a refusal when it answered without data to
@@ -105,6 +125,10 @@ func sealedFor(prov *provider, lineage string, c CredentialConfiguration) []byte
 func (s *Service) fromSource(ctx context.Context, i issuing, now time.Time) (Document, error) {
 	denied := func(description string) (Document, error) {
 		return Document{}, refuse(oid4vci.ErrCredentialRequestDenied, description)
+	}
+	i, err := s.current(ctx, i, now)
+	if err != nil {
+		return Document{}, err
 	}
 	if i.doc.Request == "" {
 		return denied("this credential can no longer be issued; ask for a new offer")

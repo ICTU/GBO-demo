@@ -459,7 +459,9 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 		if err != nil {
 			return oid4vci.TokenResponse{}, err
 		}
-		d.Request, d.Reissue = r.Request, true
+		// The renewal keeps the source request, not the session: it goes when
+		// the refresh token expires.
+		d.Reissue = true
 		next.Documents = append(next.Documents, d)
 	}
 	if len(next.Documents) == 0 {
