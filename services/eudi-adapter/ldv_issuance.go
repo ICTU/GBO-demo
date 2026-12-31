@@ -21,6 +21,7 @@ const (
 	pidExtractionActivity    = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1"
 	subjectReceiptActivity   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-ontvangst-aanvrager/v1"
 	loginSubjectActivity     = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-uit-inloggen/v1"
+	reissueSubjectActivity   = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-bij-heruitgifte/v1"
 	attestationBuildActivity = "https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-attestatie-samenstellen/v1"
 )
 
@@ -125,6 +126,14 @@ func (l *issuanceLogbook) logSubjectReceipt(ctx context.Context, r *http.Request
 // PID extraction in the trace.
 func (l *issuanceLogbook) logLoginSubject(ctx context.Context, r *http.Request, bsn string, start time.Time, sourceID, typeID string) (issuanceRecording, error) {
 	return l.logSubject(ctx, r, bsn, start, sourceID, typeID, loginSubjectActivity, "dataverwerking.bsn-uit-inloggen")
+}
+
+// logReissueSubject records establishing the BSN for a re-issuance: the
+// credential issuer repeats the source request of the first issuance because
+// the wallet renews its attestation. It takes the place of the record of that
+// first issuance in the trace, whichever of the three it was.
+func (l *issuanceLogbook) logReissueSubject(ctx context.Context, r *http.Request, bsn string, start time.Time, sourceID, typeID string) (issuanceRecording, error) {
+	return l.logSubject(ctx, r, bsn, start, sourceID, typeID, reissueSubjectActivity, "dataverwerking.bsn-bij-heruitgifte")
 }
 
 // logSubject writes the first record of an issuance: the step that

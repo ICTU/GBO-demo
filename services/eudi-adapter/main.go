@@ -155,6 +155,10 @@ const (
 	// subjectFromLogin: the citizen logged in at GBO's authorization server
 	// and the credential issuer took the BSN from that login.
 	subjectFromLogin
+	// subjectFromReissue: a wallet renews its attestation, and the credential
+	// issuer repeats the request of the first issuance. The citizen does
+	// nothing now: no login, no disclosure, no offer.
+	subjectFromReissue
 )
 
 // originLogin is the origin a credential issuer sends with the BSN from a
@@ -170,8 +174,36 @@ type offerSubjectRequest struct {
 	Origin  json.RawMessage `json:"origin"`
 }
 
-// decodeIssuanceSubject reads the BSN from either request shape.
+// reissueRequest is the request of a credential issuer for a re-issuance:
+// {"reissue": <the request of the first issuance>}, in any of its shapes. It
+// wraps that request, so a backend that does not know it refuses it instead of
+// logging a login or a disclosure that did not happen.
+type reissueRequest struct {
+	Reissue json.RawMessage `json:"reissue"`
+	Subject json.RawMessage `json:"subject"`
+	Origin  json.RawMessage `json:"origin"`
+}
+
+// decodeIssuanceSubject reads the BSN from an issuance request, first or
+// repeated for a re-issuance.
 func decodeIssuanceSubject(body []byte) (string, subjectOrigin, error) {
+	var request reissueRequest
+	if err := json.Unmarshal(body, &request); err != nil || request.Reissue == nil {
+		return decodeFirstIssuanceSubject(body)
+	}
+	if request.Subject != nil || request.Origin != nil {
+		return "", 0, fmt.Errorf("the re-issuance request names a subject of its own")
+	}
+	bsn, _, err := decodeFirstIssuanceSubject(request.Reissue)
+	if err != nil {
+		return "", 0, err
+	}
+	return bsn, subjectFromReissue, nil
+}
+
+// decodeFirstIssuanceSubject reads the BSN from a disclosure or from a request
+// that names the subject.
+func decodeFirstIssuanceSubject(body []byte) (string, subjectOrigin, error) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) > 0 && trimmed[0] == '{' {
 		var request offerSubjectRequest
@@ -316,6 +348,8 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 				recording, err = logbook.logSubjectReceipt(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
 			case subjectFromLogin:
 				recording, err = logbook.logLoginSubject(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
+			case subjectFromReissue:
+				recording, err = logbook.logReissueSubject(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
 			default:
 				recording, err = logbook.logPIDExtraction(r.Context(), r, bsn, extractionStart, metadata.SourceID, metadata.TypeID)
 			}
@@ -358,23 +392,28 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 		result, err := callSource(sourceCtx, client, resolved, plan)
 		if err != nil {
 			logSourceAttestationError(r, "source_request", err)
-			if logAssembly(0, err) {
-				http.Error(w, "source request failed", http.StatusBadGateway)
+			if !logAssembly(0, err) {
+				return
 			}
+			if errors.Is(err, errRefusedByPolicy) {
+				writeSourceAnswer(w, http.StatusForbidden, answerRefused, "the policy of the source refused the request")
+				return
+			}
+			writeSourceAnswer(w, http.StatusBadGateway, answerUnavailable, "source request failed")
 			return
 		}
 		projection, err := metadata.project(result.Raw)
 		if err != nil {
 			logSourceAttestationError(r, "projection", err)
 			if logAssembly(0, err) {
-				http.Error(w, "source response could not be projected", http.StatusBadGateway)
+				writeSourceAnswer(w, http.StatusBadGateway, answerUnavailable, "source response could not be projected")
 			}
 			return
 		}
 		if projection.Outcome == gbosimplev1.OutcomeNoData {
 			// Asked and answered: the processing happened and produced nothing.
 			if logAssembly(0, nil) {
-				http.Error(w, "source has no data for this subject and parameters", http.StatusNotFound)
+				writeSourceAnswer(w, http.StatusNotFound, answerNoData, "source has no data for this subject and parameters")
 			}
 			return
 		}
@@ -486,7 +525,8 @@ func randomSpanIDHex() string {
 //
 // The Outway opens mTLS to the Inway (from the contract) and sets
 // Fsc-Authorization: Bearer <token> itself. The Inway validates and
-// forwards to the backend service. On DENY: 403 + reason.
+// forwards to the backend service. On a denial by the PDP it answers 401; see
+// policyRefusal.
 //
 // Flow selection is not sent by the adapter: the provider's FSC Manager puts
 // the trusted, service-specific flow in the validated access token.
@@ -520,7 +560,10 @@ func callUnsecuredSource(ctx context.Context, client *http.Client, plan sourceQu
 		return fscResult{}, err
 	}
 	defer response.Body.Close()
-	responseBody, _ := io.ReadAll(response.Body)
+	responseBody, err := io.ReadAll(response.Body)
+	if err != nil {
+		return fscResult{}, fmt.Errorf("read the answer of the source: %w", err)
+	}
 	if response.StatusCode >= http.StatusMultipleChoices && response.StatusCode < http.StatusBadRequest {
 		return fscResult{}, fmt.Errorf("unsecured source redirect is not allowed")
 	}
@@ -600,14 +643,13 @@ func callViaFSC(ctx context.Context, client *http.Client, cfg config, plan sourc
 		return fscResult{}, err
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fscResult{}, fmt.Errorf("read the answer of the source: %w", err)
+	}
 
-	if resp.StatusCode == http.StatusForbidden {
-		var denied struct {
-			Reason string `json:"reason"`
-		}
-		_ = json.Unmarshal(respBody, &denied)
-		return fscResult{}, fmt.Errorf("denied by policy: %s", denied.Reason)
+	if policyRefusal(resp.StatusCode, respBody) {
+		return fscResult{}, fmt.Errorf("%w: %s", errRefusedByPolicy, string(respBody))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fscResult{}, fmt.Errorf("fsc proxy status %d: %s", resp.StatusCode, string(respBody))

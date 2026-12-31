@@ -543,6 +543,24 @@
     },
     {
       "verantwoordelijke": "GBO",
+      "activiteitcode": "gbo-bsn-bij-heruitgifte",
+      "versie": "v1",
+      "naam": "Vaststellen van het BSN bij de heruitgifte van een attestatie",
+      "doel": "Het vaststellen voor wie de nieuwe attestatie is, aan de hand van de bewaarde bronvraag van de eerste uitgifte, zodat de bron opnieuw bevraagd kan worden wanneer de wallet de attestatie vernieuwt.",
+      "grondslag": {
+        "soort": "algemeen_belang_of_openbaar_gezag",
+        "toelichting": "De burger gaf bij de eerste uitgifte zelf de opdracht; de wallet van de burger vraagt om vernieuwing."
+      },
+      "categorieen_betrokkenen": [
+        "Wallethouders van wie een attestatie wordt vernieuwd"
+      ],
+      "categorieen_persoonsgegevens": [
+        "Burgerservicenummer uit de bewaarde bronvraag van de eerste uitgifte"
+      ],
+      "ontvangers": []
+    },
+    {
+      "verantwoordelijke": "GBO",
       "activiteitcode": "gbo-attestatie-samenstellen",
       "versie": "v1",
       "naam": "Samenstellen van een attestatie uit brongegevens",

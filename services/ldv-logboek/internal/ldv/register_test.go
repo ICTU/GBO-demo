@@ -176,6 +176,7 @@ func TestShippedRegistersLoad(t *testing.T) {
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-pid-bsn-extractie/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-ontvangst-aanvrager/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-uit-inloggen/v1",
+				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-bsn-bij-heruitgifte/v1",
 				"https://verwerkingsactiviteitenregister.test/verwerkingsactiviteiten/gbo-attestatie-samenstellen/v1",
 			},
 		},

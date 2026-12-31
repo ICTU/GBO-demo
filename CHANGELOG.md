@@ -10,6 +10,15 @@ and this project adheres to
 
 ### Added
 
+- **`eudi-adapter` says why there is no attestation** (#857). Its answer is a
+  JSON body with `error`: `no_data` (404), `refused` (403) when the source's PDP
+  refuses the request, or `source_unavailable` (502). A PDP that fails or cannot
+  be reached is unavailable, not a refusal: the Inway answers `401` for all
+  three. A refusal was a 502 before. The credential issuer treats it as before.
+- **A re-issuance has its own Dataverwerking** (#857). `eudi-adapter` takes
+  `{"reissue": <request of the first issuance>}` and logs it as
+  `gbo-bsn-bij-heruitgifte`, new in the register of verwerkingsactiviteiten. The
+  credential issuer does not send it yet.
 - **The income statement as an ISO mdoc** (#901). A source can name a `doctype`
   for an attestation (`mdoc`, source metadata `schema_version` 1.2); behind an
   https `ISSUER_PUBLIC_URL` it is then also issued as an mdoc, with the same

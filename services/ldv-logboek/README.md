@@ -255,12 +255,13 @@ GBO's own, for `logboek-toestemming`:
 
 And for `logboek-eudi-adapter`:
 
-| reference                        | Dataverwerking                                                                 | logged by      |
-| -------------------------------- | ------------------------------------------------------------------------------ | -------------- |
-| `gbo-pid-bsn-extractie/v1`       | reading the BSN out of a disclosed PID                                         | `eudi-adapter` |
-| `gbo-bsn-ontvangst-aanvrager/v1` | receiving the BSN from the caller of a pre-authorized offer (no PID presented) | `eudi-adapter` |
-| `gbo-bsn-uit-inloggen/v1`        | receiving the BSN from the citizen's login at the authorization server         | `eudi-adapter` |
-| `gbo-attestatie-samenstellen/v1` | assembling an attestation from source data                                     | `eudi-adapter` |
+| reference                        | Dataverwerking                                                                   | logged by      |
+| -------------------------------- | -------------------------------------------------------------------------------- | -------------- |
+| `gbo-pid-bsn-extractie/v1`       | reading the BSN out of a disclosed PID                                           | `eudi-adapter` |
+| `gbo-bsn-ontvangst-aanvrager/v1` | receiving the BSN from the caller of a pre-authorized offer (no PID presented)   | `eudi-adapter` |
+| `gbo-bsn-uit-inloggen/v1`        | receiving the BSN from the citizen's login at the authorization server           | `eudi-adapter` |
+| `gbo-bsn-bij-heruitgifte/v1`     | taking the BSN from the kept source request when a wallet renews its attestation | `eudi-adapter` |
+| `gbo-attestatie-samenstellen/v1` | assembling an attestation from source data                                       | `eudi-adapter` |
 
 The LVG/Installatie Register pilot's activities are in the same file; who logs
 which activity there is in [`docs/lvg-ir.md`](../../docs/lvg-ir.md).
@@ -530,18 +531,18 @@ because what it did was GBO's processing, not BD's.
 
 ### What each component logs
 
-| Component                | Logboek      | Verwerkingsactiviteit                                                                                                 | Betrokkene heet daar                   |
-| ------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `dienstverlener-backend` | afnemer      | `hbv-inkomensgegevens-opvragen`                                                                                       | `consent-id`                           |
-| `bron-sidecar`           | bd           | `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte`                                                               | `logboek-pseudoniem`                   |
-| `bron-sidecar`           | levering-bd  | `bd-levering-onder-toestemming`                                                                                       | `logboek-pseudoniem`                   |
-| `graphql-server`         | bd           | `bd-ib-2024`, `bd-ib-2025`                                                                                            | `logboek-pseudoniem`                   |
-| `brp-sidecar`            | brp          | `brp-identiteit-ontsleuteling`, `brp-bronquery-doorgifte`                                                             | `logboek-pseudoniem`                   |
-| `brp-sidecar`            | levering-brp | `brp-levering-onder-toestemming`                                                                                      | `logboek-pseudoniem`                   |
-| `brp-graphql-server`     | brp          | `brp-akte-overlijden`, `brp-persoonsgegevens-verstrekking`                                                            | `logboek-pseudoniem`, `brp-persoon-id` |
-| `consent-register`       | toestemming  | `gbo-toestemming-verlenen`, `-intrekken`, `-status`, `-inzage`, `-gebruik-lezen`, `gbo-toestemmingsbewijs-vernieuwen` | `portal-subject`                       |
-| `consent-portal-backend` | toestemming  | `gbo-bsn-pseudonimisering`                                                                                            | `portal-subject`                       |
-| `eudi-adapter`           | eudi-adapter | `gbo-pid-bsn-extractie`, `gbo-bsn-ontvangst-aanvrager`, `gbo-bsn-uit-inloggen`, `gbo-attestatie-samenstellen`         | `logboek-pseudoniem`                   |
+| Component                | Logboek      | Verwerkingsactiviteit                                                                                                                    | Betrokkene heet daar                   |
+| ------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `dienstverlener-backend` | afnemer      | `hbv-inkomensgegevens-opvragen`                                                                                                          | `consent-id`                           |
+| `bron-sidecar`           | bd           | `bd-identiteit-ontsleuteling`, `bd-bronquery-doorgifte`                                                                                  | `logboek-pseudoniem`                   |
+| `bron-sidecar`           | levering-bd  | `bd-levering-onder-toestemming`                                                                                                          | `logboek-pseudoniem`                   |
+| `graphql-server`         | bd           | `bd-ib-2024`, `bd-ib-2025`                                                                                                               | `logboek-pseudoniem`                   |
+| `brp-sidecar`            | brp          | `brp-identiteit-ontsleuteling`, `brp-bronquery-doorgifte`                                                                                | `logboek-pseudoniem`                   |
+| `brp-sidecar`            | levering-brp | `brp-levering-onder-toestemming`                                                                                                         | `logboek-pseudoniem`                   |
+| `brp-graphql-server`     | brp          | `brp-akte-overlijden`, `brp-persoonsgegevens-verstrekking`                                                                               | `logboek-pseudoniem`, `brp-persoon-id` |
+| `consent-register`       | toestemming  | `gbo-toestemming-verlenen`, `-intrekken`, `-status`, `-inzage`, `-gebruik-lezen`, `gbo-toestemmingsbewijs-vernieuwen`                    | `portal-subject`                       |
+| `consent-portal-backend` | toestemming  | `gbo-bsn-pseudonimisering`                                                                                                               | `portal-subject`                       |
+| `eudi-adapter`           | eudi-adapter | `gbo-pid-bsn-extractie`, `gbo-bsn-ontvangst-aanvrager`, `gbo-bsn-uit-inloggen`, `gbo-bsn-bij-heruitgifte`, `gbo-attestatie-samenstellen` | `logboek-pseudoniem`                   |
 
 The last column is the part that surprises people. **The same citizen has a
 different name in every logbook**, by design — the consent `c-5d0e2b71…` at
