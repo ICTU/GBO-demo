@@ -58,7 +58,7 @@ func TestMDocPresentedToRelyingParty(t *testing.T) {
 				t.Fatal(err)
 			}
 			verifier := oid4vp.Verifier{Anchors: []x5c.Anchors{x5c.NewAnchors("iaca", root.Cert)}, ReportStatus: true,
-				FetchStatusCWT: func(ctx context.Context, _ string) ([]byte, error) {
+				FetchStatusCWT: func(ctx context.Context, _, _ string) ([]byte, error) {
 					return m.svc.StatusListCWT(ctx, "tax", mdocConfig)
 				}}
 			present := func() oid4vp.Disclosure {

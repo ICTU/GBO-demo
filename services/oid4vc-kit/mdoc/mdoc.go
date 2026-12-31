@@ -208,11 +208,12 @@ type validityInfo struct {
 }
 
 // msoStatus is the Status CBOR structure of draft-ietf-oauth-status-list
-// section 6.3. Only the status_list mechanism is read; another mechanism,
-// such as the identifier_list of CIR 2024/2979 (as amended by CIR
-// 2026/1731, EAA-6.2.10.1-17), is reported by name only.
+// section 6.3, with the identifier_list of CIR 2024/2979 (as amended by CIR
+// 2026/1731, EAA-6.2.10.1-17), which Issue leaves out. Another mechanism is
+// reported by name only.
 type msoStatus struct {
-	StatusList *statusListRef `cbor:"status_list,omitempty"`
+	StatusList     *statusListRef     `cbor:"status_list,omitempty"`
+	IdentifierList *identifierListRef `cbor:"identifier_list,omitempty"`
 	// Mechanisms are the names of the status members, read by Verify.
 	Mechanisms []string `cbor:"-"`
 }
@@ -223,6 +224,13 @@ type statusListRef struct {
 	URI   string  `cbor:"uri"`
 	// Certificate is the trust anchor of the status list's signer when
 	// the issuer names one (EAA-6.2.10.1-06); Issue leaves it out.
+	Certificate []byte `cbor:"certificate,omitempty"`
+}
+
+// identifierListRef is the IdentifierListInfo of EAA-6.2.10.1-11.1.
+type identifierListRef struct {
+	ID          []byte `cbor:"id"`
+	URI         string `cbor:"uri"`
 	Certificate []byte `cbor:"certificate,omitempty"`
 }
 

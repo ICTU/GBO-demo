@@ -36,9 +36,10 @@ var (
 // StatusFetcher returns the Status List Token served at uri.
 type StatusFetcher func(ctx context.Context, uri string) (string, error)
 
-// CWTStatusFetcher returns the Status List Token in CWT form served at uri,
-// as an mdoc refers to it.
-type CWTStatusFetcher func(ctx context.Context, uri string) ([]byte, error)
+// CWTStatusFetcher returns the token in CWT form served at uri as mediaType,
+// as an mdoc refers to it: a status list (statuslist.CWTMediaType) or an
+// identifier list (statuslist.IdentifierListMediaType).
+type CWTStatusFetcher func(ctx context.Context, uri, mediaType string) ([]byte, error)
 
 // Verifier checks responses against the issuers it trusts.
 type Verifier struct {
@@ -47,8 +48,8 @@ type Verifier struct {
 	// list must chain to the same anchor set as the credential.
 	Anchors     []x5c.Anchors
 	FetchStatus StatusFetcher
-	// FetchStatusCWT reads the status list of an mdoc; a session that
-	// asks for an mdoc needs it.
+	// FetchStatusCWT reads the status and identifier lists of an mdoc; a
+	// session that asks for an mdoc needs it.
 	FetchStatusCWT CWTStatusFetcher
 	// ReportStatus accepts a revoked or expired credential and reports it
 	// in Disclosure.Status, for a verifier that records what a wallet

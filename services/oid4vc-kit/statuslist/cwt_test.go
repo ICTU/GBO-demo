@@ -482,7 +482,7 @@ func TestFetchCWT(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := statuslist.FetchCWT(context.Background(), srv.Client(), srv.URL)
+	got, err := statuslist.FetchCWT(context.Background(), srv.Client(), srv.URL, statuslist.CWTMediaType)
 	if err != nil || !bytes.Equal(got, tok) {
 		t.Errorf("CWT: %v", err)
 	}
@@ -496,7 +496,7 @@ func TestFetchCWT(t *testing.T) {
 			_, _ = w.Write([]byte(jwt))
 		}))
 		defer jwtOnly.Close()
-		if _, err := statuslist.FetchCWT(context.Background(), jwtOnly.Client(), jwtOnly.URL); err == nil {
+		if _, err := statuslist.FetchCWT(context.Background(), jwtOnly.Client(), jwtOnly.URL, statuslist.CWTMediaType); err == nil {
 			t.Error("accepted a JWT as a CWT")
 		}
 	})

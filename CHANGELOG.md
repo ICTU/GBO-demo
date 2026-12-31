@@ -10,6 +10,17 @@ and this project adheres to
 
 ### Added
 
+- **The verifier checks the identifier list of an mdoc** (#855), the second
+  revocation mechanism of CIR 2024/2979 Annex II as amended by CIR 2026/1731
+  (EAA-6.2.10.1-05.1). `statuslist.VerifyIdentifierList` checks the list
+  (`application/identifierlist+cwt`), `mdoc.Verify` returns the
+  `identifier_list` entry of the MSO, and `oid4vp.Verifier` checks it: a copy
+  whose identifier is on the list is revoked. With a status list and an
+  identifier list in one MSO the status list is read first: revoked there is
+  revoked, else the identifier list decides, and a list that is needed and
+  cannot be read is a refusal. `FetchCWT` and the CWT status fetcher take the
+  media type to ask for. The test relying party records these copies as `valid`
+  or `revoked`. Our own issuer writes no identifier list.
 - **A notification names what it is about** (#851). The issuer keeps the
   credential configuration with each `notification_id`, so the
   `notification_received` event names its `configuration` and `format`. The
@@ -64,10 +75,9 @@ and this project adheres to
   signature (ES256 or ESP256; a device MAC is refused) over the session
   transcript with the OpenID4VP handover, every requested data element and no
   other, and the copy's status list in CWT form, signed under the document
-  signer's issuer. A revoked or expired copy is reported with `ReportStatus`; a
-  copy whose only status is an identifier list is refused. The request object
-  asks for `doctype_value` and namespaced elements. `testwallet` presents an
-  mdoc.
+  signer's issuer. A revoked or expired copy is reported with `ReportStatus`.
+  The request object asks for `doctype_value` and namespaced elements.
+  `testwallet` presents an mdoc.
 - **The test PID as an ISO mdoc** (#743). `aspire/scripts/provision.sh test-pid`
   also issues a Document Signer certificate under the test PID root. Behind an
   https `ISSUER_PUBLIC_URL`, with `eudi-wallet-providers.pem` mounted, the
@@ -107,11 +117,10 @@ and this project adheres to
   ES256 and its certificate chain, the holder key as a COSE_Key, and an optional
   status list reference. An issuer can add `x5u` next to `x5t` in the protected
   header, as the PID annex of CIR 2024/2977 (as amended by CIR 2026/1731) asks.
-  The MSO's status may hold other mechanisms, such as `identifier_list`, and a
-  `certificate` in `status_list`: only `status_list` is read, the verifier names
-  the mechanisms it found and returns the certificate as the trust anchor of the
-  status list. A status that names no mechanism is refused. The issuer does not
-  use it yet.
+  The MSO's status may hold other mechanisms and a `certificate` in
+  `status_list`: the verifier names the mechanisms it found and returns the
+  certificate as the trust anchor of the status list. A status that names no
+  mechanism is refused. The issuer does not use it yet.
 
 ### Changed
 

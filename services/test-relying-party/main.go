@@ -109,12 +109,12 @@ func statusFetchers(base *http.Client, mapping string) (oid4vp.StatusFetcher, oi
 		}
 		return statuslist.Fetch(ctx, &client, t)
 	}
-	cwt := func(ctx context.Context, uri string) ([]byte, error) {
+	cwt := func(ctx context.Context, uri, mediaType string) ([]byte, error) {
 		t, err := target(uri)
 		if err != nil {
 			return nil, err
 		}
-		return statuslist.FetchCWT(ctx, &client, t)
+		return statuslist.FetchCWT(ctx, &client, t, mediaType)
 	}
 	return jwt, cwt, nil
 }

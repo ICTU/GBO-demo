@@ -36,10 +36,11 @@ import (
 )
 
 const (
-	vct           = "https://source.test/types/income"
-	statusURI     = "https://issuer.test/status/tax/income"
-	pidDocType    = "eu.europa.ec.eudi.pid.1"
-	mdocStatusURI = "https://issuer.test/status/test-pid/pid-mdoc"
+	vct                = "https://source.test/types/income"
+	statusURI          = "https://issuer.test/status/tax/income"
+	pidDocType         = "eu.europa.ec.eudi.pid.1"
+	mdocStatusURI      = "https://issuer.test/status/test-pid/pid-mdoc"
+	mdocIdentifiersURI = "https://issuer.test/identifiers/pid-mdoc"
 )
 
 type clock struct {
@@ -59,6 +60,7 @@ type fixture struct {
 	svc            *rp.Service
 	public         *httptest.Server
 	revoked        []int
+	revokedIDs     [][]byte
 	parties        map[string]testpki.Cert
 }
 
@@ -101,8 +103,11 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return statuslist.Sign(statuslist.Token{URI: statusURI, IssuedAt: f.clock.Now(), Expires: f.clock.Now().Add(time.Hour),
 			Size: 64, Revoked: f.revoked}, f.status.Key, x5c.Header(f.status.Chain))
-	}, func(_ context.Context, uri string) ([]byte, error) {
-		if uri != mdocStatusURI {
+	}, func(_ context.Context, uri, mediaType string) ([]byte, error) {
+		if uri == mdocIdentifiersURI && mediaType == statuslist.IdentifierListMediaType {
+			return testwallet.IdentifierList(t, uri, f.clock.Now(), f.mdocStatus, f.revokedIDs...), nil
+		}
+		if uri != mdocStatusURI || mediaType != statuslist.CWTMediaType {
 			return nil, errors.New("unreachable")
 		}
 		return statuslist.SignCWT(statuslist.Token{URI: mdocStatusURI, IssuedAt: f.clock.Now(), Expires: f.clock.Now().Add(time.Hour),
