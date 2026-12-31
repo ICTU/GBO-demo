@@ -246,6 +246,12 @@ and this project adheres to
 
 ### Fixed
 
+- **The ASI contract describes the JSONPath expressions for an attribute
+  fragment** (#608): member names (`.name`, `['name']`) and list indexes
+  (`[n]`). Any other expression is refused with `400`, also one that is no
+  JSONPath, such as `$.ci ty`, which got `Unknown`. An expression that selects
+  nothing in the source value, such as an index past the end of a list, now gets
+  `Unknown`; it got `400`.
 - **A crashed FSC component starts again** (#724). The FSC components with their
   PostgreSQL, the data usage index and the delivery logbooks restart by
   themselves, as under compose. Before, one crash withheld every delivery under

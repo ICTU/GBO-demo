@@ -24,8 +24,10 @@ import (
 // leaves open and the normative text or the law requires: the concrete
 // server (the base path is the ETSI default), the OAuth 2.0 authorization of
 // clause 6.1.3 with the WWW-Authenticate challenge on 401, the seal header
-// required by Implementing Regulation (EU) 2026/1735, and the 400 and 501
-// responses of /retrieve that REQ-ASIP-6.1.2.2-06 lists but Annex B omits.
+// required by Implementing Regulation (EU) 2026/1735, the JSONPath
+// expressions this ASIP accepts for a fragment (REQ-ASIP-6.1.1.1-08-01 makes
+// fragments optional), and the 400 and 501 responses of /retrieve that
+// REQ-ASIP-6.1.2.2-06 lists but Annex B omits.
 
 // The files are embedded by package openapi, next to them.
 var openapiFiles = openapi.Files

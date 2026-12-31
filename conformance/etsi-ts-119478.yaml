@@ -106,6 +106,8 @@ requirements:
     status: passed
     tests:
       - "services/asi-provider/internal/httpapi:TestVerifyFragment"
+      - "services/asi-provider/internal/httpapi:TestAFragmentLocationInTheSubset"
+      - "services/asi-provider/internal/httpapi:TestAFragmentLocationOutsideTheSubsetIs400"
       - "services/asi-provider/internal/verification:TestVerifyFromTheDescription"
   REQ-ASIP-6.1.1.1-07-03:
     status: passed

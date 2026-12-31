@@ -6,6 +6,19 @@
     }
   ],
   "components": {
+    "schemas": {
+      "attributeFragment": {
+        "properties": {
+          "location": {
+            "description": "JSONPath (RFC 9535) to the fragment within the attribute value. The ASIP accepts a subset: `$`, then a member name, then any number of member names and list indexes. A member name is `.name` (ASCII letters, digits and underscores, not starting with a digit) or `['name']` (not empty, and without a single quote or a backslash in the name); an index is `[n]`, counted from 0, without leading zeros and at most 9 digits. Examples: `$.city`, `$.nationalities[0]`. Any other expression, such as a wildcard, slice, filter or negative index, gets 400. An expression of the subset that selects nothing in the source value gets the result `Unknown`.",
+            "pattern": "^\\$(\\.[A-Za-z_][A-Za-z0-9_]*|\\['[^'\\\\]+'\\])(\\.[A-Za-z_][A-Za-z0-9_]*|\\['[^'\\\\]+'\\]|\\[(0|[1-9][0-9]{0,8})\\])*$"
+          },
+          "value": {
+            "description": "The claimed value of the fragment, as an object whose only member has the last member name in `location`: `{\"city\": \"Rotterdam\"}` for `$.city`, and `{\"nationalities\": \"NL\"}` for `$.nationalities[0]`."
+          }
+        }
+      }
+    },
     "securitySchemes": {
       "oauth2": {
         "type": "oauth2",

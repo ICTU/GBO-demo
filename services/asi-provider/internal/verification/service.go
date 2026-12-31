@@ -296,12 +296,9 @@ func verifyFragment(value map[string]any, schema *asimapping.ValueSchema, f Frag
 	if err != nil {
 		return "", &MalformedError{Reason: err.Error()}
 	}
-	selected, err := path.selectIn(value)
-	if errors.Is(err, errPathEmpty) {
+	selected, ok := path.selectIn(value)
+	if !ok {
 		return ResultUnknown, nil
-	}
-	if err != nil {
-		return "", &MalformedError{Reason: err.Error()}
 	}
 	member := path.lastMember()
 	var claimed map[string]any
