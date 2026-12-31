@@ -137,10 +137,10 @@ type dataServiceRecord struct {
 // no EU identifier type for an OIN, and the demo ASIP has none other
 // (REQ-DIP-5.3.3-03-04-04 is a should).
 func (h *handler) records(publicURL string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		asi, err := h.ds.Verification.Description()
 		if err != nil {
-			writeUseCaseError(w, err)
+			writeUseCaseError(w, r, err)
 			return
 		}
 		records := []dataServiceRecord{}
@@ -156,7 +156,7 @@ func (h *handler) records(publicURL string) http.HandlerFunc {
 		slices.SortFunc(records, func(a, b dataServiceRecord) int { return strings.Compare(a.AttributeIdentifier, b.AttributeIdentifier) })
 		body, err := json.MarshalIndent(map[string][]dataServiceRecord{"dataServices": records}, "", "  ")
 		if err != nil {
-			writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "could not encode the records")
+			writeProblem(w, r, http.StatusInternalServerError, "internal", "could not encode the records")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -218,10 +218,15 @@ type retrieveResponse struct {
 type handlerWithSubject func(w http.ResponseWriter, r *http.Request, subject accesstoken.Subject)
 
 // authenticated validates the access token for operation before anything
-// else; the BSN of the user comes from the token.
+// else; the BSN of the user comes from the token. The request is a run of
+// flow asi.<operation>: its HTTP status is the outcome, and every error
+// response from here on names its reason (writeProblem).
 func (h *handler) authenticated(operation string, next handlerWithSubject) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		trace.SpanFromContext(r.Context()).SetAttributes(otelattribute.String("gbo.asi.data_service", h.ds.ID))
+		trace.SpanFromContext(r.Context()).SetAttributes(
+			otelattribute.String("gbo.asi.data_service", h.ds.ID),
+			otelattribute.String(runFlowAttribute, "asi."+operation),
+		)
 		subject, failure := h.ds.Tokens.Authenticate(r.Context(), accesstoken.Request{
 			Method:        r.Method,
 			Path:          r.URL.Path,
@@ -229,7 +234,7 @@ func (h *handler) authenticated(operation string, next handlerWithSubject) http.
 			DPoP:          r.Header.Values("DPoP"),
 		}, operation)
 		if failure != nil {
-			writeAuthFailure(w, failure)
+			writeAuthFailure(w, r, failure)
 			return
 		}
 		next(w, r, subject)
@@ -241,9 +246,9 @@ func (h *handler) authenticated(operation string, next handlerWithSubject) http.
 // TS 119 478 lists for "an authentication or authorization error"
 // (REQ-ASIP-6.1.1.2-12), also insufficient_scope, for which RFC 6750 would
 // use 403. When no token can be validated at all, the answer is 503.
-func writeAuthFailure(w http.ResponseWriter, f *accesstoken.Failure) {
+func writeAuthFailure(w http.ResponseWriter, r *http.Request, f *accesstoken.Failure) {
 	if f.Unavailable {
-		writeProblem(w, http.StatusServiceUnavailable, "Service Unavailable", f.Description)
+		writeProblem(w, r, http.StatusServiceUnavailable, authReason(f), f.Description)
 		return
 	}
 	challenge := `DPoP algs="ES256"`
@@ -254,7 +259,7 @@ func writeAuthFailure(w http.ResponseWriter, f *accesstoken.Failure) {
 		}
 	}
 	w.Header().Set("WWW-Authenticate", challenge)
-	writeProblem(w, http.StatusUnauthorized, "Unauthorized", f.Description)
+	writeProblem(w, r, http.StatusUnauthorized, authReason(f), f.Description)
 }
 
 // conformant rejects a request that does not conform to the request schema of
@@ -263,7 +268,7 @@ func conformant(route *routers.Route, next handlerWithSubject) handlerWithSubjec
 	return func(w http.ResponseWriter, r *http.Request, subject accesstoken.Subject) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		if err := validateRequest(r, route); err != nil {
-			writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
+			writeProblem(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		next(w, r, subject)
@@ -275,7 +280,7 @@ func conformant(route *routers.Route, next handlerWithSubject) handlerWithSubjec
 func (h *handler) verify(w http.ResponseWriter, r *http.Request, subject accesstoken.Subject) {
 	var req verifyRequest
 	if err := decodeStrict(r.Body, &req); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	in := verification.VerifyRequest{Mandate: hasMandate(req.Mandate)}
@@ -293,12 +298,12 @@ func (h *handler) verify(w http.ResponseWriter, r *http.Request, subject accesst
 		ids = append(ids, f.AttributeIdentifier)
 	}
 	if failure := attributesAuthorized(subject, ids); failure != nil {
-		writeAuthFailure(w, failure)
+		writeAuthFailure(w, r, failure)
 		return
 	}
 	result, err := h.ds.Verification.Verify(r.Context(), subject.BSN, in)
 	if err != nil {
-		writeUseCaseError(w, err)
+		writeUseCaseError(w, r, err)
 		return
 	}
 	resp := verifyResponse{Provider: h.ds.Provider, AuthenticSource: &Provider{LegalName: result.AuthenticSource}}
@@ -312,7 +317,7 @@ func (h *handler) verify(w http.ResponseWriter, r *http.Request, subject accesst
 			AttributeIdentifier: f.Identifier, FragmentVerificationResult: f.Result,
 		})
 	}
-	h.writeSealed(w, resp)
+	h.writeSealed(w, r, resp)
 }
 
 // --- /retrieve -----------------------------------------------------------------
@@ -320,7 +325,7 @@ func (h *handler) verify(w http.ResponseWriter, r *http.Request, subject accesst
 func (h *handler) retrieve(w http.ResponseWriter, r *http.Request, subject accesstoken.Subject) {
 	var req retrieveRequest
 	if err := decodeStrict(r.Body, &req); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	ids := make([]string, 0, len(req.AttributeIdentifiers))
@@ -328,19 +333,19 @@ func (h *handler) retrieve(w http.ResponseWriter, r *http.Request, subject acces
 		ids = append(ids, a.AttributeIdentifier)
 	}
 	if failure := attributesAuthorized(subject, ids); failure != nil {
-		writeAuthFailure(w, failure)
+		writeAuthFailure(w, r, failure)
 		return
 	}
 	result, err := h.ds.Verification.Retrieve(r.Context(), subject.BSN, ids, hasMandate(req.Mandate))
 	if err != nil {
-		writeUseCaseError(w, err)
+		writeUseCaseError(w, r, err)
 		return
 	}
 	resp := retrieveResponse{Attributes: []attribute{}, Provider: h.ds.Provider, AuthenticSource: &Provider{LegalName: result.AuthenticSource}}
 	for _, a := range result.Attributes {
 		resp.Attributes = append(resp.Attributes, attribute{AttributeIdentifier: a.Identifier, AttributeValue: a.Value})
 	}
-	h.writeSealed(w, resp)
+	h.writeSealed(w, r, resp)
 }
 
 func attributesAuthorized(subject accesstoken.Subject, requested []string) *accesstoken.Failure {
@@ -363,23 +368,25 @@ const maxRequestBody = 1 << 20
 // codes of REQ-ASIP-6.1.1.2-12, plus 503 for a source that cannot be reached
 // and 500 for one that refuses: neither is a missing value (Unknown). The
 // errors name no BSN, so they can be logged.
-func writeUseCaseError(w http.ResponseWriter, err error) {
+func writeUseCaseError(w http.ResponseWriter, r *http.Request, err error) {
 	var malformed *verification.MalformedError
 	var unknown *verification.UnknownAttributeError
 	var notHeld *verification.NotHeldError
 	switch {
 	case errors.As(err, &malformed):
-		writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, verification.ErrMandate):
-		writeProblem(w, http.StatusNotImplemented, "Not Implemented", err.Error())
-	case errors.As(err, &unknown), errors.As(err, &notHeld):
-		writeProblem(w, http.StatusNotFound, "Not Found", err.Error())
+		writeProblem(w, r, http.StatusNotImplemented, "mandate_not_supported", err.Error())
+	case errors.As(err, &unknown):
+		writeProblem(w, r, http.StatusNotFound, "unknown_attribute", err.Error())
+	case errors.As(err, &notHeld):
+		writeProblem(w, r, http.StatusNotFound, "not_held", err.Error())
 	case errors.Is(err, verification.ErrSourceUnavailable):
 		slog.Warn("authentic source unavailable", "err", err)
-		writeProblem(w, http.StatusServiceUnavailable, "Service Unavailable", "the authentic source is unavailable")
+		writeProblem(w, r, http.StatusServiceUnavailable, "source_unavailable", "the authentic source is unavailable")
 	default:
 		slog.Error("authentic source query failed", "err", err)
-		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "the request could not be processed")
+		writeProblem(w, r, http.StatusInternalServerError, "internal", "the request could not be processed")
 	}
 }
 
@@ -399,15 +406,15 @@ func hasMandate(raw json.RawMessage) bool {
 	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }
 
-func (h *handler) writeSealed(w http.ResponseWriter, v any) {
+func (h *handler) writeSealed(w http.ResponseWriter, r *http.Request, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "could not encode the response")
+		writeProblem(w, r, http.StatusInternalServerError, "internal", "could not encode the response")
 		return
 	}
 	sig, err := h.sealer.Seal(body)
 	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "could not seal the response")
+		writeProblem(w, r, http.StatusInternalServerError, "internal", "could not seal the response")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -416,13 +423,17 @@ func (h *handler) writeSealed(w http.ResponseWriter, v any) {
 	_, _ = w.Write(body)
 }
 
-// writeProblem writes an RFC 9457 problem as the ETSI OpenAPI requires.
-func writeProblem(w http.ResponseWriter, status int, title, detail string) {
+// writeProblem writes an RFC 9457 problem as the ETSI OpenAPI requires, and
+// names its reason, a fixed code, on the server span: the status tells a
+// trace consumer how the request ended, the reason why. The reason never
+// holds the detail, which may name an attribute or a token error.
+func writeProblem(w http.ResponseWriter, r *http.Request, status int, reason, detail string) {
+	trace.SpanFromContext(r.Context()).SetAttributes(otelattribute.String(runReasonCodeAttribute, reason))
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"type":   "about:blank",
-		"title":  title,
+		"title":  http.StatusText(status),
 		"status": status,
 		"detail": detail,
 	})
