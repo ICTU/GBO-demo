@@ -177,6 +177,10 @@ and this project adheres to
     it still makes after them keeps its attribute values until its refresh token
     expires. Refresh tokens and deferred issuances from before them no longer
     work: the wallet needs a new offer.
+- **A revoked status list entry no longer names its revocation reference**
+  (#857). The purge of `eudi-credential-issuer` removes it, with what else tells
+  that copies were issued together, once nothing needs it. This also applies to
+  entries from before. Revoking by reference works as before.
 - **The issuer's internal API has a new address** (#724).
   `http://eudi-credential-issuer:8081` no longer answers. Where you set
   `Gbo:CredentialIssuerInternalUrl` or `Gbo:QtspIssuerOffersUrl`, use

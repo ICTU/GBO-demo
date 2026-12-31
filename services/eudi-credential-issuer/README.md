@@ -517,6 +517,13 @@ its profile, is refused (`unknown_credential_identifier`;
 `credential_request_denied` for a deferred one). Claims are not checked again
 against a changed claim set.
 
+A status list entry records which copies were issued together, to replace them
+by later ones. The purge removes that once the copy is revoked, or once no
+session is left and any refresh token expired two days ago, so that the
+credential cannot be issued again (ARF ISSU_35b: discard unique values "as soon
+as they are no longer needed"). The revocation reference stays until the copy is
+revoked. The index and its status always stay.
+
 Configuration file (paths relative to the file):
 
 ```json

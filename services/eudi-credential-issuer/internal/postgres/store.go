@@ -132,7 +132,8 @@ func (s *Store) Migrate(ctx context.Context) error {
 // Purge goes by the real time only: a record the test clock expired early
 // stays until its real expiry, so a reset of the clock has the same outcome
 // whenever the purge ran. A refresh token is kept
-// issuance.ExpiredRefreshKept after it expired.
+// issuance.ExpiredRefreshKept after it expired. Which copies were issued
+// together is forgotten once nothing needs it (forgetBatches).
 func (s *Store) Purge(ctx context.Context, now time.Time, tokenTTL time.Duration) error {
 	kept := issuance.ExpiredRefreshKept
 	for _, q := range []struct {
@@ -158,7 +159,28 @@ func (s *Store) Purge(ctx context.Context, now time.Time, tokenTTL time.Duration
 			return err
 		}
 	}
-	return nil
+	return s.forgetBatches(ctx)
+}
+
+// forgetBatches removes from the status entries what tells that copies
+// belong together, as soon as it is no longer needed (ARF ISSU_35b). A
+// revoked entry needs none of it. Lineage, configuration and batch serve to
+// replace copies, so they go when no renewal and no session is left to issue
+// the credential again with; the reference then stays, to revoke by. The
+// entry itself always stays: its index is in use and its status is published.
+//
+// Entries that a revocation has locked wait for the next purge: waiting for
+// them here, with others locked, could deadlock.
+func (s *Store) forgetBatches(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `UPDATE status_entries e SET lineage = '', configuration = '', batch = '',
+			reference = CASE WHEN e.revoked THEN '' ELSE e.reference END
+		FROM (SELECT list, idx FROM status_entries s
+			WHERE (s.revoked AND (s.lineage <> '' OR s.reference <> ''))
+			OR (s.lineage <> '' AND NOT EXISTS (SELECT 1 FROM sessions WHERE id = s.lineage OR lineage = s.lineage)
+				AND NOT EXISTS (SELECT 1 FROM renewals WHERE lineage = s.lineage))
+			FOR UPDATE SKIP LOCKED) done
+		WHERE e.list = done.list AND e.idx = done.idx`)
+	return err
 }
 
 // Sessions, access tokens and refresh tokens keep their real expiry in
