@@ -56,8 +56,11 @@ type model struct {
 	resources map[string]tracked
 	// keepVisible lists setup steps people rerun by hand from the dashboard.
 	keepVisible map[string]bool
-	containers  []namedContainer
-	seeds       []string
+	// restarts lists the containers Docker starts again after a crash
+	// (restartAlways).
+	restarts   map[string]bool
+	containers []namedContainer
+	seeds      []string
 
 	directoryManager aspire.ContainerResource
 	// dockerNetworks creates the networks of isolate and join; nil when
@@ -80,6 +83,7 @@ func newModel(b aspire.DistributedApplicationBuilder) *model {
 		runMode:     runMode,
 		resources:   map[string]tracked{},
 		keepVisible: map[string]bool{},
+		restarts:    map[string]bool{},
 	}
 }
 
@@ -167,7 +171,8 @@ func (m *model) setTrait(name string, trait func(name, value string)) {
 
 // The Docker networks next to Aspire's own (docs/fsc-service-isolation.md):
 // one per Inway between it and the services it publishes, one per source
-// organisation between its sidecar, its source API and its delivery logbook.
+// organisation between its sidecar, its source API and its delivery logbook,
+// and one per API without a login of its own, between it and its callers.
 //
 // TODO(go-apphost/run-networks, microsoft/aspire#850): Aspire puts every
 // container on one network of its own and has no networks per resource under
@@ -181,6 +186,12 @@ const (
 	bdSource  = "bd-source"
 	brpSource = "brp-source"
 	lvgSource = "lvg-source"
+	// The DvTP onboarding register, admin forms included, and the services
+	// that read it.
+	dvtpOnboarding = "dvtp-onboarding"
+	// The internal APIs of the credential issuer and the test relying party,
+	// the test PID source, and what calls them.
+	eudiInternal = "eudi-internal"
 
 	dockerNetworkPrefix = "gbo-demo-aspire_"
 )
@@ -191,7 +202,7 @@ func (m *model) createDockerNetworks() {
 		return
 	}
 	args := []string{"aspire/scripts/networks.sh"}
-	for _, n := range []string{bdInway, brpInway, crInway, bdSource, brpSource, lvgSource} {
+	for _, n := range []string{bdInway, brpInway, crInway, bdSource, brpSource, lvgSource, dvtpOnboarding, eudiInternal} {
 		args = append(args, dockerNetworkPrefix+n)
 	}
 	m.dockerNetworks = m.executable("docker-networks", "bash", m.repoRoot, args...)
@@ -205,6 +216,25 @@ func (m *model) aliasOn(network, name string) string {
 		return name
 	}
 	return name + "." + strings.TrimSuffix(network, "-services")
+}
+
+// listenAddr is the address for a listener that answers on this network only.
+// When publishing it is every interface, as for isolate.
+func (m *model) listenAddr(network, name string, port int) string {
+	if !m.runMode {
+		return fmt.Sprintf(":%d", port)
+	}
+	return fmt.Sprintf("%s:%d", m.aliasOn(network, name), port)
+}
+
+// restartAlways makes Docker start these containers again when they exit by
+// themselves, as `restart: unless-stopped` did in compose; stopping one from
+// the dashboard keeps it stopped. For long-running containers only: a run-once
+// step would run again and again.
+func (m *model) restartAlways(names ...string) {
+	for _, name := range names {
+		m.restarts[name] = true
+	}
 }
 
 // join puts a container on these networks. Docker forwards a published port to

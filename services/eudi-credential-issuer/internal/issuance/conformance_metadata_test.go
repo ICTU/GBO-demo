@@ -136,6 +136,11 @@ func (s *recordingStore) SaveToken(ctx context.Context, t issuance.AccessToken) 
 	return s.Store.SaveToken(ctx, t)
 }
 
+func (s *recordingStore) LimitSession(ctx context.Context, id string, configurations []string) error {
+	s.record("LimitSession", id, configurations)
+	return s.Store.LimitSession(ctx, id, configurations)
+}
+
 func (s *recordingStore) CompleteDocument(ctx context.Context, id string, doc issuance.Document) error {
 	s.record("CompleteDocument", id, doc)
 	return s.Store.CompleteDocument(ctx, id, doc)

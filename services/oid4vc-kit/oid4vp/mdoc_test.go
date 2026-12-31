@@ -8,6 +8,7 @@ import (
 	"encoding/asn1"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -28,8 +29,10 @@ const (
 	mdocType      = "eu.europa.ec.eudi.pid.1"
 	mdocNS        = mdocType
 	mdocStatusURI = "https://status.test/pid-mdoc"
-	mdocIndex     = 5
-	responseURI   = "https://verifier.test/response/s1"
+	// mdocIdentifiersURI is the identifier list.
+	mdocIdentifiersURI = "https://status.test/pid-mdoc-identifiers"
+	mdocIndex          = 5
+	responseURI        = "https://verifier.test/response/s1"
 )
 
 // mdocFixture is the fixture with a session asking for the family_name of
@@ -48,7 +51,14 @@ func newMDocFixture(t *testing.T) *mdocFixture {
 	f.session.Query = mdocQuery([]string{mdocNS, "family_name"})
 	f.session.ResponseURI = responseURI
 	f.verifier.Anchors = append(f.verifier.Anchors, x5c.NewAnchors("mdoc", f.root.Cert))
-	f.verifier.FetchStatusCWT = func(_ context.Context, uri string) ([]byte, error) {
+	f.verifier.FetchStatusCWT = func(_ context.Context, uri, mediaType string) ([]byte, error) {
+		want := statuslist.CWTMediaType
+		if uri == mdocIdentifiersURI {
+			want = statuslist.IdentifierListMediaType
+		}
+		if mediaType != want {
+			return nil, fmt.Errorf("%s asked for as %s", uri, mediaType)
+		}
 		if tok, ok := f.cwts[uri]; ok {
 			return tok, nil
 		}
@@ -332,15 +342,13 @@ func TestMDocStatusUnderIntermediate(t *testing.T) {
 func TestMDocStatusCertificate(t *testing.T) {
 	f := newMDocFixture(t)
 	other, _, status := mdocSigners(t, "status root")
-	withCertificate := testwallet.ResignMSO(t, f.issue(t, mdocOptions{}), f.ds.Key, f.ds.Chain, func(m map[string]any) {
-		m["status"] = map[string]any{"status_list": map[string]any{"idx": mdocIndex, "uri": mdocStatusURI, "certificate": other.Cert.Raw}}
-	})
+	withCertificate := f.withStatus(t, map[string]any{"status_list": map[string]any{"idx": mdocIndex, "uri": mdocStatusURI, "certificate": other.Cert.Raw}})
 	f.cwts[mdocStatusURI] = f.statusCWT(t, status, nil)
-	if d, err := f.verify(f.respondMDoc(t, f.presentation(t, withCertificate, "family_name"))); err != nil || d.Status != oid4vp.StatusValid {
+	if d, err := f.verify(withCertificate); err != nil || d.Status != oid4vp.StatusValid {
 		t.Errorf("a list under the named certificate: %+v %v", d, err)
 	}
 	f.cwts[mdocStatusURI] = f.statusCWT(t, f.status, nil)
-	f.mustRefuse(t, "a list under the document signer's CA", "chain", f.respondMDoc(t, f.presentation(t, withCertificate, "family_name")))
+	f.mustRefuse(t, "a list under the document signer's CA", "chain", withCertificate)
 }
 
 // A verifier that only asks for mdocs needs only the CWT status fetcher.
@@ -369,15 +377,120 @@ func TestMDocShortLived(t *testing.T) {
 	f.mustRefuse(t, "longer than 24 hours", "valid for more than 24 hours", f.respondMDoc(t, f.presentation(t, f.issue(t, long), "family_name")))
 }
 
-// K11: a copy whose only status is an identifier list has a status this
-// verifier cannot check, and is refused.
-func TestMDocIdentifierListOnly(t *testing.T) {
+// withStatus issues an mdoc whose MSO has these status mechanisms.
+func (f *mdocFixture) withStatus(t *testing.T, status map[string]any) string {
+	t.Helper()
+	issued := testwallet.ResignMSO(t, f.issue(t, mdocOptions{}), f.ds.Key, f.ds.Chain, func(m map[string]any) { m["status"] = status })
+	return f.respondMDoc(t, f.presentation(t, issued, "family_name"))
+}
+
+var (
+	copyID      = []byte{0xa1, 0xb2}
+	statusRef   = map[string]any{"idx": mdocIndex, "uri": mdocStatusURI}
+	identifiers = map[string]any{"id": copyID, "uri": mdocIdentifiersURI}
+)
+
+// A copy with only an identifier list is valid while its identifier is not on
+// the list, and revoked once it is (EAA-6.2.10.1-10.1).
+func TestMDocIdentifierList(t *testing.T) {
+	f := newMDocFixture(t)
+	f.verifier.ReportStatus = true
+	response := f.withStatus(t, map[string]any{"identifier_list": identifiers})
+	f.cwts[mdocIdentifiersURI] = testwallet.IdentifierList(t, mdocIdentifiersURI, f.now, f.status, []byte{0xff})
+	if d, err := f.verify(response); err != nil || d.Status != oid4vp.StatusValid {
+		t.Errorf("not on the list: %+v %v", d, err)
+	}
+	f.cwts[mdocIdentifiersURI] = testwallet.IdentifierList(t, mdocIdentifiersURI, f.now, f.status, []byte{0xff}, copyID)
+	if d, err := f.verify(response); err != nil || d.Status != oid4vp.StatusRevoked {
+		t.Errorf("on the list: %+v %v", d, err)
+	}
+	f.verifier.ReportStatus = false
+	if _, err := f.verify(response); !errors.Is(err, oid4vp.ErrRevoked) {
+		t.Errorf("on the list, not reported: %v", err)
+	}
+	delete(f.cwts, mdocIdentifiersURI)
+	if _, err := f.verify(response); !errors.Is(err, oid4vp.ErrStatusUnavailable) {
+		t.Errorf("unreachable: %v", err)
+	}
+}
+
+// The identifier list chains to the document signer's CA, or to the
+// certificate that identifier_list names (EAA-6.2.10.1-06).
+func TestMDocIdentifierListTrust(t *testing.T) {
+	f := newMDocFixture(t)
+	other, _, otherStatus := mdocSigners(t, "other root")
+	underCA := testwallet.IdentifierList(t, mdocIdentifiersURI, f.now, f.status)
+	underOther := testwallet.IdentifierList(t, mdocIdentifiersURI, f.now, otherStatus)
+	unnamed := f.withStatus(t, map[string]any{"identifier_list": identifiers})
+	named := f.withStatus(t, map[string]any{"identifier_list": map[string]any{"id": copyID, "uri": mdocIdentifiersURI, "certificate": other.Cert.Raw}})
+	for name, c := range map[string]struct {
+		list     []byte
+		response string
+		ok       bool
+	}{
+		"no certificate named, under the document signer's CA":      {underCA, unnamed, true},
+		"no certificate named, under another root":                  {underOther, unnamed, false},
+		"another certificate named, under that certificate":         {underOther, named, true},
+		"another certificate named, under the document signer's CA": {underCA, named, false},
+	} {
+		f.cwts[mdocIdentifiersURI] = c.list
+		if c.ok {
+			if _, err := f.verify(c.response); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		} else {
+			f.mustRefuse(t, name, "chain", c.response)
+		}
+	}
+}
+
+// With a status list and an identifier list in one MSO both count: revoked by
+// either is revoked, and a list that cannot be read is a refusal.
+func TestMDocStatusListAndIdentifierList(t *testing.T) {
+	f := newMDocFixture(t)
+	f.verifier.ReportStatus = true
+	response := f.withStatus(t, map[string]any{"status_list": statusRef, "identifier_list": identifiers})
+	status := map[string][]byte{"valid": f.statusCWT(t, f.status, nil), "revoked": f.statusCWT(t, f.status, []int{mdocIndex})}
+	ids := map[string][]byte{"valid": testwallet.IdentifierList(t, mdocIdentifiersURI, f.now, f.status),
+		"revoked": testwallet.IdentifierList(t, mdocIdentifiersURI, f.now, f.status, copyID)}
+	for _, c := range []struct{ status, identifiers, want string }{
+		{"valid", "valid", oid4vp.StatusValid},
+		{"revoked", "valid", oid4vp.StatusRevoked},
+		{"valid", "revoked", oid4vp.StatusRevoked},
+		{"revoked", "revoked", oid4vp.StatusRevoked},
+		{"valid", "unreachable", ""},
+		{"unreachable", "valid", ""},
+		// The status list comes first: revoked there needs no identifier
+		// list, and without it the identifier list does not decide.
+		{"revoked", "unreachable", oid4vp.StatusRevoked},
+		{"unreachable", "revoked", ""},
+	} {
+		t.Run(c.status+" on the status list, "+c.identifiers+" on the identifier list", func(t *testing.T) {
+			f.cwts = map[string][]byte{}
+			if tok, ok := status[c.status]; ok {
+				f.cwts[mdocStatusURI] = tok
+			}
+			if tok, ok := ids[c.identifiers]; ok {
+				f.cwts[mdocIdentifiersURI] = tok
+			}
+			d, err := f.verify(response)
+			if c.want == "" {
+				if !errors.Is(err, oid4vp.ErrStatusUnavailable) {
+					t.Errorf("%+v %v, want ErrStatusUnavailable", d, err)
+				}
+			} else if err != nil || d.Status != c.want {
+				t.Errorf("%+v %v, want %s", d, err, c.want)
+			}
+		})
+	}
+}
+
+// A copy whose only status is a mechanism this verifier does not know has a
+// status it cannot check, and is refused.
+func TestMDocUnknownStatusMechanism(t *testing.T) {
 	f := newMDocFixture(t)
 	f.verifier.ReportStatus, f.verifier.AcceptShortLived = true, true
-	issued := testwallet.ResignMSO(t, f.issue(t, mdocOptions{}), f.ds.Key, f.ds.Chain, func(m map[string]any) {
-		m["status"] = map[any]any{"identifier_list": map[any]any{"id": []byte{1}, "uri": "https://status.test/ids"}}
-	})
-	f.mustRefuse(t, "identifier list only", "status mechanisms [identifier_list] are not supported", f.respondMDoc(t, f.presentation(t, issued, "family_name")))
+	f.mustRefuse(t, "unknown mechanism", "status mechanisms [future] are not supported", f.withStatus(t, map[string]any{"future": "x"}))
 }
 
 // The request object for an mdoc asks for its doctype and namespaced

@@ -6,8 +6,8 @@ the validated access token in `Fsc-Authorization`. A service behind it does not
 verify that token again. It trusts what the Inway did. That is sound only if
 nothing but the Inway can reach the service (#700).
 
-Read this before you publish a new FSC service or change the networks a service
-or an Inway joins.
+Read this before you publish a new FSC service, add an API without a login, or
+change the networks a service or an Inway joins.
 
 ## The rule
 
@@ -99,6 +99,22 @@ graphql-servers' API and the delivery logbooks' write API bind to the
 container's alias on its own source network, `<service>.<org>-source`
 (`API_LISTEN_HOST`), and callers use that alias.
 
+### APIs without a login
+
+These do not check who calls them, so what they may do is open to every
+container that reaches them. Each answers only on a network it shares with its
+callers.
+
+| Network           | The API                                                                                                             | Its callers                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `dvtp-onboarding` | `dvtp-onboarding-register` :4015, admin forms included: what they change decides which peers the PDP admits         | `openftv-pdp`, `consent-portal-backend`, `consent-authorization-admission` |
+| `eudi-internal`   | `eudi-credential-issuer` :8081 (offers, revocations, settings), `test-relying-party` :8081, `test-pid-source` :8080 | `dev-portal-backend`, `qtsp-reference`; the issuer calls `test-pid-source` |
+
+The register binds to `API_LISTEN_HOST`. The other three take a full address
+(`ISSUER_INTERNAL_ADDR`, `RP_INTERNAL_ADDR`, `ADDR`), which `m.listenAddr`
+gives. Their aliases are `<service>.dvtp-onboarding` and
+`<service>.eudi-internal`.
+
 ## Which listener trusts what
 
 | FSC service                    | Listener                                           | Trusts from the Inway                                           | Bound to                                |
@@ -142,6 +158,18 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
   organisation's Outway, and so make requests as that organisation. A real
   deployment gives each organisation a network of its own, and every source its
   own decryption component.
+- Under compose some of these were on a network of their own, away from the
+  service providers: the decryption component, `bd-outway` and `brp-outway` for
+  the containers outside the FSC network, and the EUDI database, trust host and
+  public issuer port. Now every container reaches them. The database has a
+  password, and the trust host and the issuer's public port are public by
+  design. The decryption component has no login; it needs the source's key with
+  each request, and `bsnk-mock` offers the same operation to every container, as
+  it did under compose.
+- On the networks of the APIs without a login, every member reaches the whole
+  API: `consent-portal-backend` could use the register's admin forms, and
+  `qtsp-reference` the issuer's revocations. A real deployment gives a reader a
+  listener of its own, or uses mutual TLS.
 - `bd-inway` publishes services of three organisations, so their FSC listeners
   (the sidecars, the delivery logbooks' read API, the metadata listeners) share
   `bd-inway-services` and reach each other there. An Inway per organisation
@@ -158,13 +186,13 @@ name the caller in their logbook records (`ldv.Client.ForeignProcessor`).
 
 With the AppHost running and every resource healthy, run
 `scripts/check-fsc-isolation.sh`. It takes about half a minute. It probes every
-listener in the table, and the source APIs, from each network its container is
-on. Then it checks from every network of the service provider backends that none
-of them answers, that the source APIs publish their port on loopback only, and
-that no source organisation reaches another's API or delivery logbook from any
-network its containers are on. It skips a service that does not run and names
-it. A Docker error, a probe container that does not run, or a run without any
-probe fails the check with exit status 2.
+listener in the table, the source APIs and the APIs without a login, from each
+network its container is on. Then it checks from every network of the service
+provider backends that none of them answers, that the source APIs publish their
+port on loopback only, and that no source organisation reaches another's API or
+delivery logbook from any network its containers are on. It skips a service that
+does not run and names it. A Docker error, a probe container that does not run,
+or a run without any probe fails the check with exit status 2.
 
 CI does not run it, since it needs the whole demo. The check says nothing about
 whether the Inway still reaches each service: for that, go through the consent

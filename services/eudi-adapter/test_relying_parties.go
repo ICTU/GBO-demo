@@ -90,6 +90,9 @@ type testRPCredential struct {
 	VCT     string     `json:"vct,omitempty"`
 	DocType string     `json:"doctype,omitempty"`
 	Claims  [][]string `json:"claims"`
+	// ClaimNames are the Dutch names of claims, by their dotted path. A
+	// claim the issuer publishes no Dutch name for is not in it.
+	ClaimNames map[string]string `json:"claim_names,omitempty"`
 }
 
 // usable reports whether the test relying party can ask for c: an SD-JWT
@@ -229,6 +232,18 @@ func testRPRegistrationPayload(source walletRegistrationSource, orgID, trustBase
 	return payload
 }
 
+// dutchName is the name in display for the Dutch form of the developer
+// portal: that of the locale nl, or of one under it such as nl-NL. Empty
+// when there is none.
+func dutchName(display []issuerDisplay) string {
+	for _, d := range display {
+		if language, _, _ := strings.Cut(strings.ToLower(d.Locale), "-"); language == "nl" && d.Name != "" {
+			return d.Name
+		}
+	}
+	return ""
+}
+
 // issuerCredentials reads the attestation types and their claims from the
 // issuer metadata of each provider's eudi profile. A provider the issuer
 // does not have (404) is skipped and returned, unless the providers were
@@ -262,7 +277,8 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 						Name string `json:"name"`
 					} `json:"display"`
 					Claims []struct {
-						Path []string `json:"path"`
+						Path    []string        `json:"path"`
+						Display []issuerDisplay `json:"display"`
 					} `json:"claims"`
 				} `json:"credential_metadata"`
 			} `json:"credential_configurations_supported"`
@@ -279,13 +295,17 @@ func issuerCredentials(options testRPOptions) ([]testRPCredential, []string, err
 		sort.Strings(ids)
 		for _, id := range ids {
 			c := md.Configurations[id]
-			cred := testRPCredential{ID: id, Name: id, Format: c.Format, VCT: c.VCT, DocType: c.DocType}
+			cred := testRPCredential{ID: id, Name: id, Format: c.Format, VCT: c.VCT, DocType: c.DocType, ClaimNames: map[string]string{}}
 			if len(c.Metadata.Display) > 0 && c.Metadata.Display[0].Name != "" {
 				cred.Name = c.Metadata.Display[0].Name
 			}
 			for _, cl := range c.Metadata.Claims {
-				if len(cl.Path) > 0 {
-					cred.Claims = append(cred.Claims, cl.Path)
+				if len(cl.Path) == 0 {
+					continue
+				}
+				cred.Claims = append(cred.Claims, cl.Path)
+				if name := dutchName(cl.Display); name != "" {
+					cred.ClaimNames[strings.Join(cl.Path, ".")] = name
 				}
 			}
 			if cred.usable() {

@@ -157,6 +157,10 @@ variables as `NAME=value` arguments of that script.
 | `TEST_RP_PUBLIC_URL` (`provision.sh test-relying-parties`)                      | 9433       | test relying party of the developer portal                    |
 | `Gbo:PublicHost`                                                                | 9000, 9003 | landing page, developer portal                                |
 
+The developer portal offers a test PID for any test person to everyone who opens
+it. Turn that off where others reach the portal, with an empty setting:
+`aspire run -- --Gbo:TestPidOffersUrl=`.
+
 Never publish port 9431: it is the issuer's internal offer API, which has no
 authentication. The AppHost binds it to `127.0.0.1`; keep it out of the proxy
 too.
@@ -180,12 +184,12 @@ own and [build the GBO demo wallet with them](docs/build-gbo-wallet.md).
 
 Keep the private keys outside version control. To load the same managed CA
 material from another location, set `Gbo:SecretsDir` to the absolute path of
-that secrets root (`aspire run -- --Gbo:SecretsDir=/path`); the AppHost and
-`aspire/scripts/provision.sh` (`ONBOARDING_SECRETS_DIR`) both use it. When a
-required CA file is absent, the AppHost leaves the EUDI parts out and starts
-everything else; the `eudi-not-configured` step in the dashboard names the
-missing files. The same holds for the credential issuer while a wallet
-registration, the trust lists or the wallet providers are missing.
+that secrets root with `aspire secret set Gbo:SecretsDir /path` in `aspire/`;
+the AppHost and `aspire/scripts/provision.sh` both use it. When a required CA
+file is absent, the AppHost leaves the EUDI parts out and starts everything
+else; the `eudi-not-configured` step in the dashboard names the missing files.
+The same holds for the credential issuer while a wallet registration, the trust
+lists or the wallet providers are missing.
 
 Those CA private keys are provisioning input, not application runtime input.
 After the issuer and status leaf certificates have been provisioned, the source

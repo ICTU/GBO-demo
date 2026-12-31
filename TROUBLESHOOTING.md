@@ -25,6 +25,8 @@ The AppHost publishes fixed ports where a URL or certificate depends on them:
 - the frontends: 9000–9004;
 - the FSC Controllers and certportal: 8091–8102, and the EDI Outway on 8087 (the
   EDI peer only with an EUDI profile);
+- the backends that the developer portal's curl commands and the docs call:
+  9402, 9405–9407, 9410 and 9423;
 - the EUDI and ASI services: 9409, 9424–9427 and 9429–9433;
 - the dashboard: 15126, 19025 and 20111.
 

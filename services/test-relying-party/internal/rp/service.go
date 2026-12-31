@@ -105,7 +105,7 @@ type session struct {
 }
 
 // New returns the service. fetch reads the status lists of presented
-// SD-JWT VCs, fetchCWT those of presented mdocs, in CWT form.
+// SD-JWT VCs, fetchCWT the status and identifier lists of presented mdocs.
 func New(cfg Config, fetch oid4vp.StatusFetcher, fetchCWT oid4vp.CWTStatusFetcher, now func() time.Time) *Service {
 	s := &Service{cfg: cfg, parties: map[string]Party{}, creds: map[string]Credential{}, now: now,
 		verifier: oid4vp.Verifier{Anchors: cfg.Anchors, FetchStatus: fetch, FetchStatusCWT: fetchCWT, ReportStatus: true, AcceptShortLived: true},
