@@ -102,7 +102,8 @@ source, or a field it does not know: `authentic_source`, `country` and
 than ignore them. The authorization server must know the base URL of each data
 service as a resource (`AZSP_RESOURCES`); a token is for one data service. An
 attribute the source does not describe, such as one of another data service,
-is 404. All data services share one seal for now; who holds it is open (#225).
+is 404. All data services share one seal for now; who holds it is open
+([Q-17](https://github.com/ICTU/GBO-TO/issues/25)).
 
 ### Source descriptions
 
@@ -319,7 +320,8 @@ the AppHost's `provision-asip-seal-certificate` step issues the seal certificate
 from the development issuer CA in `$(DEVELOPMENT_CA_DIR)`. In production this
 must be a qualified certificate for electronic seals (Implementing Regulation
 (EU) 2025/1943, Annex II), with the organisation's registration number as
-`organizationIdentifier`; who holds it is open (#225).
+`organizationIdentifier`; who holds it is open
+([Q-17](https://github.com/ICTU/GBO-TO/issues/25)).
 
 ## Interpretations
 
