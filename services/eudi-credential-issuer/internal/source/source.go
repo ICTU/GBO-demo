@@ -208,6 +208,9 @@ func (c *Client) post(ctx context.Context, configurationID string, request any, 
 	if err := dec.Decode(&docs); err != nil {
 		return nil, fmt.Errorf("%w: %v", issuance.ErrBadSourceData, err)
 	}
+	if docs == nil {
+		return nil, fmt.Errorf("%w: null instead of a list", issuance.ErrBadSourceData)
+	}
 	if len(docs) == 0 {
 		return nil, issuance.ErrNoData
 	}

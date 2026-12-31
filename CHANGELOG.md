@@ -173,8 +173,10 @@ and this project adheres to
   - A refresh token lives at most 30 days; the demo setting allowed 90.
   - The timeline shows the revoked copies with the reason `reissued` or
     `no_data`.
-  - Run the migrations (`014` and `015`). Refresh tokens and deferred issuances
-    from before them no longer work: the wallet needs a new offer.
+  - Stop the previous issuer before the migrations (`014` and `015`): a session
+    it still makes after them keeps its attribute values until its refresh token
+    expires. Refresh tokens and deferred issuances from before them no longer
+    work: the wallet needs a new offer.
 - **The issuer's internal API has a new address** (#724).
   `http://eudi-credential-issuer:8081` no longer answers. Where you set
   `Gbo:CredentialIssuerInternalUrl` or `Gbo:QtspIssuerOffersUrl`, use

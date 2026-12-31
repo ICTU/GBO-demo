@@ -104,6 +104,8 @@ func TestReissueAnswers(t *testing.T) {
 	}{
 		{http.StatusNotFound, `{"error":"no_data"}`, issuance.ErrNoData},
 		{http.StatusOK, `[]`, issuance.ErrNoData},
+		{http.StatusOK, `null`, issuance.ErrBadSourceData},
+		{http.StatusOK, `[{"format"`, issuance.ErrBadSourceData},
 		{http.StatusForbidden, `{"error":"refused"}`, issuance.ErrRefused},
 		{http.StatusNotFound, `404 page not found`, issuance.ErrSourceUnavailable},
 		{http.StatusNotFound, `{"error":"refused"}`, issuance.ErrSourceUnavailable},
