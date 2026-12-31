@@ -277,9 +277,9 @@ and this project adheres to
 
 ### Security
 
-- **`asi-provider` refuses a redirect from a source.** It followed one before,
-  and so could send the query, with the BSN, past FSC. `/verify` and `/retrieve`
-  now answer `503`, as when the source is down.
+- **`asi-provider` refuses a redirect from a source** (#938). It followed one
+  before, and so could send the query, with the BSN, past FSC. `/verify` and
+  `/retrieve` now answer `503`, as when the source is down.
 - **The onboarding register and the issuer's internal API answer only their own
   callers** (#724). On the AppHost every container could reach the register's
   admin forms, and so admit a service provider the PDP should refuse. The same

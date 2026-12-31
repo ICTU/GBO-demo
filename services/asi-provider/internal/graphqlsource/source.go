@@ -124,15 +124,16 @@ func (s *Source) Ask(ctx context.Context, bsn string, asi *asimapping.Capability
 		return nil, fmt.Errorf("%w: %v", verification.ErrSourceUnavailable, err)
 	}
 	defer resp.Body.Close()
+	// Before the body is read: one that breaks off must not hide the status.
+	if resp.StatusCode >= http.StatusInternalServerError ||
+		resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
+		return nil, fmt.Errorf("%w: status %d (Fsc-Transaction-Id %s)", verification.ErrSourceUnavailable, resp.StatusCode, txID)
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
 	if err != nil {
 		return nil, fmt.Errorf("%w: read response: %v", verification.ErrSourceUnavailable, err)
 	}
-	switch {
-	case resp.StatusCode >= http.StatusInternalServerError,
-		resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest:
-		return nil, fmt.Errorf("%w: status %d (Fsc-Transaction-Id %s)", verification.ErrSourceUnavailable, resp.StatusCode, txID)
-	case resp.StatusCode != http.StatusOK:
+	if resp.StatusCode != http.StatusOK {
 		// The Inway answers a PDP denial with 401; any refusal is a fault
 		// in the chain's configuration, not a missing value.
 		return nil, fmt.Errorf("refused by the chain: status %d, code %q (Fsc-Transaction-Id %s)", resp.StatusCode, fscCode(raw), txID)

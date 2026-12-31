@@ -26,10 +26,12 @@ func TestARedirectFromTheSourceIsNotFollowed(t *testing.T) {
 		name   string
 		status int
 		suffix string
+		length string
 	}{
-		{"302", http.StatusFound, ""},
-		{"307", http.StatusTemporaryRedirect, ""},
-		{"307 to an address that is no URL", http.StatusTemporaryRedirect, "/%zz"},
+		{"302", http.StatusFound, "", "0"},
+		{"307", http.StatusTemporaryRedirect, "", "0"},
+		{"307 to an address that is no URL", http.StatusTemporaryRedirect, "/%zz", "0"},
+		{"307 that breaks off", http.StatusTemporaryRedirect, "", "100"},
 	} {
 		for path, body := range map[string]string{
 			"/verify":   verifyBody(idFamilyName, `{"family_name":"Jansen"}`),
@@ -37,13 +39,16 @@ func TestARedirectFromTheSourceIsNotFollowed(t *testing.T) {
 		} {
 			t.Run(tc.name+" on "+path, func(t *testing.T) {
 				var reached atomic.Bool
+				var transactionID atomic.Value
 				elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					reached.Store(true)
 					_, _ = io.WriteString(w, `{"data":{"ingeschrevenPersoon":`+testPersons.persons[bsnFrouke]+`}}`)
 				}))
 				defer elsewhere.Close()
-				outway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				outway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					transactionID.Store(r.Header.Get("Fsc-Transaction-Id"))
 					w.Header().Set("Location", elsewhere.URL+"/"+marker+tc.suffix)
+					w.Header().Set("Content-Length", tc.length) // the body is always empty
 					w.WriteHeader(tc.status)
 				}))
 				defer outway.Close()
@@ -64,7 +69,7 @@ func TestARedirectFromTheSourceIsNotFollowed(t *testing.T) {
 				if reached.Load() {
 					t.Error("the ASIP followed the redirect")
 				}
-				if want := fmt.Sprintf("status %d", tc.status); !strings.Contains(logged.String(), want) {
+				if want := fmt.Sprintf("status %d (Fsc-Transaction-Id %s)", tc.status, transactionID.Load()); !strings.Contains(logged.String(), want) {
 					t.Errorf("the log does not name %q: %s", want, &logged)
 				}
 				if strings.Contains(logged.String(), marker) || strings.Contains(logged.String(), elsewhere.URL) {
