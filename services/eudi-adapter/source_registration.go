@@ -348,7 +348,7 @@ func fetchSourceMetadataCandidate(ctx context.Context, client *http.Client, meta
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
-	resp, err := doSourceRequest(client, req, transport == sourceTransportUnsecured)
+	resp, err := doSourceRequest(client, req)
 	if err != nil {
 		return sourceMetadataFetch{}, fmt.Errorf("fetch source metadata: %w", err)
 	}
@@ -373,15 +373,31 @@ func fetchSourceMetadataCandidate(ctx context.Context, client *http.Client, meta
 	return sourceMetadataFetch{Payload: body, ETag: resp.Header.Get("ETag")}, nil
 }
 
-func doSourceRequest(client *http.Client, request *http.Request, rejectRedirects bool) (*http.Response, error) {
-	if !rejectRedirects {
-		return client.Do(request)
-	}
+// doSourceRequest calls a source, over FSC or not, and returns a redirect as
+// the answer. Following it could take a query, with the BSN, past FSC, or
+// fetch metadata elsewhere that then counts as authenticated.
+func doSourceRequest(client *http.Client, request *http.Request) (*http.Response, error) {
 	withoutRedirects := *client
-	withoutRedirects.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
+	withoutRedirects.Transport = withoutLocation{client.Transport}
 	return withoutRedirects.Do(request)
+}
+
+// withoutLocation drops the address of a redirect from the answer. The client
+// then returns the redirect as it is. With CheckRedirect alone it still reads
+// the address first, and quotes one that is no URL in its error.
+type withoutLocation struct{ base http.RoundTripper }
+
+func (t withoutLocation) RoundTrip(request *http.Request) (*http.Response, error) {
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	response, err := base.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	response.Header.Del("Location")
+	return response, nil
 }
 
 func decodeSourceMetadataDocument(payload []byte) (sourceMetadataDocument, error) {

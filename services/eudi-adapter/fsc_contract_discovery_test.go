@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -593,6 +594,82 @@ func TestReconcilerKeepsLastCandidateDuringStaleGrace(t *testing.T) {
 	}
 	if statuses.last.State != sourceStateStale || after.MetadataPayloadDigest != before.MetadataPayloadDigest {
 		t.Fatalf("status=%+v before=%+v after=%+v", statuses.last, before, after)
+	}
+}
+
+// Metadata over FSC counts as authenticated, so it must come over FSC. A
+// redirect is a failed refresh: the last valid version stays in use while it
+// is within its grace.
+func TestAMetadataRedirectOverFSCIsAFailedRefresh(t *testing.T) {
+	metadataPayload, err := os.ReadFile("../graphql-server/config/gbo-source-metadata.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveMetadata := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", sourceMetadataMediaType)
+		_, _ = w.Write(metadataPayload)
+	}
+	for _, redirect := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
+		for _, tc := range []struct {
+			name      string
+			previous  bool
+			wantState string
+		}{
+			{"with a previous version", true, sourceStateStale},
+			{"without a previous version", false, sourceStateBlocked},
+		} {
+			t.Run(fmt.Sprintf("%d %s", redirect, tc.name), func(t *testing.T) {
+				now := time.Now().UTC()
+				manager := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write(fscContractPayload(t, []map[string]any{
+						fscConnectionContract(testConsumerPeerID, testProviderPeerID, gboMetadataServiceName, "metadata-grant", now.Unix(), now),
+						fscConnectionContract(testConsumerPeerID, testProviderPeerID, "bri", "data-grant", now.Unix(), now),
+					}))
+				}))
+				defer manager.Close()
+				var reached, redirecting atomic.Bool
+				elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					reached.Store(true)
+					serveMetadata(w)
+				}))
+				defer elsewhere.Close()
+				outway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if redirecting.Load() {
+						http.Redirect(w, r, elsewhere.URL, redirect)
+						return
+					}
+					serveMetadata(w)
+				}))
+				defer outway.Close()
+				backend, statuses := newMemoryActivationBackend(), &capturingSourceStatusWriter{}
+				reconciler := &sourceReconciler{
+					managerClient: manager.Client(), sourceClient: outway.Client(), managerURL: manager.URL,
+					consumerPeerID: testConsumerPeerID, outwayURL: outway.URL,
+					schemaPath: "../../schemas/gbo-source-metadata-v1.schema.json", publicBaseURL: "https://issuer.example",
+					sources: []sourceConfiguration{fscSourceConfiguration("belastingdienst", gboMetadataServiceName)},
+					store:   staticCertificateStore{}, backend: backend, statuses: statuses,
+				}
+				if tc.previous {
+					if err := reconciler.Reconcile(context.Background(), now); err != nil {
+						t.Fatalf("first reconcile: %v", err)
+					}
+				}
+				redirecting.Store(true)
+				if err := reconciler.Reconcile(context.Background(), now.Add(20*time.Minute)); err == nil {
+					t.Error("a redirect reconciled successfully")
+				}
+				if reached.Load() {
+					t.Error("the adapter followed the redirect")
+				}
+				if statuses.last.State != tc.wantState || statuses.last.Reason != sourceReasonMetadataFetchFailed {
+					t.Errorf("status = %s (%s), want %s (%s)", statuses.last.State, statuses.last.Reason, tc.wantState, sourceReasonMetadataFetchFailed)
+				}
+				if _, err := backend.CurrentCandidate("belastingdienst"); (err == nil) != tc.previous {
+					t.Errorf("a version is in use = %v, want %v (%v)", err == nil, tc.previous, err)
+				}
+			})
+		}
 	}
 }
 

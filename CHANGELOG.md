@@ -294,6 +294,10 @@ and this project adheres to
 - **`eudi-adapter` refuses a redirect from a source over FSC** (#381). It
   followed one before, and so could send the query, with the BSN, past FSC. The
   answer is now a 502, as it already was for a source without FSC.
+  - It refuses one for the source metadata too. Metadata over FSC counts as
+    authenticated, also when it came from the address of a redirect. A redirect
+    is now a failed refresh (`METADATA_FETCH_FAILED`): the source is `stale`
+    while its last version is within its grace, and `blocked` without one.
 - **The onboarding register and the issuer's internal API answer only their own
   callers** (#724). On the AppHost every container could reach the register's
   admin forms, and so admit a service provider the PDP should refuse. The same
