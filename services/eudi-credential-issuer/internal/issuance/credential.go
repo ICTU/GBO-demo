@@ -1,7 +1,6 @@
 package issuance
 
 import (
-	"cmp"
 	"context"
 	"crypto"
 	"encoding/base64"
@@ -240,11 +239,11 @@ func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c Cr
 		resp, indices, err = s.issue(ctx, prov, iss, claims, c, doc, session.Reference, keys, now)
 	}
 	// The eudi profile tells the wallet where to notify (section 11); the
-	// id is good for one notification about this session.
+	// id is good for one notification about this configuration's copies.
 	if err == nil && p.Kind == KindEUDI {
 		resp.NotificationID, err = randomToken()
 		if err == nil {
-			err = s.onetime.Put(ctx, scoped(kindNotification, session.ID), resp.NotificationID, now.Add(s.cfg.TokenTTL))
+			err = s.onetime.Put(ctx, notificationKind(session.ID, c.ID), resp.NotificationID, now.Add(s.cfg.TokenTTL))
 		}
 	}
 	out := CredentialResult{Response: resp}
@@ -667,8 +666,7 @@ func (s *Service) documentConfiguration(prov *provider, p Profile, doc Document)
 	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration is no longer offered")
 	}
-	// A document from before they were kept was checked as an SD-JWT VC.
-	if format := cmp.Or(doc.Format, sdjwtvc.Type); format != c.format() || (doc.AttestationType != "" && doc.AttestationType != c.attestationType()) {
+	if doc.format() != c.format() || (doc.AttestationType != "" && doc.AttestationType != c.attestationType()) {
 		return CredentialConfiguration{}, refuse(oid4vci.ErrUnknownCredentialID, "the credential configuration has changed since the offer")
 	}
 	return c, nil

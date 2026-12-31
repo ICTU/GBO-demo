@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- **A notification names what it is about** (#851). The issuer keeps the
+  credential configuration with each `notification_id`, so the
+  `notification_received` event names its `configuration` and `format`. The
+  timeline of the developer portal shows them: in a session with both formats a
+  notification says **mdoc** or **SD-JWT VC**.
 - **A wallet can ask for a token for one of the offered formats** (#850). The
   token endpoint of the issuer takes `authorization_details` of type
   `openid_credential` (OpenID4VCI 1.0 section 6.1.1) with a pre-authorized code

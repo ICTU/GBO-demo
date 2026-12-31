@@ -484,7 +484,8 @@ export function describe(e: LifecycleEvent): string {
         e.ka_status === 'revoked' && walletStatusText('KA', e.ka_status)]
         .filter(Boolean).join(' · ')
     case 'notification_received':
-      return e.notification ?? ''
+      // Events from before the issuer named the configuration have none.
+      return [e.configuration && configurationText(e), e.notification].filter(Boolean).join(': ')
     default:
       return ''
   }

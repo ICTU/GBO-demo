@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"gbo-demo/oid4vc-kit/dpop"
 	"gbo-demo/oid4vc-kit/oid4vci"
@@ -52,12 +53,30 @@ func (s *Service) Notify(ctx context.Context, call NotificationCall) error {
 	if n.NotificationID == "" || !slices.Contains(events, n.Event) {
 		return refuse(oid4vci.ErrInvalidNotificationRequest, "notification_id and an event of section 11.1 are required")
 	}
-	if ok, err := s.onetime.Take(ctx, scoped(kindNotification, session.ID), n.NotificationID, now); err != nil {
+	doc, err := s.takeNotificationID(ctx, session, n.NotificationID, now)
+	if err != nil {
 		return err
-	} else if !ok {
-		return refuse(oid4vci.ErrInvalidNotificationID, "the notification_id is unknown, used or of another issuance")
 	}
 	s.record(ctx, Event{Kind: EventNotificationReceived, Provider: call.Target.Provider, Profile: p.Name,
-		Session: sessionLabel(session.ID), Notification: n.Event})
+		Session: sessionLabel(session.ID), Configuration: doc.ConfigurationID, Format: doc.format(), Notification: n.Event})
 	return nil
+}
+
+// notificationKind is the kind a notification id is kept under: that of the
+// session and the credential configuration it was issued for.
+func notificationKind(session, configuration string) string {
+	return scoped(kindNotification, session) + " " + configuration
+}
+
+// takeNotificationID uses up a notification id of the session and returns the
+// document whose copies it is about.
+func (s *Service) takeNotificationID(ctx context.Context, session Session, id string, now time.Time) (Document, error) {
+	for _, d := range session.Documents {
+		if ok, err := s.onetime.Take(ctx, notificationKind(session.ID, d.ConfigurationID), id, now); err != nil {
+			return Document{}, err
+		} else if ok {
+			return d, nil
+		}
+	}
+	return Document{}, refuse(oid4vci.ErrInvalidNotificationID, "the notification_id is unknown, used or of another issuance")
 }
