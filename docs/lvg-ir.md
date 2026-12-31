@@ -27,8 +27,8 @@ een bevestiging legt IR de toegang voor de installateur vast.
 | `lvg-sidecar` (alleen bereikbaar voor de Inway) | `bron-sidecar`: plaatshouder → BSN, uit het consent-token                                         |
 | `lvg-graphql-server`                            | mock-LVG: `vbo(bsn, vboId) { vboId }`                                                             |
 | `LVG0001`                                       | policy-regel: dezelfde consentcontroles als DVT0001, scope vastgepind op `lvg:vbo:eigendom`       |
-| `logboek-lvg` (9421)                            | Logboek Dataverwerkingen van LVG: ontsleuteling van de identiteit, doorgifte en de eigendomscheck |
-| `logboek-ir` (9422)                             | Logboek Dataverwerkingen van IR als afnemer, met `nextLogbookId` naar LVG                         |
+| `logboek-lvg`                                   | Logboek Dataverwerkingen van LVG: ontsleuteling van de identiteit, doorgifte en de eigendomscheck |
+| `logboek-ir`                                    | Logboek Dataverwerkingen van IR als afnemer, met `nextLogbookId` naar LVG                         |
 
 ## Flow
 

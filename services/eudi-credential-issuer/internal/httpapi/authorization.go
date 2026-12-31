@@ -26,6 +26,11 @@ func (h *handler) par(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, &issuance.Error{Code: oid4vci.ErrInvalidRequest, Description: "request_uri is not allowed in a pushed authorization request"})
 		return
 	}
+	if err := sentOnce(f, "response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method",
+		"issuer_state", "scope", "authorization_details", "dpop_jkt"); err != nil {
+		h.fail(w, err)
+		return
+	}
 	resp, err := h.svc.PushAuthorization(r.Context(), issuance.PushedAuthorizationRequest{
 		Target:               target(r),
 		ResponseType:         f.Get("response_type"),

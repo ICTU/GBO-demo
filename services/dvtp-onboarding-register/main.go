@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,7 +25,12 @@ const (
 )
 
 type config struct {
-	Port                 string
+	Port string
+	// ListenHost is the host the listener binds to. Empty: every interface.
+	// The admin forms have no login, so the AppHost names this container on
+	// the network it shares only with the services that read the register
+	// (docs/fsc-service-isolation.md).
+	ListenHost           string
 	DatabasePath         string
 	OnboardingConfigPath string
 	SeedDemoData         bool
@@ -34,6 +40,7 @@ func loadConfig() config {
 	seed, _ := strconv.ParseBool(getEnv("SEED_DEMO_DATA", "false"))
 	return config{
 		Port:                 getEnv("PORT", "4015"),
+		ListenHost:           os.Getenv("API_LISTEN_HOST"),
 		DatabasePath:         getEnv("DATABASE_PATH", "/data/onboarding.db"),
 		OnboardingConfigPath: getEnv("ONBOARDING_CONFIG_PATH", "/config/onboarding.json"),
 		SeedDemoData:         seed,
@@ -88,7 +95,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.ListenHost, cfg.Port),
 		Handler:           httpapi.NewHandler(service, csrfToken),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}

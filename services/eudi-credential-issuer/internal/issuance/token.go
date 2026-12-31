@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"gbo-demo/oid4vc-kit/clientattest"
@@ -41,6 +42,9 @@ type TokenRequest struct {
 	RefreshToken string
 	// ClientID is the client_id form parameter, if sent.
 	ClientID string
+	// AuthorizationDetails, if sent, limits the token for a code to the
+	// credential configurations it names (section 6.1.1).
+	AuthorizationDetails string
 	// ClientAttestation and ClientAttestationPoP are the WIA headers.
 	ClientAttestation    string
 	ClientAttestationPoP string
@@ -85,7 +89,13 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	if req.GrantType == oid4vci.GrantRefreshToken {
 		return s.refresh(ctx, req, att, wia, wiaRevoked, proof.JKT, now)
 	}
-	session, err := s.sessions.RedeemCode(ctx, req.Target.Provider, p.Name, hash(code), txCodeHash(code, req.TxCode), s.timers(now))
+	// One reading of the test clock, so both see the same code.
+	at := s.timers(now)
+	limit, err := s.requestedLimit(ctx, req, p, code, att, proof.JKT, now, at)
+	if err != nil {
+		return oid4vci.TokenResponse{}, err
+	}
+	session, err := s.sessions.RedeemCode(ctx, req.Target.Provider, p.Name, hash(code), txCodeHash(code, req.TxCode), at)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
@@ -100,21 +110,8 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	// A code is redeemed with its own grant only, and an authorization code
-	// only as its pushed request allows.
-	b := session.Binding
-	switch {
-	case req.GrantType == oid4vci.GrantPreAuthorizedCode && b != nil,
-		req.GrantType == GrantAuthorizationCode && b == nil:
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
-	case b != nil && !sameWallet(b.ClientID, b.WalletProvider, att):
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code was issued to another client")
-	case b != nil && b.RedirectURI != req.RedirectURI:
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "redirect_uri does not match the authorization request")
-	case b != nil && !pkceMatches(b.CodeChallenge, req.CodeVerifier):
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "code_verifier does not match the code_challenge")
-	case b != nil && b.DPoPJKT != "" && b.DPoPJKT != proof.JKT:
-		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is bound to another DPoP key")
+	if err := checkBinding(req, session.Binding, att, proof.JKT); err != nil {
+		return oid4vci.TokenResponse{}, err
 	}
 	if wiaRevoked != nil {
 		s.recordTokenRefused(ctx, req, p, session.ID, att, wiaRevoked)
@@ -129,6 +126,14 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 	if !now.Before(session.RealExpiresAt) {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
 	}
+	// The code is used up, so the session is this token's alone: limited to
+	// the same configurations, so are its credential requests and refreshes.
+	if limit != nil {
+		session.Documents = LimitDocuments(session.Documents, limit)
+		if err := s.sessions.LimitSession(ctx, session.ID, limit); err != nil {
+			return oid4vci.TokenResponse{}, err
+		}
+	}
 	if allExpired(session, now) {
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the credentials of the offer have expired; ask for a new offer")
 	}
@@ -138,6 +143,75 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 		s.recordToken(ctx, req, p, session.ID, "", att, wia, now)
 	}
 	return resp, err
+}
+
+// checkBinding checks that a code with binding b is redeemed with its own
+// grant, and an authorization code only as its pushed request allows.
+func checkBinding(req TokenRequest, b *CodeBinding, att clientattest.Verified, jkt string) error {
+	switch {
+	case req.GrantType == oid4vci.GrantPreAuthorizedCode && b != nil,
+		req.GrantType == GrantAuthorizationCode && b == nil:
+		return refuse(oid4vci.ErrInvalidGrant, "the code is unknown, used or expired")
+	case b != nil && !sameWallet(b.ClientID, b.WalletProvider, att):
+		return refuse(oid4vci.ErrInvalidGrant, "the code was issued to another client")
+	case b != nil && b.RedirectURI != req.RedirectURI:
+		return refuse(oid4vci.ErrInvalidGrant, "redirect_uri does not match the authorization request")
+	case b != nil && !pkceMatches(b.CodeChallenge, req.CodeVerifier):
+		return refuse(oid4vci.ErrInvalidGrant, "code_verifier does not match the code_challenge")
+	case b != nil && b.DPoPJKT != "" && b.DPoPJKT != jkt:
+		return refuse(oid4vci.ErrInvalidGrant, "the code is bound to another DPoP key")
+	}
+	return nil
+}
+
+// requestedLimit returns the credential configurations the wallet limits its
+// token to with authorization_details (OpenID4VCI 1.0 section 6.1.1), or nil
+// when it asks for everything the code is for. Details the code's session does
+// not have, or whose credentials have expired, are refused before the code is
+// used, so the wallet can try again.
+func (s *Service) requestedLimit(ctx context.Context, req TokenRequest, p Profile, code string, att clientattest.Verified, jkt string, now, at time.Time) ([]string, error) {
+	if req.AuthorizationDetails == "" {
+		return nil, nil
+	}
+	ids, err := s.detailedConfigurations(req.AuthorizationDetails)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization_details names no credential configuration")
+	}
+	session, err := s.sessions.UnusedCode(ctx, req.Target.Provider, p.Name, hash(code), at)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	if err != nil || checkBinding(req, session.Binding, att, jkt) != nil {
+		// Redeeming the code refuses it. Another wallet does not learn here
+		// what the code is for.
+		return ids, nil
+	}
+	granted := configurationIDs(session)
+	for _, id := range ids {
+		if !slices.Contains(granted, id) {
+			return nil, refuse(oid4vci.ErrInvalidAuthorizationDetails, "authorization_details names a credential configuration the code is not for")
+		}
+	}
+	session.Documents = LimitDocuments(session.Documents, ids)
+	if allExpired(session, now) {
+		return nil, refuse(oid4vci.ErrInvalidGrant, "the credentials asked for have expired")
+	}
+	return ids, nil
+}
+
+// LimitDocuments returns the documents of the credential configurations. For
+// the stores.
+func LimitDocuments(docs []Document, configurations []string) []Document {
+	var out []Document
+	for _, d := range docs {
+		if slices.Contains(configurations, d.ConfigurationID) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // tokenDPoP verifies the DPoP proof of a token request, once. htu is

@@ -21,10 +21,11 @@ the simulation deployment has its own charts in `deploy/`.
 - Every resource has one dashboard group tag (`m.classify`) and at most one
   organisation (`setNetworks`, the `network` trait: a label only); the AppHost
   stops when a resource lands in two.
-- A listener behind an Inway, a source API and a delivery logbook's write API
-  answer only on their own Docker network: `m.isolate`, and `m.aliasOn` for
-  every URL that points at them, contract seeds included. Without `isolate` a
-  new one answers every container
+- A listener behind an Inway, a source API, a delivery logbook's write API and
+  an API without a login (onboarding register, issuer's internal API) answer
+  only on their own Docker network: `m.isolate`, and `m.aliasOn` for every URL
+  that points at them, contract seeds included. Without `isolate` a new one
+  answers every container
   ([../docs/fsc-service-isolation.md](../docs/fsc-service-isolation.md)).
 - A step that needs files a person provisions first (CAs, wallet registrations,
   `aspire/scripts/provision.sh`) is added only when those files exist, with a
@@ -33,7 +34,8 @@ the simulation deployment has its own charts in `deploy/`.
 ## Patterns
 
 - Porting a compose service from main: add the resource in its profile block,
-  give it a network and group, nest run-once steps under the resource they serve
+  give it a network, a group and, if a crash must not stop the demo,
+  `m.restartAlways`, nest run-once steps under the resource they serve
   (`nestUnder`), and map each Makefile target to a run-once resource or a
   `provision.sh` step.
 - A Go AppHost preview gap gets a `TODO(go-apphost/<gap>)` in the code and a row

@@ -15,6 +15,26 @@ and this project adheres to
   `notification_received` event names its `configuration` and `format`. The
   timeline of the developer portal shows them: in a session with both formats a
   notification says **mdoc** or **SD-JWT VC**.
+- **A wallet can ask for a token for one of the offered formats** (#850). The
+  token endpoint of the issuer takes `authorization_details` of type
+  `openid_credential` (OpenID4VCI 1.0 section 6.1.1) with a pre-authorized code
+  or an authorization code. The token, the refresh decision and later refreshes
+  are then for the credential configurations it names, and the issuer drops the
+  claims of the others. A configuration the code is not for is
+  `invalid_authorization_details` and leaves the code unused. Without the
+  parameter a token covers the whole offer, as before. A `claims` member with a
+  path that does not fit the format, or with repeated or contradictory paths
+  (appendices B.3 and C), is refused in the same way. A pushed authorization
+  request checks its details like this too, also next to an `issuer_state`. Both
+  endpoints refuse a parameter they read that is sent twice with
+  `invalid_request` (RFC 6749 section 3.2).
+- **Readable claim names in the hand-test form** (#903). The developer portal
+  shows the Dutch name of a claim next to its technical name, such as "BSN" for
+  `bsn` and `personal_administrative_number`.
+  `aspire/scripts/provision.sh test-relying-parties` reads the names from the
+  issuer metadata; run it again with the same `EUDI_TRUST_PUBLIC_URL` and
+  `TEST_RP_PUBLIC_URL`, and then start the AppHost again, to get them. Without
+  names the form shows the technical name.
 - **Tracing in `ldv-logboek`**: the logbooks export request spans over OTLP and
   take the caller's `traceparent` over.
 - **`aspire/scripts/provision.sh`**: one-off host provisioning steps, from the
@@ -95,6 +115,18 @@ and this project adheres to
 
 ### Changed
 
+- **The issuer's internal API has a new address** (#724).
+  `http://eudi-credential-issuer:8081` no longer answers. Where you set
+  `Gbo:CredentialIssuerInternalUrl` or `Gbo:QtspIssuerOffersUrl`, use
+  `http://eudi-credential-issuer.eudi-internal:8081`; for
+  `Gbo:TestRpInternalUrl` use `http://test-relying-party.eudi-internal:8081`.
+  See Security.
+- **`Gbo:TestPidOffersUrl`** (#724) sets the developer portal's test PID block,
+  as `TEST_PID_OFFERS_URL` did under compose. It is on by default; an empty
+  value turns it off. Do that where others reach the portal: anyone who does
+  gets a test PID for any test person.
+- **An unknown name in `Gbo:Profiles` stops the AppHost** (#724) with the list
+  of profiles, instead of starting a demo without that part.
 - **No secret values in the AppHost**: the logbook tokens, the subject pseudonym
   keys and the subject reference key are generated on the first run and kept in
   the AppHost user secrets, like the database passwords. They had fixed
@@ -179,6 +211,29 @@ and this project adheres to
 
 ### Fixed
 
+- **A crashed FSC component starts again** (#724). The FSC components with their
+  PostgreSQL, the data usage index and the delivery logbooks restart by
+  themselves, as under compose. Before, one crash withheld every delivery under
+  a consent until someone started the container from the dashboard.
+- **The ports in the docs and in the developer portal's curl commands answer
+  again** (#724): 9402, 9405, 9406, 9407, 9410 and 9423.
+- **The developer portal keeps showing the engine decision of an older
+  transaction** (#724). It searched only the 200 newest log records of the PDP.
+- **The PDP's log export no longer stops on a very long log line** (#724), which
+  also blocked the PDP itself. A line above 8 MiB is cut in the export only.
+- **`aspire/scripts/fsc-clean.sh` refuses while containers of the AppHost still
+  exist** (#724), also just after `aspire stop`. It used to delete the
+  certificates, keep the contracts and report success, after which no peer could
+  connect.
+- **`aspire/scripts/provision.sh` uses the AppHost's settings** (#724): the
+  `Gbo__*` environment variables and `aspire secret set`. It used to register
+  the local defaults next to a demo with public URLs, without a warning.
+- **The `onboarding` profile starts without a question** (#724): `eudi-bri-url`
+  defaults to `http://localhost:9409` when the `eudi` profile is off.
+- **Source redirects no longer count as consent uses** (#689, #687). The sidecar
+  returns the source's redirect status, `Location` and body to the caller.
+  Previously it followed the redirect and recorded a delivery if the target
+  answered `200`.
 - **One subject per source sidecar request** (#732). The sidecar now requires
   one GraphQL variable name in `PSEUDONYM_VARS` (default `bsn`). It refuses to
   start with a list of names and returns `400` for an array in that variable,
@@ -187,6 +242,12 @@ and this project adheres to
 
 ### Security
 
+- **The onboarding register and the issuer's internal API answer only their own
+  callers** (#724). On the AppHost every container could reach the register's
+  admin forms, and so admit a service provider the PDP should refuse. The same
+  held for the credential issuer's offers and revocations, the test relying
+  party's API and the test PID source. Each now has a Docker network of its own,
+  and `scripts/check-fsc-isolation.sh` checks them.
 - **The PDP refuses a `Connection` header that names other headers** (#837). The
   Inway drops every header listed in `Connection` after the PDP has decided. A
   caller that listed `Authorization` there got its consent token judged by the

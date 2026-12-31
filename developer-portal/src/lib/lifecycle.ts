@@ -112,7 +112,7 @@ const MESSAGES: Record<string, string> = {
   invalid_request: 'Het verzoek is onvolledig.',
   unknown_provider: 'De issuer kent deze bron niet.',
   unknown_configuration: 'De issuer kent dit attestatietype niet.',
-  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het profiel credential-issuer?',
+  issuer_unavailable: 'De credential issuer is niet bereikbaar. Draait het profiel eudi?',
   events_unavailable: 'De issuer kon de tijdlijn niet lezen.',
   no_status_reference: 'De tijdlijn toont voor deze sessie geen statusvermelding van de wallet provider.',
   check_failed: 'De controle bij de wallet provider mislukte.',
@@ -500,8 +500,11 @@ export type RPParty = { id: string; name: string; client_id: string }
 
 /** An attestation type of the test relying parties: an SD-JWT VC named by
     its vct, or an mdoc (format mso_mdoc) by its doctype, whose claims are
-    [namespace, element] paths. */
-export type RPCredential = { id: string; name: string; format?: string; vct?: string; doctype?: string; claims: string[][] }
+    [namespace, element] paths. claim_names holds the Dutch names of claims
+    by claimLabel; a claim, or an older configuration, may have none. */
+export type RPCredential = {
+  id: string; name: string; format?: string; vct?: string; doctype?: string; claims: string[][]; claim_names?: Record<string, string>
+}
 
 export type RPCatalog =
   | { enabled: false }
@@ -691,6 +694,14 @@ export function claimLabel(path: string[]): string {
     without its namespace. */
 export function claimText(path: string[], format?: string): string {
   return format === MDOC ? path[path.length - 1] : path.join('.')
+}
+
+/** The Dutch name of a claim, empty when the issuer gives none. */
+export function claimName(cred: Pick<RPCredential, 'claim_names'>, path: string[]): string {
+  // A claim may be called what every object has, such as constructor: that
+  // is no name.
+  const name: unknown = cred.claim_names?.[claimLabel(path)]
+  return typeof name === 'string' ? name : ''
 }
 
 /** How far a server's clock is ahead of the local one, from its Date header

@@ -243,9 +243,13 @@ type dashboardLogsResponse struct {
 
 // dashboardDecisionsForTrace reads the PDP's console decision log from the
 // dashboard's OTLP logs. The PDP image's logtee exports every console line
-// as a log record of the openftv-pdp resource.
+// as a log record of the openftv-pdp resource. The API filters on the
+// transaction id before it counts: without the search it answers with the
+// latest 200 lines of the PDP, and an older transaction finds nothing.
 func dashboardDecisionsForTrace(ctx context.Context, cfg config, txID string, since time.Time) ([]map[string]any, error) {
-	body, err := dashboardGet(ctx, cfg, "/api/telemetry/logs", url.Values{"resource": {cfg.PdpResourceName}})
+	body, err := dashboardGet(ctx, cfg, "/api/telemetry/logs", url.Values{
+		"resource": {cfg.PdpResourceName}, "search": {txID}, "limit": {"500"},
+	})
 	if err == errNotFound {
 		return []map[string]any{}, nil
 	}
