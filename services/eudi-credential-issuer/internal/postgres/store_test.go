@@ -221,6 +221,12 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 	issue("open", "open", "replaced", false)
 	open := issue("open", "open", "current", true)
 	issue("gone", "gone", "final", false)
+	// Every copy so far is a PID with a check of its wallet.
+	if _, err := admin.Exec(ctx, `INSERT INTO `+pgx.Identifier{schema, "wallet_checks"}.Sanitize()+`
+		(list, idx, provider, profile, session_id, configuration, expires_at, checked_at)
+		SELECT list, idx, 'tax', 'eudi', lineage, configuration, $1, $2 FROM `+pgx.Identifier{schema, "status_entries"}.Sanitize(), inAnHour, now); err != nil {
+		t.Fatal(err)
+	}
 	issue("refresh", "refreshed", "renewed", false)
 	purge := func() {
 		t.Helper()
@@ -232,6 +238,8 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 	const forgotten = "lineage = '' AND configuration = '' AND batch = ''"
 	expectRows(t, admin, schema, []rows{
 		{"status_entries", forgotten + " AND reference = '' AND revoked", 2},
+		{"wallet_checks", "TRUE", 4},
+		{"wallet_checks", "idx IN (SELECT idx FROM " + pgx.Identifier{schema, "status_entries"}.Sanitize() + " WHERE revoked)", 0},
 		{"status_entries", "batch = 'replaced'", 0},
 		{"status_entries", "batch = 'current' AND lineage = 'open' AND NOT revoked", 2},
 		{"status_entries", forgotten + " AND reference = 'ref-gone' AND NOT revoked", 2},
@@ -247,6 +255,7 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 	purge()
 	expectRows(t, admin, schema, []rows{
 		{"status_entries", forgotten + " AND reference = '' AND revoked", 6},
+		{"wallet_checks", "TRUE", 0},
 		{"status_entries", "TRUE", 8},
 	})
 }

@@ -144,7 +144,10 @@ func (s *Store) Purge(ctx context.Context, now time.Time, tokenTTL time.Duration
 		{`DELETE FROM seen_identifiers WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM access_tokens WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM disclosure_sessions WHERE expires_at <= $1`, []any{now}},
-		{`DELETE FROM wallet_checks WHERE expires_at <= $1`, []any{now}},
+		// A revoked copy is not checked again, and its check would still tell
+		// which copies belong together.
+		{`DELETE FROM wallet_checks c WHERE expires_at <= $1
+			OR EXISTS (SELECT 1 FROM status_entries e WHERE e.list = c.list AND e.idx = c.idx AND e.revoked)`, []any{now}},
 		{`DELETE FROM pending_authorizations WHERE kind <> '` + pendingRefresh + `' AND expires_at <= $1`, []any{now}},
 		{`DELETE FROM pending_authorizations WHERE kind = '` + pendingRefresh + `' AND expires_at <= $1`, []any{now.Add(-kept)}},
 		{`DELETE FROM sessions WHERE expires_at <= $1
