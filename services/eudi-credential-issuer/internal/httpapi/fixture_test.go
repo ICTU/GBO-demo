@@ -61,6 +61,8 @@ type fixture struct {
 	// sourceStatus and sourceDocs drive the fake source.
 	sourceMu     sync.Mutex
 	sourceStatus int
+	// sourceError is the body of an answer other than 200.
+	sourceError  string
 	sourceDocs   []map[string]any
 	sourceCalls  []url.Values
 	sourceBodies [][]byte
@@ -249,8 +251,9 @@ func (f *fixture) serveSource(w http.ResponseWriter, r *http.Request) {
 	f.sourceCalls = append(f.sourceCalls, r.URL.Query())
 	body, _ := io.ReadAll(r.Body)
 	f.sourceBodies = append(f.sourceBodies, body)
-	if f.sourceStatus != http.StatusOK {
+	if f.sourceStatus != http.StatusOK || f.sourceError != "" {
 		w.WriteHeader(f.sourceStatus)
+		_, _ = io.WriteString(w, f.sourceError)
 		return
 	}
 	if strings.Contains(r.URL.Path, "/civil/") {
@@ -265,9 +268,20 @@ func (f *fixture) serveSource(w http.ResponseWriter, r *http.Request) {
 func (f *fixture) setSource(status int, docs []map[string]any) {
 	f.sourceMu.Lock()
 	defer f.sourceMu.Unlock()
-	f.sourceStatus = status
+	f.sourceStatus, f.sourceError = status, ""
 	if docs != nil {
 		f.sourceDocs = docs
+	}
+}
+
+// failSource makes the source answer with status and the reason why there is
+// no attestation, as eudi-adapter does; empty for none.
+func (f *fixture) failSource(status int, reason string) {
+	f.sourceMu.Lock()
+	defer f.sourceMu.Unlock()
+	f.sourceStatus, f.sourceError = status, ""
+	if reason != "" {
+		f.sourceError = `{"error":"` + reason + `"}`
 	}
 }
 

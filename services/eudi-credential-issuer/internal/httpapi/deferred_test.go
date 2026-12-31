@@ -219,9 +219,9 @@ func (w *wallet) issueFor(t *testing.T, accessToken, id string) (int, map[string
 
 // Review finding 3: the access token lives shorter than the deferral. A
 // refresh while the source has not answered gives a new access token for the
-// same session and transaction; after the deferral it is refused. The
-// login runs 45 seconds in the past, within the proof skew, so that the
-// refresh comes after the token or the deferral has expired.
+// transaction; after the deferral the wallet can ask for the credential
+// again. The login runs 45 seconds in the past, within the proof skew, so
+// that the refresh comes after the token or the deferral has expired.
 func TestDeferredAfterTheAccessTokenExpires(t *testing.T) {
 	short := func(deferral time.Duration) func(*fixture, *issuance.Config) {
 		return func(_ *fixture, cfg *issuance.Config) {
@@ -247,21 +247,23 @@ func TestDeferredAfterTheAccessTokenExpires(t *testing.T) {
 		}
 		var again oid4vci.TokenResponse
 		remarshal(t, body, &again)
-		if len(again.AuthorizationDetails) != 1 || again.AuthorizationDetails[0].CredentialIdentifiers[0] != tok.AuthorizationDetails[0].CredentialIdentifiers[0] {
-			t.Fatalf("the refresh must keep the session and its credential identifiers: %v", again.AuthorizationDetails)
-		}
 		f.setSource(http.StatusOK, f.sourceDocs)
 		if status, body := w.deferred(again.AccessToken, nil, map[string]any{"transaction_id": txID}); status != http.StatusOK || body["credentials"] == nil {
 			t.Fatalf("deferred with the new token = %d %v, want the credential", status, body)
 		}
 	})
-	t.Run("no refresh after the deferral", func(t *testing.T) {
+	t.Run("after the deferral a refresh starts again", func(t *testing.T) {
 		f := newFixtureWith(t, short(30*time.Second))
 		f.clock.Advance(-45 * time.Second)
-		w, tok, _, _ := deferredStart(t, f)
+		w, tok, _, cred := deferredStart(t, f)
 		f.clock.Advance(45 * time.Second)
-		if status, body := w.refresh(tok.RefreshToken, nil); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
-			t.Errorf("refresh after the deferral = %d %v, want invalid_grant", status, body)
+		again := w.refreshed(t, tok.RefreshToken)
+		f.setSource(http.StatusOK, f.sourceDocs)
+		if status, body := w.deferred(again.AccessToken, nil, map[string]any{"transaction_id": cred["transaction_id"]}); status != http.StatusBadRequest || body["error"] != "invalid_transaction_id" {
+			t.Errorf("the expired transaction = %d %v, want invalid_transaction_id", status, body)
+		}
+		if status, body := w.issueWith(t, again); status != http.StatusOK || body["credentials"] == nil {
+			t.Errorf("credential after the refresh = %d %v, want the credential", status, body)
 		}
 	})
 }

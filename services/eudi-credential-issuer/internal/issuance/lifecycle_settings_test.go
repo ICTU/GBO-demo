@@ -274,7 +274,7 @@ func TestValidityValidation(t *testing.T) {
 }
 
 func TestReissuanceValidity(t *testing.T) {
-	t.Run("H1 H2 a re-issuance gets the validity in force at the refresh, not that of the first issuance", func(t *testing.T) {
+	t.Run("H1 H2 a re-issuance gets the validity in force now, not that of the first issuance", func(t *testing.T) {
 		e, settings, _, _ := lifecycleEnv(t)
 		_, c := code(t, e, "eudi", "case-h1", "income")
 		tok, dpopKey, err := token(t, e, "eudi", c)
@@ -410,7 +410,7 @@ func TestRefreshValidation(t *testing.T) {
 	for _, r := range []issuance.Refresh{
 		{},
 		{Enabled: true, Lifetime: time.Minute},
-		{Enabled: true, Lifetime: 90 * 24 * time.Hour},
+		{Enabled: true, Lifetime: 30 * 24 * time.Hour},
 	} {
 		if err := r.Validate(); err != nil {
 			t.Errorf("%+v: %v", r, err)
@@ -419,7 +419,7 @@ func TestRefreshValidation(t *testing.T) {
 	for name, r := range map[string]issuance.Refresh{
 		"on without a lifetime":    {Enabled: true},
 		"shorter than a minute":    {Enabled: true, Lifetime: 59 * time.Second},
-		"longer than 90 days":      {Enabled: true, Lifetime: 90*24*time.Hour + time.Minute},
+		"longer than 30 days":      {Enabled: true, Lifetime: 30*24*time.Hour + time.Minute},
 		"off with a lifetime":      {Lifetime: time.Hour},
 		"not in whole seconds":     {Enabled: true, Lifetime: time.Hour + time.Millisecond},
 		"on with a negative value": {Enabled: true, Lifetime: -time.Hour},
@@ -468,8 +468,8 @@ func TestTestClock(t *testing.T) {
 }
 
 // V1-V4: a credential whose validity has passed is not issued, whether the
-// time passed before the offer was redeemed, between token and credential
-// request, or after a refresh.
+// time passed before the offer was redeemed or between token and credential
+// request. A re-issuance has no validity before its credential request.
 func TestNoIssuanceAfterValidity(t *testing.T) {
 	// b is the minute boundary nearest to now, so each step lies within the
 	// wallet proofs' 60 seconds of the real time. A validity of one minute
@@ -504,8 +504,8 @@ func TestNoIssuanceAfterValidity(t *testing.T) {
 			t.Errorf("timeline = %+v, want one refusal with its reason", refused)
 		}
 	})
-	t.Run("V3 a re-issuance asked for after its new exp is refused", func(t *testing.T) {
-		e, settings, _, _, at := lifecycleEnvAt(t)
+	t.Run("V3 a re-issuance is valid from the credential request, not from the refresh", func(t *testing.T) {
+		e, settings, events, _, at := lifecycleEnvAt(t)
 		at.set(b.Add(-25 * time.Second))
 		_, c := code(t, e, "eudi", "case-v3", "income")
 		tok, dpopKey, err := token(t, e, "eudi", c)
@@ -519,8 +519,12 @@ func TestNoIssuanceAfterValidity(t *testing.T) {
 		at.set(b.Add(-20 * time.Second))
 		again := refresh(t, e, tax("eudi"), tok.RefreshToken, dpopKey)
 		at.set(b.Add(20 * time.Second))
-		_, err = credentialAt(t, e, tax("eudi"), again, dpopKey, attestedKeys(t, e, tax("eudi"), 1))
-		refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
+		if _, err = credentialAt(t, e, tax("eudi"), again, dpopKey, attestedKeys(t, e, tax("eudi"), 1)); err != nil {
+			t.Fatal(err)
+		}
+		if ev := lastOf(t, events, issuance.EventCredentialIssued); !ev.NotBefore.Equal(b) || !ev.ExpiresAt.Equal(b.Add(time.Minute)) {
+			t.Errorf("valid from %v to %v, want one minute from %v", ev.NotBefore, ev.ExpiresAt, b)
+		}
 	})
 	t.Run("V4 a credential asked for before its exp is issued", func(t *testing.T) {
 		e, settings, _, _, at := lifecycleEnvAt(t)

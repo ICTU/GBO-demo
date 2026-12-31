@@ -142,28 +142,11 @@ func (s *Service) credential(ctx context.Context, call CredentialCall, ev *Event
 	if err == nil && c.isMDoc() {
 		err = checkMDocKeys(keys)
 	}
-	// A PID ends before the wallet provider stops keeping the status of
-	// its Wallet Instance and key storage (LC_GEN-3); a deferred one when
-	// the source has answered.
-	deferring := session.Pending != nil && doc.Claims == nil
-	if err == nil && !deferring {
-		var by string
-		if doc.NotBefore, doc.Expires, by, err = s.copyValidity(prov, c, doc.NotBefore, doc.Expires, token.WIAStatus, earliest(kas), now); err == nil {
-			ev.ExpiresCappedBy = by
-		}
-	}
-	if !doc.Expires.IsZero() {
-		nbf, exp := doc.NotBefore, doc.Expires
-		ev.NotBefore, ev.ExpiresAt = &nbf, &exp
-	}
 	if err != nil {
 		return CredentialResult{}, err
 	}
-
-	if deferring {
-		return s.deferCredential(ctx, prov, session, doc, keys, encrypter, now, token.WIAStatus, kas)
-	}
-	return s.issueOnce(ctx, prov, p, c, session, doc, token.WalletProvider, keys, encrypter, now, token.WIAStatus, kas)
+	return s.issueOnce(ctx, issuing{prov: prov, p: p, c: c, session: session, doc: doc, reissue: doc.Reissue,
+		walletProvider: token.WalletProvider, keys: keys, encrypter: encrypter, wia: token.WIAStatus, kas: kas, ev: ev}, now)
 }
 
 // noteKAs sets the key storage status of a credential request's event:
@@ -208,73 +191,129 @@ func earliest(kas []*statuslist.Maintained) *statuslist.Maintained {
 	return out
 }
 
-// issueOnce issues the credentials of one document to keys, once: the
-// credential is reserved first, and the response carries a notification id
-// on the eudi profile.
-func (s *Service) issueOnce(ctx context.Context, prov *provider, p Profile, c CredentialConfiguration, session Session, doc Document, walletProvider string,
-	keys []jose.JSONWebKey, encrypter jose.Encrypter, now time.Time, wia *statuslist.Maintained, kas []*statuslist.Maintained) (CredentialResult, error) {
-	// The credential is reserved before anything is allocated for it, so a
-	// repeated or concurrent request uses up no status list entries. The
-	// reservation is released when issuing fails, and expires if the
-	// process dies in between.
+// issuing is a credential request, direct or deferred, that has been
+// checked: what to issue, for which keys and with which wallet statuses.
+type issuing struct {
+	prov    *provider
+	p       Profile
+	c       CredentialConfiguration
+	session Session
+	// doc is the document to issue; without claims the source is asked.
+	doc Document
+	// reissue tells that the wallet renews the credential.
+	reissue bool
+	// deferred tells that this is a deferred transaction: when the source
+	// is still away, the caller keeps it, and none is started.
+	deferred       bool
+	walletProvider string
+	keys           []jose.JSONWebKey
+	encrypter      jose.Encrypter
+	// wia and kas are the status of the Wallet Instance and of each key's
+	// key storage.
+	wia *statuslist.Maintained
+	kas []*statuslist.Maintained
+	ev  *Event
+}
+
+// issueOnce issues the credentials of one document, once. The credential
+// is reserved before the source is asked and before anything is allocated
+// for it, so a repeated or concurrent request asks no source and uses up no
+// status list entries. The reservation is released when issuing fails, and
+// expires if the process dies in between.
+func (s *Service) issueOnce(ctx context.Context, i issuing, now time.Time) (CredentialResult, error) {
 	owner, err := randomToken()
 	if err != nil {
 		return CredentialResult{}, err
 	}
-	if reserved, err := s.sessions.ReserveIssue(ctx, session.ID, doc.CredentialID, owner, now, now.Add(issueReservation)); err != nil {
+	if reserved, err := s.sessions.ReserveIssue(ctx, i.session.ID, i.doc.CredentialID, owner, now, now.Add(issueReservation)); err != nil {
 		return CredentialResult{}, err
 	} else if !reserved {
-		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "this credential has been issued already or is being issued")
+		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "this credential has been issued or deferred already, or is being issued")
 	}
+	out, err := s.issueReserved(ctx, i, owner, now)
+	if err != nil {
+		return CredentialResult{}, errors.Join(err, s.sessions.ReleaseIssue(ctx, i.session.ID, i.doc.CredentialID, owner))
+	}
+	return out, nil
+}
+
+// issueReserved issues the credentials of one document under the
+// reservation of owner. The response carries a notification id on the eudi
+// profile. When the source is away it defers the issuance.
+func (s *Service) issueReserved(ctx context.Context, i issuing, owner string, now time.Time) (CredentialResult, error) {
+	prov, c, session := i.prov, i.c, i.session
+	batch := session.batch(owner, i.doc)
+	doc := i.doc
+	var err error
+	if doc.Claims == nil {
+		doc, err = s.fromSource(ctx, i, now)
+		if errors.Is(err, ErrSourceUnavailable) && !i.deferred {
+			return s.deferCredential(ctx, i, batch, now)
+		}
+		if err != nil {
+			return CredentialResult{}, err
+		}
+	}
+	// A PID ends before the wallet provider stops keeping the status of its
+	// Wallet Instance and key storage (LC_GEN-3).
+	if doc.NotBefore, doc.Expires, i.ev.ExpiresCappedBy, err = s.copyValidity(prov, c, doc.NotBefore, doc.Expires, i.wia, earliest(i.kas), now); err != nil {
+		return CredentialResult{}, err
+	}
+	i.ev.NotBefore, i.ev.ExpiresAt = &doc.NotBefore, &doc.Expires
 	// The NL Wallet refuses a credential without a status reference.
-	if p.nlWallet(walletProvider) {
+	if i.p.nlWallet(i.walletProvider) {
 		doc.WithoutStatus = false
 	}
-	batch := session.batch(owner, doc)
 	var resp oid4vci.CredentialResponse
 	var indices []int
 	if c.isMDoc() {
-		resp, indices, err = s.issueMDoc(ctx, prov, c, doc, batch, keys, now)
+		resp, indices, err = s.issueMDoc(ctx, prov, c, doc, batch, i.keys, now)
 	} else {
-		iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, p.Kind == KindNL)
-		resp, indices, err = s.issue(ctx, prov, iss, claims, c, doc, batch, keys, now)
+		iss, claims := credentialContent(prov, s.Identifier(Target{Provider: session.Provider, Profile: session.Profile}), c, doc, i.p.Kind == KindNL)
+		resp, indices, err = s.issue(ctx, prov, iss, claims, c, doc, batch, i.keys, now)
+	}
+	if err != nil {
+		return CredentialResult{}, err
 	}
 	// The eudi profile tells the wallet where to notify (section 11); the
 	// id is good for one notification about this configuration's copies.
-	if err == nil && p.Kind == KindEUDI {
-		resp.NotificationID, err = randomToken()
-		if err == nil {
-			err = s.onetime.Put(ctx, notificationKind(session.ID, c.ID), resp.NotificationID, now.Add(s.cfg.TokenTTL))
+	if i.p.Kind == KindEUDI {
+		if resp.NotificationID, err = randomToken(); err != nil {
+			return CredentialResult{}, err
+		}
+		if err := s.onetime.Put(ctx, notificationKind(session.ID, c.ID), resp.NotificationID, now.Add(s.cfg.TokenTTL)); err != nil {
+			return CredentialResult{}, err
 		}
 	}
 	out := CredentialResult{Response: resp}
 	// The wallet's key was checked before issuing, so encrypting fails only
 	// on an internal error; like a failed issue, that leaves the allocated
 	// status entries unused.
-	if err == nil && encrypter != nil {
-		out, err = encryptResult(encrypter, resp)
+	if i.encrypter != nil {
+		if out, err = encryptResult(i.encrypter, resp); err != nil {
+			return CredentialResult{}, err
+		}
 	}
 	// A PID valid longer than 24 hours is checked again (LC_GEN-4). Kept
 	// before the issue completes: when keeping them fails, the reservation
 	// is released and the wallet can ask again. A completion that fails
 	// after it leaves checks of entries no wallet got, which only revoke
 	// those entries.
-	if err == nil {
-		err = s.keepWalletChecks(ctx, prov, p, c, session, doc, indices, wia, kas, now)
+	if err := s.keepWalletChecks(ctx, prov, i.p, c, session, doc, indices, i.wia, i.kas, now); err != nil {
+		return CredentialResult{}, err
 	}
+	// A credential that can be issued again replaces the copies the wallet
+	// got before; those of one that cannot have no successor. A request that
+	// took longer than its reservation may have lost it to another; then the
+	// other issues, and this one returns nothing.
+	completed, replaced, err := s.sessions.CompleteIssue(ctx, session.ID, doc.CredentialID, batch, doc.Request != "")
 	if err != nil {
-		if rerr := s.sessions.ReleaseIssue(ctx, session.ID, doc.CredentialID, owner); rerr != nil {
-			return CredentialResult{}, errors.Join(err, rerr)
-		}
 		return CredentialResult{}, err
 	}
-	// A request that took longer than its reservation may have lost it to
-	// another; then the other issues, and this one returns nothing.
-	if completed, err := s.sessions.CompleteIssue(ctx, session.ID, doc.CredentialID, batch, false); err != nil {
-		return CredentialResult{}, err
-	} else if !completed {
-		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "the reservation for this credential was lost to another request")
+	if !completed {
+		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "another request for this credential came before this one")
 	}
+	s.recordRevoked(ctx, i, replaced, RevokedReplaced)
 	return out, nil
 }
 

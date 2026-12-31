@@ -190,6 +190,9 @@ type issuerConfigurationFile struct {
 	// SourceCAFile is the TLS trust anchor of a bronpoort with a
 	// certificate of its own (the reference QTSP's callback).
 	SourceCAFile string `json:"source_ca_file,omitempty"`
+	// SourceAnswersOnce: the source gives its answer once, so the issuer
+	// gives no refresh token (the reference QTSP's callback).
+	SourceAnswersOnce bool `json:"source_answers_once,omitempty"`
 	// FullDates are the data elements of an mdoc that are a full-date.
 	FullDates []string `json:"full_dates,omitempty"`
 	// PIDMetadata makes the issuer add the PID metadata (the test PID).

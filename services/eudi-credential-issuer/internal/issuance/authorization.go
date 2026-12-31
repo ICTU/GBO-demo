@@ -405,20 +405,12 @@ func (s *Service) Callback(ctx context.Context, t Target, ret LoginReturn) (*Wal
 		}
 		reference = "testperson-" + token
 	}
-	code, err := s.createSession(ctx, t, p, o.ConfigurationIDs, reference, CodeLifetime, sessionOptions{binding: binding}, func(id string) ([]SourceDocument, error) {
-		return s.source.FetchLogin(ctx, id, bsn, o.Parameters)
-	})
+	code, err := s.createSession(ctx, t, p, o.ConfigurationIDs, reference, CodeLifetime, sessionOptions{binding: binding}, SourceRequest{BSN: bsn, Parameters: o.Parameters})
 	switch {
 	case errors.Is(err, ErrNoData):
 		r := s.walletReturn(t, pushed, ReturnNoData, "access_denied")
 		r.Organization, r.Attestation = s.offerNames(t, o)
 		return r, nil
-	case errors.Is(err, ErrSourceUnavailable):
-		// Deferred issuance (V2): the wallet gets its code; the credential
-		// follows when the source answers.
-		if code, err = s.createPendingSession(ctx, t, p, o, binding, bsn, reference); err != nil {
-			return nil, err
-		}
 	case err != nil:
 		return nil, err
 	}

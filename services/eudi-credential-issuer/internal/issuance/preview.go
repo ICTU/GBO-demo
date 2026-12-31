@@ -49,6 +49,9 @@ func (s *Service) CredentialPreview(ctx context.Context, t Target, authorization
 	}
 	out := Preview{CredentialPreviews: []CredentialPreview{}}
 	for _, d := range session.Documents {
+		if d.Claims == nil {
+			continue // issued already
+		}
 		c, err := s.documentConfiguration(prov, p, d)
 		if err != nil {
 			return Preview{}, err

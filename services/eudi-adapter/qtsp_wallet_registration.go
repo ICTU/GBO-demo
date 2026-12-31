@@ -117,7 +117,7 @@ func qtspProvider(options credentialIssuerOptions, seen derivedNames) (issuerPro
 		provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
 			ID: metadata.configurationID, VCT: metadata.VCT, Scope: metadata.configurationID,
 			Display: metadata.issuerDisplay(), Claims: metadata.issuerClaims(),
-			ValidDays: qtspValidDays, StatusList: "attestation", SourceURL: callbackURL, SourceCAFile: caFile,
+			ValidDays: qtspValidDays, StatusList: "attestation", SourceURL: callbackURL, SourceCAFile: caFile, SourceAnswersOnce: true,
 		})
 	}
 	return provider, true, nil

@@ -4,16 +4,17 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"testing"
+	"time"
 
 	"gbo-demo/eudi-credential-issuer/internal/issuance"
 	"gbo-demo/oid4vc-kit/oid4vci"
 )
 
 // The copies of an offer and of its refresh share a lineage, each batch with
-// an id of its own; those of another offer have another. A refresh leaves
-// the earlier copies valid.
+// an id of its own; those of another offer have another. The re-issuance
+// revokes the earlier copies, and the timeline says so.
 func TestBatchesOfALineage(t *testing.T) {
-	e, _, _ := eventsEnv(t)
+	e, _, events := eventsEnv(t)
 	target := tax("eudi")
 	issue := func(tok oid4vci.TokenResponse, dpopKey *ecdsa.PrivateKey) issuance.Batch {
 		t.Helper()
@@ -46,6 +47,81 @@ func TestBatchesOfALineage(t *testing.T) {
 	if other.Lineage == first.Lineage {
 		t.Errorf("another offer has the same lineage %q", other.Lineage)
 	}
+	if revoked, err := e.store.Revoked(context.Background(), "tax/income"); err != nil || len(revoked) != 1 {
+		t.Errorf("revoked %v, %v; want the one copy of the first batch", revoked, err)
+	}
+	if ev := events.ofKind(issuance.EventCredentialRevoked); len(ev) != 1 || ev[0].Reason != issuance.RevokedReplaced || ev[0].Credentials != 1 || ev[0].Configuration != "income" {
+		t.Errorf("credential_revoked events = %+v, want one for the replaced copy", ev)
+	}
+}
+
+// After issuance the issuer keeps the sealed source request and no data:
+// not the claims, and nothing that names the person in clear.
+func TestWhatIsKeptForAReissuance(t *testing.T) {
+	const bsn = "999990019"
+	ctx := context.Background()
+	store := newRecordingStore()
+	cfg, provider := validConfig(t)
+	svc, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := env{svc: svc, provider: provider}
+	target := tax("eudi")
+	offer, err := svc.CreateOffer(ctx, issuance.OfferRequest{Profile: "eudi", ConfigurationIDs: []string{"income"}, Subject: map[string]any{"bsn": bsn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, dpopKey, err := token(t, e, "eudi", offer.CredentialOffer.Grants[oid4vci.GrantPreAuthorizedCode].(oid4vci.PreAuthorizedCodeGrant).PreAuthorizedCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func(when string) {
+		t.Helper()
+		credential := tok.AuthorizationDetails[0].CredentialIdentifiers[0]
+		session := store.sessionWith(t, credential)
+		if d := session.Documents[0]; d.Claims != nil || d.Request != "" {
+			t.Errorf("%s the session keeps %+v", when, d)
+		}
+	}
+	if _, err := credentialAt(t, e, target, tok, dpopKey, attestedProof(t, e, target, newKeys(t, 1))); err != nil {
+		t.Fatal(err)
+	}
+	kept("after the issuance")
+	tok = refresh(t, e, target, tok.RefreshToken, dpopKey)
+	if session := store.sessionWith(t, tok.AuthorizationDetails[0].CredentialIdentifiers[0]); session.Documents[0].Claims != nil {
+		t.Error("a refreshed session holds claims before the source is asked")
+	}
+	if _, err := credentialAt(t, e, target, tok, dpopKey, attestedProof(t, e, target, newKeys(t, 1))); err != nil {
+		t.Fatal(err)
+	}
+	kept("after the re-issuance")
+	if store.everWritten(bsn) {
+		t.Error("the store was handed the BSN in clear")
+	}
+}
+
+// A sealed request is of no use with another issuance or credential
+// configuration: it does not open there, and nothing is revoked for it.
+func TestASealedRequestOfAnotherIssuance(t *testing.T) {
+	e, _, _ := eventsEnv(t)
+	target := tax("eudi")
+	_, c1 := code(t, e, "eudi", "ref-1", "income")
+	_, c2 := code(t, e, "eudi", "ref-2", "income")
+	first, dpopKey, err := token(t, e, "eudi", c1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := credentialAt(t, e, target, first, dpopKey, attestedProof(t, e, target, newKeys(t, 1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := token(t, e, "eudi", c2); err != nil {
+		t.Fatal(err)
+	}
+	e.store.swapRenewals()
+	again := refresh(t, e, target, first.RefreshToken, dpopKey)
+	_, err = credentialAt(t, e, target, again, dpopKey, attestedProof(t, e, target, newKeys(t, 1)))
+	refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
 	if revoked, err := e.store.Revoked(context.Background(), "tax/income"); err != nil || len(revoked) != 0 {
 		t.Errorf("revoked %v, %v; want none", revoked, err)
 	}

@@ -22,6 +22,9 @@ type Store interface {
 	issuance.OneTime
 	issuance.StatusLists
 	issuance.WalletChecks
+	// Session returns a session by id, or ErrNotFound: what the store keeps
+	// of it.
+	Session(ctx context.Context, id string) (issuance.Session, error)
 }
 
 // Run runs the contract against a fresh store from newStore per subtest.
@@ -51,8 +54,11 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"a pending authorization is taken once and only before it expires", takePendingOnce},
 		{"an authorization code keeps its binding", codeBinding},
 		{"a transaction code: right, wrong, used up, unexpected", txCode},
-		{"a session is read back and kept longer", sessionExtend},
-		{"a pending session is completed per document", pendingSession},
+		{"a session is read back", readSession},
+		{"an issued document loses its data", issuedDocument},
+		{"a re-issuance makes the claims of the first issuance out of date", supersededDocuments},
+		{"renewals are kept per lineage and configuration until they expire or end", renewals},
+		{"a re-issuance does not complete once its renewal has ended", endedRenewal},
 		{"a session is limited to credential configurations", limitSession},
 		{"a pending authorization is read without taking it", readPending},
 		{"the real expiry is kept next to the test clock's", realExpiry},
@@ -200,7 +206,7 @@ func reserveIssue(t *testing.T, s Store) {
 	}
 	complete := func(owner string) bool {
 		t.Helper()
-		ok, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: owner}, false)
+		ok, _, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: owner}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -254,14 +260,14 @@ func takeOver(t *testing.T, s Store) {
 		t.Fatal("A released B's reservation")
 	}
 	// A completes afterwards: refused, it no longer holds the reservation.
-	if ok, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "a"}, false); err != nil || ok {
+	if ok, _, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "a"}, false); err != nil || ok {
 		t.Fatalf("A completed B's reservation: %v %v", ok, err)
 	}
-	if ok, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "b"}, false); err != nil || !ok {
+	if ok, _, err := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "b"}, false); err != nil || !ok {
 		t.Fatalf("B completes: %v %v", ok, err)
 	}
 	// And after B completed, A still cannot.
-	if ok, _ := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "a"}, false); ok {
+	if ok, _, _ := s.CompleteIssue(ctx, "s1", "d1", issuance.Batch{ID: "a"}, false); ok {
 		t.Fatal("A completed an issued credential")
 	}
 }
@@ -425,7 +431,7 @@ func revokeWhileAllocating(t *testing.T, s Store) {
 func issueBatch(t *testing.T, s Store, session string, b issuance.Batch, replace bool) []int {
 	t.Helper()
 	idx := reserveBatch(t, s, session, b)
-	if ok, err := s.CompleteIssue(ctx, session, credentialOf(session, b), b, replace); err != nil || !ok {
+	if ok, _, err := s.CompleteIssue(ctx, session, credentialOf(session, b), b, replace); err != nil || !ok {
 		t.Fatalf("complete %s: %v %v", b.ID, ok, err)
 	}
 	return idx
@@ -483,8 +489,8 @@ func replaceBatches(t *testing.T, s Store) {
 	reserveBatch(t, s, "s4", batch("d6", "s1", "income"))
 	third := issueBatch(t, s, "s3", batch("d5", "s1", "income"), true)
 	expectRevoked(t, s, first, second)
-	if ok, err := s.CompleteIssue(ctx, "s4", "s4/income", batch("d6", "s1", "income"), true); err != nil || !ok {
-		t.Fatalf("complete d6: %v %v", ok, err)
+	if ok, n, err := s.CompleteIssue(ctx, "s4", "s4/income", batch("d6", "s1", "income"), true); err != nil || !ok || n != len(third) {
+		t.Fatalf("complete d6: %v, replaced %d, %v; want %d", ok, n, err, len(third))
 	}
 	expectRevoked(t, s, first, second, third)
 	// Batches without a lineage are from before it was kept: never replaced.
@@ -528,7 +534,7 @@ func lostReservationReplacesNothing(t *testing.T, s Store) {
 	if ok, err := s.ReserveIssue(ctx, "s2", "s2/income", b.ID, later, later.Add(time.Minute)); err != nil || !ok {
 		t.Fatalf("b takes over: %v %v", ok, err)
 	}
-	if ok, err := s.CompleteIssue(ctx, "s2", "s2/income", a, true); err != nil || ok {
+	if ok, _, err := s.CompleteIssue(ctx, "s2", "s2/income", a, true); err != nil || ok {
 		t.Fatalf("a completes without the reservation: %v %v", ok, err)
 	}
 	expectRevoked(t, s)
@@ -536,7 +542,7 @@ func lostReservationReplacesNothing(t *testing.T, s Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.CompleteIssue(ctx, "s2", "s2/income", b, true); err != nil || !ok {
+	if ok, _, err := s.CompleteIssue(ctx, "s2", "s2/income", b, true); err != nil || !ok {
 		t.Fatalf("b completes: %v %v", ok, err)
 	}
 	expectRevoked(t, s, first)
@@ -560,7 +566,7 @@ func replaceConcurrently(t *testing.T, s Store) {
 	for i, b := range batches {
 		wg.Go(func() {
 			session := fmt.Sprintf("s%d", i)
-			if ok, err := s.CompleteIssue(ctx, session, credentialOf(session, b), b, true); err != nil || !ok {
+			if ok, _, err := s.CompleteIssue(ctx, session, credentialOf(session, b), b, true); err != nil || !ok {
 				t.Errorf("complete %s: %v %v", b.ID, ok, err)
 			}
 		})
@@ -753,98 +759,210 @@ func txCode(t *testing.T, s Store) {
 	}
 }
 
-func sessionExtend(t *testing.T, s Store) {
+func readSession(t *testing.T, s Store) {
 	sess := issuance.Session{ID: "ext", Provider: "tax", Profile: "eudi", CodeHash: "c-ext", ExpiresAt: now.Add(time.Minute), Reference: "r",
 		Documents: []issuance.Document{{CredentialID: "d1", ConfigurationID: "income", Claims: map[string]any{"year": "2025"}, NotBefore: now, Expires: now.Add(time.Hour)}}}
 	if err := s.CreateSession(ctx, sess); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ExtendSession(ctx, "ext", now.Add(30*24*time.Hour), now.Add(30*24*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	// A shorter extension does not shorten it.
-	if err := s.ExtendSession(ctx, "ext", now.Add(time.Hour), now.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
 	got, err := s.Session(ctx, "ext")
-	if err != nil || !got.ExpiresAt.Equal(now.Add(30*24*time.Hour)) || got.Reference != "r" || len(got.Documents) != 1 || got.Documents[0].Claims["year"] != "2025" {
+	if err != nil || !got.ExpiresAt.Equal(now.Add(time.Minute)) || got.Reference != "r" || len(got.Documents) != 1 || got.Documents[0].Claims["year"] != "2025" {
 		t.Fatalf("session = %+v, %v", got, err)
 	}
 	if _, err := s.Session(ctx, "nope"); !errors.Is(err, issuance.ErrNotFound) {
 		t.Fatalf("unknown session: %v", err)
 	}
-	if err := s.ExtendSession(ctx, "nope", now, now); !errors.Is(err, issuance.ErrNotFound) {
-		t.Fatalf("extend an unknown session: %v", err)
+}
+
+// issuedDocument: once a credential is issued, the session keeps neither its
+// claims nor its source request; of its other credentials it does.
+func issuedDocument(t *testing.T, s Store) {
+	doc := func(id string) issuance.Document {
+		return issuance.Document{CredentialID: id, ConfigurationID: "income", Request: "sealed", NotBefore: now, Expires: now.Add(time.Hour),
+			Claims: map[string]any{"year": "2025", "big": json.Number("9007199254740993")}}
+	}
+	if err := s.CreateSession(ctx, issuance.Session{ID: "s", Provider: "tax", Profile: "eudi", CodeHash: "c", ExpiresAt: now.Add(time.Minute),
+		Documents: []issuance.Document{doc("d1"), doc("d2")}}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.ReserveIssue(ctx, "s", "d1", "o", now, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("reserve: %v %v", ok, err)
+	}
+	if ok, _, err := s.CompleteIssue(ctx, "s", "d1", issuance.Batch{ID: "other"}, false); err != nil || ok {
+		t.Fatalf("complete by another owner: %v %v", ok, err)
+	}
+	if got, err := s.Session(ctx, "s"); err != nil || got.Documents[0].Claims == nil {
+		t.Fatalf("after a completion that failed: %+v, %v", got.Documents, err)
+	}
+	if ok, _, err := s.CompleteIssue(ctx, "s", "d1", issuance.Batch{ID: "o"}, false); err != nil || !ok {
+		t.Fatalf("complete: %v %v", ok, err)
+	}
+	got, err := s.Session(ctx, "s")
+	if err != nil || len(got.Documents) != 2 {
+		t.Fatalf("session = %+v, %v", got, err)
+	}
+	if d := got.Documents[0]; d.CredentialID != "d1" || d.ConfigurationID != "income" || d.Claims != nil || d.Request != "" {
+		t.Errorf("the issued document = %+v; want it without data", d)
+	}
+	if d := got.Documents[1]; d.Request != "sealed" || fmt.Sprint(d.Claims["big"]) != "9007199254740993" {
+		t.Errorf("the other document = %+v; want it unchanged", d)
 	}
 }
 
-func pendingSession(t *testing.T, s Store) {
-	sess := issuance.Session{ID: "pend", Provider: "tax", Profile: "eudi", CodeHash: "c-pend", ExpiresAt: now.Add(time.Minute),
-		Pending:   &issuance.PendingSource{Offer: "income-2025"},
-		Documents: []issuance.Document{{CredentialID: "d1", ConfigurationID: "income"}, {CredentialID: "d2", ConfigurationID: "income"}}}
-	if err := s.CreateSession(ctx, sess); err != nil {
+func renewals(t *testing.T, s Store) {
+	ahead := now.Add(2 * time.Hour)
+	for _, r := range []issuance.Renewal{
+		{Lineage: "s1", Configuration: "income", Request: "a", ExpiresAt: ahead, RealExpiresAt: now.Add(time.Hour)},
+		{Lineage: "s1", Configuration: "diploma", Request: "b", ExpiresAt: ahead},
+		{Lineage: "s1", Configuration: "short", Request: "c", ExpiresAt: now.Add(time.Minute)},
+		{Lineage: "x1", Configuration: "income", Request: "d", ExpiresAt: ahead},
+	} {
+		if err := s.SaveRenewal(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(lineage string, at time.Time, want ...string) []issuance.Renewal {
+		t.Helper()
+		got, err := s.Renewals(ctx, lineage, at)
+		var requests []string
+		for _, r := range got {
+			requests = append(requests, r.Request)
+		}
+		if err != nil || !slices.Equal(requests, want) {
+			t.Fatalf("renewals of %s = %+v, %v; want %v", lineage, got, err, want)
+		}
+		return got
+	}
+	got := expect("s1", now, "b", "a", "c")
+	if r := got[1]; r.Lineage != "s1" || r.Configuration != "income" || !r.ExpiresAt.Equal(ahead) || !r.RealExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Errorf("renewal = %+v", r)
+	}
+	expect("s1", now.Add(time.Minute), "b", "a")
+	expect("nope", now)
+	if _, err := s.RevokeHandedOut(ctx, issuance.Batch{Lineage: "s1", Configuration: "income"}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Session(ctx, "pend")
-	if err != nil || got.Pending == nil || got.Pending.Offer != "income-2025" || got.Documents[0].Claims != nil {
-		t.Fatalf("pending session = %+v, %v", got, err)
+	expect("s1", now, "b", "c")
+	expect("x1", now, "d")
+}
+
+// endedRenewal: two re-issuances at once, of which one learns that the
+// source has no data any more. The other had its data before that, and may
+// not complete after it.
+func endedRenewal(t *testing.T, s Store) {
+	batch := func(id, configuration string) issuance.Batch {
+		return issuance.Batch{ID: id, Lineage: "s1", Configuration: configuration}
 	}
-	full := func(id string) issuance.Document {
-		return issuance.Document{CredentialID: id, ConfigurationID: "income", Claims: map[string]any{"year": "2025"}, NotBefore: now, Expires: now.Add(time.Hour)}
-	}
-	if err := s.CompleteDocument(ctx, "pend", full("d1")); err != nil {
+	lineageSessions(t, s)
+	if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: "s1", Configuration: "income", Request: "a", ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	// One of two: still pending.
-	if got, err := s.Session(ctx, "pend"); err != nil || got.Pending == nil || got.Documents[0].Claims["year"] != "2025" || got.Documents[1].Claims != nil {
-		t.Fatalf("after one document = %+v, %v", got, err)
+	first := issueBatch(t, s, "s1", batch("first", "income"), true)
+	reserveBatch(t, s, "s2", batch("late", "income"))
+	if n, err := s.RevokeHandedOut(ctx, batch("", "income")); err != nil || n != len(first) {
+		t.Fatalf("revoked %d, %v; want %d", n, err, len(first))
 	}
-	if err := s.CompleteDocument(ctx, "pend", full("d2")); err != nil {
+	if ok, _, err := s.CompleteIssue(ctx, "s2", "s2/income", batch("late", "income"), true); err != nil || ok {
+		t.Fatalf("a re-issuance after the end: %v %v; want it not completed", ok, err)
+	}
+	for _, id := range []string{"s1", "r1"} {
+		if d := documentOf(t, s, id, "income"); d.Claims != nil || d.Request != "" {
+			t.Errorf("session %s keeps %+v of what can no longer be issued", id, d)
+		}
+		if d := documentOf(t, s, id, "diploma"); d.Claims == nil || d.Request == "" {
+			t.Errorf("session %s lost the other configuration: %+v", id, d)
+		}
+	}
+	if d := documentOf(t, s, "x1", "income"); d.Claims == nil || d.Request == "" {
+		t.Errorf("another offer lost its data: %+v", d)
+	}
+	// Another configuration of the lineage goes on.
+	issueBatch(t, s, "s2", batch("other", "diploma"), true)
+	expectRevoked(t, s, first)
+}
+
+// lineageSessions makes the session s1, r1 that its refresh started, and x1
+// of another offer, each with two credentials to issue.
+func lineageSessions(t *testing.T, s Store) {
+	t.Helper()
+	for id, lineage := range map[string]string{"s1": "", "r1": "s1", "x1": ""} {
+		doc := func(configuration string) issuance.Document {
+			return issuance.Document{CredentialID: id + "/open/" + configuration, ConfigurationID: configuration, Request: "sealed",
+				Claims: map[string]any{"year": "2025"}, NotBefore: now, Expires: now.Add(time.Hour)}
+		}
+		if err := s.CreateSession(ctx, issuance.Session{ID: id, Lineage: lineage, Provider: "tax", Profile: "eudi", CodeHash: "c-" + id,
+			ExpiresAt: now.Add(time.Minute), Documents: []issuance.Document{doc("income"), doc("diploma")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// documentOf is the document of a configuration that a session holds.
+func documentOf(t *testing.T, s Store, session, configuration string) issuance.Document {
+	t.Helper()
+	got, err := s.Session(ctx, session)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Session(ctx, "pend"); err != nil || got.Pending != nil || !got.Documents[1].Expires.Equal(now.Add(time.Hour)) {
-		t.Fatalf("after both documents = %+v, %v", got, err)
+	i := slices.IndexFunc(got.Documents, func(d issuance.Document) bool { return d.ConfigurationID == configuration })
+	if i < 0 {
+		t.Fatalf("session %s has no %s", session, configuration)
 	}
-	if err := s.CompleteDocument(ctx, "pend", full("nope")); !errors.Is(err, issuance.ErrNotFound) {
-		t.Fatalf("unknown document: %v", err)
+	return got.Documents[i]
+}
+
+// supersededDocuments: a re-issuance makes the claims that the sessions of
+// its lineage still hold for the configuration out of date.
+func supersededDocuments(t *testing.T, s Store) {
+	lineageSessions(t, s)
+	// A request that read the claims of the offer is under way.
+	slow := issuance.Batch{ID: "slow", Lineage: "s1", Configuration: "income", FromOffer: true}
+	if ok, err := s.ReserveIssue(ctx, "s1", "s1/open/income", slow.ID, now, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("reserve: %v %v", ok, err)
 	}
-	if err := s.CompleteDocument(ctx, "nope", full("d1")); !errors.Is(err, issuance.ErrNotFound) {
-		t.Fatalf("unknown session: %v", err)
+	issueBatch(t, s, "s2", issuance.Batch{ID: "new", Lineage: "s1", Configuration: "income"}, true)
+	for _, id := range []string{"s1", "r1"} {
+		if d := documentOf(t, s, id, "income"); d.Claims != nil || d.Request != "sealed" || !d.Reissue {
+			t.Errorf("session %s: %+v; want the claims gone and the request kept for a re-issuance", id, d)
+		}
+		if d := documentOf(t, s, id, "diploma"); d.Claims == nil || d.Reissue {
+			t.Errorf("session %s: the other configuration changed: %+v", id, d)
+		}
+	}
+	if d := documentOf(t, s, "x1", "income"); d.Claims == nil || d.Reissue {
+		t.Errorf("another offer changed: %+v", d)
+	}
+	if ok, _, err := s.CompleteIssue(ctx, "s1", "s1/open/income", slow, true); err != nil || ok {
+		t.Errorf("the request with the claims of the offer completes: %v %v", ok, err)
+	}
+	expectRevoked(t, s)
+	if err := s.ReleaseIssue(ctx, "s1", "s1/open/income", slow.ID); err != nil {
+		t.Fatal(err)
+	}
+	again := issuance.Batch{ID: "again", Lineage: "s1", Configuration: "income"}
+	if ok, err := s.ReserveIssue(ctx, "s1", "s1/open/income", again.ID, now, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("reserve again: %v %v", ok, err)
+	}
+	if ok, _, err := s.CompleteIssue(ctx, "s1", "s1/open/income", again, true); err != nil || !ok {
+		t.Errorf("a request that asked the source does not complete: %v %v", ok, err)
 	}
 }
 
 func limitSession(t *testing.T, s Store) {
 	claims := map[string]any{"year": "2025"}
-	for _, sess := range []issuance.Session{
-		{ID: "lim", CodeHash: "c-lim", Documents: []issuance.Document{
+	if err := s.CreateSession(ctx, issuance.Session{ID: "lim", Provider: "tax", Profile: "eudi", CodeHash: "c-lim", ExpiresAt: now.Add(time.Minute),
+		Documents: []issuance.Document{
 			{CredentialID: "d1", ConfigurationID: "income", Claims: claims}, {CredentialID: "d2", ConfigurationID: "pid", Claims: claims},
-			{CredentialID: "d3", ConfigurationID: "pid", Claims: claims}}},
-		{ID: "lim-pend", CodeHash: "c-lim-pend", Pending: &issuance.PendingSource{Offer: "income-2025"}, Documents: []issuance.Document{
-			{CredentialID: "d1", ConfigurationID: "income"}, {CredentialID: "d2", ConfigurationID: "pid"}}},
-	} {
-		sess.Provider, sess.Profile, sess.ExpiresAt = "tax", "eudi", now.Add(time.Minute)
-		if err := s.CreateSession(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.LimitSession(ctx, sess.ID, []string{"pid"}); err != nil {
-			t.Fatal(err)
-		}
+			{CredentialID: "d3", ConfigurationID: "pid", Claims: claims}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LimitSession(ctx, "lim", []string{"pid"}); err != nil {
+		t.Fatal(err)
 	}
 	got, err := s.Session(ctx, "lim")
 	if err != nil || len(got.Documents) != 2 || got.Documents[0].CredentialID != "d2" || got.Documents[1].CredentialID != "d3" ||
 		got.Documents[0].Claims["year"] != "2025" {
 		t.Fatalf("limited session = %+v, %v", got, err)
-	}
-	// A session whose source has not answered stays pending, until the
-	// documents it still has are complete.
-	if got, err := s.Session(ctx, "lim-pend"); err != nil || got.Pending == nil || len(got.Documents) != 1 {
-		t.Fatalf("limited pending session = %+v, %v", got, err)
-	}
-	if err := s.CompleteDocument(ctx, "lim-pend", issuance.Document{CredentialID: "d2", ConfigurationID: "pid", Claims: claims}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s.Session(ctx, "lim-pend"); err != nil || got.Pending != nil {
-		t.Fatalf("after its only document = %+v, %v", got, err)
 	}
 	if err := s.LimitSession(ctx, "nope", []string{"pid"}); !errors.Is(err, issuance.ErrNotFound) {
 		t.Fatalf("unknown session: %v", err)
@@ -888,19 +1006,6 @@ func realExpiry(t *testing.T, s Store) {
 	tok, sess, err := s.Token(ctx, "t-real")
 	if err != nil || !tok.RealExpiresAt.Equal(now.Add(10*time.Minute)) || !sess.RealExpiresAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("token %v, session %v, %v", tok.RealExpiresAt, sess.RealExpiresAt, err)
-	}
-	if err := s.ExtendSession(ctx, "real", ahead.Add(time.Hour), now.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	// A shorter extension shortens neither.
-	if err := s.ExtendSession(ctx, "real", ahead, now); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s.Session(ctx, "real"); err != nil || !got.ExpiresAt.Equal(ahead.Add(time.Hour)) || !got.RealExpiresAt.Equal(now.Add(time.Hour)) {
-		t.Fatalf("extended session %v / %v, %v", got.ExpiresAt, got.RealExpiresAt, err)
-	}
-	if got, err := s.RedeemCode(ctx, "tax", "eudi", "c-real", "", now); err != nil || !got.RealExpiresAt.Equal(now.Add(time.Hour)) {
-		t.Fatalf("redeemed session %v, %v", got.RealExpiresAt, err)
 	}
 	for _, p := range []issuance.PendingAuthorization{
 		{Kind: issuance.PendingRefresh, ID: "r-real", Payload: []byte(`{}`), ExpiresAt: ahead.Add(time.Hour), RealExpiresAt: now.Add(time.Hour)},

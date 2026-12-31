@@ -2,12 +2,6 @@ package issuance
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hkdf"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -20,34 +14,28 @@ import (
 	"gbo-demo/oid4vc-kit/statuslist"
 )
 
-// Deferred issuance (OpenID4VCI 1.0 section 9; cases V1-V5). When
-// the source is unavailable after a citizen logged in, the wallet gets its
-// code anyway; the credential request answers with a transaction_id, and the
-// deferred credential request asks the source again with the BSN from the
-// login. That BSN is kept sealed, apart from the session, for at most
-// DeferralTTL; then it is purged and the transaction is unknown.
+// Deferred issuance (OpenID4VCI 1.0 section 9; cases V1-V5). When the
+// source is away at a credential request for a document without claims, the
+// answer is a transaction_id, and the deferred credential request asks the
+// source again. The transaction holds what that takes, for at most
+// DeferralTTL: then it is purged and unknown.
 
 // DeferralInterval is how long a wallet waits between deferred requests.
 const DeferralInterval = 5 * time.Second
 
-const (
-	// pendingSubject holds the sealed BSN of a pending document until its
-	// credential request; pendingDeferral a transaction until it ends.
-	pendingSubject  = "subject"
-	pendingDeferral = "deferral"
-	// kindDeferred marks a pending credential as deferred, once.
-	kindDeferred = "deferred"
-)
+// pendingDeferral is the kind of a deferred transaction, until it ends.
+const pendingDeferral = "deferral"
 
-// deferral is a deferred transaction: the credential it will issue, the
-// keys it binds to, and the sealed BSN to ask the source with.
+// deferral is a deferred transaction: the credential it will issue and the
+// keys it binds to. It belongs to a lineage and not to one session: the
+// wallet may go on with it after a refresh.
 type deferral struct {
-	SessionID       string            `json:"session_id"`
-	CredentialID    string            `json:"credential_id"`
+	Lineage         string            `json:"lineage"`
 	ConfigurationID string            `json:"configuration_id"`
-	Offer           string            `json:"offer"`
 	Keys            []json.RawMessage `json:"keys"`
-	Subject         string            `json:"subject"`
+	// Request is the source request, sealed; Reissue as of issuing.
+	Request string `json:"request"`
+	Reissue bool   `json:"reissue"`
 	// WIA and KAs: the wallet provider's status of the Wallet Instance and
 	// of each key's key storage as checked at the credential request, for
 	// a PID's validity and its checks once the source answers.
@@ -55,69 +43,12 @@ type deferral struct {
 	KAs []*statuslist.Maintained `json:"ka_statuses,omitempty"`
 }
 
-// createPendingSession stores a session for offer o whose source has not
-// answered: one document without claims per configuration, and the sealed
-// BSN apart, once per document, so each credential request can start its own
-// deferral. It returns the code.
-func (s *Service) createPendingSession(ctx context.Context, t Target, p Profile, o DisclosureOffer, binding *CodeBinding, bsn, reference string) (string, error) {
-	prov := s.providers[t.Provider]
-	now := s.now()
-	sealed, err := sealSubject(prov, bsn)
-	if err != nil {
-		return "", err
-	}
-	sess := Session{Provider: t.Provider, Profile: p.Name, Reference: reference, ExpiresAt: s.timers(now).Add(CodeLifetime), RealExpiresAt: now.Add(CodeLifetime), Binding: binding, Pending: &PendingSource{Offer: o.Key, Until: now.Add(s.cfg.DeferralTTL)}}
-	for _, id := range o.ConfigurationIDs {
-		credentialID, err := randomToken()
-		if err != nil {
-			return "", err
-		}
-		c := s.configs[id]
-		sess.Documents = append(sess.Documents, Document{CredentialID: credentialID, ConfigurationID: id,
-			Format: c.format(), AttestationType: c.attestationType()})
-	}
-	code, err := randomToken()
-	if err != nil {
-		return "", err
-	}
-	if sess.ID, err = randomToken(); err != nil {
-		return "", err
-	}
-	sess.CodeHash, sess.Lineage = hash(code), sess.ID
-	if err := s.sessions.CreateSession(ctx, sess); err != nil {
-		return "", err
-	}
-	for _, d := range sess.Documents {
-		if err := s.putPending(ctx, pendingSubject, subjectID(sess.ID, d.CredentialID), sealed, now.Add(s.cfg.DeferralTTL)); err != nil {
-			return "", err
-		}
-	}
-	return code, nil
-}
-
-// deferCredential answers the credential request for a document whose source
-// has not answered: it starts the deferred transaction, once per credential.
-func (s *Service) deferCredential(ctx context.Context, prov *provider, session Session, doc Document, keys []jose.JSONWebKey,
-	encrypter jose.Encrypter, now time.Time, wia *statuslist.Maintained, kas []*statuslist.Maintained) (CredentialResult, error) {
-	if ok, err := s.onetime.FirstUse(ctx, kindDeferred, session.ID+"/"+doc.CredentialID, now.Add(s.cfg.DeferralTTL), now); err != nil {
-		return CredentialResult{}, err
-	} else if !ok {
-		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "this credential is deferred already")
-	}
-	var sealed string
-	subject, err := s.sessions.TakePending(ctx, pendingSubject, hash(subjectID(session.ID, doc.CredentialID)), now)
-	if errors.Is(err, ErrNotFound) {
-		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the deferral has expired")
-	}
-	if err != nil {
-		return CredentialResult{}, err
-	}
-	if err := json.Unmarshal(subject.Payload, &sealed); err != nil {
-		return CredentialResult{}, err
-	}
-	d := deferral{SessionID: session.ID, CredentialID: doc.CredentialID, ConfigurationID: doc.ConfigurationID, Offer: session.Pending.Offer, Subject: sealed,
-		WIA: wia, KAs: kas}
-	for _, k := range keys {
+// deferCredential answers a credential request whose source is away, under
+// the reservation of batch: it starts a deferred transaction. The credential
+// itself is then done with, so a wallet that asks for it again is refused.
+func (s *Service) deferCredential(ctx context.Context, i issuing, batch Batch, now time.Time) (CredentialResult, error) {
+	d := deferral{Lineage: batch.Lineage, ConfigurationID: i.c.ID, Request: i.doc.Request, Reissue: i.reissue, WIA: i.wia, KAs: i.kas}
+	for _, k := range i.keys {
 		raw, err := k.MarshalJSON()
 		if err != nil {
 			return CredentialResult{}, err
@@ -128,15 +59,17 @@ func (s *Service) deferCredential(ctx context.Context, prov *provider, session S
 	if err != nil {
 		return CredentialResult{}, err
 	}
-	// The BSN is kept no longer than the deferral began with.
-	if err := s.putPending(ctx, pendingDeferral, txID, d, subject.ExpiresAt); err != nil {
+	if err := s.putPending(ctx, pendingDeferral, txID, d, now.Add(s.cfg.DeferralTTL)); err != nil {
 		return CredentialResult{}, err
 	}
-	return deferredResult(encrypter, txID)
+	// Nothing is replaced: no copies are handed out yet.
+	if completed, _, err := s.sessions.CompleteIssue(ctx, i.session.ID, i.doc.CredentialID, batch, false); err != nil {
+		return CredentialResult{}, err
+	} else if !completed {
+		return CredentialResult{}, refuse(oid4vci.ErrInvalidCredentialRequest, "another request for this credential came before this one")
+	}
+	return deferredResult(i.encrypter, txID)
 }
-
-// subjectID names the sealed BSN of one pending document.
-func subjectID(sessionID, credentialID string) string { return sessionID + "/" + credentialID }
 
 func deferredResult(encrypter jose.Encrypter, txID string) (CredentialResult, error) {
 	resp := oid4vci.CredentialResponse{TransactionID: txID, Interval: int64(DeferralInterval.Seconds())}
@@ -165,9 +98,9 @@ type DeferredCall struct {
 // keepTimeout bounds putting a deferred transaction back.
 const keepTimeout = 5 * time.Second
 
-// takeDeferral takes the deferred transaction of session, with keep to put
-// it back for a later request. A transaction of another session is unknown.
-// One whose offer reference was revoked while the source was away ends with
+// takeDeferral takes the deferred transaction of session's lineage, with
+// keep to put it back for a later request. A transaction of another lineage
+// is unknown. One whose offer reference was revoked while the source was away ends with
 // credential_request_denied: nothing more is issued for it, and the source
 // is not asked.
 func (s *Service) takeDeferral(ctx context.Context, session Session, transactionID string, now time.Time) (deferral, func() error, error) {
@@ -191,7 +124,7 @@ func (s *Service) takeDeferral(ctx context.Context, session Session, transaction
 	if err := json.Unmarshal(pending.Payload, &d); err != nil {
 		return deferral{}, nil, err
 	}
-	if d.SessionID != session.ID {
+	if d.Lineage != session.lineage() {
 		return deferral{}, nil, errors.Join(unknown, keep())
 	}
 	if revoked, err := s.referenceRevoked(ctx, session); err != nil {
@@ -204,8 +137,9 @@ func (s *Service) takeDeferral(ctx context.Context, session Session, transaction
 
 // Deferred handles a deferred credential request: it asks the source again.
 // Unavailable: 202 with the same transaction_id. No data: the transaction
-// ends with credential_request_denied (V5). Data: the credential. The
-// outcome goes to the session's timeline, as for Credential.
+// ends with credential_request_denied (V5), as it does when the source
+// refuses a re-issuance. Data: the credential. The outcome goes to the
+// session's timeline, as for Credential.
 func (s *Service) Deferred(ctx context.Context, call DeferredCall) (CredentialResult, error) {
 	var ev Event
 	res, err := s.deferred(ctx, call, &ev)
@@ -221,7 +155,7 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	if err != nil {
 		return CredentialResult{}, err
 	}
-	if !s.offersLogin(call.Target.Provider, p) {
+	if p.Kind != KindEUDI {
 		return CredentialResult{}, ErrUnknownProfile
 	}
 	now := s.now()
@@ -269,87 +203,28 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	case err != nil:
 		return CredentialResult{}, err
 	}
-	bsn, err := openSubject(prov, d.Subject)
-	if err != nil {
-		return CredentialResult{}, err
+	c, ok := s.configs[d.ConfigurationID]
+	if !ok || !c.offeredOn(p) {
+		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the credential configuration is no longer offered")
 	}
-	o, ok := s.loginOffers[call.Target.Provider+"/"+d.Offer]
-	pending, okd := findDocument(session, d.CredentialID)
-	if !ok || !okd {
-		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the offer is no longer configured")
-	}
-	c, err := s.documentConfiguration(prov, p, pending)
-	if err != nil {
-		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the offer is no longer configured")
-	}
-	fetched, err := s.source.FetchLogin(ctx, d.ConfigurationID, bsn, o.Parameters)
+	// The transaction is reserved under a credential identifier of its own:
+	// the one the wallet asked for was done with when it was deferred.
+	doc := Document{CredentialID: "deferred " + hash(req.TransactionID), ConfigurationID: c.ID, Request: d.Request}
+	out, err := s.issueOnce(ctx, issuing{prov: prov, p: p, c: c, session: session, doc: doc, reissue: d.Reissue, deferred: true,
+		walletProvider: token.WalletProvider, keys: keys, encrypter: encrypter, wia: d.WIA, kas: d.KAs, ev: ev}, now)
+	var refusal *Error
 	switch {
 	case errors.Is(err, ErrSourceUnavailable):
 		if err := keep(); err != nil {
 			return CredentialResult{}, err
 		}
 		return deferredResult(encrypter, req.TransactionID)
-	case errors.Is(err, ErrNoData) || (err == nil && len(fetched) == 0):
-		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the source has no data for this person")
-	case err != nil:
+	case err != nil && !errors.As(err, &refusal):
+		// Nothing was issued: the wallet may ask again with the same
+		// transaction_id.
 		return CredentialResult{}, errors.Join(err, keep())
 	}
-	source, err := s.deferredDocument(p, c, fetched)
-	if err != nil {
-		return CredentialResult{}, err
-	}
-	notBefore, expires, withoutStatus := validity(now, s.validityOf(c), session.Reference)
-	// The statuses were read at the credential request; a PID still ends
-	// before the wallet provider stops keeping them (LC_GEN-3), and is
-	// checked again like any other.
-	var by string
-	if notBefore, expires, by, err = s.copyValidity(prov, c, notBefore, expires, d.WIA, earliest(d.KAs), now); err != nil {
-		return CredentialResult{}, err
-	}
-	ev.ExpiresCappedBy = by
-	doc := Document{CredentialID: d.CredentialID, ConfigurationID: d.ConfigurationID, Claims: source.Attributes,
-		NotBefore: notBefore, Expires: expires, WithoutStatus: withoutStatus,
-		Format: c.format(), AttestationType: c.attestationType()}
-	ev.NotBefore, ev.ExpiresAt = &notBefore, &expires
-	out, err := s.issueOnce(ctx, prov, p, c, session, doc, token.WalletProvider, keys, encrypter, now, d.WIA, d.KAs)
-	var refusal *Error
-	if err != nil && !errors.As(err, &refusal) {
-		// Nothing was issued (issueOnce releases what it reserved): the
-		// wallet may ask again with the same transaction_id.
-		return CredentialResult{}, errors.Join(err, keep())
-	}
-	if err != nil {
-		return CredentialResult{}, err
-	}
-	// The session now holds the claims, so a refresh re-issues them.
-	return out, s.sessions.CompleteDocument(ctx, session.ID, doc)
-}
-
-// CompleteDocuments returns docs with the document of doc's credential id
-// replaced by doc, or ErrNotFound. For the stores.
-func CompleteDocuments(docs []Document, doc Document) ([]Document, error) {
-	out := make([]Document, len(docs))
-	found := false
-	for i, d := range docs {
-		if d.CredentialID == doc.CredentialID {
-			d, found = doc, true
-		}
-		out[i] = d
-	}
-	if !found {
-		return nil, ErrNotFound
-	}
-	return out, nil
-}
-
-// AllComplete tells whether every document has its claims.
-func AllComplete(docs []Document) bool {
-	for _, d := range docs {
-		if d.Claims == nil {
-			return false
-		}
-	}
-	return true
+	return out, err
 }
 
 // openDeferred returns the deferred request, decrypted when the wallet
@@ -377,63 +252,6 @@ func (s *Service) openDeferred(prov *provider, call DeferredCall) (oid4vci.Defer
 		return req, nil, refuse(oid4vci.ErrInvalidEncryptionParameters, err.Error())
 	}
 	return req, e, nil
-}
-
-// subjectKey is the provider's key to seal a BSN with, derived from its
-// request encryption key, which every replica has.
-func subjectKey(prov *provider) ([]byte, error) {
-	if prov.RequestEncryptionKey == nil {
-		return nil, errors.New("the provider has no request encryption key to derive a sealing key from")
-	}
-	return hkdf.Key(sha256.New, prov.RequestEncryptionKey.D.Bytes(), nil, "gbo deferred subject v1", 32)
-}
-
-// sealSubject encrypts bsn with AES-GCM under the provider's sealing key.
-func sealSubject(prov *provider, bsn string) (string, error) {
-	key, err := subjectKey(prov)
-	if err != nil {
-		return "", err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(bsn), []byte(prov.Name))), nil
-}
-
-func openSubject(prov *provider, sealed string) (string, error) {
-	key, err := subjectKey(prov)
-	if err != nil {
-		return "", err
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(sealed)
-	if err != nil {
-		return "", err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	if len(raw) < gcm.NonceSize() {
-		return "", errors.New("the sealed subject is too short")
-	}
-	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], []byte(prov.Name))
-	if err != nil {
-		return "", errors.New("the sealed subject does not open")
-	}
-	return string(plain), nil
 }
 
 // deferredDPoP verifies the DPoP proof of a deferred credential request,
@@ -481,28 +299,4 @@ func (s *Service) recheckWallet(ctx context.Context, p Profile, d deferral, ev *
 		return refuse(oid4vci.ErrCredentialRequestDenied, "the key storage of the key attestation has been revoked while the issuance waited")
 	}
 	return err
-}
-
-// deferredDocument is the one document of c's type and format in what the
-// source answered, checked against c. A deferred credential is one
-// document: its credential identifier was handed out before the source
-// answered, so further documents have no identifier the wallet knows.
-// More than one is refused, not cut short, before any is checked. As the
-// transaction is used up, data that cannot be issued is a refusal too, not
-// a server error.
-func (s *Service) deferredDocument(p Profile, c CredentialConfiguration, fetched []SourceDocument) (SourceDocument, error) {
-	matching, err := s.matchingDocuments(p, c, fetched)
-	if err == nil && len(matching) > 1 {
-		return SourceDocument{}, refuse(oid4vci.ErrCredentialRequestDenied, "the source answered with more than one document; a deferred credential is one document")
-	}
-	if err == nil {
-		err = s.checkSourceDocument(p, c, matching[0])
-	}
-	if errors.Is(err, ErrBadSourceData) {
-		return SourceDocument{}, refuse(oid4vci.ErrCredentialRequestDenied, "the source answered with data that cannot be issued")
-	}
-	if err != nil {
-		return SourceDocument{}, err
-	}
-	return matching[0], nil
 }

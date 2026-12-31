@@ -79,6 +79,11 @@ func TestPurge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for configuration, expiry := range map[string]time.Time{"n-gone": past.Add(-issuance.ExpiredRenewalKept), "n-old": past, "n-new": future} {
+		if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: "l", Configuration: configuration, Request: "sealed", ExpiresAt: future, RealExpiresAt: expiry}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for id, expiry := range map[string]time.Time{"o-old": past, "o-new": future} {
 		if _, err := s.FirstUse(ctx, "nonce", id, expiry, now.Add(-2*time.Minute)); err != nil {
 			t.Fatal(err)
@@ -105,6 +110,11 @@ func TestPurge(t *testing.T) {
 		{"access_tokens", "hash = 't-new'", 1},
 		{"pending_authorizations", "id = 'p-old'", 0},
 		{"pending_authorizations", "id = 'p-new'", 1},
+		// The sealed source request goes when the refresh token expires, its
+		// row later.
+		{"renewals", "configuration = 'n-gone'", 0},
+		{"renewals", "configuration = 'n-old' AND request = ''", 1},
+		{"renewals", "configuration = 'n-new' AND request = 'sealed'", 1},
 		{"seen_identifiers", "id = 'o-old'", 0},
 		{"seen_identifiers", "id = 'o-new'", 1},
 	} {
@@ -245,12 +255,6 @@ func TestRowsOfThePreviousIssuer(t *testing.T) {
 	}
 	if !p.RealExpiresAt.Equal(inAnHour) {
 		t.Errorf("refresh real expiry %v, want %v", p.RealExpiresAt, inAnHour)
-	}
-	if err := s.ExtendSession(ctx, "old", inAnHour.Add(time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-	if sess, err := s.Session(ctx, "old"); err != nil || !sess.RealExpiresAt.Equal(inAnHour) {
-		t.Errorf("a shorter real extension: %v, %v, want %v", sess.RealExpiresAt, err, inAnHour)
 	}
 	if err := s.Purge(ctx, now, tokenTTL); err != nil {
 		t.Fatal(err)

@@ -138,7 +138,7 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) (oid4vci.TokenRes
 		return oid4vci.TokenResponse{}, refuse(oid4vci.ErrInvalidGrant, "the credentials of the offer have expired; ask for a new offer")
 	}
 
-	resp, err := s.grant(ctx, req.Target, p, session, att, wia, proof.JKT, now, nil, "")
+	resp, err := s.grant(ctx, p, session, att, wia, proof.JKT, now, "")
 	if err == nil {
 		s.recordToken(ctx, req, p, session.ID, "", att, wia, now)
 	}
@@ -309,10 +309,12 @@ func sameWallet(clientID, provider string, att clientattest.Verified) bool {
 	return clientID == att.ClientID && provider != "" && provider == att.Anchor
 }
 
-// refreshGrant is what the issuer keeps of a refresh token: the session whose
-// claims it re-issues, the wallet it was issued to and its DPoP key.
+// refreshGrant is what the issuer keeps of a refresh token: the session it
+// was issued in, the wallet it was issued to and its DPoP key. What it can
+// have issued again are the renewals of that session's lineage.
 type refreshGrant struct {
 	SessionID string `json:"session_id"`
+	Reference string `json:"reference,omitempty"`
 	Provider  string `json:"provider"`
 	Profile   string `json:"profile"`
 	ClientID  string `json:"client_id"`
@@ -329,15 +331,21 @@ const pendingRefresh = PendingRefresh
 
 // ExpiredRefreshKept is how long the issuer keeps a refresh token after it
 // expired: a wallet that uses it then is refused in the timeline of its
-// session, not as an unknown token. It holds no claims.
+// session, not as an unknown token. The renewals, which hold the sealed
+// source requests, go when it expires.
 const ExpiredRefreshKept = 24 * time.Hour
 
+// ExpiredRenewalKept is how long the stores keep a renewal, without its
+// request, after it expired: longer than a deferred transaction or an
+// access token from before that lasts.
+const ExpiredRenewalKept = 48 * time.Hour
+
 // grant issues an access token for session, and on the eudi profile a
-// refresh token if every configuration of the session has refresh on; the
-// session's claims are then kept until the refresh token expires. A refresh
-// passes its refresh token and its expiry: it is not rotated (FAPI 2.0
-// section 5.3.2.1), so it keeps the lifetime it was issued with.
-func (s *Service) grant(ctx context.Context, t Target, p Profile, session Session, att clientattest.Verified, wia string, jkt string, now time.Time, refreshing *PendingAuthorization, refreshToken string) (oid4vci.TokenResponse, error) {
+// refresh token if every configuration of the session has refresh on and
+// every credential of it can be issued again. A refresh passes its refresh
+// token: it is not rotated (FAPI 2.0 section 5.3.2.1), so it keeps the
+// lifetime it was issued with.
+func (s *Service) grant(ctx context.Context, p Profile, session Session, att clientattest.Verified, wia string, jkt string, now time.Time, refreshToken string) (oid4vci.TokenResponse, error) {
 	token, err := randomToken()
 	if err != nil {
 		return oid4vci.TokenResponse{}, err
@@ -362,33 +370,35 @@ func (s *Service) grant(ctx context.Context, t Target, p Profile, session Sessio
 	if p.Kind != KindEUDI {
 		return resp, nil
 	}
-	if refreshing != nil {
+	if refreshToken != "" {
 		resp.RefreshToken = refreshToken
-		return resp, s.sessions.ExtendSession(ctx, session.ID, refreshing.ExpiresAt, refreshing.RealExpiresAt)
+		return resp, nil
 	}
 	r := s.refreshOf(configurationIDs(session))
-	if !r.Enabled {
+	if !r.Enabled || slices.ContainsFunc(session.Documents, func(d Document) bool { return d.Request == "" }) {
 		return resp, nil
 	}
 	if resp.RefreshToken, err = randomToken(); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
 	until, realUntil := at.Add(r.Lifetime), now.Add(r.Lifetime)
-	if err := s.putPendingUntil(ctx, pendingRefresh, resp.RefreshToken, refreshGrant{
-		SessionID: session.ID, Provider: t.Provider, Profile: p.Name, ClientID: att.ClientID, WalletProvider: att.Anchor, JKT: jkt,
-	}, until, realUntil); err != nil {
-		return oid4vci.TokenResponse{}, err
+	for _, d := range session.Documents {
+		if err := s.sessions.SaveRenewal(ctx, Renewal{Lineage: session.lineage(), Configuration: d.ConfigurationID, Request: d.Request,
+			ExpiresAt: until, RealExpiresAt: realUntil}); err != nil {
+			return oid4vci.TokenResponse{}, err
+		}
 	}
-	if err := s.sessions.ExtendSession(ctx, session.ID, until, realUntil); err != nil {
-		return oid4vci.TokenResponse{}, err
-	}
-	return resp, nil
+	return resp, s.putPendingUntil(ctx, pendingRefresh, resp.RefreshToken, refreshGrant{
+		SessionID: session.ID, Reference: session.Reference, Provider: session.Provider, Profile: p.Name,
+		ClientID: att.ClientID, WalletProvider: att.Anchor, JKT: jkt,
+	}, until, realUntil)
 }
 
 // refresh redeems a refresh token: until it expires, by the wallet and DPoP
-// key it was issued to, for an offer not revoked. The new session holds the
-// claims of the first issuance under new credential identifiers (R2): the
-// source is not asked again.
+// key it was issued to, for an offer not revoked. The new session has a
+// credential for each renewal, under a new credential identifier (R2). The
+// source is asked at the credential request and not here: a wallet may
+// refresh for the access token alone.
 func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattest.Verified, wia string, wiaRevoked error, jkt string, now time.Time) (oid4vci.TokenResponse, error) {
 	_, p, err := s.resolve(req.Target)
 	if err != nil {
@@ -428,59 +438,48 @@ func (s *Service) refresh(ctx context.Context, req TokenRequest, att clientattes
 	case g.JKT != jkt:
 		return refused("the refresh token is bound to another DPoP key")
 	}
-	old, err := s.sessions.Session(ctx, g.SessionID)
-	if errors.Is(err, ErrNotFound) {
-		return refused("the refresh token is unknown or expired")
-	}
-	if err != nil {
-		return oid4vci.TokenResponse{}, err
-	}
-	if revoked, err := s.referenceRevoked(ctx, old); err != nil {
+	// Its lineage is the session the refresh token was issued in.
+	next := Session{Provider: g.Provider, Profile: g.Profile, Reference: g.Reference, Lineage: g.SessionID,
+		ExpiresAt: at.Add(s.cfg.TokenTTL), RealExpiresAt: now.Add(s.cfg.TokenTTL)}
+	if revoked, err := s.referenceRevoked(ctx, next); err != nil {
 		return oid4vci.TokenResponse{}, err
 	} else if revoked {
 		return refused("the offer has been revoked")
 	}
-	// A session whose source has not answered yet has no claims to re-issue.
-	// Its refresh gives a new access token for the same session, so the
-	// wallet can go on with its deferred transactions after the first token
-	// expired; after the deferral the BSN is gone and there is nothing left.
-	if old.Pending != nil {
-		if !old.Pending.Until.IsZero() && !now.Before(old.Pending.Until) {
-			return refused("the deferral has expired")
-		}
-		resp, err := s.grant(ctx, req.Target, p, old, att, wia, jkt, now, &rec, req.RefreshToken)
-		if err == nil {
-			s.recordToken(ctx, req, p, old.ID, "", att, wia, now)
-		}
-		return resp, err
-	}
-	// A session of its own: the credentials of the first issuance stay
-	// issued, these are new, with the validity in force now (H1, H2). Its
-	// code is random and handed to nobody.
-	next := Session{Provider: old.Provider, Profile: old.Profile, Reference: old.Reference, Lineage: old.lineage(), ExpiresAt: rec.ExpiresAt, RealExpiresAt: rec.RealExpiresAt}
-	var code string
-	if next.ID, err = randomToken(); err != nil {
+	renewals, err := s.sessions.Renewals(ctx, next.Lineage, at)
+	if err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	if code, err = randomToken(); err != nil {
+	for _, r := range renewals {
+		c, ok := s.configs[r.Configuration]
+		if !ok || !c.offeredOn(p) {
+			continue
+		}
+		d, err := newDocument(c)
+		if err != nil {
+			return oid4vci.TokenResponse{}, err
+		}
+		d.Request, d.Reissue = r.Request, true
+		next.Documents = append(next.Documents, d)
+	}
+	if len(next.Documents) == 0 {
+		return refused("there is no credential left to issue again")
+	}
+	// Its code is random and handed to nobody.
+	code, err := randomToken()
+	if err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
 	next.CodeHash = hash(code)
-	for _, d := range old.Documents {
-		if d.CredentialID, err = randomToken(); err != nil {
-			return oid4vci.TokenResponse{}, err
-		}
-		if c, ok := s.configs[d.ConfigurationID]; ok {
-			d.NotBefore, d.Expires, d.WithoutStatus = validity(now, s.validityOf(c), old.Reference)
-		}
-		next.Documents = append(next.Documents, d)
+	if next.ID, err = randomToken(); err != nil {
+		return oid4vci.TokenResponse{}, err
 	}
 	if err := s.sessions.CreateSession(ctx, next); err != nil {
 		return oid4vci.TokenResponse{}, err
 	}
-	resp, err := s.grant(ctx, req.Target, p, next, att, wia, jkt, now, &rec, req.RefreshToken)
+	resp, err := s.grant(ctx, p, next, att, wia, jkt, now, req.RefreshToken)
 	if err == nil {
-		s.recordToken(ctx, req, p, next.ID, old.ID, att, wia, now)
+		s.recordToken(ctx, req, p, next.ID, g.SessionID, att, wia, now)
 	}
 	return resp, err
 }

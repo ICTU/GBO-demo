@@ -69,8 +69,6 @@ func (s *Service) issuerMetadata(t Target, prov *provider, p Profile) map[string
 	}
 	if p.Kind == KindEUDI {
 		md["notification_endpoint"] = id + "/notification"
-	}
-	if s.offersLogin(t.Provider, p) {
 		md["deferred_credential_endpoint"] = id + "/deferred_credential"
 	}
 	if p.Kind == KindNL {

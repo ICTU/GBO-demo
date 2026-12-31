@@ -80,7 +80,9 @@ type recordingStore struct {
 	*memstore.Store
 	mu      sync.Mutex
 	written []string
-	held    map[string]string // kind/id -> payload of a pending authorization not taken
+	// sessions are the ids of the sessions created.
+	sessions []string
+	held     map[string]string // kind/id -> payload of a pending authorization not taken
 }
 
 func newRecordingStore() *recordingStore {
@@ -107,13 +109,6 @@ func (s *recordingStore) everWritten(secret string) bool {
 }
 
 // stillHeld reports whether a pending authorization the store still holds
-// recorded reports whether a written record matches.
-func (s *recordingStore) recorded(match func(string) bool) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.written, match)
-}
-
 // contains secret.
 func (s *recordingStore) stillHeld(secret string) bool {
 	s.mu.Lock()
@@ -126,8 +121,28 @@ func (s *recordingStore) stillHeld(secret string) bool {
 	return false
 }
 
+// sessionWith returns the session, as the store holds it now, that has the
+// credential with this id.
+func (s *recordingStore) sessionWith(t *testing.T, credentialID string) issuance.Session {
+	t.Helper()
+	s.mu.Lock()
+	ids := slices.Clone(s.sessions)
+	s.mu.Unlock()
+	for _, id := range ids {
+		session, err := s.Session(context.Background(), id)
+		if err == nil && slices.ContainsFunc(session.Documents, func(d issuance.Document) bool { return d.CredentialID == credentialID }) {
+			return session
+		}
+	}
+	t.Fatalf("no session with credential %q", credentialID)
+	return issuance.Session{}
+}
+
 func (s *recordingStore) CreateSession(ctx context.Context, sess issuance.Session) error {
 	s.record("CreateSession", sess)
+	s.mu.Lock()
+	s.sessions = append(s.sessions, sess.ID)
+	s.mu.Unlock()
 	return s.Store.CreateSession(ctx, sess)
 }
 
@@ -141,9 +156,9 @@ func (s *recordingStore) LimitSession(ctx context.Context, id string, configurat
 	return s.Store.LimitSession(ctx, id, configurations)
 }
 
-func (s *recordingStore) CompleteDocument(ctx context.Context, id string, doc issuance.Document) error {
-	s.record("CompleteDocument", id, doc)
-	return s.Store.CompleteDocument(ctx, id, doc)
+func (s *recordingStore) SaveRenewal(ctx context.Context, r issuance.Renewal) error {
+	s.record("SaveRenewal", r)
+	return s.Store.SaveRenewal(ctx, r)
 }
 
 func (s *recordingStore) ReserveIssue(ctx context.Context, sessionID, credentialID, owner string, now, until time.Time) (bool, error) {
@@ -151,7 +166,7 @@ func (s *recordingStore) ReserveIssue(ctx context.Context, sessionID, credential
 	return s.Store.ReserveIssue(ctx, sessionID, credentialID, owner, now, until)
 }
 
-func (s *recordingStore) CompleteIssue(ctx context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, error) {
+func (s *recordingStore) CompleteIssue(ctx context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, int, error) {
 	s.record("CompleteIssue", sessionID, credentialID, batch.ID)
 	return s.Store.CompleteIssue(ctx, sessionID, credentialID, batch, replace)
 }
@@ -288,14 +303,14 @@ type deferredSource struct {
 	available bool
 }
 
-func (s *deferredSource) FetchLogin(ctx context.Context, configurationID, bsn string, parameters map[string]string) ([]issuance.SourceDocument, error) {
+func (s *deferredSource) Fetch(ctx context.Context, configurationID string, req issuance.SourceRequest) ([]issuance.SourceDocument, error) {
 	s.mu.Lock()
 	available := s.available
 	s.mu.Unlock()
 	if !available {
 		return nil, issuance.ErrSourceUnavailable
 	}
-	return s.fakeSource.FetchLogin(ctx, configurationID, bsn, parameters)
+	return s.fakeSource.Fetch(ctx, configurationID, req)
 }
 
 // conformanceLogin stands in for GBO's authorization server: it accepts

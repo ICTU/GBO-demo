@@ -144,8 +144,12 @@ run:
 | D    | `per-relying-party`, then `limited_time`; batch 3                        | fetch; show to A, A again, B                | one issuance; the wallet keeps one copy per party (`per-relying-party`) or uses one copy (`limited_time`)       | passed with the fallback on `limited_time`: the wallet asked for 1 copy                                                |
 | R    | `once_only`, batch 3, new copies at 1 unused; moves the clock 11 minutes | fetch; show to A; move the clock; show to B | 3 copies; after the 2nd presentation a token by refresh token that continues the session; then a new batch of 3 | passed; the issuer refused the wallet's expired access token (`invalid_token`), and a refresh followed 5 minutes later |
 
-Every card turns refresh on, with a refresh token of 24 hours. **De wallet koos
-…** under the outcome names the method the wallet followed, for C and D.
+Every card turns refresh on, with a refresh token of 24 hours. New copies
+replace the ones the wallet had: the issuer asks the source again and revokes
+the earlier copies, which the timeline shows as **ingetrokken** with "vervangen
+door een nieuwe uitgifte". The last runs in the table are from before that. **De
+wallet koos …** under the outcome names the method the wallet followed, for C
+and D.
 
 ### What the notes mean
 

@@ -146,6 +146,11 @@ func (s *Store) Purge(ctx context.Context, now time.Time, tokenTTL time.Duration
 		{`DELETE FROM wallet_checks WHERE expires_at <= $1`, []any{now}},
 		{`DELETE FROM pending_authorizations WHERE kind <> '` + pendingRefresh + `' AND expires_at <= $1`, []any{now}},
 		{`DELETE FROM pending_authorizations WHERE kind = '` + pendingRefresh + `' AND expires_at <= $1`, []any{now.Add(-kept)}},
+		// The request goes when the refresh token expires. The row stays for
+		// as long as a request from before that can still be answered, so
+		// that RevokeHandedOut can end it.
+		{`UPDATE renewals SET request = '' WHERE expires_at <= $1 AND request <> ''`, []any{now}},
+		{`DELETE FROM renewals WHERE expires_at <= $1`, []any{now.Add(-issuance.ExpiredRenewalKept)}},
 		{`DELETE FROM sessions WHERE expires_at <= $1
 			AND NOT EXISTS (SELECT 1 FROM access_tokens t WHERE t.session_id = sessions.id)`, []any{now.Add(-tokenTTL)}},
 	} {
@@ -181,20 +186,15 @@ func (s *Store) CreateSession(ctx context.Context, sess issuance.Session) error 
 	if err != nil {
 		return err
 	}
-	var binding, pending []byte
+	var binding []byte
 	if sess.Binding != nil {
 		if binding, err = json.Marshal(sess.Binding); err != nil {
 			return err
 		}
 	}
-	if sess.Pending != nil {
-		if pending, err = json.Marshal(sess.Pending); err != nil {
-			return err
-		}
-	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO sessions (id, provider, profile, code_hash, expires_at, clock_expires_at, reference, documents, code_binding, tx_code_hash, pending_source, lineage)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		sess.ID, sess.Provider, sess.Profile, sess.CodeHash, realOr(sess.RealExpiresAt, sess.ExpiresAt), sess.ExpiresAt, sess.Reference, docs, binding, sess.TxCodeHash, pending, sess.Lineage)
+	_, err = s.pool.Exec(ctx, `INSERT INTO sessions (id, provider, profile, code_hash, expires_at, clock_expires_at, reference, documents, code_binding, tx_code_hash, lineage)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		sess.ID, sess.Provider, sess.Profile, sess.CodeHash, realOr(sess.RealExpiresAt, sess.ExpiresAt), sess.ExpiresAt, sess.Reference, docs, binding, sess.TxCodeHash, sess.Lineage)
 	return err
 }
 
@@ -205,11 +205,11 @@ func (s *Store) RedeemCode(ctx context.Context, provider, profile, codeHash, txC
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var sess issuance.Session
-	var docs, binding, pending []byte
-	err = tx.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, pending_source, lineage
+	var docs, binding []byte
+	err = tx.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, lineage
 		FROM sessions WHERE code_hash = $1 AND provider = $2 AND profile = $3 AND NOT code_used AND `+clockExpiry+` > $4
 		FOR UPDATE`, codeHash, provider, profile, now).
-		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending, &sess.Lineage)
+		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &sess.Lineage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.Session{}, issuance.ErrNotFound
 	}
@@ -237,7 +237,7 @@ func (s *Store) RedeemCode(ctx context.Context, provider, profile, codeHash, txC
 	if err := tx.Commit(ctx); err != nil {
 		return issuance.Session{}, err
 	}
-	return sess, decodeSession(&sess, docs, binding, pending)
+	return sess, decodeSession(&sess, docs, binding)
 }
 
 func (s *Store) UnusedCode(ctx context.Context, provider, profile, codeHash string, now time.Time) (issuance.Session, error) {
@@ -255,17 +255,11 @@ func (s *Store) UnusedCode(ctx context.Context, provider, profile, codeHash stri
 }
 
 // decodeSession decodes the JSON columns of a session.
-func decodeSession(sess *issuance.Session, docs, binding, pending []byte) error {
+func decodeSession(sess *issuance.Session, docs, binding []byte) error {
 	if binding != nil {
 		sess.Binding = &issuance.CodeBinding{}
 		if err := json.Unmarshal(binding, sess.Binding); err != nil {
 			return fmt.Errorf("decode code binding: %w", err)
-		}
-	}
-	if pending != nil {
-		sess.Pending = &issuance.PendingSource{}
-		if err := json.Unmarshal(pending, sess.Pending); err != nil {
-			return fmt.Errorf("decode pending source: %w", err)
 		}
 	}
 	return decodeDocuments(docs, sess)
@@ -382,17 +376,16 @@ func (s *Store) Token(ctx context.Context, tokenHash string) (issuance.AccessTok
 	t := issuance.AccessToken{Hash: tokenHash}
 	var sess issuance.Session
 	var docs []byte
-	var pending []byte
 	var wiaURI string
 	var wiaIdx int
 	var wiaUntil *time.Time
 	err := s.pool.QueryRow(ctx, `SELECT t.session_id, t.jkt, t.client_id, t.wallet_provider, coalesce(t.clock_expires_at, t.expires_at), t.expires_at,
 			t.wia_status_uri, t.wia_status_idx, t.wia_status_until,
-			s.id, s.provider, s.profile, s.code_hash, coalesce(s.clock_expires_at, s.expires_at), s.expires_at, s.reference, s.documents, s.pending_source, s.lineage
+			s.id, s.provider, s.profile, s.code_hash, coalesce(s.clock_expires_at, s.expires_at), s.expires_at, s.reference, s.documents, s.lineage
 		FROM access_tokens t JOIN sessions s ON s.id = t.session_id
 		WHERE t.hash = $1`, tokenHash).
 		Scan(&t.SessionID, &t.JKT, &t.ClientID, &t.WalletProvider, &t.ExpiresAt, &t.RealExpiresAt, &wiaURI, &wiaIdx, &wiaUntil,
-			&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &pending, &sess.Lineage)
+			&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &sess.Lineage)
 	t.WIAStatus = toMaintained(wiaURI, wiaIdx, wiaUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.AccessToken{}, issuance.Session{}, issuance.ErrNotFound
@@ -400,7 +393,7 @@ func (s *Store) Token(ctx context.Context, tokenHash string) (issuance.AccessTok
 	if err != nil {
 		return issuance.AccessToken{}, issuance.Session{}, err
 	}
-	if err := decodeSession(&sess, docs, nil, pending); err != nil {
+	if err := decodeDocuments(docs, &sess); err != nil {
 		return issuance.AccessToken{}, issuance.Session{}, err
 	}
 	return t, sess, nil
@@ -421,31 +414,49 @@ func (s *Store) ReserveIssue(ctx context.Context, sessionID, credentialID, owner
 	return reserved, err
 }
 
-func (s *Store) CompleteIssue(ctx context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, error) {
+func (s *Store) CompleteIssue(ctx context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, int, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := lockBatches(ctx, tx, batch); err != nil {
-		return false, err
+		return false, 0, err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE issued_credentials SET state = 'issued', reserved_until = NULL
 		WHERE session_id = $1 AND credential_id = $2 AND state = 'reserved' AND owner = $3`, sessionID, credentialID, batch.ID)
 	if err != nil || tag.RowsAffected() != 1 {
-		return false, err
+		return false, 0, err
 	}
+	replaced := 0
 	if replace {
-		if _, err := revokeHandedOut(ctx, tx, batch); err != nil {
-			return false, err
+		var ended bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM renewals WHERE lineage = $1 AND configuration = $2 AND ended)`,
+			batch.Lineage, batch.Configuration).Scan(&ended); err != nil || ended {
+			return false, 0, err
+		}
+		if replaced, err = revokeHandedOut(ctx, tx, batch); err != nil {
+			return false, 0, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE status_entries SET handed_out = true
 		WHERE lineage = $1 AND lineage <> '' AND configuration = $2 AND batch = $3`,
 		batch.Lineage, batch.Configuration, batch.ID); err != nil {
-		return false, err
+		return false, 0, err
 	}
-	return true, tx.Commit(ctx)
+	superseded := false
+	if err := updateDocuments(ctx, tx, sessionID, func(docs []issuance.Document) []issuance.Document {
+		superseded = issuance.Superseded(docs, credentialID, batch)
+		return issuance.IssuedDocuments(docs, credentialID)
+	}); err != nil || superseded {
+		return false, 0, err
+	}
+	if replace {
+		if err := updateLineage(ctx, tx, batch, issuance.SupersededDocuments); err != nil {
+			return false, 0, err
+		}
+	}
+	return true, replaced, tx.Commit(ctx)
 }
 
 // revokeHandedOut revokes the entries of the copies handed out for batch's
@@ -633,6 +644,13 @@ func (s *Store) RevokeHandedOut(ctx context.Context, batch issuance.Batch) (int,
 	if err != nil {
 		return 0, err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE renewals SET ended = true, request = '' WHERE lineage = $1 AND configuration = $2`,
+		batch.Lineage, batch.Configuration); err != nil {
+		return 0, err
+	}
+	if err := updateLineage(ctx, tx, batch, issuance.EndedDocuments); err != nil {
+		return 0, err
+	}
 	return n, tx.Commit(ctx)
 }
 
@@ -712,53 +730,76 @@ func (s *Store) Pending(ctx context.Context, kind, id string, now time.Time) (is
 
 func (s *Store) Session(ctx context.Context, id string) (issuance.Session, error) {
 	var sess issuance.Session
-	var docs, binding, pending []byte
-	err := s.pool.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, pending_source, lineage
+	var docs, binding []byte
+	err := s.pool.QueryRow(ctx, `SELECT id, provider, profile, code_hash, `+clockExpiry+`, expires_at, reference, documents, code_binding, tx_code_hash, lineage
 		FROM sessions WHERE id = $1`, id).
-		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &pending, &sess.Lineage)
+		Scan(&sess.ID, &sess.Provider, &sess.Profile, &sess.CodeHash, &sess.ExpiresAt, &sess.RealExpiresAt, &sess.Reference, &docs, &binding, &sess.TxCodeHash, &sess.Lineage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.Session{}, issuance.ErrNotFound
 	}
 	if err != nil {
 		return issuance.Session{}, err
 	}
-	return sess, decodeSession(&sess, docs, binding, pending)
+	return sess, decodeSession(&sess, docs, binding)
 }
 
-func (s *Store) ExtendSession(ctx context.Context, id string, until, realUntil time.Time) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET clock_expires_at = greatest(`+clockExpiry+`, $2), expires_at = greatest(expires_at, $3) WHERE id = $1`, id, until, realUntil)
+func (s *Store) SaveRenewal(ctx context.Context, r issuance.Renewal) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO renewals (lineage, configuration, request, expires_at, clock_expires_at) VALUES ($1, $2, $3, $4, $5)`,
+		r.Lineage, r.Configuration, r.Request, realOr(r.RealExpiresAt, r.ExpiresAt), r.ExpiresAt)
+	return err
+}
+
+func (s *Store) Renewals(ctx context.Context, lineage string, now time.Time) ([]issuance.Renewal, error) {
+	rows, err := s.pool.Query(ctx, `SELECT lineage, configuration, request, clock_expires_at, expires_at FROM renewals
+		WHERE lineage = $1 AND NOT ended AND clock_expires_at > $2 ORDER BY configuration`, lineage, now)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
-		return issuance.ErrNotFound
-	}
-	return nil
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[issuance.Renewal])
 }
 
 func (s *Store) LimitSession(ctx context.Context, id string, configurations []string) error {
-	return s.updateDocuments(ctx, id, func(docs []issuance.Document) ([]issuance.Document, error) {
-		return issuance.LimitDocuments(docs, configurations), nil
-	})
-}
-
-func (s *Store) CompleteDocument(ctx context.Context, id string, doc issuance.Document) error {
-	return s.updateDocuments(ctx, id, func(docs []issuance.Document) ([]issuance.Document, error) {
-		return issuance.CompleteDocuments(docs, doc)
-	})
-}
-
-// updateDocuments replaces the documents of a session by update of them,
-// atomically. A session whose documents all have their claims is no longer
-// pending.
-func (s *Store) updateDocuments(ctx context.Context, id string, update func([]issuance.Document) ([]issuance.Document, error)) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := updateDocuments(ctx, tx, id, func(docs []issuance.Document) []issuance.Document {
+		return issuance.LimitDocuments(docs, configurations)
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// updateLineage replaces the documents of every session of batch's lineage
+// by update of them and batch's configuration, under lockBatches.
+func updateLineage(ctx context.Context, tx pgx.Tx, batch issuance.Batch, update func([]issuance.Document, string) []issuance.Document) error {
+	if batch.Lineage == "" {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT id FROM sessions WHERE id = $1 OR lineage = $1 ORDER BY id`, batch.Lineage)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err := updateDocuments(ctx, tx, id, func(docs []issuance.Document) []issuance.Document { return update(docs, batch.Configuration) })
+		// A session may be purged meanwhile.
+		if err != nil && !errors.Is(err, issuance.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+// updateDocuments replaces the documents of a session by update of them.
+func updateDocuments(ctx context.Context, tx pgx.Tx, id string, update func([]issuance.Document) []issuance.Document) error {
 	var raw []byte
-	err = tx.QueryRow(ctx, `SELECT documents FROM sessions WHERE id = $1 FOR UPDATE`, id).Scan(&raw)
+	err := tx.QueryRow(ctx, `SELECT documents FROM sessions WHERE id = $1 FOR UPDATE`, id).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issuance.ErrNotFound
 	}
@@ -769,16 +810,9 @@ func (s *Store) updateDocuments(ctx context.Context, id string, update func([]is
 	if err := decodeDocuments(raw, &sess); err != nil {
 		return err
 	}
-	docs, err := update(sess.Documents)
-	if err != nil {
+	if raw, err = json.Marshal(update(sess.Documents)); err != nil {
 		return err
 	}
-	if raw, err = json.Marshal(docs); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET documents = $2,
-		pending_source = CASE WHEN $3 THEN NULL ELSE pending_source END WHERE id = $1`, id, raw, issuance.AllComplete(docs)); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	_, err = tx.Exec(ctx, `UPDATE sessions SET documents = $2 WHERE id = $1`, id, raw)
+	return err
 }

@@ -224,7 +224,7 @@ export default function IssuerSettings({ configuration, provider, lifetime, lock
                     </select>
                   </>)}
                 </span>
-                <div className="lc-hint">Een sessie met meer types krijgt de strengste refresh. Een uitgegeven token houdt zijn levensduur.</div>
+                <div className="lc-hint">Een sessie met meer types krijgt de strengste refresh. Hoogstens 30 dagen; een uitgegeven token houdt zijn levensduur.</div>
               </div>
             )}
           </div>

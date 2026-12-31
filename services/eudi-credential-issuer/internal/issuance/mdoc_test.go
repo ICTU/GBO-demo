@@ -1226,13 +1226,6 @@ func TestMDocDeferred(t *testing.T) {
 		if err != nil || len(res.Response.Credentials) != 1 {
 			t.Fatalf("deferred = %+v, %v", res, err)
 		}
-		// The completed document keeps the format and type it was checked
-		// against, as a refresh issues it again.
-		if !store.recorded(func(w string) bool {
-			return strings.Contains(w, `"CompleteDocument"`) && strings.Contains(w, `"Format":"mso_mdoc","AttestationType":"eu.europa.ec.eudi.pid.1"`)
-		}) {
-			t.Error("the completed document lost its format and type")
-		}
 		v := verifyMDoc(t, mdocEnv{iaca: iaca}, res.Response.Credentials[0].Credential)
 		if !v.ValidUntil.Equal(end) {
 			t.Errorf("valid until %v, want %v", v.ValidUntil, end)

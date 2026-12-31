@@ -48,7 +48,7 @@ type fakeSource struct {
 	noData bool
 }
 
-func (s *fakeSource) Fetch(_ context.Context, configurationID string, _ map[string]any, _ map[string]string) ([]issuance.SourceDocument, error) {
+func (s *fakeSource) Fetch(_ context.Context, configurationID string, _ issuance.SourceRequest) ([]issuance.SourceDocument, error) {
 	s.calls++
 	if s.noData {
 		return nil, nil
@@ -71,20 +71,15 @@ func (s *fakeSource) Fetch(_ context.Context, configurationID string, _ map[stri
 	return docs, nil
 }
 
-func (s *fakeSource) FetchLogin(ctx context.Context, configurationID, _ string, parameters map[string]string) ([]issuance.SourceDocument, error) {
-	return s.Fetch(ctx, configurationID, nil, parameters)
-}
-
-func (s *fakeSource) FetchDisclosed(ctx context.Context, configurationID string, _ issuance.DisclosedPID, parameters map[string]string) ([]issuance.SourceDocument, error) {
-	return s.Fetch(ctx, configurationID, nil, parameters)
-}
-
 // countingStore counts status list allocations, and keeps their batches.
 type countingStore struct {
 	*memstore.Store
 	mu          sync.Mutex
 	allocations int
 	batches     []issuance.Batch
+	renewals    []issuance.Renewal
+	// swapped makes Renewals answer with the sealed requests of the others.
+	swapped bool
 }
 
 func (s *countingStore) Allocate(ctx context.Context, list string, size int, batch issuance.Batch) (int, error) {
@@ -93,6 +88,36 @@ func (s *countingStore) Allocate(ctx context.Context, list string, size int, bat
 	s.batches = append(s.batches, batch)
 	s.mu.Unlock()
 	return s.Store.Allocate(ctx, list, size, batch)
+}
+
+func (s *countingStore) SaveRenewal(ctx context.Context, r issuance.Renewal) error {
+	s.mu.Lock()
+	s.renewals = append(s.renewals, r)
+	s.mu.Unlock()
+	return s.Store.SaveRenewal(ctx, r)
+}
+
+func (s *countingStore) Renewals(ctx context.Context, lineage string, now time.Time) ([]issuance.Renewal, error) {
+	list, err := s.Store.Renewals(ctx, lineage, now)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.swapped {
+		for i := range list {
+			for _, other := range s.renewals {
+				if other.Lineage != lineage {
+					list[i].Request = other.Request
+				}
+			}
+		}
+	}
+	return list, err
+}
+
+// swapRenewals makes every lineage get the sealed request of another.
+func (s *countingStore) swapRenewals() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.swapped = true
 }
 
 func (s *countingStore) count() int {
@@ -479,8 +504,8 @@ func TestChallengeRefusalCarriesFreshChallenge(t *testing.T) {
 // request completes, as when a request outlives its reservation.
 type lossyStore struct{ *countingStore }
 
-func (s lossyStore) CompleteIssue(context.Context, string, string, issuance.Batch, bool) (bool, error) {
-	return false, nil
+func (s lossyStore) CompleteIssue(context.Context, string, string, issuance.Batch, bool) (bool, int, error) {
+	return false, 0, nil
 }
 
 func TestARequestThatLostItsReservationReturnsNothing(t *testing.T) {

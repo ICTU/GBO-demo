@@ -93,9 +93,7 @@ func (s *Service) CreateOffer(ctx context.Context, req OfferRequest) (Offer, err
 		providerName = c.Provider
 	}
 	t := Target{Provider: providerName, Profile: p.Name}
-	return s.createOffer(ctx, t, p, ids, req.Reference, s.cfg.OfferTTL, txCode, func(id string) ([]SourceDocument, error) {
-		return s.source.Fetch(ctx, id, req.Subject, req.Parameters)
-	})
+	return s.createOffer(ctx, t, p, ids, req.Reference, s.cfg.OfferTTL, txCode, SourceRequest{Subject: req.Subject, Parameters: req.Parameters})
 }
 
 // The transaction code a wallet asks for (T2): six digits, typed in.
@@ -122,12 +120,11 @@ func txCodeHash(code, txCode string) string {
 	return hash(code + "|" + txCode)
 }
 
-// createOffer fetches the documents of each configuration with fetch and
-// stores them in a new session behind a fresh pre-authorized code that
+// createOffer asks the source req for each configuration and stores the
+// documents in a new session behind a fresh pre-authorized code that
 // expires after ttl.
-func (s *Service) createOffer(ctx context.Context, t Target, p Profile, ids []string, reference string, ttl time.Duration, txCode string,
-	fetch func(configurationID string) ([]SourceDocument, error)) (Offer, error) {
-	code, err := s.createSession(ctx, t, p, ids, reference, ttl, sessionOptions{txCode: txCode}, fetch)
+func (s *Service) createOffer(ctx context.Context, t Target, p Profile, ids []string, reference string, ttl time.Duration, txCode string, req SourceRequest) (Offer, error) {
+	code, err := s.createSession(ctx, t, p, ids, reference, ttl, sessionOptions{txCode: txCode}, req)
 	if err != nil {
 		return Offer{}, err
 	}
@@ -158,11 +155,13 @@ type sessionOptions struct {
 	txCode  string
 }
 
-// createSession fetches the documents of the configurations ids and stores
-// them as a session under a fresh code, valid for ttl, and returns the code.
-// binding is set for an authorization code.
+// createSession asks the source req for the configurations ids and stores
+// the documents as a session under a fresh code, valid for ttl, and returns
+// the code. binding is set for an authorization code: then a source that is
+// away does not stop the login. The wallet gets its code, the documents have
+// no claims yet, and the credential request asks the source again (V2).
 func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []string, reference string, ttl time.Duration,
-	opts sessionOptions, fetch func(configurationID string) ([]SourceDocument, error)) (string, error) {
+	opts sessionOptions, req SourceRequest) (string, error) {
 	now := s.now()
 	// Every configuration is checked before any source hears of the subject.
 	for _, id := range ids {
@@ -170,43 +169,43 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 			return "", fmt.Errorf("%w: %q is not offered on profile %s", ErrUnknownConfiguration, id, p.Name)
 		}
 	}
-	var docs []Document
-	for _, id := range ids {
-		c := s.configs[id]
-		fetched, err := fetch(id)
-		if err != nil {
-			return "", err
-		}
-		if len(fetched) == 0 {
-			return "", ErrNoData
-		}
-		fetched, err = s.sourceDocuments(p, c, fetched)
-		if err != nil {
-			return "", err
-		}
-		for _, f := range fetched {
-			credentialID, err := randomToken()
-			if err != nil {
-				return "", err
-			}
-			notBefore, expires, withoutStatus := validity(now, s.validityOf(c), reference)
-			docs = append(docs, Document{
-				CredentialID:    credentialID,
-				ConfigurationID: id,
-				Claims:          f.Attributes,
-				NotBefore:       notBefore,
-				Expires:         expires,
-				WithoutStatus:   withoutStatus,
-				Format:          c.format(),
-				AttestationType: c.attestationType(),
-			})
-		}
-	}
-	code, err := randomToken()
+	sessionID, err := randomToken()
 	if err != nil {
 		return "", err
 	}
-	sessionID, err := randomToken()
+	var docs []Document
+	away := false
+	for _, id := range ids {
+		c := s.configs[id]
+		// A source that was away for one is not asked for the next.
+		if !away {
+			found, err := s.firstDocuments(ctx, p, c, req, reference, now)
+			away = errors.Is(err, ErrSourceUnavailable) && opts.binding != nil
+			if err != nil && !away {
+				return "", err
+			}
+			if !away {
+				// Of several documents of one type, a later answer would not
+				// tell which is which: those are not issued again.
+				if len(found) == 1 && p.Kind == KindEUDI && !c.SourceAnswersOnce {
+					if found[0].Request, err = sealRequest(s.providers[t.Provider], sessionID, id, req); err != nil {
+						return "", err
+					}
+				}
+				docs = append(docs, found...)
+				continue
+			}
+		}
+		waiting, err := newDocument(c)
+		if err != nil {
+			return "", err
+		}
+		if waiting.Request, err = sealRequest(s.providers[t.Provider], sessionID, id, req); err != nil {
+			return "", err
+		}
+		docs = append(docs, waiting)
+	}
+	code, err := randomToken()
 	if err != nil {
 		return "", err
 	}
@@ -224,6 +223,39 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 	s.record(ctx, Event{Kind: EventSessionStarted, Provider: t.Provider, Profile: p.Name, Session: sessionLabel(sessionID),
 		Flow: flow, Configurations: ids})
 	return code, nil
+}
+
+// firstDocuments asks the source for the documents of c for a first
+// issuance.
+func (s *Service) firstDocuments(ctx context.Context, p Profile, c CredentialConfiguration, req SourceRequest, reference string, now time.Time) ([]Document, error) {
+	fetched, err := s.source.Fetch(ctx, c.ID, req)
+	if err != nil {
+		return nil, err
+	}
+	if len(fetched) == 0 {
+		return nil, ErrNoData
+	}
+	if fetched, err = s.sourceDocuments(p, c, fetched); err != nil {
+		return nil, err
+	}
+	var docs []Document
+	for _, f := range fetched {
+		d, err := newDocument(c)
+		if err != nil {
+			return nil, err
+		}
+		d.Claims = f.Attributes
+		d.NotBefore, d.Expires, d.WithoutStatus = validity(now, s.validityOf(c), reference)
+		docs = append(docs, d)
+	}
+	return docs, nil
+}
+
+// newDocument is a document of c without claims, under a fresh credential
+// identifier.
+func newDocument(c CredentialConfiguration) (Document, error) {
+	id, err := randomToken()
+	return Document{CredentialID: id, ConfigurationID: c.ID, Format: c.format(), AttestationType: c.attestationType()}, err
 }
 
 // sourceDocuments keeps the documents of c's type and format, each

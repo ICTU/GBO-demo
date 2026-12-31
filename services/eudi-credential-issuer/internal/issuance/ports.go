@@ -22,19 +22,27 @@ var ErrPIDTrustUnavailable = errors.New("PID trust is temporarily unavailable")
 // Its contract is the IssuableDocument contract of the attestation server
 // that nl-wallet's issuance_server calls, so existing backends work as is.
 type Source interface {
-	// Fetch returns the documents a backend issues for subject for one
-	// credential configuration; parameters are the offer parameters (for
-	// example a tax year). Which backend serves a configuration is the
-	// adapter's concern.
-	Fetch(ctx context.Context, configurationID string, subject map[string]any, parameters map[string]string) ([]SourceDocument, error)
-	// FetchDisclosed is Fetch for a subject that a wallet disclosed with
-	// its PID; the backend receives the disclosure, not an offer caller's
-	// subject, so it can tell the two apart.
-	FetchDisclosed(ctx context.Context, configurationID string, pid DisclosedPID, parameters map[string]string) ([]SourceDocument, error)
-	// FetchLogin is Fetch for a citizen who logged in at GBO's
-	// authorization server: the backend learns that the BSN comes from that
-	// login, so it logs the right Dataverwerking.
-	FetchLogin(ctx context.Context, configurationID, bsn string, parameters map[string]string) ([]SourceDocument, error)
+	// Fetch returns the documents a backend issues for one credential
+	// configuration. Which backend serves a configuration is the adapter's
+	// concern.
+	Fetch(ctx context.Context, configurationID string, req SourceRequest) ([]SourceDocument, error)
+}
+
+// SourceRequest is what a source is asked: who the credential is about,
+// known in one of three ways, and the offer parameters (for example a tax
+// year). The backend can tell the three apart, so it logs the right
+// Dataverwerking.
+type SourceRequest struct {
+	// Subject is the person an offer caller named.
+	Subject map[string]any `json:"subject,omitempty"`
+	// PID is what a wallet disclosed.
+	PID *DisclosedPID `json:"pid,omitempty"`
+	// BSN is of a citizen who logged in at GBO's authorization server.
+	BSN        string            `json:"bsn,omitempty"`
+	Parameters map[string]string `json:"parameters,omitempty"`
+	// Reissue tells that a wallet renews a credential: the same question
+	// again, without the citizen being there.
+	Reissue bool `json:"-"`
 }
 
 // Login is GBO's authorization server, where the citizen logs in during the
@@ -79,7 +87,10 @@ type SourceDocument struct {
 var (
 	// ErrNoData means the backend has nothing to issue for this subject.
 	ErrNoData = errors.New("the source has no data for this subject")
-	// ErrSourceUnavailable means the backend could not be reached or failed.
+	// ErrRefused means the policy of the source refused a re-issuance.
+	ErrRefused = errors.New("the source refused the request")
+	// ErrSourceUnavailable means the backend could not be reached or failed,
+	// or gave no usable answer.
 	ErrSourceUnavailable = errors.New("the source is unavailable")
 )
 
@@ -102,19 +113,16 @@ type Sessions interface {
 	// ErrNotFound, and leaves the code as it is.
 	UnusedCode(ctx context.Context, provider, profile, codeHash string, now time.Time) (Session, error)
 	SaveToken(ctx context.Context, t AccessToken) error
-	// Session returns a session by id, or ErrNotFound.
-	Session(ctx context.Context, id string) (Session, error)
-	// ExtendSession keeps a session, and its claims, at least until until,
-	// and in real time at least until realUntil.
-	ExtendSession(ctx context.Context, id string, until, realUntil time.Time) error
 	// LimitSession removes the documents of a session, and their claims, that
 	// are not of one of the credential configurations. ErrNotFound for an
 	// unknown session.
 	LimitSession(ctx context.Context, id string, configurations []string) error
-	// CompleteDocument replaces the document of a pending session that has
-	// doc's credential id; once every document has its claims, the session
-	// is no longer pending. ErrNotFound for an unknown session or document.
-	CompleteDocument(ctx context.Context, id string, doc Document) error
+	// SaveRenewal keeps what a refresh token needs to have a credential
+	// issued again, until it expires.
+	SaveRenewal(ctx context.Context, r Renewal) error
+	// Renewals returns the unexpired renewals of a lineage that have not
+	// ended (StatusLists.RevokeHandedOut), by credential configuration.
+	Renewals(ctx context.Context, lineage string, now time.Time) ([]Renewal, error)
 	// Token returns an access token and its session, also once the token
 	// has expired, for as long as the store keeps it; ErrNotFound for a
 	// token it does not have. The caller checks the expiry.
@@ -126,14 +134,18 @@ type Sessions interface {
 	ReserveIssue(ctx context.Context, sessionID, credentialID, owner string, now, until time.Time) (bool, error)
 	// CompleteIssue marks the credential as issued, for good, if the owner
 	// batch.ID still holds the reservation, and the status list entries of
-	// batch as handed out. It reports whether it did. An owner whose
+	// batch as handed out, and wipes the data of its document from the
+	// session (IssuedDocuments). It reports whether it did. An owner whose
 	// reservation was taken over has lost it, also after it expired.
 	//
 	// With replace it also revokes the copies handed out before for the
-	// batch's lineage and credential configuration. All of it happens or
-	// nothing: no copies are replaced without the new ones being issued. Of
-	// two batches completed at once, the second replaces the first.
-	CompleteIssue(ctx context.Context, sessionID, credentialID string, batch Batch, replace bool) (bool, error)
+	// batch's lineage and credential configuration, and returns how many;
+	// it does nothing when their renewal has ended meanwhile. The claims the
+	// lineage's sessions still hold for the configuration are then out of
+	// date, and wiped (SupersededDocuments). All of it happens or nothing: no copies are replaced without the new ones being
+	// issued. Of two batches completed at once, the second replaces the
+	// first.
+	CompleteIssue(ctx context.Context, sessionID, credentialID string, batch Batch, replace bool) (completed bool, replaced int, err error)
 	// ReleaseIssue removes the reservation if owner holds it.
 	ReleaseIssue(ctx context.Context, sessionID, credentialID, owner string) error
 	// PutPending stores a pending authorization: a pushed authorization
@@ -211,7 +223,10 @@ type StatusLists interface {
 	// revoked.
 	RevokeReference(ctx context.Context, reference string) (int, error)
 	// RevokeHandedOut revokes the copies handed out so far for the lineage
-	// and credential configuration of batch, and returns how many it revoked.
+	// and credential configuration of batch, ends their renewal, and returns
+	// how many it revoked. After it, nothing more is issued for them: the
+	// lineage's sessions lose the data and the source requests they still
+	// hold for the configuration (EndedDocuments).
 	RevokeHandedOut(ctx context.Context, batch Batch) (int, error)
 	// ReferenceRevoked reports whether RevokeReference was called for it.
 	ReferenceRevoked(ctx context.Context, reference string) (bool, error)
@@ -231,6 +246,10 @@ type Batch struct {
 	// Lineage is that of the session (Session.Lineage).
 	Lineage       string
 	Configuration string
+	// FromOffer tells that the copies carry the claims the source answered
+	// for the offer. Such a batch does not complete once those claims are
+	// out of date (SupersededDocuments).
+	FromOffer bool
 }
 
 // ErrNotFound is returned by stores for an unknown or expired item.
@@ -273,25 +292,27 @@ type Session struct {
 	Binding *CodeBinding
 	// TxCodeHash is the hash of the offer's transaction code, if it has one.
 	TxCodeHash string
-	// Pending is set while the source has not answered yet: the documents
-	// then have no claims, and the credential request is deferred.
-	Pending *PendingSource
 }
 
 // batch names the copies issued for doc under the reservation of owner. A
 // session without a lineage is the first of its own.
 func (s Session) batch(owner string, doc Document) Batch {
-	return Batch{ID: owner, Reference: s.Reference, Lineage: s.lineage(), Configuration: doc.ConfigurationID}
+	return Batch{ID: owner, Reference: s.Reference, Lineage: s.lineage(), Configuration: doc.ConfigurationID, FromOffer: doc.Claims != nil}
 }
 
 func (s Session) lineage() string { return cmp.Or(s.Lineage, s.ID) }
 
-// PendingSource is the source offer a pending session waits for. It holds
-// no personal data: the BSN is kept apart, sealed, for at most DeferralTTL.
-type PendingSource struct {
-	Offer string `json:"offer"`
-	// Until is the end of the deferral: after it the sealed BSN is gone.
-	Until time.Time `json:"until"`
+// Renewal is what the issuer keeps to issue a credential again for the
+// wallet that has the refresh token.
+type Renewal struct {
+	Lineage       string
+	Configuration string
+	// Request is the source request, sealed (sealRequest).
+	Request string
+	// ExpiresAt and RealExpiresAt are those of the refresh token, by the
+	// test clock and in real time.
+	ExpiresAt     time.Time
+	RealExpiresAt time.Time
 }
 
 // CodeBinding binds an authorization code to the pushed authorization
@@ -312,9 +333,19 @@ type Document struct {
 	// CredentialID is the credential_identifier the wallet asks for.
 	CredentialID    string
 	ConfigurationID string
-	Claims          map[string]any
-	NotBefore       time.Time
-	Expires         time.Time
+	// Claims is what the source answered. Without claims the source is
+	// asked at the credential request: after a refresh, or when it was away
+	// at the login.
+	Claims map[string]any
+	// Request is the source request, sealed (sealRequest), for a credential
+	// that can be issued again.
+	Request string `json:",omitempty"`
+	// Reissue tells that the wallet may have copies already, so the source
+	// is asked for a re-issuance: after a refresh, and for a credential
+	// left from the first issuance once a refresh had it issued.
+	Reissue   bool `json:",omitempty"`
+	NotBefore time.Time
+	Expires   time.Time
 	// WithoutStatus: the credentials carry no status reference, as they are
 	// valid for 24 hours or less (ValidityShort, ValidityMinutes). The NL
 	// Wallet gets the reference all the same.

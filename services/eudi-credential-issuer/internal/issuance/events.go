@@ -26,14 +26,23 @@ const (
 	EventCredentialRefused  = "credential_refused"
 	// EventNotificationReceived: a wallet's notification (section 11).
 	EventNotificationReceived = "notification_received"
-	// EventCredentialRevoked: the round of wallet checks revoked copies of
-	// a PID, as the wallet provider revoked the Wallet Instance or the key
-	// storage (Reason).
+	// EventCredentialRevoked: copies were revoked (Reason): by the round of
+	// wallet checks, as the wallet provider revoked the Wallet Instance or
+	// the key storage of a PID, or by a re-issuance.
 	EventCredentialRevoked = "credential_revoked"
 	// EventWalletStatusUnavailable: the round of wallet checks could not
 	// read the wallet provider's status for copies of a session; they are
 	// checked again in the next round.
 	EventWalletStatusUnavailable = "wallet_status_unavailable"
+)
+
+// Reasons a re-issuance revokes copies for; those of the wallet checks are
+// next to them (wallet_status.go).
+const (
+	// RevokedReplaced: the wallet got new copies.
+	RevokedReplaced = "reissued"
+	// RevokedNoData: the source has no data for the person any more.
+	RevokedNoData = "no_data"
 )
 
 // Flows a session starts with.
@@ -156,6 +165,15 @@ func (s *Service) record(ctx context.Context, e Event) {
 	e.At = s.now()
 	e.ClockOffsetSeconds = int64(s.cfg.TimerClock.Offset() / time.Second)
 	s.cfg.Events.Record(ctx, e)
+}
+
+// recordRevoked records that the credential request i revoked n copies the
+// wallet got before; none is not worth recording.
+func (s *Service) recordRevoked(ctx context.Context, i issuing, n int, reason string) {
+	if n > 0 {
+		s.record(ctx, Event{Kind: EventCredentialRevoked, Provider: i.prov.Name, Profile: i.p.Name, Session: sessionLabel(i.session.ID),
+			Configuration: i.c.ID, Credentials: n, Reason: reason})
+	}
 }
 
 // recordCredential records the outcome of a credential request.

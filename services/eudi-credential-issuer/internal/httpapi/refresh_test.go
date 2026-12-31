@@ -1,11 +1,10 @@
 package httpapi_test
 
 // Re-issuance with a refresh token (RFC 6749 section 6, OpenID4VCI 1.0
-// section 6; HAIP 1.0 section 4.4 recommends it). The
-// re-issued credential has the claims of the first issuance (R2): the issuer
-// keeps no BSN and does not ask the source again. The refresh token is not
-// rotated (FAPI 2.0 section 5.3.2.1): it works until it expires. Cases F-1
-// to F-7, R-1 to R-3.
+// section 6; HAIP 1.0 section 4.4 recommends it): what the token endpoint
+// does. The refresh token is not rotated (FAPI 2.0 section 5.3.2.1): it
+// works until it expires. Cases F-1 to F-7, R-1 to R-3. What a re-issuance
+// asks the source is in reissue_test.go.
 
 import (
 	"bytes"
@@ -84,8 +83,8 @@ func TestRefreshTokens(t *testing.T) { // F-1, F-2
 	if status != http.StatusOK || cred["credentials"] == nil {
 		t.Fatalf("F-2: re-issued credential = %d %v", status, cred)
 	}
-	if f.sourceCallCount() != calls {
-		t.Error("F-2: the source was asked again; a re-issuance keeps the claims")
+	if got := f.sourceCallCount() - calls; got != 1 {
+		t.Errorf("F-2: the source was asked %d times for the re-issuance, want once", got)
 	}
 	// R-2: the refresh token works again, with new credential identifiers.
 	status, body = w.refresh(rt, nil)

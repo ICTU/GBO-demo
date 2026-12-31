@@ -46,6 +46,12 @@ test('T3: copies revoked for the wallet provider\'s status', () => {
     '1 exemplaar van pid ingetrokken: sleutelopslag ingetrokken door de wallet provider')
 })
 
+test('copies revoked at a re-issuance', () => {
+  const revoked = (reason: string) => describe(ev(5, 'credential_revoked', 's1', { configuration: 'pid', credentials: 2, reason }))
+  assert.equal(revoked('reissued'), '2 exemplaren van pid ingetrokken: vervangen door een nieuwe uitgifte')
+  assert.equal(revoked('no_data'), '2 exemplaren van pid ingetrokken: de bron heeft geen gegevens meer')
+})
+
 test('T4: a round that could not read a list', () => {
   const e = ev(5, 'wallet_status_unavailable', 's1', { configuration: 'pid', credentials: 3, error: 'temporarily_unavailable' })
   assert.equal(kindLabel(e.kind), 'status onbekend')

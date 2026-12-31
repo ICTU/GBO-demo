@@ -17,16 +17,27 @@ type issuableDocument struct {
 	Attributes      map[string]any `json:"attributes"`
 }
 
+// sourceRequest is the issuer's request about the person of an offer.
+type sourceRequest struct {
+	Subject struct {
+		BSN string `json:"bsn"`
+	} `json:"subject"`
+}
+
 func newHandler(persons map[string]person, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("POST /attestations", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Subject struct {
-				BSN string `json:"bsn"`
-			} `json:"subject"`
+			sourceRequest
+			// Reissue holds the request of the first issuance again.
+			Reissue *sourceRequest `json:"reissue"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil || req.Subject.BSN == "" {
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req)
+		if err == nil && req.Reissue != nil {
+			req.sourceRequest = *req.Reissue
+		}
+		if err != nil || req.Subject.BSN == "" {
 			http.Error(w, `the body must be {"subject": {"bsn": "..."}}`, http.StatusBadRequest)
 			return
 		}

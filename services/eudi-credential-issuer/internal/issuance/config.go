@@ -141,6 +141,9 @@ type CredentialConfiguration struct {
 	ValidDays int
 	// StatusList names the status list its credentials are listed in.
 	StatusList string
+	// SourceAnswersOnce tells that the source gives its data for a request
+	// once. Asking again is no use then: wallets get no refresh token.
+	SourceAnswersOnce bool
 	// FullDates names the data elements in the doctype's namespace of an
 	// mdoc that are a date, which the source gives as text YYYY-MM-DD and
 	// the mdoc holds as full-date (RFC 8943). The PID has its own.
