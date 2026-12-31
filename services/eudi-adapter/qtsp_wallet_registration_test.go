@@ -160,6 +160,11 @@ func TestMaterializeMultipleQTSPConfigurations(t *testing.T) {
 	if len(configs) != 2 || configs["qtsp-reference-address-verification"].VCT != testAddressVCT {
 		t.Fatalf("QTSP configurations: %+v", configs)
 	}
+	for id, c := range configs {
+		if !c.SourceAnswersOnce {
+			t.Errorf("%s would get a refresh token, while the QTSP answers once", id)
+		}
+	}
 	c := configs["qtsp-reference-fixture"]
 	if c.VCT != testOtherQTSPVCT || c.Scope != c.ID || len(c.Display) != 1 ||
 		c.Display[0] != (issuerDisplay{Name: "Fixture", Locale: "en-US"}) ||

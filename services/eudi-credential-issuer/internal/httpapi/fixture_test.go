@@ -61,6 +61,10 @@ type fixture struct {
 	// sourceStatus and sourceDocs drive the fake source.
 	sourceMu     sync.Mutex
 	sourceStatus int
+	// sourceError is the body of an answer other than 200.
+	sourceError string
+	// duringSource runs once, while the next request waits for the source.
+	duringSource func()
 	sourceDocs   []map[string]any
 	sourceCalls  []url.Values
 	sourceBodies [][]byte
@@ -245,12 +249,20 @@ func newProvider(t *testing.T, name, vct string) (issuance.Provider, testpki.Cer
 
 func (f *fixture) serveSource(w http.ResponseWriter, r *http.Request) {
 	f.sourceMu.Lock()
+	during := f.duringSource
+	f.duringSource = nil
+	f.sourceMu.Unlock()
+	if during != nil {
+		during()
+	}
+	f.sourceMu.Lock()
 	defer f.sourceMu.Unlock()
 	f.sourceCalls = append(f.sourceCalls, r.URL.Query())
 	body, _ := io.ReadAll(r.Body)
 	f.sourceBodies = append(f.sourceBodies, body)
-	if f.sourceStatus != http.StatusOK {
+	if f.sourceStatus != http.StatusOK || f.sourceError != "" {
 		w.WriteHeader(f.sourceStatus)
+		_, _ = io.WriteString(w, f.sourceError)
 		return
 	}
 	if strings.Contains(r.URL.Path, "/civil/") {
@@ -265,9 +277,20 @@ func (f *fixture) serveSource(w http.ResponseWriter, r *http.Request) {
 func (f *fixture) setSource(status int, docs []map[string]any) {
 	f.sourceMu.Lock()
 	defer f.sourceMu.Unlock()
-	f.sourceStatus = status
+	f.sourceStatus, f.sourceError = status, ""
 	if docs != nil {
 		f.sourceDocs = docs
+	}
+}
+
+// failSource makes the source answer with status and the reason why there is
+// no attestation, as eudi-adapter does; empty for none.
+func (f *fixture) failSource(status int, reason string) {
+	f.sourceMu.Lock()
+	defer f.sourceMu.Unlock()
+	f.sourceStatus, f.sourceError = status, ""
+	if reason != "" {
+		f.sourceError = `{"error":"` + reason + `"}`
 	}
 }
 

@@ -228,7 +228,7 @@ const (
 	MaxValidityDays    = 3650
 	MaxValidityMinutes = 24*60 - 1
 	MinRefreshLifetime = time.Minute
-	MaxRefreshLifetime = 90 * 24 * time.Hour
+	MaxRefreshLifetime = 30 * 24 * time.Hour
 )
 
 // Validity is how long the credentials of a credential configuration are
@@ -286,7 +286,7 @@ type Refresh struct {
 	Lifetime time.Duration
 }
 
-// Validate checks r: a lifetime in whole seconds from a minute to 90 days
+// Validate checks r: a lifetime in whole seconds from a minute to 30 days
 // when enabled, none when not.
 func (r Refresh) Validate() error {
 	if !r.Enabled {
@@ -350,10 +350,13 @@ func (s *Service) validityOf(c CredentialConfiguration) Validity {
 
 // refreshOf is the refresh in force for a session with these
 // configurations: the strictest of theirs. It is on only when it is on for
-// each, with the shortest lifetime.
+// each, with the shortest lifetime, and when each source can be asked again.
 func (s *Service) refreshOf(configurationIDs []string) Refresh {
 	out := Refresh{Enabled: true, Lifetime: s.cfg.RefreshTTL}
 	for i, id := range configurationIDs {
+		if s.configs[id].SourceAnswersOnce {
+			return Refresh{}
+		}
 		r, ok := s.cfg.Settings.Refresh(id)
 		if !ok {
 			r = Refresh{Enabled: true, Lifetime: s.cfg.RefreshTTL}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -65,8 +66,18 @@ func TestPID(t *testing.T) {
 			t.Fatalf("%d %+v", status, docs)
 		}
 	})
+	t.Run("a re-issuance gets the same answer as the first issuance", func(t *testing.T) {
+		_, first := post(t, h, `{"subject": {"bsn": "999991772"}}`)
+		status, again := post(t, h, `{"reissue": {"subject": {"bsn": "999991772"}}}`)
+		if status != http.StatusOK || len(first) != 2 || !reflect.DeepEqual(again, first) {
+			t.Fatalf("%d %+v, want %+v", status, again, first)
+		}
+		if status, docs := post(t, h, `{"reissue": {"subject": {"bsn": "111111110"}}}`); status != http.StatusOK || docs == nil || len(docs) != 0 {
+			t.Fatalf("an unknown BSN: %d %+v", status, docs)
+		}
+	})
 	t.Run("S3 a body without a BSN is refused", func(t *testing.T) {
-		for _, body := range []string{`{`, `{}`, `{"subject": {}}`, `[{"id": "pid"}]`} {
+		for _, body := range []string{`{`, `{}`, `{"subject": {}}`, `[{"id": "pid"}]`, `{"reissue": {}}`} {
 			if status, _ := post(t, h, body); status != http.StatusBadRequest {
 				t.Fatalf("%s: %d", body, status)
 			}

@@ -1062,9 +1062,16 @@ requirements:
           - "services/eudi-credential-issuer/internal/httpapi:TestIssueNL"
         reason: "Access tokens are DPoP-bound, but the NL credential preview endpoint takes the token as a bearer token, once per token, because the NL Wallet (v0.7.2) calls it without DPoP."
   OID4VCI-14.3-01:
-    status: passed
+    status: deviation
     tests:
       - "services/eudi-credential-issuer/internal/httpapi:TestConformanceLaterRequestsRevokeNothing"
+      - "services/eudi-credential-issuer/internal/httpapi:TestReissue"
+    reason: "A re-issuance with a refresh token revokes the copies it replaces. The issuer asks the source again and does not keep the earlier values, so it cannot tell whether they changed; with changed values the earlier copies must be revoked (ARF VCR_09). A credential request for another offer revokes nothing."
+    profiles:
+      nl:
+        status: passed
+        tests:
+          - "services/eudi-credential-issuer/internal/httpapi:TestConformanceLaterRequestsRevokeNothing"
   OID4VCI-15.1-01:
     status: passed
     tests:

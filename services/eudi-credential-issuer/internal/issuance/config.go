@@ -141,6 +141,9 @@ type CredentialConfiguration struct {
 	ValidDays int
 	// StatusList names the status list its credentials are listed in.
 	StatusList string
+	// SourceAnswersOnce tells that the source gives its data for a request
+	// once. Asking again is no use then: wallets get no refresh token.
+	SourceAnswersOnce bool
 	// FullDates names the data elements in the doctype's namespace of an
 	// mdoc that are a date, which the source gives as text YYYY-MM-DD and
 	// the mdoc holds as full-date (RFC 8943). The PID has its own.
@@ -230,10 +233,10 @@ type Config struct {
 	// without it the flow is not offered.
 	Login Login
 	// RefreshTTL is the lifetime of a refresh token on the eudi profile; the
-	// session's claims are kept that long (R3, R5).
+	// sealed source request is kept that long (R3, R5).
 	RefreshTTL time.Duration
-	// DeferralTTL bounds a deferred issuance, and how long the BSN from the
-	// login is kept for it (V3).
+	// DeferralTTL bounds a deferred issuance, and without a refresh token
+	// also how long the sealed source request is kept for it (V3).
 	DeferralTTL time.Duration
 	// TimerClock moves the issuer's own timers ahead for scenario runs;
 	// without it they keep the real time.

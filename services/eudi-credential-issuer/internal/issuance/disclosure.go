@@ -184,9 +184,7 @@ func (s *Service) DisclosureResponse(ctx context.Context, t Target, sessionID st
 		CA: disclosure.Issuer.Issuer.CommonName, Signed: claimTime(disclosure.Claims, "iat"),
 		ValidFrom: claimTime(disclosure.Claims, "nbf"), ValidUntil: claimTime(disclosure.Claims, "exp"),
 	}
-	offer, err := s.createOffer(ctx, t, p, o.ConfigurationIDs, "", s.cfg.DisclosureTTL, "", func(id string) ([]SourceDocument, error) {
-		return s.source.FetchDisclosed(ctx, id, pid, o.Parameters)
-	})
+	offer, err := s.createOffer(ctx, t, p, o.ConfigurationIDs, "", s.cfg.DisclosureTTL, "", SourceRequest{PID: &pid, Parameters: o.Parameters})
 	if errors.Is(err, ErrNoData) && p.Kind == KindEUDI {
 		return "", &NoDataError{Page: s.noDataPage(t, o.Key)}
 	}

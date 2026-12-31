@@ -428,6 +428,8 @@ function configurationText(e: LifecycleEvent): string {
 const REVOKED_FOR: Record<string, string> = {
   wallet_instance_revoked: 'Wallet Instance ingetrokken door de wallet provider',
   key_storage_revoked: 'sleutelopslag ingetrokken door de wallet provider',
+  reissued: 'vervangen door een nieuwe uitgifte',
+  no_data: 'de bron heeft geen gegevens meer',
 }
 
 function copies(n: number | undefined): string {

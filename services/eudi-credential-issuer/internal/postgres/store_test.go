@@ -79,6 +79,11 @@ func TestPurge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for configuration, expiry := range map[string]time.Time{"n-gone": past.Add(-issuance.ExpiredRenewalKept), "n-old": past, "n-new": future} {
+		if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: "l", Configuration: configuration, Request: "sealed", ExpiresAt: future, RealExpiresAt: expiry}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for id, expiry := range map[string]time.Time{"o-old": past, "o-new": future} {
 		if _, err := s.FirstUse(ctx, "nonce", id, expiry, now.Add(-2*time.Minute)); err != nil {
 			t.Fatal(err)
@@ -105,6 +110,11 @@ func TestPurge(t *testing.T) {
 		{"access_tokens", "hash = 't-new'", 1},
 		{"pending_authorizations", "id = 'p-old'", 0},
 		{"pending_authorizations", "id = 'p-new'", 1},
+		// The sealed source request goes when the refresh token expires, its
+		// row later.
+		{"renewals", "configuration = 'n-gone'", 0},
+		{"renewals", "configuration = 'n-old' AND request = ''", 1},
+		{"renewals", "configuration = 'n-new' AND request = 'sealed'", 1},
 		{"seen_identifiers", "id = 'o-old'", 0},
 		{"seen_identifiers", "id = 'o-new'", 1},
 	} {
@@ -181,8 +191,9 @@ func TestPurgeByRealTime(t *testing.T) {
 }
 
 // The purge forgets which copies belong together once nothing needs it, and
-// only then: the copies of an open session can still be replaced, valid copies
-// can still be revoked by reference, and a revoked copy stays revoked.
+// only then: copies of an open session or with a refresh token can still be
+// replaced, valid copies can still be revoked by reference, and a revoked copy
+// stays revoked.
 func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 	s, admin, schema := openTestStore(t)
 	ctx := context.Background()
@@ -195,6 +206,9 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 		// The session of the offer has gone, one of its refreshes has not.
 		{ID: "refreshed", CodeHash: "c3", ExpiresAt: gone},
 		{ID: "refresh", CodeHash: "c4", ExpiresAt: inAnHour, Lineage: "refreshed"},
+		// No session is left, only a refresh token or not even that.
+		{ID: "renewable", CodeHash: "c5", ExpiresAt: gone},
+		{ID: "lapsed", CodeHash: "c6", ExpiresAt: gone},
 	} {
 		sess.Provider, sess.Profile = "tax", "eudi"
 		if err := s.CreateSession(ctx, sess); err != nil {
@@ -213,7 +227,7 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if ok, err := s.CompleteIssue(ctx, session, id, b, replace); err != nil || !ok {
+		if ok, _, err := s.CompleteIssue(ctx, session, id, b, replace); err != nil || !ok {
 			t.Fatalf("complete %s: %v %v", id, ok, err)
 		}
 		return b
@@ -228,6 +242,13 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	issue("refresh", "refreshed", "renewed", false)
+	renewable := issue("renewable", "renewable", "waiting", false)
+	issue("lapsed", "lapsed", "last", false)
+	for lineage, expiry := range map[string]time.Time{"renewable": inAnHour, "lapsed": now.Add(-issuance.ExpiredRenewalKept - time.Minute)} {
+		if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: lineage, Configuration: "income", Request: "sealed", ExpiresAt: expiry, RealExpiresAt: expiry}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	purge := func() {
 		t.Helper()
 		if err := s.Purge(ctx, now, tokenTTL); err != nil {
@@ -244,19 +265,23 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 		{"status_entries", "batch = 'current' AND lineage = 'open' AND NOT revoked", 2},
 		{"status_entries", forgotten + " AND reference = 'ref-gone' AND NOT revoked", 2},
 		{"status_entries", "batch = 'renewed' AND lineage = 'refreshed' AND NOT revoked", 2},
+		{"status_entries", "batch = 'waiting' AND lineage = 'renewable' AND NOT revoked", 2},
+		{"status_entries", forgotten + " AND reference = 'ref-lapsed' AND NOT revoked", 2},
 	})
 
-	if n, err := s.RevokeHandedOut(ctx, open); err != nil || n != 2 {
-		t.Errorf("replacing the copies of the open session: %d, %v; want 2", n, err)
+	for name, b := range map[string]issuance.Batch{"open session": open, "refresh token": renewable} {
+		if n, err := s.RevokeHandedOut(ctx, b, true); err != nil || n != 2 {
+			t.Errorf("replacing the copies of the %s: %d, %v; want 2", name, n, err)
+		}
 	}
 	if n, err := s.RevokeReference(ctx, "ref-gone"); err != nil || n != 2 {
 		t.Errorf("revoking by reference after the session: %d, %v; want 2", n, err)
 	}
 	purge()
 	expectRows(t, admin, schema, []rows{
-		{"status_entries", forgotten + " AND reference = '' AND revoked", 6},
+		{"status_entries", forgotten + " AND reference = '' AND revoked", 8},
 		{"wallet_checks", "TRUE", 0},
-		{"status_entries", "TRUE", 8},
+		{"status_entries", "TRUE", 12},
 	})
 }
 
@@ -362,12 +387,6 @@ func TestRowsOfThePreviousIssuer(t *testing.T) {
 	}
 	if !p.RealExpiresAt.Equal(inAnHour) {
 		t.Errorf("refresh real expiry %v, want %v", p.RealExpiresAt, inAnHour)
-	}
-	if err := s.ExtendSession(ctx, "old", inAnHour.Add(time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-	if sess, err := s.Session(ctx, "old"); err != nil || !sess.RealExpiresAt.Equal(inAnHour) {
-		t.Errorf("a shorter real extension: %v, %v, want %v", sess.RealExpiresAt, err, inAnHour)
 	}
 	if err := s.Purge(ctx, now, tokenTTL); err != nil {
 		t.Fatal(err)

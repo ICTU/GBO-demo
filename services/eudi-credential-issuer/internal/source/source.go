@@ -46,9 +46,11 @@ func WithRoots(base *http.Client, roots *x509.CertPool) *http.Client {
 
 // subjectRequest is what a pre-authorized offer sends: the subject the
 // offer caller named. It is an object, so a backend cannot mistake it for a
-// wallet disclosure, which is an array.
+// wallet disclosure, which is an array. Origin is "login" for the BSN from
+// the citizen's login at GBO's authorization server.
 type subjectRequest struct {
 	Subject map[string]any `json:"subject"`
+	Origin  string         `json:"origin,omitempty"`
 }
 
 type issuableDocument struct {
@@ -82,52 +84,107 @@ type issuanceValidity struct {
 	ValidUntil *time.Time `json:"validUntil,omitempty"`
 }
 
-// FetchDisclosed posts the disclosed PID in the form of nl-wallet's
-// issuance_server v0.5.0, so that a backend sees a wallet disclosure. The PID was
-// verified, its status list included: revocation_status is Valid.
-func (c *Client) FetchDisclosed(ctx context.Context, configurationID string, pid issuance.DisclosedPID, parameters map[string]string) ([]issuance.SourceDocument, error) {
-	var validity issuanceValidity
-	if !pid.Signed.IsZero() {
-		validity.Signed = &pid.Signed
+// requestBody is the request of the bronpoort for req, in one of three
+// shapes. A disclosure is an array, in the form of nl-wallet's
+// issuance_server v0.5.0, so that a backend sees a wallet disclosure; the
+// PID was verified, its status list included: revocation_status is Valid.
+// The subject of an offer and of a login are an object, a login marked with
+// its origin.
+func requestBody(req issuance.SourceRequest) any {
+	switch pid := req.PID; {
+	case pid != nil:
+		var validity issuanceValidity
+		if !pid.Signed.IsZero() {
+			validity.Signed = &pid.Signed
+		}
+		if !pid.ValidFrom.IsZero() {
+			validity.ValidFrom = &pid.ValidFrom
+		}
+		if !pid.ValidUntil.IsZero() {
+			validity.ValidUntil = &pid.ValidUntil
+		}
+		return []disclosedAttestations{{ID: pid.QueryID, Attestations: []disclosedAttestation{{
+			AttestationType: pid.AttestationType, Format: "dc+sd-jwt", Attributes: pid.Attributes,
+			CA: pid.CA, IssuanceValidity: validity, RevocationStatus: "Valid",
+		}}}}
+	case req.BSN != "":
+		return subjectRequest{Subject: map[string]any{"bsn": req.BSN}, Origin: "login"}
+	default:
+		return subjectRequest{Subject: req.Subject}
 	}
-	if !pid.ValidFrom.IsZero() {
-		validity.ValidFrom = &pid.ValidFrom
-	}
-	if !pid.ValidUntil.IsZero() {
-		validity.ValidUntil = &pid.ValidUntil
-	}
-	return c.post(ctx, configurationID, []disclosedAttestations{{ID: pid.QueryID, Attestations: []disclosedAttestation{{
-		AttestationType: pid.AttestationType, Format: "dc+sd-jwt", Attributes: pid.Attributes,
-		CA: pid.CA, IssuanceValidity: validity, RevocationStatus: "Valid",
-	}}}}, parameters)
 }
 
-// Fetch posts {"subject": ...} to the configuration's endpoint, with the
-// parameters in the query. The response is the IssuableDocument list the
+// reissueRequest wraps the first request when a wallet renews its
+// credential, so the backend logs that and tells apart why there is none.
+type reissueRequest struct {
+	Reissue any `json:"reissue"`
+}
+
+// Fetch posts the request to the configuration's endpoint, with the
+// parameters in the query, and reads the IssuableDocument list the
 // attestation server of nl-wallet's issuance_server returns. The QTSP
 // callback serves it for the offers the QTSP makes, with its reference to
 // the result as subject ({"qtsp_request": ref}).
-func (c *Client) Fetch(ctx context.Context, configurationID string, subject map[string]any, parameters map[string]string) ([]issuance.SourceDocument, error) {
-	return c.post(ctx, configurationID, subjectRequest{Subject: subject}, parameters)
+func (c *Client) Fetch(ctx context.Context, configurationID string, req issuance.SourceRequest) ([]issuance.SourceDocument, error) {
+	body := requestBody(req)
+	if req.Reissue {
+		body = reissueRequest{Reissue: body}
+	}
+	return c.post(ctx, configurationID, body, req.Parameters, req.Reissue)
 }
 
-// loginRequest is what an authorization code flow sends: the BSN from the
-// citizen's login at GBO's authorization server, marked with its origin so
-// the backend logs the right Dataverwerking.
-type loginRequest struct {
-	Subject map[string]any `json:"subject"`
-	Origin  string         `json:"origin"`
+// The longest answers that are read: a document list, and the reason why
+// there is none.
+const (
+	maxDocuments = 1 << 20
+	maxReason    = 1 << 16
+)
+
+// readWhole reads an answer to its end. One that was cut off, or that is
+// longer than limit, is an error: what was read of it may say something else
+// than the whole.
+func readWhole(r io.Reader, limit int64) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("the answer is longer than %d bytes", limit)
+	}
+	return body, nil
 }
 
-// FetchLogin posts {"subject": {"bsn": ...}, "origin": "login"} to the
-// configuration's endpoint, with the parameters in the query.
-func (c *Client) FetchLogin(ctx context.Context, configurationID, bsn string, parameters map[string]string) ([]issuance.SourceDocument, error) {
-	return c.post(ctx, configurationID, loginRequest{Subject: map[string]any{"bsn": bsn}, Origin: "login"}, parameters)
+// noDocuments is the error of an answer other than 200. For a first
+// issuance 404 is no data, and any other status an unavailable source. A
+// re-issuance goes by the reason in the body: only an answer that says so
+// has consequences for the credentials the wallet has.
+func noDocuments(resp *http.Response, reissue bool) error {
+	if !reissue {
+		if resp.StatusCode == http.StatusNotFound {
+			return issuance.ErrNoData
+		}
+		return fmt.Errorf("%w: status %d", issuance.ErrSourceUnavailable, resp.StatusCode)
+	}
+	var answer struct {
+		Error string `json:"error"`
+	}
+	// An answer that is not whole, or not JSON as a whole, says nothing.
+	body, err := readWhole(resp.Body, maxReason)
+	if err != nil || json.Unmarshal(body, &answer) != nil {
+		answer.Error = ""
+	}
+	switch {
+	case resp.StatusCode == http.StatusNotFound && answer.Error == "no_data":
+		return issuance.ErrNoData
+	case resp.StatusCode == http.StatusForbidden && answer.Error == "refused":
+		return issuance.ErrRefused
+	}
+	return fmt.Errorf("%w: status %d", issuance.ErrSourceUnavailable, resp.StatusCode)
 }
 
 // post sends request to the configuration's endpoint and reads the
 // IssuableDocument list.
-func (c *Client) post(ctx context.Context, configurationID string, request any, parameters map[string]string) ([]issuance.SourceDocument, error) {
+func (c *Client) post(ctx context.Context, configurationID string, request any, parameters map[string]string, reissue bool) ([]issuance.SourceDocument, error) {
 	endpoint, ok := c.Endpoints[configurationID]
 	if !ok {
 		return nil, fmt.Errorf("%w: no endpoint for %s", issuance.ErrSourceUnavailable, configurationID)
@@ -166,18 +223,27 @@ func (c *Client) post(ctx context.Context, configurationID string, request any, 
 		return nil, fmt.Errorf("%w: %v", issuance.ErrSourceUnavailable, err)
 	}
 	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return nil, issuance.ErrNoData
-	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("%w: status %d", issuance.ErrSourceUnavailable, resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		return nil, noDocuments(resp, reissue)
 	}
 	var docs []issuableDocument
+	answer, err := readWhole(resp.Body, maxDocuments)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", issuance.ErrBadSourceData, err)
+	}
 	// Numbers stay json.Number: whole numbers beyond 2^53 keep their value.
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
+	dec := json.NewDecoder(bytes.NewReader(answer))
 	dec.UseNumber()
 	if err := dec.Decode(&docs); err != nil {
 		return nil, fmt.Errorf("%w: %v", issuance.ErrBadSourceData, err)
+	}
+	// The list is the whole answer: an empty list that more follows is not
+	// one without data.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%w: the answer does not end after the list", issuance.ErrBadSourceData)
+	}
+	if docs == nil {
+		return nil, fmt.Errorf("%w: null instead of a list", issuance.ErrBadSourceData)
 	}
 	if len(docs) == 0 {
 		return nil, issuance.ErrNoData

@@ -744,6 +744,34 @@ func TestMDocConfigurationChangedSinceOffer(t *testing.T) {
 	refusedWith(t, err, oid4vci.ErrUnknownCredentialID)
 }
 
+// A refresh token gives the credential it was issued for and no other: after
+// a restart that gives the identifier another doctype, the source is not
+// asked and the earlier copies stay valid.
+func TestMDocConfigurationChangedSinceTheIssuance(t *testing.T) {
+	m := newMDocEnv(t, nil)
+	target := tax("eudi")
+	dpopKey := testpki.NewKey(t)
+	tok, err := tokenWith(t, m.walletEnv, target, oid4vci.GrantPreAuthorizedCode, offerBoth(t, m.walletEnv, target, "ref"), nil, dpopKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := credentialOf(t, m.walletEnv, target, tok, dpopKey, identifierOf(t, tok, mdocConfig), keys(t, 1, nil)); err != nil {
+		t.Fatal(err)
+	}
+	m.svc = m.restart(t, notPID(t))
+	m.source.mdocType, m.source.mdoc = membershipDocType, map[string]any{"member_number": "1"}
+	again := refresh(t, m.env, target, tok.RefreshToken, dpopKey)
+	calls := m.source.calls
+	_, err = credentialOf(t, m.walletEnv, target, again, dpopKey, identifierOf(t, again, mdocConfig), keys(t, 1, nil))
+	refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
+	if m.source.calls != calls {
+		t.Error("the source was asked for a credential of another type")
+	}
+	if n, err := m.store.RevokeReference(context.Background(), "ref"); err != nil || n != 1 {
+		t.Errorf("%d copies were still valid (%v), want the one the wallet has", n, err)
+	}
+}
+
 // The preview is refused as the credential is.
 func TestMDocPreviewAfterConfigurationChange(t *testing.T) {
 	m := newMDocEnv(t, nil, notPID(t))
@@ -1225,13 +1253,6 @@ func TestMDocDeferred(t *testing.T) {
 		res, err := f.deferredRequest(t)
 		if err != nil || len(res.Response.Credentials) != 1 {
 			t.Fatalf("deferred = %+v, %v", res, err)
-		}
-		// The completed document keeps the format and type it was checked
-		// against, as a refresh issues it again.
-		if !store.recorded(func(w string) bool {
-			return strings.Contains(w, `"CompleteDocument"`) && strings.Contains(w, `"Format":"mso_mdoc","AttestationType":"eu.europa.ec.eudi.pid.1"`)
-		}) {
-			t.Error("the completed document lost its format and type")
 		}
 		v := verifyMDoc(t, mdocEnv{iaca: iaca}, res.Response.Credentials[0].Credential)
 		if !v.ValidUntil.Equal(end) {

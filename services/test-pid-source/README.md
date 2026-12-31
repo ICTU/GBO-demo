@@ -10,7 +10,9 @@ IssuableDocument contract: for a BSN in the BRP mock persons
 (`services/brp-graphql-server/mockdata/personen.json`) two documents, the PID as
 an SD-JWT VC (`dc+sd-jwt`, `urn:eudi:pid:nl:1`) and as an ISO mdoc (`mso_mdoc`,
 `eu.europa.ec.eudi.pid.1`); an empty list for any other BSN. The issuer takes
-the document of the configuration it issues. Anything else is a 400.
+the document of the configuration it issues. For a re-issuance the issuer wraps
+the same request: `{"reissue": {"subject": {"bsn": "..."}}}`. Anything else is
+a 400.
 
 The SD-JWT VC's values take the forms of the NL Wallet's own PID issuer:
 

@@ -114,7 +114,7 @@ func TestRefreshSetting(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{"enabled":true,"lifetime_seconds":0}`,
-		`{"enabled":true,"lifetime_seconds":7776060}`,
+		`{"enabled":true,"lifetime_seconds":2592060}`,
 		`{"enabled":false,"lifetime_seconds":60}`,
 	} {
 		if status, out := call(t, h, http.MethodPut, "/demo/settings/configurations/income-2024/refresh", body); status != http.StatusBadRequest || out["error_description"] == "" {
@@ -129,6 +129,24 @@ func TestRefreshSetting(t *testing.T) {
 	}
 	if _, ok := o.Refresh("income-2024"); ok {
 		t.Error("after a reset the issuer still gets a set refresh")
+	}
+}
+
+// A source that gives its answer once cannot be asked for a re-issuance:
+// refresh shows as off and cannot be turned on.
+func TestRefreshOfASourceThatAnswersOnce(t *testing.T) {
+	cfg := config()
+	cfg.Configurations[0].SourceAnswersOnce = true
+	h := handler(democontrol.NewOverrides(cfg, issuance.ConfiguredSettings(cfg)))
+	const path = "/demo/settings/configurations/income-2024/refresh"
+	if c := configuration(view(t, h), "income-2024"); c.Refresh.Enabled {
+		t.Errorf("refresh = %+v, want off", c.Refresh)
+	}
+	if status, out := call(t, h, http.MethodPut, path, `{"enabled":true,"lifetime_seconds":3600}`); status != http.StatusBadRequest || out["error_description"] == "" {
+		t.Errorf("turning refresh on = %d %v, want 400 with a reason", status, out)
+	}
+	if status, out := call(t, h, http.MethodPut, path, `{"enabled":false}`); status != http.StatusOK {
+		t.Errorf("turning refresh off = %d %v", status, out)
 	}
 }
 

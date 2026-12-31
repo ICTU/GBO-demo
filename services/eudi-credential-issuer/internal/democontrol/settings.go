@@ -146,8 +146,12 @@ func (o *Overrides) ResetValidity(configurationID string) error {
 // SetRefresh sets the refresh of a credential configuration; the issuer
 // decides what is valid.
 func (o *Overrides) SetRefresh(configurationID string, r issuance.Refresh) error {
-	if _, ok := o.config(configurationID); !ok {
+	c, ok := o.config(configurationID)
+	if !ok {
 		return fmt.Errorf("%w: %s", ErrUnknownConfiguration, configurationID)
+	}
+	if r.Enabled && c.SourceAnswersOnce {
+		return errors.New("the source of this credential configuration answers once, so it has no refresh")
 	}
 	if err := r.Validate(); err != nil {
 		return err
@@ -392,6 +396,9 @@ func (o *Overrides) View() View {
 			if r, set = o.base.Refresh(c.ID); !set {
 				r = issuance.Refresh{Enabled: true, Lifetime: o.refreshTTL}
 			}
+		}
+		if c.SourceAnswersOnce {
+			r = issuance.Refresh{}
 		}
 		cs.Refresh = fromRefresh(r)
 		v.Configurations = append(v.Configurations, cs)

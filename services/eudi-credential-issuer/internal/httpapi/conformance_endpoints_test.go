@@ -419,29 +419,18 @@ func revoked(t *testing.T, f *fixture, cred string) bool {
 	return statuslist.Revoked(fetchStatus(t, f, ref["uri"].(string)), int(ref["idx"].(float64)))
 }
 
-// OID4VCI-14.3-01: a later credential request, or a re-issuance with a
-// refresh token (eudi), revokes nothing issued before.
+// OID4VCI-14.3-01: a later credential request, for a new offer, revokes
+// nothing issued before. A re-issuance with a refresh token does: a
+// documented deviation (TestReissue).
 func TestConformanceLaterRequestsRevokeNothing(t *testing.T) {
 	f := newFixture(t)
 	t.Run("eudi", func(t *testing.T) {
 		w := f.wallet("eudi")
-		first := w.token(f.preAuthCode("eudi"))
-		earlier, _ := issueFor(t, w, first)
+		earlier, _ := issueFor(t, w, w.token(f.preAuthCode("eudi")))
 		// A later credential request, for a new offer of the same data.
 		issueFor(t, w, w.token(f.preAuthCode("eudi")))
 		if revoked(t, f, earlier) {
 			t.Fatal("a later credential request revoked an earlier credential")
-		}
-		// A re-issuance with the refresh token of the first.
-		status, body := w.refresh(first.RefreshToken, nil)
-		if status != http.StatusOK {
-			t.Fatalf("refresh = %d %v", status, body)
-		}
-		var again oid4vci.TokenResponse
-		remarshal(t, body, &again)
-		issueFor(t, w, again)
-		if revoked(t, f, earlier) {
-			t.Fatal("a re-issuance revoked the earlier credential")
 		}
 	})
 	t.Run("nl", func(t *testing.T) {

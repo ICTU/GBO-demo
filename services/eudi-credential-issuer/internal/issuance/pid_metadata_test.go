@@ -24,8 +24,8 @@ type metadataSource struct {
 	extra map[string]any
 }
 
-func (s *metadataSource) Fetch(ctx context.Context, configurationID string, subject map[string]any, parameters map[string]string) ([]issuance.SourceDocument, error) {
-	docs, err := s.fakeSource.Fetch(ctx, configurationID, subject, parameters)
+func (s *metadataSource) Fetch(ctx context.Context, configurationID string, req issuance.SourceRequest) ([]issuance.SourceDocument, error) {
+	docs, err := s.fakeSource.Fetch(ctx, configurationID, req)
 	for k, v := range s.extra {
 		docs[0].Attributes[k] = v
 	}

@@ -14,11 +14,11 @@ and this project adheres to
   JSON body with `error`: `no_data` (404), `refused` (403) when the source's PDP
   refuses the request, or `source_unavailable` (502). A PDP that fails or cannot
   be reached is unavailable, not a refusal: the Inway answers `401` for all
-  three. A refusal was a 502 before. The credential issuer treats it as before.
+  three. A refusal was a 502 before. For a first issuance the credential issuer
+  treats it as before.
 - **A re-issuance has its own Dataverwerking** (#857). `eudi-adapter` takes
   `{"reissue": <request of the first issuance>}` and logs it as
-  `gbo-bsn-bij-heruitgifte`, new in the register of verwerkingsactiviteiten. The
-  credential issuer does not send it yet.
+  `gbo-bsn-bij-heruitgifte`, new in the register of verwerkingsactiviteiten.
 - **The income statement as an ISO mdoc** (#901). A source can name a `doctype`
   for an attestation (`mdoc`, source metadata `schema_version` 1.2); behind an
   https `ISSUER_PUBLIC_URL` it is then also issued as an mdoc, with the same
@@ -159,6 +159,24 @@ and this project adheres to
 
 ### Changed
 
+- **A re-issuance asks the source again and revokes the earlier copies** (#857).
+  A credential request after a refresh sends the source the request of the first
+  issuance again. With data the wallet gets new copies with the present values
+  and the earlier ones are revoked; without data they are revoked and there are
+  no new ones. When the source refuses, the earlier copies stay valid. When it
+  is unavailable the re-issuance is deferred, and nothing is revoked. For this
+  the issuer keeps the source request, sealed, until the refresh token expires;
+  it no longer keeps the attribute values.
+  - No refresh token for a source that answers once (`source_answers_once` in
+    the issuer configuration, set for the reference QTSP) or that answered with
+    several documents for a type.
+  - A refresh token lives at most 30 days; the demo setting allowed 90.
+  - The timeline shows the revoked copies with the reason `reissued` or
+    `no_data`.
+  - Stop the previous issuer before the migrations (`014` and `015`): a session
+    it still makes after them keeps its attribute values until its refresh token
+    expires. Refresh tokens and deferred issuances from before them no longer
+    work: the wallet needs a new offer.
 - **A revoked status list entry no longer names its revocation reference**
   (#857). The purge of `eudi-credential-issuer` removes it, with what else tells
   that copies were issued together, once nothing needs it. This also applies to

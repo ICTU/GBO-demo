@@ -8,7 +8,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"math/big"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +35,7 @@ type Store struct {
 	pending  map[string]issuance.PendingAuthorization
 	attempts map[string]int
 	checks   map[checkKey]issuance.WalletCheck
+	renewals map[renewalKey]issuance.Renewal
 }
 
 type checkKey struct {
@@ -53,7 +56,7 @@ func New() *Store {
 		tokens: map[string]issuance.AccessToken{}, issued: map[string]bool{}, reserved: map[string]reservation{}, values: map[string]time.Time{},
 		status: map[string]map[int]*entry{}, revoked: map[string]bool{}, disclose: map[string]issuance.DisclosureSession{},
 		pending: map[string]issuance.PendingAuthorization{}, attempts: map[string]int{},
-		checks: map[checkKey]issuance.WalletCheck{},
+		checks: map[checkKey]issuance.WalletCheck{}, renewals: map[renewalKey]issuance.Renewal{},
 	}
 }
 
@@ -218,18 +221,30 @@ func (s *Store) ReserveIssue(_ context.Context, sessionID, credentialID, owner s
 	return true, nil
 }
 
-func (s *Store) CompleteIssue(_ context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, error) {
+func (s *Store) CompleteIssue(_ context.Context, sessionID, credentialID string, batch issuance.Batch, replace bool) (bool, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := sessionID + "/" + credentialID
 	if r, ok := s.reserved[key]; !ok || r.owner != batch.ID || s.issued[key] {
-		return false, nil
+		return false, 0, nil
+	}
+	if issuance.Superseded(s.sessions[sessionID].Documents, credentialID, batch) {
+		return false, 0, nil
+	}
+	replaced := 0
+	if replace {
+		key := renewalKey{batch.Lineage, batch.Configuration}
+		if r, ok := s.renewals[key]; ok {
+			if r.Ended {
+				return false, 0, nil
+			}
+			r.HandedOut = true
+			s.renewals[key] = r
+		}
+		replaced = s.revokeHandedOut(batch)
 	}
 	delete(s.reserved, key)
 	s.issued[key] = true
-	if replace {
-		s.revokeHandedOut(batch)
-	}
 	for _, entries := range s.status {
 		for _, e := range entries {
 			if batch.Lineage != "" && e.batch == batch {
@@ -237,7 +252,13 @@ func (s *Store) CompleteIssue(_ context.Context, sessionID, credentialID string,
 			}
 		}
 	}
-	return true, nil
+	sess := s.sessions[sessionID]
+	sess.Documents = issuance.IssuedDocuments(sess.Documents, credentialID)
+	s.sessions[sessionID] = sess
+	if replace {
+		s.updateLineage(batch, issuance.SupersededDocuments)
+	}
+	return true, replaced, nil
 }
 
 func (s *Store) ReleaseIssue(_ context.Context, sessionID, credentialID, owner string) error {
@@ -332,10 +353,33 @@ func (s *Store) RevokeReference(_ context.Context, reference string) (int, error
 	return n, nil
 }
 
-func (s *Store) RevokeHandedOut(_ context.Context, batch issuance.Batch) (int, error) {
+func (s *Store) RevokeHandedOut(_ context.Context, batch issuance.Batch, reissue bool) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	key := renewalKey{batch.Lineage, batch.Configuration}
+	if r, ok := s.renewals[key]; ok {
+		if r.HandedOut && !reissue {
+			return 0, issuance.ErrHandedOut
+		}
+		r.Request, r.Ended = "", true
+		s.renewals[key] = r
+	}
+	s.updateLineage(batch, issuance.EndedDocuments)
 	return s.revokeHandedOut(batch), nil
+}
+
+// updateLineage replaces the documents of every session of batch's lineage
+// by update of them and batch's configuration; s.mu is held.
+func (s *Store) updateLineage(batch issuance.Batch, update func([]issuance.Document, string) []issuance.Document) {
+	if batch.Lineage == "" {
+		return
+	}
+	for id, sess := range s.sessions {
+		if id == batch.Lineage || sess.Lineage == batch.Lineage {
+			sess.Documents = update(sess.Documents, batch.Configuration)
+			s.sessions[id] = sess
+		}
+	}
 }
 
 // revokeHandedOut revokes the entries of the copies handed out for batch's
@@ -441,54 +485,54 @@ func (s *Store) Session(_ context.Context, id string) (issuance.Session, error) 
 	return sess, nil
 }
 
-func (s *Store) ExtendSession(_ context.Context, id string, until, realUntil time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[id]
-	if !ok {
-		return issuance.ErrNotFound
-	}
-	if until.After(sess.ExpiresAt) {
-		sess.ExpiresAt = until
-	}
-	if realUntil.After(sess.RealExpiresAt) {
-		sess.RealExpiresAt = realUntil
-	}
-	s.sessions[id] = sess
-	return nil
-}
-
 func (s *Store) LimitSession(_ context.Context, id string, configurations []string) error {
-	return s.updateDocuments(id, func(docs []issuance.Document) ([]issuance.Document, error) {
-		return issuance.LimitDocuments(docs, configurations), nil
-	})
-}
-
-func (s *Store) CompleteDocument(_ context.Context, id string, doc issuance.Document) error {
-	return s.updateDocuments(id, func(docs []issuance.Document) ([]issuance.Document, error) {
-		return issuance.CompleteDocuments(docs, doc)
-	})
-}
-
-// updateDocuments replaces the documents of a session by update of them. A
-// session whose documents all have their claims is no longer pending.
-func (s *Store) updateDocuments(id string, update func([]issuance.Document) ([]issuance.Document, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[id]
 	if !ok {
 		return issuance.ErrNotFound
 	}
-	docs, err := update(sess.Documents)
-	if err != nil {
-		return err
-	}
-	sess.Documents = docs
-	if issuance.AllComplete(docs) {
-		sess.Pending = nil
-	}
+	sess.Documents = issuance.LimitDocuments(sess.Documents, configurations)
 	s.sessions[id] = sess
 	return nil
+}
+
+type renewalKey struct{ lineage, configuration string }
+
+func (s *Store) SaveRenewal(_ context.Context, r issuance.Renewal) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := renewalKey{r.Lineage, r.Configuration}
+	if _, dup := s.renewals[key]; dup {
+		return errors.New("memstore: duplicate renewal")
+	}
+	r.RealExpiresAt = realOr(r.RealExpiresAt, r.ExpiresAt)
+	s.renewals[key] = r
+	s.updateLineage(issuance.Batch{Lineage: r.Lineage, Configuration: r.Configuration}, issuance.RenewableDocuments)
+	return nil
+}
+
+func (s *Store) Renewals(_ context.Context, lineage string, now time.Time) ([]issuance.Renewal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []issuance.Renewal
+	for key, r := range s.renewals {
+		if key.lineage == lineage && !r.Ended && now.Before(r.ExpiresAt) {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b issuance.Renewal) int { return strings.Compare(a.Configuration, b.Configuration) })
+	return out, nil
+}
+
+func (s *Store) Renewal(_ context.Context, lineage, configuration string) (issuance.Renewal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.renewals[renewalKey{lineage, configuration}]
+	if !ok {
+		return issuance.Renewal{}, issuance.ErrNotFound
+	}
+	return r, nil
 }
 
 // realOr is the real expiry of a record: realExpires, or expires when it
