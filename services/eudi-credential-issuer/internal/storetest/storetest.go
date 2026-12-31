@@ -48,6 +48,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"a transaction code: right, wrong, used up, unexpected", txCode},
 		{"a session is read back and kept longer", sessionExtend},
 		{"a pending session is completed per document", pendingSession},
+		{"a session is limited to credential configurations", limitSession},
 		{"a pending authorization is read without taking it", readPending},
 		{"the real expiry is kept next to the test clock's", realExpiry},
 		{"a token keeps the WIA's status entry", tokenWIAStatus},
@@ -621,6 +622,44 @@ func pendingSession(t *testing.T, s Store) {
 		t.Fatalf("unknown document: %v", err)
 	}
 	if err := s.CompleteDocument(ctx, "nope", full("d1")); !errors.Is(err, issuance.ErrNotFound) {
+		t.Fatalf("unknown session: %v", err)
+	}
+}
+
+func limitSession(t *testing.T, s Store) {
+	claims := map[string]any{"year": "2025"}
+	for _, sess := range []issuance.Session{
+		{ID: "lim", CodeHash: "c-lim", Documents: []issuance.Document{
+			{CredentialID: "d1", ConfigurationID: "income", Claims: claims}, {CredentialID: "d2", ConfigurationID: "pid", Claims: claims},
+			{CredentialID: "d3", ConfigurationID: "pid", Claims: claims}}},
+		{ID: "lim-pend", CodeHash: "c-lim-pend", Pending: &issuance.PendingSource{Offer: "income-2025"}, Documents: []issuance.Document{
+			{CredentialID: "d1", ConfigurationID: "income"}, {CredentialID: "d2", ConfigurationID: "pid"}}},
+	} {
+		sess.Provider, sess.Profile, sess.ExpiresAt = "tax", "eudi", now.Add(time.Minute)
+		if err := s.CreateSession(ctx, sess); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.LimitSession(ctx, sess.ID, []string{"pid"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Session(ctx, "lim")
+	if err != nil || len(got.Documents) != 2 || got.Documents[0].CredentialID != "d2" || got.Documents[1].CredentialID != "d3" ||
+		got.Documents[0].Claims["year"] != "2025" {
+		t.Fatalf("limited session = %+v, %v", got, err)
+	}
+	// A session whose source has not answered stays pending, until the
+	// documents it still has are complete.
+	if got, err := s.Session(ctx, "lim-pend"); err != nil || got.Pending == nil || len(got.Documents) != 1 {
+		t.Fatalf("limited pending session = %+v, %v", got, err)
+	}
+	if err := s.CompleteDocument(ctx, "lim-pend", issuance.Document{CredentialID: "d2", ConfigurationID: "pid", Claims: claims}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Session(ctx, "lim-pend"); err != nil || got.Pending != nil {
+		t.Fatalf("after its only document = %+v, %v", got, err)
+	}
+	if err := s.LimitSession(ctx, "nope", []string{"pid"}); !errors.Is(err, issuance.ErrNotFound) {
 		t.Fatalf("unknown session: %v", err)
 	}
 }

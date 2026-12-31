@@ -10,6 +10,19 @@ and this project adheres to
 
 ### Added
 
+- **A wallet can ask for a token for one of the offered formats** (#850). The
+  token endpoint of the issuer takes `authorization_details` of type
+  `openid_credential` (OpenID4VCI 1.0 section 6.1.1) with a pre-authorized code
+  or an authorization code. The token, the refresh decision and later refreshes
+  are then for the credential configurations it names, and the issuer drops the
+  claims of the others. A configuration the code is not for is
+  `invalid_authorization_details` and leaves the code unused. Without the
+  parameter a token covers the whole offer, as before. A `claims` member with a
+  path that does not fit the format, or with repeated or contradictory paths
+  (appendices B.3 and C), is refused in the same way. A pushed authorization
+  request checks its details like this too, also next to an `issuer_state`. Both
+  endpoints refuse a parameter they read that is sent twice with
+  `invalid_request` (RFC 6749 section 3.2).
 - **Readable claim names in the hand-test form** (#903). The developer portal
   shows the Dutch name of a claim next to its technical name, such as "BSN" for
   `bsn` and `personal_administrative_number`.
