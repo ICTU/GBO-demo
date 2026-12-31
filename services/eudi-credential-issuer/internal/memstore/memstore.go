@@ -35,7 +35,7 @@ type Store struct {
 	pending  map[string]issuance.PendingAuthorization
 	attempts map[string]int
 	checks   map[checkKey]issuance.WalletCheck
-	renewals map[renewalKey]renewal
+	renewals map[renewalKey]issuance.Renewal
 }
 
 type checkKey struct {
@@ -56,7 +56,7 @@ func New() *Store {
 		tokens: map[string]issuance.AccessToken{}, issued: map[string]bool{}, reserved: map[string]reservation{}, values: map[string]time.Time{},
 		status: map[string]map[int]*entry{}, revoked: map[string]bool{}, disclose: map[string]issuance.DisclosureSession{},
 		pending: map[string]issuance.PendingAuthorization{}, attempts: map[string]int{},
-		checks: map[checkKey]issuance.WalletCheck{}, renewals: map[renewalKey]renewal{},
+		checks: map[checkKey]issuance.WalletCheck{}, renewals: map[renewalKey]issuance.Renewal{},
 	}
 }
 
@@ -233,7 +233,7 @@ func (s *Store) CompleteIssue(_ context.Context, sessionID, credentialID string,
 	}
 	replaced := 0
 	if replace {
-		if r, ok := s.renewals[renewalKey{batch.Lineage, batch.Configuration}]; ok && r.ended {
+		if r, ok := s.renewals[renewalKey{batch.Lineage, batch.Configuration}]; ok && r.Ended {
 			return false, 0, nil
 		}
 		replaced = s.revokeHandedOut(batch)
@@ -348,12 +348,16 @@ func (s *Store) RevokeReference(_ context.Context, reference string) (int, error
 	return n, nil
 }
 
-func (s *Store) RevokeHandedOut(_ context.Context, batch issuance.Batch) (int, error) {
+func (s *Store) RevokeHandedOut(_ context.Context, batch issuance.Batch, reissue bool) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	copies := s.handedOut(batch)
+	if len(copies) > 0 && !reissue {
+		return 0, issuance.ErrHandedOut
+	}
 	key := renewalKey{batch.Lineage, batch.Configuration}
 	if r, ok := s.renewals[key]; ok {
-		r.Request, r.ended = "", true
+		r.Request, r.Ended = "", true
 		s.renewals[key] = r
 	}
 	s.updateLineage(batch, issuance.EndedDocuments)
@@ -377,16 +381,31 @@ func (s *Store) updateLineage(batch issuance.Batch, update func([]issuance.Docum
 // revokeHandedOut revokes the entries of the copies handed out for batch's
 // lineage and configuration.
 func (s *Store) revokeHandedOut(batch issuance.Batch) int {
-	n := 0
+	copies := s.handedOut(batch)
+	for _, e := range copies {
+		e.revoked = true
+	}
+	return len(copies)
+}
+
+// handedOut are the valid entries of the copies handed out for batch's
+// lineage and configuration; s.mu is held.
+func (s *Store) handedOut(batch issuance.Batch) []*entry {
+	var out []*entry
 	for _, entries := range s.status {
 		for _, e := range entries {
 			if batch.Lineage != "" && e.batch.Lineage == batch.Lineage && e.batch.Configuration == batch.Configuration && e.handedOut && !e.revoked {
-				e.revoked = true
-				n++
+				out = append(out, e)
 			}
 		}
 	}
-	return n
+	return out
+}
+
+func (s *Store) HandedOut(_ context.Context, batch issuance.Batch) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.handedOut(batch)) > 0, nil
 }
 
 func (s *Store) ReferenceRevoked(_ context.Context, reference string) (bool, error) {
@@ -491,11 +510,6 @@ func (s *Store) LimitSession(_ context.Context, id string, configurations []stri
 
 type renewalKey struct{ lineage, configuration string }
 
-type renewal struct {
-	issuance.Renewal
-	ended bool
-}
-
 func (s *Store) SaveRenewal(_ context.Context, r issuance.Renewal) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -504,7 +518,7 @@ func (s *Store) SaveRenewal(_ context.Context, r issuance.Renewal) error {
 		return errors.New("memstore: duplicate renewal")
 	}
 	r.RealExpiresAt = realOr(r.RealExpiresAt, r.ExpiresAt)
-	s.renewals[key] = renewal{Renewal: r}
+	s.renewals[key] = r
 	return nil
 }
 
@@ -513,12 +527,22 @@ func (s *Store) Renewals(_ context.Context, lineage string, now time.Time) ([]is
 	defer s.mu.Unlock()
 	var out []issuance.Renewal
 	for key, r := range s.renewals {
-		if key.lineage == lineage && !r.ended && now.Before(r.ExpiresAt) {
-			out = append(out, r.Renewal)
+		if key.lineage == lineage && !r.Ended && now.Before(r.ExpiresAt) {
+			out = append(out, r)
 		}
 	}
 	slices.SortFunc(out, func(a, b issuance.Renewal) int { return strings.Compare(a.Configuration, b.Configuration) })
 	return out, nil
+}
+
+func (s *Store) Renewal(_ context.Context, lineage, configuration string) (issuance.Renewal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.renewals[renewalKey{lineage, configuration}]
+	if !ok {
+		return issuance.Renewal{}, issuance.ErrNotFound
+	}
+	return r, nil
 }
 
 // realOr is the real expiry of a record: realExpires, or expires when it

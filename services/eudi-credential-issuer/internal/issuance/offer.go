@@ -188,7 +188,7 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 				// Of several documents of one type, a later answer would not
 				// tell which is which: those are not issued again.
 				if len(found) == 1 && p.Kind == KindEUDI && !c.SourceAnswersOnce {
-					if found[0].Request, err = sealRequest(s.providers[t.Provider], sessionID, id, req); err != nil {
+					if found[0].Request, err = sealRequest(s.providers[t.Provider], sessionID, c, req); err != nil {
 						return "", err
 					}
 				}
@@ -200,7 +200,7 @@ func (s *Service) createSession(ctx context.Context, t Target, p Profile, ids []
 		if err != nil {
 			return "", err
 		}
-		if waiting.Request, err = sealRequest(s.providers[t.Provider], sessionID, id, req); err != nil {
+		if waiting.Request, err = sealRequest(s.providers[t.Provider], sessionID, c, req); err != nil {
 			return "", err
 		}
 		docs = append(docs, waiting)

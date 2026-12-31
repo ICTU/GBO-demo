@@ -101,6 +101,58 @@ func TestWhatIsKeptForAReissuance(t *testing.T) {
 	}
 }
 
+// awaySource is a source that can be away.
+type awaySource struct {
+	fakeSource
+	away bool
+}
+
+func (s *awaySource) Fetch(ctx context.Context, configurationID string, req issuance.SourceRequest) ([]issuance.SourceDocument, error) {
+	if s.away {
+		return nil, issuance.ErrSourceUnavailable
+	}
+	return s.fakeSource.Fetch(ctx, configurationID, req)
+}
+
+// A deferred re-issuance keeps no source request of its own: there is one,
+// with the refresh token, and it goes when that does.
+func TestADeferralKeepsNoRequestOfItsOwn(t *testing.T) {
+	ctx := context.Background()
+	store := newRecordingStore()
+	cfg, provider := validConfig(t)
+	src := &awaySource{}
+	svc, err := issuance.New(cfg, src, store, store, store, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, target := env{svc: svc, provider: provider}, tax("eudi")
+	offer, err := svc.CreateOffer(ctx, issuance.OfferRequest{Profile: "eudi", ConfigurationIDs: []string{"income"}, Subject: map[string]any{"bsn": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, dpopKey, err := token(t, e, "eudi", offer.CredentialOffer.Grants[oid4vci.GrantPreAuthorizedCode].(oid4vci.PreAuthorizedCodeGrant).PreAuthorizedCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok = refresh(t, e, target, tok.RefreshToken, dpopKey)
+	credential := tok.AuthorizationDetails[0].CredentialIdentifiers[0]
+	session := store.sessionWith(t, credential)
+	src.away = true
+	if _, err := credentialAt(t, e, target, tok, dpopKey, attestedProof(t, e, target, newKeys(t, 1))); err != nil {
+		t.Fatal(err)
+	}
+	renewal, err := store.Renewal(ctx, session.Lineage, "income")
+	if err != nil || renewal.Request == "" {
+		t.Fatalf("renewal = %+v, %v; want it with its request", renewal, err)
+	}
+	if !store.stillHeld(`"configuration_id":"income"`) {
+		t.Error("the store holds no deferred transaction")
+	}
+	if store.stillHeld(renewal.Request) {
+		t.Error("the deferred transaction holds the source request too")
+	}
+}
+
 // A sealed request is of no use with another issuance or credential
 // configuration: it does not open there, and nothing is revoked for it.
 func TestASealedRequestOfAnotherIssuance(t *testing.T) {

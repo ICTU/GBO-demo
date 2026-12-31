@@ -270,7 +270,7 @@ func TestPurgeForgetsWhichCopiesBelongTogether(t *testing.T) {
 	})
 
 	for name, b := range map[string]issuance.Batch{"open session": open, "refresh token": renewable} {
-		if n, err := s.RevokeHandedOut(ctx, b); err != nil || n != 2 {
+		if n, err := s.RevokeHandedOut(ctx, b, true); err != nil || n != 2 {
 			t.Errorf("replacing the copies of the %s: %d, %v; want 2", name, n, err)
 		}
 	}

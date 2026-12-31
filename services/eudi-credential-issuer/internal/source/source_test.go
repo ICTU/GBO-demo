@@ -106,6 +106,11 @@ func TestReissueAnswers(t *testing.T) {
 		{http.StatusOK, `[]`, issuance.ErrNoData},
 		{http.StatusOK, `null`, issuance.ErrBadSourceData},
 		{http.StatusOK, `[{"format"`, issuance.ErrBadSourceData},
+		{http.StatusOK, `[] ]`, issuance.ErrBadSourceData},
+		{http.StatusOK, `[]<html>`, issuance.ErrBadSourceData},
+		{http.StatusOK, `[] []`, issuance.ErrBadSourceData},
+		{http.StatusNotFound, `{"error":"no_data"}<html>`, issuance.ErrSourceUnavailable},
+		{http.StatusForbidden, `{"error":"refused"}{}`, issuance.ErrSourceUnavailable},
 		{http.StatusForbidden, `{"error":"refused"}`, issuance.ErrRefused},
 		{http.StatusNotFound, `404 page not found`, issuance.ErrSourceUnavailable},
 		{http.StatusNotFound, `{"error":"refused"}`, issuance.ErrSourceUnavailable},
@@ -114,6 +119,31 @@ func TestReissueAnswers(t *testing.T) {
 		{http.StatusInternalServerError, `{"error":"no_data"}`, issuance.ErrSourceUnavailable},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		c := &source.Client{HTTP: srv.Client(), Endpoints: map[string]string{"income": srv.URL}}
+		if _, err := c.Fetch(context.Background(), "income", issuance.SourceRequest{BSN: "1", Reissue: true}); !errors.Is(err, tc.want) {
+			t.Errorf("%d %s: got %v, want %v", tc.status, tc.body, err, tc.want)
+		}
+		srv.Close()
+	}
+}
+
+// An answer of which the end did not arrive has no consequences, also when
+// what did arrive reads as no data or a refusal.
+func TestReissueAnswerCutOff(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   error
+	}{
+		{http.StatusNotFound, `{"error":"no_data"}`, issuance.ErrSourceUnavailable},
+		{http.StatusForbidden, `{"error":"refused"}`, issuance.ErrSourceUnavailable},
+		{http.StatusOK, `[]`, issuance.ErrBadSourceData},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
 			w.WriteHeader(tc.status)
 			_, _ = io.WriteString(w, tc.body)
 		}))

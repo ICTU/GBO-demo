@@ -372,7 +372,8 @@ re-issuance, the issuer defers the issuance (OpenID4VCI 1.0 section 9):
    re-issuance.
 2. The credential request asks the source. Still unavailable:
    `202 {"transaction_id", "interval": 5}`, once per credential. The transaction
-   lasts 24 hours and holds the sealed request and the keys from the proofs.
+   lasts 24 hours and holds the keys from the proofs, and the sealed request if
+   there is no refresh token that keeps it.
 3. Each deferred credential request asks the source again, with the same
    request, so `eudi-adapter` logs every attempt. Still unavailable: `202` with
    the same `transaction_id`. No data or a refusal: `credential_request_denied`,
@@ -381,9 +382,14 @@ re-issuance, the issuer defers the issuance (OpenID4VCI 1.0 section 9):
    document. Data: the credential, bound to the keys of step 2. For the earlier
    copies of a re-issuance the table above holds.
 
+Other requests of the wallet may go on meanwhile. The deferral ends with
+`credential_request_denied`, and asks no source, once its refresh token has
+expired or the source has told that it has no data. When the wallet has got
+copies meanwhile, it goes on as a re-issuance.
+
 The access token expires before the deferral does: a refresh gives a new one,
 which works for the open transactions of the same issuance. After 24 hours the
-transaction is gone, with its copy of the sealed request, and the id is
+transaction is gone, with the sealed request if it held one, and the id is
 `invalid_transaction_id`; as long as the refresh token lives, the wallet can
 then ask for the credential again. A first issuance from a pre-authorized or
 disclosure-based offer is never deferred: the data is fetched when the offer is
@@ -514,8 +520,8 @@ use them, and the sealed source requests when their refresh token expires. Each
 fetched document keeps the format and type it was checked against; a credential
 whose configuration has another one after a restart, or is no longer offered on
 its profile, is refused (`unknown_credential_identifier`;
-`credential_request_denied` for a deferred one). Claims are not checked again
-against a changed claim set.
+`credential_request_denied` for a deferred one, and for a re-issuance, before
+the source is asked). Claims are not checked again against a changed claim set.
 
 A status list entry records which copies were issued together, to replace them
 by later ones. The purge removes that once the copy is revoked, or once no

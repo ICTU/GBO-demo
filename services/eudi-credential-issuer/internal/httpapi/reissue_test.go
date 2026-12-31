@@ -7,6 +7,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -339,6 +340,102 @@ func TestReissueAfterTheDeferral(t *testing.T) {
 		wantValid(t, f, "the earlier credential", h.credential)
 		status, body := h.again(t)
 		credentialOf(t, status, body)
+	})
+}
+
+// While a transaction waits for the source, the wallet goes on with its
+// refresh token. The transaction goes by what is true when it is asked for.
+func TestADeferralAfterOtherRequests(t *testing.T) {
+	askAgain := func(w *wallet, tok oid4vci.TokenResponse, body map[string]any) func() (int, map[string]any) {
+		return func() (int, map[string]any) {
+			return w.deferred(tok.AccessToken, nil, map[string]any{"transaction_id": body["transaction_id"]})
+		}
+	}
+	wantWaiting := func(t *testing.T, status int, body map[string]any) {
+		t.Helper()
+		if status != http.StatusAccepted || body["transaction_id"] == nil {
+			t.Fatalf("credential = %d %v, want 202 with a transaction_id", status, body)
+		}
+	}
+	t.Run("the source has told that it has no data", func(t *testing.T) {
+		f := newFixture(t)
+		h := issued(t, f, applicant())
+		f.failSource(http.StatusBadGateway, "source_unavailable")
+		tok := h.refreshed(t, h.refreshToken)
+		status, body := h.issueWith(t, tok)
+		wantWaiting(t, status, body)
+		ask := askAgain(h.wallet, tok, body)
+		f.failSource(http.StatusNotFound, "no_data")
+		other := h.refreshed(t, h.refreshToken)
+		status, body = h.issueWith(t, other)
+		wantDenied(t, status, body)
+
+		f.setSource(http.StatusOK, f.sourceDocs)
+		calls := f.sourceCallCount()
+		status, body = ask()
+		wantDenied(t, status, body)
+		if got := f.sourceCallCount(); got != calls {
+			t.Errorf("the source was asked %d times", got-calls)
+		}
+	})
+	t.Run("a first issuance that waited, after the wallet got copies", func(t *testing.T) {
+		f := newFixture(t)
+		w, tok, status, body := deferredStart(t, f)
+		wantWaiting(t, status, body)
+		ask := askAgain(w.wallet, tok, body)
+		f.setSource(http.StatusOK, f.sourceDocs)
+		status, body = w.issueWith(t, w.refreshed(t, tok.RefreshToken))
+		newer := credentialOf(t, status, body)
+
+		// A 404 that gives no reason says nothing about those copies.
+		f.failSource(http.StatusNotFound, "")
+		status, body = ask()
+		wantWaiting(t, status, body)
+		wantValid(t, f, "the credential the wallet got meanwhile", newer)
+		if got := string(f.lastSourceBody()); !strings.HasPrefix(got, `{"reissue":`) {
+			t.Errorf("source request %s, want a re-issuance", got)
+		}
+		f.setSource(http.StatusOK, f.sourceDocs)
+		status, body = ask()
+		wantValid(t, f, "the last credential", credentialOf(t, status, body))
+		wantRevoked(t, f, "the credential before it", newer)
+	})
+	t.Run("a first issuance that waited, while the wallet gets copies", func(t *testing.T) {
+		f := newFixture(t)
+		w, tok, status, body := deferredStart(t, f)
+		wantWaiting(t, status, body)
+		ask := askAgain(w.wallet, tok, body)
+		var newer string
+		f.duringSource = func() {
+			f.setSource(http.StatusOK, f.sourceDocs)
+			status, body := w.issueWith(t, w.refreshed(t, tok.RefreshToken))
+			newer = credentialOf(t, status, body)
+			f.failSource(http.StatusNotFound, "")
+		}
+		status, body = ask()
+		wantWaiting(t, status, body)
+		wantValid(t, f, "the credential the wallet got meanwhile", newer)
+	})
+	// The refresh token is made 59 seconds in the issuer's past and expires
+	// after a minute (TestAnExpiredRefreshToken).
+	t.Run("the refresh token has expired", func(t *testing.T) {
+		f := newFixtureWith(t, func(_ *fixture, cfg *issuance.Config) { cfg.RefreshTTL = time.Minute })
+		f.clock.Advance(-59 * time.Second)
+		h := issued(t, f, applicant())
+		f.failSource(http.StatusBadGateway, "source_unavailable")
+		tok := h.refreshed(t, h.refreshToken)
+		status, body := h.issueWith(t, tok)
+		wantWaiting(t, status, body)
+		ask := askAgain(h.wallet, tok, body)
+		f.clock.Advance(61 * time.Second)
+		f.setSource(http.StatusOK, f.sourceDocs)
+		calls := f.sourceCallCount()
+		status, body = ask()
+		wantDenied(t, status, body)
+		if got := f.sourceCallCount(); got != calls {
+			t.Errorf("the source was asked %d times", got-calls)
+		}
+		wantValid(t, f, "the earlier credential", h.credential)
 	})
 }
 

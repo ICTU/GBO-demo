@@ -89,6 +89,9 @@ var (
 	ErrNoData = errors.New("the source has no data for this subject")
 	// ErrRefused means the policy of the source refused a re-issuance.
 	ErrRefused = errors.New("the source refused the request")
+	// ErrHandedOut means that the wallet has valid copies already
+	// (StatusLists.RevokeHandedOut).
+	ErrHandedOut = errors.New("copies of the credential have been handed out")
 	// ErrSourceUnavailable means the backend could not be reached or failed,
 	// or gave no usable answer.
 	ErrSourceUnavailable = errors.New("the source is unavailable")
@@ -123,6 +126,10 @@ type Sessions interface {
 	// Renewals returns the unexpired renewals of a lineage that have not
 	// ended (StatusLists.RevokeHandedOut), by credential configuration.
 	Renewals(ctx context.Context, lineage string, now time.Time) ([]Renewal, error)
+	// Renewal returns the renewal of a lineage and credential configuration,
+	// also one that has expired or ended, for as long as the store keeps it;
+	// ErrNotFound if there is none.
+	Renewal(ctx context.Context, lineage, configuration string) (Renewal, error)
 	// Token returns an access token and its session, also once the token
 	// has expired, for as long as the store keeps it; ErrNotFound for a
 	// token it does not have. The caller checks the expiry.
@@ -227,7 +234,13 @@ type StatusLists interface {
 	// how many it revoked. After it, nothing more is issued for them: the
 	// lineage's sessions lose the data and the source requests they still
 	// hold for the configuration (EndedDocuments).
-	RevokeHandedOut(ctx context.Context, batch Batch) (int, error)
+	//
+	// Without reissue nothing should have been handed out yet. If valid
+	// copies have been, it changes nothing and returns ErrHandedOut.
+	RevokeHandedOut(ctx context.Context, batch Batch, reissue bool) (int, error)
+	// HandedOut reports whether valid copies have been handed out for the
+	// lineage and credential configuration of batch.
+	HandedOut(ctx context.Context, batch Batch) (bool, error)
 	// ReferenceRevoked reports whether RevokeReference was called for it.
 	ReferenceRevoked(ctx context.Context, reference string) (bool, error)
 	// Revoked returns the revoked indices of list.
@@ -313,6 +326,9 @@ type Renewal struct {
 	// test clock and in real time.
 	ExpiresAt     time.Time
 	RealExpiresAt time.Time
+	// Ended tells that the source has no data any more
+	// (StatusLists.RevokeHandedOut); the request is gone.
+	Ended bool
 }
 
 // CodeBinding binds an authorization code to the pushed authorization

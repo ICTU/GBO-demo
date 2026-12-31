@@ -233,10 +233,10 @@ type Config struct {
 	// without it the flow is not offered.
 	Login Login
 	// RefreshTTL is the lifetime of a refresh token on the eudi profile; the
-	// session's claims are kept that long (R3, R5).
+	// sealed source request is kept that long (R3, R5).
 	RefreshTTL time.Duration
-	// DeferralTTL bounds a deferred issuance, and how long the BSN from the
-	// login is kept for it (V3).
+	// DeferralTTL bounds a deferred issuance, and without a refresh token
+	// also how long the sealed source request is kept for it (V3).
 	DeferralTTL time.Duration
 	// TimerClock moves the issuer's own timers ahead for scenario runs;
 	// without it they keep the real time.

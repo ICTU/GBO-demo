@@ -33,8 +33,10 @@ import (
 
 // sealRequest encrypts a source request with AES-GCM under the provider's
 // sealing key. It opens only for the same lineage and credential
-// configuration, so one that is stored with another issuance is no use.
-func sealRequest(prov *provider, lineage, configurationID string, req SourceRequest) (string, error) {
+// configuration, so one that is stored with another issuance is no use, and
+// only while that configuration has the same format and type: a refresh token
+// gives no other credential than the citizen got.
+func sealRequest(prov *provider, lineage string, c CredentialConfiguration, req SourceRequest) (string, error) {
 	plain, err := json.Marshal(req)
 	if err != nil {
 		return "", err
@@ -47,11 +49,11 @@ func sealRequest(prov *provider, lineage, configurationID string, req SourceRequ
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	sealed := gcm.Seal(nonce, nonce, plain, sealedFor(prov, lineage, configurationID))
+	sealed := gcm.Seal(nonce, nonce, plain, sealedFor(prov, lineage, c))
 	return base64.RawURLEncoding.EncodeToString(sealed), nil
 }
 
-func unsealRequest(prov *provider, lineage, configurationID, sealed string) (SourceRequest, error) {
+func unsealRequest(prov *provider, lineage string, c CredentialConfiguration, sealed string) (SourceRequest, error) {
 	gcm, err := sealingCipher(prov)
 	if err != nil {
 		return SourceRequest{}, err
@@ -60,7 +62,7 @@ func unsealRequest(prov *provider, lineage, configurationID, sealed string) (Sou
 	if err != nil || len(raw) < gcm.NonceSize() {
 		return SourceRequest{}, errors.New("the sealed source request is malformed")
 	}
-	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], sealedFor(prov, lineage, configurationID))
+	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], sealedFor(prov, lineage, c))
 	if err != nil {
 		return SourceRequest{}, errors.New("the sealed source request does not open")
 	}
@@ -91,8 +93,8 @@ func sealingCipher(prov *provider) (cipher.AEAD, error) {
 
 // sealedFor is the associated data of a sealed request. JSON keeps the
 // parts apart.
-func sealedFor(prov *provider, lineage, configurationID string) []byte {
-	b, _ := json.Marshal([]string{prov.Name, lineage, configurationID})
+func sealedFor(prov *provider, lineage string, c CredentialConfiguration) []byte {
+	b, _ := json.Marshal([]string{prov.Name, lineage, c.ID, c.format(), c.attestationType()})
 	return b
 }
 
@@ -107,7 +109,7 @@ func (s *Service) fromSource(ctx context.Context, i issuing, now time.Time) (Doc
 	if i.doc.Request == "" {
 		return denied("this credential can no longer be issued; ask for a new offer")
 	}
-	req, err := unsealRequest(i.prov, i.session.lineage(), i.c.ID, i.doc.Request)
+	req, err := unsealRequest(i.prov, i.session.lineage(), i.c, i.doc.Request)
 	if err != nil {
 		return denied(err.Error() + "; ask for a new offer")
 	}
@@ -115,7 +117,12 @@ func (s *Service) fromSource(ctx context.Context, i issuing, now time.Time) (Doc
 	fetched, err := s.source.Fetch(ctx, i.c.ID, req)
 	switch {
 	case errors.Is(err, ErrNoData) || (err == nil && len(fetched) == 0):
-		revoked, err := s.status.RevokeHandedOut(ctx, i.session.batch("", i.doc))
+		revoked, err := s.status.RevokeHandedOut(ctx, i.session.batch("", i.doc), i.reissue)
+		if errors.Is(err, ErrHandedOut) {
+			// Copies were handed out while the source was asked as for a
+			// first issuance: its answer is not about those. Ask again.
+			return Document{}, errors.Join(ErrSourceUnavailable, err)
+		}
 		if err != nil {
 			return Document{}, err
 		}

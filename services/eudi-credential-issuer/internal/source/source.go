@@ -147,7 +147,12 @@ func noDocuments(resp *http.Response, reissue bool) error {
 	var answer struct {
 		Error string `json:"error"`
 	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&answer)
+	// An answer that was cut off, or that is not JSON as a whole, says
+	// nothing.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if err != nil || json.Unmarshal(body, &answer) != nil {
+		answer.Error = ""
+	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound && answer.Error == "no_data":
 		return issuance.ErrNoData
@@ -207,6 +212,11 @@ func (c *Client) post(ctx context.Context, configurationID string, request any, 
 	dec.UseNumber()
 	if err := dec.Decode(&docs); err != nil {
 		return nil, fmt.Errorf("%w: %v", issuance.ErrBadSourceData, err)
+	}
+	// The list is the whole answer, received to its end: an empty list that
+	// more follows, or that was cut off after, is not one without data.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%w: the answer does not end after the list", issuance.ErrBadSourceData)
 	}
 	if docs == nil {
 		return nil, fmt.Errorf("%w: null instead of a list", issuance.ErrBadSourceData)

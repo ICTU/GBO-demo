@@ -62,7 +62,9 @@ type fixture struct {
 	sourceMu     sync.Mutex
 	sourceStatus int
 	// sourceError is the body of an answer other than 200.
-	sourceError  string
+	sourceError string
+	// duringSource runs once, while the next request waits for the source.
+	duringSource func()
 	sourceDocs   []map[string]any
 	sourceCalls  []url.Values
 	sourceBodies [][]byte
@@ -246,6 +248,13 @@ func newProvider(t *testing.T, name, vct string) (issuance.Provider, testpki.Cer
 }
 
 func (f *fixture) serveSource(w http.ResponseWriter, r *http.Request) {
+	f.sourceMu.Lock()
+	during := f.duringSource
+	f.duringSource = nil
+	f.sourceMu.Unlock()
+	if during != nil {
+		during()
+	}
 	f.sourceMu.Lock()
 	defer f.sourceMu.Unlock()
 	f.sourceCalls = append(f.sourceCalls, r.URL.Query())

@@ -46,6 +46,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"revocation and concurrent allocation", revokeWhileAllocating},
 		{"a new batch replaces the earlier ones of its lineage and configuration", replaceBatches},
 		{"what a lineage handed out is revoked per configuration", revokeHandedOut},
+		{"what the source has no data for at a first issuance revokes no copies", noDataAtAFirstIssuance},
 		{"a lost reservation replaces nothing", lostReservationReplacesNothing},
 		{"concurrent batches: the last one stays valid", replaceConcurrently},
 		{"a session keeps its lineage", sessionLineage},
@@ -504,14 +505,14 @@ func revokeHandedOut(t *testing.T, s Store) {
 	diploma := issuance.Batch{ID: "d2", Lineage: "s1", Configuration: "diploma", Reference: "case-1"}
 	first := issueBatch(t, s, "s1", income, true)
 	other := issueBatch(t, s, "s1", diploma, true)
-	if n, err := s.RevokeHandedOut(ctx, income); err != nil || n != 2 {
+	if n, err := s.RevokeHandedOut(ctx, income, true); err != nil || n != 2 {
 		t.Fatalf("revoked %d, %v; want 2", n, err)
 	}
 	expectRevoked(t, s, first)
-	if n, err := s.RevokeHandedOut(ctx, income); err != nil || n != 0 {
+	if n, err := s.RevokeHandedOut(ctx, income, true); err != nil || n != 0 {
 		t.Fatalf("revoked again: %d, %v; want 0", n, err)
 	}
-	if n, err := s.RevokeHandedOut(ctx, issuance.Batch{Configuration: "income"}); err != nil || n != 0 {
+	if n, err := s.RevokeHandedOut(ctx, issuance.Batch{Configuration: "income"}, true); err != nil || n != 0 {
 		t.Fatalf("no lineage: %d, %v; want 0", n, err)
 	}
 	// The offer reference still revokes every configuration.
@@ -519,6 +520,43 @@ func revokeHandedOut(t *testing.T, s Store) {
 		t.Fatalf("by reference: %d, %v; want 2", n, err)
 	}
 	expectRevoked(t, s, first, other)
+}
+
+// noDataAtAFirstIssuance: while the source was asked for a first issuance,
+// the wallet got copies by another request. They stay, and so does their
+// renewal.
+func noDataAtAFirstIssuance(t *testing.T, s Store) {
+	income := issuance.Batch{ID: "d1", Lineage: "s1", Configuration: "income"}
+	if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: "s1", Configuration: "income", Request: "sealed", ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	handedOut := func(want bool, batch issuance.Batch) {
+		t.Helper()
+		if got, err := s.HandedOut(ctx, batch); err != nil || got != want {
+			t.Errorf("handed out %v, %v; want %v", got, err, want)
+		}
+	}
+	reserveBatch(t, s, "s1", issuance.Batch{ID: "open", Lineage: "s1", Configuration: "income"})
+	handedOut(false, income)
+	copies := issueBatch(t, s, "s2", income, true)
+	handedOut(true, income)
+	handedOut(false, issuance.Batch{Lineage: "s1", Configuration: "diploma"})
+	handedOut(false, issuance.Batch{Configuration: "income"})
+
+	if _, err := s.RevokeHandedOut(ctx, income, false); !errors.Is(err, issuance.ErrHandedOut) {
+		t.Errorf("no data at a first issuance: %v, want ErrHandedOut", err)
+	}
+	expectRevoked(t, s)
+	if r, err := s.Renewal(ctx, "s1", "income"); err != nil || r.Ended || r.Request != "sealed" {
+		t.Errorf("renewal = %+v, %v; want it unchanged", r, err)
+	}
+	if n, err := s.RevokeHandedOut(ctx, income, true); err != nil || n != len(copies) {
+		t.Errorf("no data at a re-issuance: %d, %v; want %d", n, err, len(copies))
+	}
+	handedOut(false, income)
+	if n, err := s.RevokeHandedOut(ctx, income, false); err != nil || n != 0 {
+		t.Errorf("with no valid copies left: %d, %v; want 0", n, err)
+	}
 }
 
 // lostReservationReplacesNothing: attempt a takes longer than its
@@ -839,8 +877,18 @@ func renewals(t *testing.T, s Store) {
 	}
 	expect("s1", now.Add(time.Minute), "b", "a")
 	expect("nope", now)
-	if _, err := s.RevokeHandedOut(ctx, issuance.Batch{Lineage: "s1", Configuration: "income"}); err != nil {
+	// One is read also when it has expired.
+	if r, err := s.Renewal(ctx, "s1", "short"); err != nil || r.Request != "c" || r.Ended || !r.ExpiresAt.Equal(now.Add(time.Minute)) {
+		t.Errorf("renewal = %+v, %v", r, err)
+	}
+	if _, err := s.RevokeHandedOut(ctx, issuance.Batch{Lineage: "s1", Configuration: "income"}, true); err != nil {
 		t.Fatal(err)
+	}
+	if r, err := s.Renewal(ctx, "s1", "income"); err != nil || r.Request != "" || !r.Ended {
+		t.Errorf("the ended renewal = %+v, %v; want it without its request", r, err)
+	}
+	if _, err := s.Renewal(ctx, "x1", "diploma"); !errors.Is(err, issuance.ErrNotFound) {
+		t.Errorf("a renewal that is not there: %v, want ErrNotFound", err)
 	}
 	expect("s1", now, "b", "c")
 	expect("x1", now, "d")
@@ -859,7 +907,7 @@ func endedRenewal(t *testing.T, s Store) {
 	}
 	first := issueBatch(t, s, "s1", batch("first", "income"), true)
 	reserveBatch(t, s, "s2", batch("late", "income"))
-	if n, err := s.RevokeHandedOut(ctx, batch("", "income")); err != nil || n != len(first) {
+	if n, err := s.RevokeHandedOut(ctx, batch("", "income"), true); err != nil || n != len(first) {
 		t.Fatalf("revoked %d, %v; want %d", n, err, len(first))
 	}
 	if ok, _, err := s.CompleteIssue(ctx, "s2", "s2/income", batch("late", "income"), true); err != nil || ok {
