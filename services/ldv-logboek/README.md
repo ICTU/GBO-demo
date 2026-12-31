@@ -434,6 +434,7 @@ Records carry a handful of attributes the core standard does not define:
 | `dpl.gbo.betrokkeneRol`                                            | BRP              | aanvrager, or a relative named in the certificate                              |
 | `dpl.gbo.overledeneVerwerkt`                                       | BRP              | records that the deceased's data was disclosed while they are not a Betrokkene |
 | `dpl.gbo.consentId` / `dpl.gbo.consentCount`                       | consent register | which consent, and how many were shown                                         |
+| `dpl.gbo.consentStatus`                                            | consent register | the answer to a status lookup, `active` or `revoked`                           |
 | `dpl.gbo.dienstverlenerOin`                                        | consent register | which provider refreshed a proof                                               |
 | `dpl.gbo.sourcesRead` / `dpl.gbo.useCount`                         | consent register | how many logbooks were read for a citizen, and how many uses were shown        |
 | `dpl.gbo.pseudonimiseringAanleiding`                               | portal           | which flow triggered the pseudonymisation                                      |
@@ -444,13 +445,16 @@ attribute to carry `dpl.<extensienaam>.`, so `gbo.scope` — which is what these
 used to be — was outside the namespace the standard reserves and could not be
 made conformant by documenting it.
 
-Eleven attributes remain. Everything that followed from the
-verwerkingsactiviteit, the record's own status, or its `data_subject_id_type`
-was removed rather than renamed: `gbo.scope` and `gbo.belastingjaar` (a record
-naming `…/bd-ib-2025/v1` has already said which year),
-`gbo.sidecar.subject_id_type` (the record says it), `gbo.upstream.status` and
-`gbo.consent.status` (the record's status says it), plus `gbo.bsnk.recipient`,
-`gbo.graphql.variable`, `gbo.source_oin` and the consent's scopes and use case.
+On `dataverwerking.toestemming-status`, a successful lookup has status `OK`
+(`Ok` on read) for both answers. `dpl.gbo.consentStatus` records the register's
+answer. The HTTP response still uses `ACTIVE` and `REVOKED`.
+
+The extension omits information already available from the
+verwerkingsactiviteit, the record's status or its `data_subject_id_type`. For
+example, a record naming `…/bd-ib-2025/v1` already identifies the year. We
+removed `gbo.scope`, `gbo.belastingjaar`, `gbo.sidecar.subject_id_type`,
+`gbo.upstream.status`, `gbo.bsnk.recipient`, `gbo.graphql.variable`,
+`gbo.source_oin` and the consent's scopes and use case.
 
 **This extension is not vastgesteld.** It is a local demo extension, written
 down here and nowhere else. So the honest claim for this implementation is **LDV

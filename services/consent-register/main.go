@@ -429,10 +429,12 @@ func (s *Store) Revoke(_ context.Context, consentID string, now time.Time, recor
 	if err != nil {
 		return nil, false, err
 	}
-	*consent = revoked
+	// A status lookup may still be logging and returning the previous
+	// answer. Leave that snapshot intact.
+	s.consents[consentID] = &revoked
 	s.appendLocked(encoded)
 
-	return consent, true, nil
+	return &revoked, true, nil
 }
 
 // ByRefreshToken returns a copy of the consent a refresh token belongs to.

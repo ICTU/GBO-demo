@@ -175,36 +175,49 @@ func TestGrantingAConsentIsLogged(t *testing.T) {
 func TestStatusAndRevocationAreLogged(t *testing.T) {
 	logbook := ldvtest.New(t, allGBOActivities()...)
 	url, store, client := registerUnderTest(t, logbook)
-
 	consentID := grant(t, url)
+	statusURL := statusUnderTest(t, store, client)
 
-	response := getStatus(t, statusUnderTest(t, store, client), consentID, testPDPPeer)
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("status endpoint = %d", response.StatusCode)
+	checkStatus := func(want string) {
+		t.Helper()
+		response := getStatus(t, statusURL, consentID, testPDPPeer)
+		var body map[string]string
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatalf("decode status: %v", err)
+		}
+		if response.StatusCode != http.StatusOK || body["consent_id"] != consentID || body["status"] != want {
+			t.Fatalf("status endpoint = %d %v, want 200 for %s with %s", response.StatusCode, body, consentID, want)
+		}
 	}
+	checkStatus("ACTIVE")
+	if status, body := revoke(t, url, consentID); status != http.StatusOK {
+		t.Fatalf("revoke = %d %v", status, body)
+	}
+	checkStatus("REVOKED")
 
-	request, err := http.NewRequest(http.MethodDelete, url+"/consents/"+consentID, nil)
-	if err != nil {
-		t.Fatalf("build delete: %v", err)
-	}
-	revoked, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatalf("revoke: %v", err)
-	}
-	_ = revoked.Body.Close()
-	if revoked.StatusCode != http.StatusOK {
-		t.Fatalf("revoke = %d", revoked.StatusCode)
-	}
-
+	// Deliver both lookups after revocation. Each must still carry the
+	// answer the register gave at the time of that lookup.
 	drain(t, client, store)
 	records := logbook.Written()
 	statuses := ldvtest.ByName(records, "dataverwerking.toestemming-status")
-	if len(statuses) != 1 {
-		t.Fatalf("expected one status record, got %+v", records)
+	if len(statuses) != 2 {
+		t.Fatalf("expected two status records, got %+v", records)
 	}
-	// The processor is the peer that asked, as the Inway vouched for it.
-	if got, want := statuses[0].Attributes[ldv.AttrForeignOperationProcessor], ldv.DefaultPeerURIBase+"/"+testPDPPeer; got != want {
-		t.Errorf("processor = %v, want %s", got, want)
+	for i, want := range []string{"active", "revoked"} {
+		record := statuses[i]
+		if record.Status != ldv.StatusOK {
+			t.Errorf("%s lookup: operation status = %q, want OK", want, record.Status)
+		}
+		if got := record.Attributes["dpl.gbo.consentStatus"]; got != want {
+			t.Errorf("lookup %d: dpl.gbo.consentStatus = %v, want %q", i, got, want)
+		}
+		if got := record.Attributes["dpl.gbo.consentId"]; got != consentID {
+			t.Errorf("dpl.gbo.consentId = %v, want %s", got, consentID)
+		}
+		// The processor is the peer that asked, as the Inway vouched for it.
+		if got, want := record.Attributes[ldv.AttrForeignOperationProcessor], ldv.DefaultPeerURIBase+"/"+testPDPPeer; got != want {
+			t.Errorf("processor = %v, want %s", got, want)
+		}
 	}
 	revocations := ldvtest.ByName(records, "dataverwerking.toestemming-intrekken")
 	if len(revocations) != 1 {

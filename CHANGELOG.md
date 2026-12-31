@@ -222,6 +222,10 @@ and this project adheres to
   even without a consent token. The source header and the logbook records use
   the same local pseudonym.
 
+- **Consent status in the LDV logbook** (#687). New status lookup records
+  include the register's answer (`active` or `revoked`) in
+  `dpl.gbo.consentStatus`. The operation status remains `Ok` for both answers.
+
 ### Security
 
 - **The onboarding register and the issuer's internal API answer only their own
