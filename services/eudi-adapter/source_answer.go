@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -24,6 +26,10 @@ const (
 
 // errRefusedByPolicy is a decision of the PDP, not a failure on the way to it.
 var errRefusedByPolicy = errors.New("refused by the policy of the source")
+
+// errUnreadableAnswer replaces the decoder's error, which can quote a value
+// from the answer.
+var errUnreadableAnswer = errors.New("the answer is not a readable GraphQL response")
 
 func writeSourceAnswer(w http.ResponseWriter, status int, code, description string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -49,4 +55,44 @@ func policyRefusal(status int, body []byte) bool {
 		return false
 	}
 	return strings.HasPrefix(fscError.Message, "authorization server denied request: reasonUser-")
+}
+
+// fscErrorCodes are the codes of OpenFSC v2.10.1 (common/httperrors).
+var fscErrorCodes = []string{
+	"ACCESS_DENIED",
+	"AUTH_HEADER_MUST_NOT_BE_SET",
+	"COULD_NOT_SETUP_CONN_TO_INWAY",
+	"ERROR_CODE_ACCESS_TOKEN_EXPIRED",
+	"ERROR_CODE_ACCESS_TOKEN_INVALID",
+	"ERROR_CODE_ACCESS_TOKEN_MISSING",
+	"ERROR_CODE_PEER_CERTIFICATE_VERIFICATION_FAILED",
+	"ERROR_CODE_SERVICE_NOT_FOUND",
+	"ERROR_CODE_SERVICE_UNREACHABLE",
+	"ERROR_CODE_UNAUTHORIZED_ADDRESS_IN_XFF_HEADER",
+	"ERROR_CODE_WRONG_GROUP_ID_IN_TOKEN",
+	"ERROR_EXECUTING_PLUGIN_CHAIN",
+	"ERROR_WHILE_AUTHORIZING_REQUEST",
+	"INVALID_CERTIFICATE",
+	"INVALID_LOG_RECORD_ID",
+	"MISSING_LOG_RECORD_ID",
+	"MISSING_PEER_CERTIFICATE",
+	"SERVER_ERROR",
+	"TRANSACTION_LOG_WRITE_ERROR",
+	"UNABLE_TO_GET_TOKEN_FOR_GRANT_HASH",
+	"UNAUTHORIZED",
+	"UNKNOWN_GRANT_HASH_IN_HEADER",
+}
+
+// describeFSCFailure describes a failed call over FSC for the log. The answer
+// can come from the source itself, so nothing is quoted from it but a code
+// that OpenFSC defines.
+func describeFSCFailure(status int, body []byte) string {
+	description := fmt.Sprintf("fsc proxy status %d", status)
+	var fscError struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(body, &fscError) == nil && slices.Contains(fscErrorCodes, fscError.Code) {
+		description += ", code " + fscError.Code
+	}
+	return description
 }

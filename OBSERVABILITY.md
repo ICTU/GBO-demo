@@ -95,6 +95,11 @@ anything. OpenFTV's ADL has no masking option, and the console log ignores
 `data.system.log.mask`. A BSN in the request therefore reaches both; how to keep
 it out is still open.
 
+When an attestation request fails, the eudi-adapter logs no text from the
+source's answer, because a source can put personal data in it. Over FSC, the
+`fsc_transaction_id` in the log line is the key to the transaction log and the
+decision log, if the request got that far.
+
 Jaeger, Loki and the Aspire dashboard are debugging stores, not audit stores.
 The simulation deployment uses seven-day retention. OpenFSC transaction logs
 remain the authoritative per-hop message metadata, and the Authorization

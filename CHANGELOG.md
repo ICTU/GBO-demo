@@ -286,6 +286,14 @@ and this project adheres to
 
 ### Security
 
+- **`eudi-adapter` no longer logs the text of a source's answer when an
+  attestation request fails** (#381). That text can hold personal data. The log
+  line keeps the HTTP status, the FSC error code or the number of GraphQL
+  errors, and now names the `fsc_transaction_id`. To see the error text of a
+  source, look at the source.
+- **`eudi-adapter` refuses a redirect from a source over FSC** (#381). It
+  followed one before, and so could send the query, with the BSN, past FSC. The
+  answer is now a 502, as it already was for a source without FSC.
 - **The onboarding register and the issuer's internal API answer only their own
   callers** (#724). On the AppHost every container could reach the register's
   admin forms, and so admit a service provider the PDP should refuse. The same

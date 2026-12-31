@@ -448,11 +448,16 @@ func handleSourceAttestation(cfg config, client *http.Client, runtime sourceMeta
 	}
 }
 
+// logSourceAttestationError logs why a request failed. err must not quote the
+// answer of the source: it can hold personal data. Over FSC, the
+// transaction id is the key to the transaction log and the decision log.
 func logSourceAttestationError(r *http.Request, stage string, err error) {
+	fscTxID, _ := r.Context().Value(fscTxIDCtxKey).(string)
 	slog.Error("source attestation request failed",
 		"stage", stage,
 		"source_id", r.PathValue("sourceID"),
 		"type_id", r.PathValue("typeID"),
+		"fsc_transaction_id", fscTxID,
 		"err", err.Error(),
 	)
 }
@@ -572,10 +577,10 @@ func callUnsecuredSource(ctx context.Context, client *http.Client, plan sourceQu
 	}
 	var graphql graphqlResponse
 	if err := json.Unmarshal(responseBody, &graphql); err != nil {
-		return fscResult{}, fmt.Errorf("decode graphql response: %w", err)
+		return fscResult{}, errUnreadableAnswer
 	}
 	if len(graphql.Errors) > 0 {
-		return fscResult{}, fmt.Errorf("graphql errors: %v", graphql.Errors)
+		return fscResult{}, fmt.Errorf("graphql errors: %d", len(graphql.Errors))
 	}
 	return fscResult{Raw: responseBody}, nil
 }
@@ -638,7 +643,8 @@ func callViaFSC(ctx context.Context, client *http.Client, cfg config, plan sourc
 		httpReq = ldv.CarryTraceparent(httpReq, sourceCall)
 	}
 
-	resp, err := client.Do(httpReq)
+	// A redirect would take the query, with the BSN, past FSC.
+	resp, err := doSourceRequest(client, httpReq, true)
 	if err != nil {
 		return fscResult{}, err
 	}
@@ -649,18 +655,18 @@ func callViaFSC(ctx context.Context, client *http.Client, cfg config, plan sourc
 	}
 
 	if policyRefusal(resp.StatusCode, respBody) {
-		return fscResult{}, fmt.Errorf("%w: %s", errRefusedByPolicy, string(respBody))
+		return fscResult{}, fmt.Errorf("%w: %s", errRefusedByPolicy, describeFSCFailure(resp.StatusCode, respBody))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fscResult{}, fmt.Errorf("fsc proxy status %d: %s", resp.StatusCode, string(respBody))
+		return fscResult{}, errors.New(describeFSCFailure(resp.StatusCode, respBody))
 	}
 
 	var out graphqlResponse
 	if err := json.Unmarshal(respBody, &out); err != nil {
-		return fscResult{}, fmt.Errorf("decode graphql response: %w", err)
+		return fscResult{}, errUnreadableAnswer
 	}
 	if len(out.Errors) > 0 {
-		return fscResult{}, fmt.Errorf("graphql errors: %v", out.Errors)
+		return fscResult{}, fmt.Errorf("graphql errors: %d", len(out.Errors))
 	}
 	return fscResult{Raw: respBody}, nil
 }
