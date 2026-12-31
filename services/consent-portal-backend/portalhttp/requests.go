@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"gbo-demo/consent-portal-backend/consent"
 	"gbo-demo/consent-portal-backend/logctx"
 )
@@ -74,7 +76,7 @@ func handleResolveRequest(p *consent.Portal) http.HandlerFunc {
 
 // handleDecision serves POST /portal/requests/{ref}/decision.
 func handleDecision(p *consent.Portal) http.HandlerFunc {
-	return citizen(http.MethodPost, "decide_request",
+	return citizen(http.MethodPost, decideRequestOp,
 		func(ctx context.Context, citizen consent.BSN, r *http.Request) (any, error) {
 			var req DecisionRequest
 			if err := json.NewDecoder(io.LimitReader(r.Body, maxDecisionBytes)).Decode(&req); err != nil ||
@@ -91,21 +93,26 @@ func handleDecision(p *consent.Portal) http.HandlerFunc {
 				InformationConfirmed: req.InformationConfirmed,
 			})
 			if errors.Is(err, consent.ErrInvalidDecision) {
-				return nil, &httpError{Status: http.StatusBadRequest, Body: map[string]any{"error": err.Error()}}
+				return nil, &httpError{Status: http.StatusBadRequest, Body: map[string]any{"error": err.Error()}, Err: err}
 			}
 			if err != nil {
 				return nil, referenceError(ctx, err)
 			}
 
 			params := url.Values{"state": {decided.State}}
+			// A grant names the data sets given, a refusal those asked for.
+			// outcome and code stay empty for a grant.
+			outcome, code, scopes := "", "", req.Scopes
 			switch decided.Outcome {
 			case consent.OutcomeGranted:
 				params.Set("code", decided.Code)
 			case consent.OutcomeDenied:
 				params.Set("error", "access_denied")
+				outcome, code, scopes = runDeny, "access_denied", decided.RequestedScopes
 			default:
 				logctx.From(ctx).Error("consent decision failed", "err", decided.Failure.Error())
 				params.Set("error", "server_error")
+				outcome, code = runError, "server_error"
 			}
 			p.Emit(ctx, consent.Event{
 				Flow: "give_consent",
@@ -116,6 +123,18 @@ func handleDecision(p *consent.Portal) http.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
+			// The decision answers 200 whatever the citizen chose: the
+			// outcome goes to the provider in redirect_to, so a refusal or a
+			// failure goes on the span explicitly. Set after withQuery, so
+			// that its error does not leave a contradicting outcome behind.
+			attrs := []attribute.KeyValue{
+				attrConsentScopes.StringSlice(scopes),
+				attrConsentClient.String(decided.ClientName),
+			}
+			if outcome != "" {
+				attrs = append(attrs, attrRunOutcome.String(outcome), attrRunReasonCode.String(code))
+			}
+			serverSpan(r).SetAttributes(attrs...)
 			return DecisionResponse{
 				Outcome:    string(decided.Outcome),
 				ClientName: decided.ClientName,

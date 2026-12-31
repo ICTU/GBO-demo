@@ -129,6 +129,11 @@ type Decided struct {
 	// Failure is why the outcome is OutcomeFailed, for the logs. The
 	// citizen and the provider are not told.
 	Failure error
+
+	// RequestedScopes are the data sets the provider asked for, whatever
+	// the citizen decided. A refusal has no granted data sets, so this is
+	// what an observer can name for it.
+	RequestedScopes []string
 }
 
 // Decide records citizen's decision on the request behind requestURI. A
@@ -184,7 +189,12 @@ func (p *Portal) Decide(ctx context.Context, citizen BSN, requestURI string, dec
 	}
 
 	verified := pending.Request
-	decided := Decided{ClientName: verified.Name, ReturnURL: verified.ReturnURL, State: pending.State}
+	decided := Decided{
+		ClientName:      verified.Name,
+		RequestedScopes: slices.Clone(verified.Scopes),
+		ReturnURL:       verified.ReturnURL,
+		State:           pending.State,
+	}
 	if !decision.Grant {
 		decided.Outcome = OutcomeDenied
 		return decided, nil
