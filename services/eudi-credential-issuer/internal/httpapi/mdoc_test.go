@@ -12,6 +12,7 @@ import (
 	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/oid4vc-kit/testpki"
+	"gbo-demo/oid4vc-kit/testwallet"
 	"gbo-demo/oid4vc-kit/x5c"
 )
 
@@ -71,6 +72,8 @@ func TestDocumentSignerCertificate(t *testing.T) {
 			EKU: []asn1.ObjectIdentifier{mdoc.DocumentSignerEKU}})
 		cfg.PublicURL = "https://issuer.test"
 		cfg.Providers[0].DocumentSignerKey, cfg.Providers[0].DocumentSignerChain = ds.Key, ds.Chain
+		cfg.Providers[0].RegistrationCertificate = testwallet.MDocRegistrationCertificate(t,
+			testpki.NewRoot(t, "registrar root").Issue(t, testpki.Options{Subject: pkix.Name{CommonName: "registrar"}}), "NTRNL-tax", []string{cfg.Configurations[0].VCT}, []string{ns})
 		cfg.Configurations = append(cfg.Configurations, issuance.CredentialConfiguration{
 			ID: "pid-mdoc", Provider: "tax", Format: issuance.FormatMDoc, DocType: ns, Scope: "pid-mdoc", ValidDays: 365,
 			StatusList: "pid-mdoc", Display: []issuance.Display{{Name: "PID", Locale: "en"}},

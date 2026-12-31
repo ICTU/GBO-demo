@@ -41,8 +41,8 @@ func TestIncompatibleRegistrySnapshotIsTreatedAsAbsent(t *testing.T) {
 	if _, err := backend.CurrentCandidate("rvig"); !os.IsNotExist(err) {
 		t.Fatalf("CurrentCandidate error = %v, want not-exist", err)
 	}
-	if err := backend.RequireLoadableCandidates([]string{"rvig"}); err == nil || !strings.Contains(err.Error(), "incompatible schema version") {
-		t.Fatalf("RequireLoadableCandidates error = %v, want incompatible snapshot rejection", err)
+	if err := backend.RequirePromotable([]string{"rvig"}); err == nil || !strings.Contains(err.Error(), "incompatible schema version") {
+		t.Fatalf("RequirePromotable error = %v, want incompatible snapshot rejection", err)
 	}
 }
 

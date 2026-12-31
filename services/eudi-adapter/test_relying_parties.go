@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"gbo-demo/oid4vc-kit/mdoc"
 )
 
 // The test relying parties of the developer portal: two
@@ -93,9 +95,6 @@ type testRPCredential struct {
 	ClaimNames map[string]string `json:"claim_names,omitempty"`
 }
 
-// testRPFormatMDoc is the format of an ISO mdoc.
-const testRPFormatMDoc = "mso_mdoc"
-
 // usable reports whether the test relying party can ask for c: an SD-JWT
 // VC with a vct, or an mdoc with a doctype whose claims are all
 // [namespace, element]; either with claims.
@@ -103,7 +102,7 @@ func (c testRPCredential) usable() bool {
 	if len(c.Claims) == 0 {
 		return false
 	}
-	if c.Format == testRPFormatMDoc {
+	if c.Format == mdoc.Format {
 		return c.DocType != "" && !slices.ContainsFunc(c.Claims, func(p []string) bool { return len(p) != 2 })
 	}
 	return c.Format == "dc+sd-jwt" && c.VCT != ""
@@ -203,8 +202,8 @@ func testRPRegistrationPayload(source walletRegistrationSource, orgID, trustBase
 	var order []kind
 	for _, c := range creds {
 		k := kind{"dc+sd-jwt", c.VCT}
-		if c.Format == testRPFormatMDoc {
-			k = kind{testRPFormatMDoc, c.DocType}
+		if c.Format == mdoc.Format {
+			k = kind{mdoc.Format, c.DocType}
 		}
 		if _, ok := byType[k]; !ok {
 			order = append(order, k)
@@ -222,7 +221,7 @@ func testRPRegistrationPayload(source walletRegistrationSource, orgID, trustBase
 			paths[i] = map[string]any{"path": p}
 		}
 		meta := map[string]any{"vct_values": []string{k.value}}
-		if k.format == testRPFormatMDoc {
+		if k.format == mdoc.Format {
 			meta = map[string]any{"doctype_value": k.value}
 		}
 		// NL Wallet v0.6 names the claims of a credential "claim".

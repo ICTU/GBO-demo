@@ -16,10 +16,12 @@ import (
 )
 
 // The snapshot versions Read accepts. A snapshot without asi is 3.0; one
-// with asi is 4.0, so an adapter that knows only 3.0 does not rewrite it.
+// with asi is 4.0, so an adapter that knows only 3.0 does not rewrite it. One
+// with an mdoc is 5.0, with or without asi.
 const (
 	withoutASI = "3.0"
 	withASI    = "4.0"
+	withMDoc   = "5.0"
 )
 
 // Read returns the asi capability of source, nil when the source describes
@@ -42,11 +44,14 @@ func Read(source onboarding.ReleaseSource) (*asimapping.Capability, error) {
 	switch snapshot.SchemaVersion {
 	case withoutASI:
 		return nil, nil
-	case withASI:
+	case withASI, withMDoc:
 	default:
 		return nil, fmt.Errorf("source %q: snapshot version %q is not one the ASIP reads", source.SourceID, snapshot.SchemaVersion)
 	}
 	if len(snapshot.ASI) == 0 || string(snapshot.ASI) == "null" {
+		if snapshot.SchemaVersion == withMDoc {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("source %q: a %s snapshot without asi", source.SourceID, withASI)
 	}
 	var capability asimapping.Capability

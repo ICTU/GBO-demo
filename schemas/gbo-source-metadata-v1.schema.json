@@ -17,9 +17,10 @@
     "schema_version": {
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ],
-      "description": "1.1 adds the asi capability."
+      "description": "1.1 adds the asi capability, 1.2 the mdoc member of an attestation."
     },
     "source_oin": {
       "type": "string",
@@ -40,24 +41,61 @@
       "$ref": "#/$defs/capabilities"
     }
   },
-  "if": {
-    "properties": {
-      "schema_version": {
-        "const": "1.0"
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "not": {
+              "required": [
+                "asi"
+              ]
+            }
+          }
+        }
       }
-    }
-  },
-  "then": {
-    "properties": {
-      "capabilities": {
-        "not": {
-          "required": [
-            "asi"
-          ]
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "enum": [
+              "1.0",
+              "1.1"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "properties": {
+              "eudi": {
+                "properties": {
+                  "attestations": {
+                    "items": {
+                      "not": {
+                        "required": [
+                          "mdoc"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
-  },
+  ],
   "$defs": {
     "capabilities": {
       "type": "object",
@@ -280,6 +318,25 @@
       "type": "string",
       "pattern": "^[0-9]+(?:\\.[0-9]+){0,2}$"
     },
+    "mdoc": {
+      "description": "Issues the attestation as an ISO mdoc too, with the same claims.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "doctype"
+      ],
+      "properties": {
+        "doctype": {
+          "description": "The document type, which is also the namespace of the data elements: a reverse domain name with an extension. The doctypes of the PID are not allowed.",
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){2,}$",
+          "not": {
+            "pattern": "^eu\\.europa\\.ec\\.eudi\\.pid\\."
+          }
+        }
+      }
+    },
     "attestation": {
       "type": "object",
       "additionalProperties": false,
@@ -299,6 +356,9 @@
         },
         "type_version": {
           "$ref": "#/$defs/version"
+        },
+        "mdoc": {
+          "$ref": "#/$defs/mdoc"
         },
         "offers": {
           "type": "array",

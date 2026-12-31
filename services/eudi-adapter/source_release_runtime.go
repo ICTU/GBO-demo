@@ -448,6 +448,10 @@ type publicIssuanceOffer struct {
 	SourceOIN       string         `json:"source_oin"`
 	TypeID          string         `json:"type_id"`
 	Parameters      map[string]any `json:"parameters"`
+	// MDocKey is the key of the same offer as an mdoc, when the source has
+	// one. It is no offer of its own here: the developer portal makes one
+	// of it, the landing page leaves it out.
+	MDocKey string `json:"mdoc_key,omitempty"`
 }
 
 func canonicalOfferParameter(value any) (string, error) {

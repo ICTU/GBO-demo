@@ -28,6 +28,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/oid4vc-kit/statuslist"
 	"gbo-demo/source-registry/onboarding"
 	"gbo-demo/source-registry/postgresregistry"
@@ -94,6 +95,8 @@ type walletRegistrationSource struct {
 	Name           string   `json:"name"`
 	CertificateSet string   `json:"certificate_set"`
 	VCTs           []string `json:"vcts"`
+	// DocTypes are the types that are issued as an mdoc.
+	DocTypes []string `json:"doctypes,omitempty"`
 }
 
 func runWalletRegistrationCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) (bool, error) {
@@ -267,6 +270,9 @@ func walletRegistrationSourceFromRelease(release onboarding.SourceRelease, sourc
 		}
 		for _, t := range activation.Types {
 			out.VCTs = append(out.VCTs, t.VCT)
+			if docType := t.Definition.mdocDocType(); docType != "" {
+				out.DocTypes = append(out.DocTypes, docType)
+			}
 		}
 		if len(out.VCTs) == 0 {
 			return walletRegistrationSource{}, fmt.Errorf("source %s has no activated types in the active Source Release", sourceID)
@@ -688,11 +694,16 @@ func earliest(first time.Time, others ...time.Time) time.Time {
 }
 
 // registrationPayload is a WRPRC (ETSI TS 119 475) for a public body that
-// provides attestations, with the fields the NL Wallet v0.6 requires.
+// provides attestations, with the fields the NL Wallet v0.6 requires. It
+// names each type with its format: a wallet refuses an offer of a type that
+// is not listed.
 func registrationPayload(source walletRegistrationSource, entitlement, orgID, trustBase string, idx int, now, expires time.Time) map[string]any {
-	provides := make([]map[string]any, 0, len(source.VCTs))
+	provides := make([]map[string]any, 0, len(source.VCTs)+len(source.DocTypes))
 	for _, vct := range source.VCTs {
 		provides = append(provides, map[string]any{"format": "dc+sd-jwt", "meta": map[string]any{"vct_values": []string{vct}}})
+	}
+	for _, docType := range source.DocTypes {
+		provides = append(provides, map[string]any{"format": mdoc.Format, "meta": map[string]any{"doctype_value": docType}})
 	}
 	description := []map[string]string{
 		{"lang": "nl", "value": "Uitgifte van attestaties door " + source.Name},

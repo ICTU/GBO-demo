@@ -51,13 +51,34 @@ func (d sourceMetadataDocument) eudiAttestations() []sourceAttestationDefinition
 }
 
 type sourceAttestationDefinition struct {
-	TypeID         string         `json:"type_id"`
-	TypeVersion    string         `json:"type_version"`
+	TypeID      string `json:"type_id"`
+	TypeVersion string `json:"type_version"`
+	// MDoc has the attestation issued as an ISO mdoc too; nil, it is an
+	// SD-JWT VC only.
+	MDoc           *sourceMDoc    `json:"mdoc,omitempty"`
 	Offers         []sourceOffer  `json:"offers"`
 	GraphQL        sourceGraphQL  `json:"graphql"`
 	MappingProfile string         `json:"mapping_profile"`
 	Display        sourceDisplays `json:"display"`
 	Claims         sourceClaims   `json:"claims"`
+}
+
+// sourceMDoc is the mdoc form of an attestation: the same claims, as data
+// elements in the namespace that has the doctype's name.
+type sourceMDoc struct {
+	DocType string `json:"doctype"`
+}
+
+// mdocSuffix sets the offer and the credential configuration of an mdoc
+// apart from those of the SD-JWT VC.
+const mdocSuffix = "-mdoc"
+
+// mdocDocType is the doctype of the attestation, empty without an mdoc.
+func (d sourceAttestationDefinition) mdocDocType() string {
+	if d.MDoc == nil {
+		return ""
+	}
+	return d.MDoc.DocType
 }
 
 type sourceOffer struct {
@@ -104,6 +125,9 @@ func validateSourceAttestation(definition sourceAttestationDefinition) error {
 	}
 	if !numericVersionPattern.MatchString(definition.TypeVersion) {
 		return fmt.Errorf("type_version has an invalid format")
+	}
+	if definition.MDoc != nil && definition.MDoc.DocType == "" {
+		return fmt.Errorf("mdoc.doctype is required")
 	}
 	if definition.GraphQL.SubjectVariable == "" {
 		return fmt.Errorf("graphql.subject_variable is required")

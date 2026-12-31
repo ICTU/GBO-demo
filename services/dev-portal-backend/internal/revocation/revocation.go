@@ -64,6 +64,15 @@ type AttestationOffer struct {
 	SourceID   string         `json:"source_id"`
 	TypeID     string         `json:"type_id"`
 	Parameters map[string]any `json:"parameters"`
+	// MDocKey is the key of the same offer as an mdoc, empty when the
+	// source has none.
+	MDocKey string `json:"mdoc_key"`
+}
+
+// asMDoc is the mdoc offer of o.
+func (o AttestationOffer) asMDoc() AttestationOffer {
+	o.Key, o.MDocKey, o.Label = o.MDocKey, "", o.Label+" (mdoc)"
+	return o
 }
 
 // Catalog returns the offers the sources publish.
@@ -171,9 +180,15 @@ func (s *Service) OfferAttestation(ctx context.Context, sourceID, key, bsn strin
 		return Offer{}, "", fmt.Errorf("%w: %w", ErrCatalogUnavailable, err)
 	}
 	var chosen *AttestationOffer
-	for i := range published {
-		if published[i].SourceID == sourceID && published[i].Key == key {
-			chosen = &published[i]
+	for _, o := range published {
+		if o.SourceID != sourceID {
+			continue
+		}
+		if o.MDocKey == key {
+			o = o.asMDoc()
+		}
+		if o.Key == key {
+			chosen = &o
 		}
 	}
 	if chosen == nil {

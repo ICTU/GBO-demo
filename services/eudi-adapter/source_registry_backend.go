@@ -33,11 +33,20 @@ const registrySnapshotSchemaVersion = "3.0"
 // Snapshots without asi stay 3.0, so a rollback leaves those sources alone.
 const registrySnapshotASISchemaVersion = "4.0"
 
-func registrySnapshotVersionFor(asi *asimapping.Capability) string {
-	if asi != nil {
+// registrySnapshotMDocSchemaVersion is the version of a snapshot with an
+// attestation that is also an mdoc, with or without asi, for the same reason:
+// an adapter that does not know mdoc would drop it.
+const registrySnapshotMDocSchemaVersion = "5.0"
+
+func registrySnapshotVersionFor(asi *asimapping.Capability, types []activatedType) string {
+	switch {
+	case slices.ContainsFunc(types, func(t activatedType) bool { return t.Definition.MDoc != nil }):
+		return registrySnapshotMDocSchemaVersion
+	case asi != nil:
 		return registrySnapshotASISchemaVersion
+	default:
+		return registrySnapshotSchemaVersion
 	}
-	return registrySnapshotSchemaVersion
 }
 
 // errIncompatibleRegistrySnapshot marks a candidate written by an older
@@ -122,10 +131,12 @@ func (b *registryActivationBackend) CurrentCandidate(sourceID string) (*sourceAc
 	return activation, err
 }
 
-// RequireLoadableCandidates refuses a promotion that would activate a
-// candidate this adapter cannot load, such as one stored under an older
-// snapshot schema whose source could not be fetched again.
-func (b *registryActivationBackend) RequireLoadableCandidates(sourceIDs []string) error {
+// RequirePromotable refuses a promotion that would activate a candidate this
+// adapter cannot load, such as one stored under an older snapshot schema whose
+// source could not be fetched again, or two sources with one doctype, for
+// which the issuer would refuse its configuration.
+func (b *registryActivationBackend) RequirePromotable(sourceIDs []string) error {
+	docTypes := map[string]string{}
 	for _, sourceID := range sourceIDs {
 		candidate, found, err := b.registry.Candidate(b.ctx, sourceID)
 		if err != nil {
@@ -134,8 +145,18 @@ func (b *registryActivationBackend) RequireLoadableCandidates(sourceIDs []string
 		if !found {
 			continue
 		}
-		if _, err := activationFromRegistryCandidate(candidate); err != nil {
+		activation, err := activationFromRegistryCandidate(candidate)
+		if err != nil {
 			return fmt.Errorf("source %q candidate cannot be loaded: %w", sourceID, err)
+		}
+		for _, t := range activation.Types {
+			docType := t.Definition.mdocDocType()
+			if docType == "" {
+				continue
+			}
+			if err := takeName(docTypes, "doctype", docType, sourceID+"/"+t.TypeID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -270,7 +291,7 @@ func activationFromValidatedSource(validated *validatedSourceRegistration) *sour
 	}
 	payloadDigest := sha256.Sum256(validated.Payload)
 	return &sourceActivation{
-		SchemaVersion: registrySnapshotVersionFor(validated.Document.Capabilities.ASI), Source: validated.Registration, MetadataURL: validated.MetadataURL,
+		SchemaVersion: registrySnapshotVersionFor(validated.Document.Capabilities.ASI, types), Source: validated.Registration, MetadataURL: validated.MetadataURL,
 		MetadataVersion: validated.Document.Version, MetadataPayloadDigest: hex.EncodeToString(payloadDigest[:]),
 		MetadataETag: validated.MetadataETag, ExpiresAt: validated.ExpiresAt,
 		CheckedAt:                  validated.ValidatedAt.UTC(),
@@ -295,11 +316,15 @@ func registryCandidateFromActivation(activation *sourceActivation, certificateSe
 	offers := make([]publicIssuanceOffer, 0)
 	for _, activatedType := range activation.Types {
 		for _, offer := range activatedType.Offers {
-			offers = append(offers, publicIssuanceOffer{
+			public := publicIssuanceOffer{
 				Key: offer.ID, Label: offer.Label, Description: offer.Description,
 				AttestationType: activatedType.VCT, SourceID: activation.Source.SourceID,
 				SourceOIN: activation.Source.SourceOIN, TypeID: activatedType.TypeID, Parameters: offer.Parameters,
-			})
+			}
+			if activatedType.Definition.MDoc != nil {
+				public.MDocKey = offer.ID + mdocSuffix
+			}
+			offers = append(offers, public)
 		}
 	}
 	sort.Slice(offers, func(i, j int) bool { return offers[i].Key < offers[j].Key })
@@ -356,7 +381,7 @@ func registrySnapshotFromActivation(activation *sourceActivation) (registryActiv
 		}
 	}
 	return registryActivationSnapshot{
-		SchemaVersion: registrySnapshotVersionFor(activation.ASI), Source: activation.Source, MetadataURL: activation.MetadataURL,
+		SchemaVersion: registrySnapshotVersionFor(activation.ASI, activation.Types), Source: activation.Source, MetadataURL: activation.MetadataURL,
 		MetadataVersion: activation.MetadataVersion, MetadataPayloadDigest: activation.MetadataPayloadDigest,
 		ExpiresAt:              activation.ExpiresAt,
 		TransportAuthenticated: activation.TransportAuthenticated, DataTransportAuthenticated: activation.DataTransportAuthenticated,
@@ -371,7 +396,7 @@ func activationFromRegistryCandidate(candidate onboarding.SourceCandidate) (*sou
 	if err := json.Unmarshal(candidate.Snapshot, &version); err != nil {
 		return nil, fmt.Errorf("decode registry source snapshot: %w", err)
 	}
-	if version.SchemaVersion != registrySnapshotSchemaVersion && version.SchemaVersion != registrySnapshotASISchemaVersion {
+	if !slices.Contains([]string{registrySnapshotSchemaVersion, registrySnapshotASISchemaVersion, registrySnapshotMDocSchemaVersion}, version.SchemaVersion) {
 		return nil, fmt.Errorf("%w: %q", errIncompatibleRegistrySnapshot, version.SchemaVersion)
 	}
 	var snapshot registryActivationSnapshot

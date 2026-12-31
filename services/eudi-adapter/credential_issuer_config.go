@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"gbo-demo/oid4vc-kit/lote"
+	"gbo-demo/oid4vc-kit/mdoc"
 	"gbo-demo/source-registry/onboarding"
 	"gbo-demo/source-registry/postgresregistry"
 )
@@ -65,9 +66,7 @@ type credentialIssuerOptions struct {
 	eudiPIDTrustedAuthorities []string
 	// testPIDSourceURL is the bronpoort of the test PID (test-pid-source).
 	testPIDSourceURL string
-	// issuerPublicURL is the issuer's public URL: the test PID is also an
-	// mdoc only when it is https, as the issuer requires for x5u and the
-	// status list URI.
+	// issuerPublicURL is the issuer's public URL; see issuesMDocs.
 	issuerPublicURL    string
 	testPIDPersonsFile string
 	// qtspAttestationURL is the reference QTSP's internal callback base and
@@ -81,6 +80,21 @@ type credentialIssuerOptions struct {
 	// owner, when set, becomes the owner of everything written: the issuer
 	// runs as another user than this command.
 	owner *fileOwner
+}
+
+// issuesMDocs reports whether the issuer can issue an mdoc: only behind
+// https, which it requires for x5u and the status list URI.
+func (o credentialIssuerOptions) issuesMDocs() bool {
+	return strings.HasPrefix(o.issuerPublicURL, "https://")
+}
+
+// mdocDocType is the doctype that the issuer issues the attestation as,
+// empty when it is an SD-JWT VC only.
+func (o credentialIssuerOptions) mdocDocType(definition sourceAttestationDefinition) string {
+	if !o.issuesMDocs() {
+		return ""
+	}
+	return definition.mdocDocType()
 }
 
 type fileOwner struct{ uid, gid int }
@@ -138,7 +152,8 @@ type issuerProviderFile struct {
 	Access          issuerKeyFiles `json:"access"`
 	Issuer          issuerKeyFiles `json:"issuer"`
 	Status          issuerKeyFiles `json:"status"`
-	// DocumentSigner signs the provider's mdocs (the test PID).
+	// DocumentSigner signs the provider's mdocs: a certificate of its own
+	// for the test PID, the issuer certificate for a source.
 	DocumentSigner              *issuerKeyFiles `json:"document_signer,omitempty"`
 	RegistrationCertificateFile string          `json:"registration_certificate_file"`
 	// VerifierRegistrationCertificateFile is the WRPRC of the provider as a
@@ -175,6 +190,8 @@ type issuerConfigurationFile struct {
 	// SourceCAFile is the TLS trust anchor of a bronpoort with a
 	// certificate of its own (the reference QTSP's callback).
 	SourceCAFile string `json:"source_ca_file,omitempty"`
+	// FullDates are the data elements of an mdoc that are a full-date.
+	FullDates []string `json:"full_dates,omitempty"`
 	// PIDMetadata makes the issuer add the PID metadata (the test PID).
 	PIDMetadata *issuerPIDMetadata `json:"pid_metadata,omitempty"`
 }
@@ -221,7 +238,7 @@ func runCredentialIssuerConfigCommand(ctx context.Context, arguments []string, s
 	set.StringVar(&options.loteSignerRootFile, "lote-signer-root", os.Getenv("GBO_LOTE_SIGNER_ROOT_FILE"), "independently provisioned public LoTE signer root PEM")
 	set.StringVar(&options.pidTrustAnchorsFile, "pid-trust-anchors-file", getEnv("PID_TRUST_ANCHORS_FILE", "/pid-trust-anchors.txt"), "NL PID issuer CAs the issuer trusts for disclosure-based issuance, base64 DER per line")
 	set.StringVar(&options.testPIDPersonsFile, "test-pid-persons-file", getEnv("TEST_PID_PERSONS_FILE", "/test-pid-persons/personen.json"), "shared demo persons file read by the test-PID login")
-	set.StringVar(&options.issuerPublicURL, "issuer-public-url", os.Getenv("ISSUER_PUBLIC_URL"), "public URL of the issuer; the test PID is also issued as an mdoc when it is https")
+	set.StringVar(&options.issuerPublicURL, "issuer-public-url", os.Getenv("ISSUER_PUBLIC_URL"), "public URL of the issuer; attestations are also issued as an mdoc only when it is https")
 	set.StringVar(&options.testPIDSourceURL, "test-pid-source-url", getEnv("TEST_PID_SOURCE_URL", "http://test-pid-source:8080/attestations"), "bronpoort of the test PID, used when the test PID is provisioned")
 	set.StringVar(&options.universalLinkBase, "universal-link-base", getEnv("ISSUER_NL_UNIVERSAL_LINK_BASE", "walletdebuginteraction://wallet.edi.rijksoverheid.nl/"), "base of the NL Wallet universal link")
 	owner := set.String("owner", os.Getenv("ISSUER_RUNTIME_OWNER"), "uid or uid:gid that becomes the owner of the output, for an issuer running as another user")
@@ -308,7 +325,7 @@ func writeCredentialIssuer(options credentialIssuerOptions, release onboarding.S
 		return err
 	}
 	out := issuerFile{Profiles: profiles}
-	seen := derivedNames{ids: map[string]string{}, vcts: map[string]string{}}
+	seen := derivedNames{ids: map[string]string{}, vcts: map[string]string{}, docTypes: map[string]string{}}
 	for _, source := range release.Sources {
 		provider, offers, err := credentialIssuerProvider(options, source, adapterBaseURL, seen)
 		if err != nil {
@@ -387,8 +404,21 @@ func chownTree(root string, owner fileOwner) error {
 }
 
 // derivedNames remembers which source, type and version gave each
-// configuration id and vct.
-type derivedNames struct{ ids, vcts map[string]string }
+// configuration id, vct and doctype.
+type derivedNames struct{ ids, vcts, docTypes map[string]string }
+
+// takeName records in names that name, a kind of name, comes from origin, and
+// refuses a name that another origin has.
+func takeName(names map[string]string, kind, name, origin string) error {
+	if earlier, ok := names[name]; ok {
+		return fmt.Errorf("%s %s is used by both %s and %s", kind, name, earlier, origin)
+	}
+	names[name] = origin
+	return nil
+}
+
+// configurationKind names a credential configuration id in takeName.
+const configurationKind = "credential configuration"
 
 // issuerName is a name the issuer takes for a provider or status list: one
 // path segment, not the reserved route "status".
@@ -565,11 +595,15 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 		return provider, nil, errors.New("mounted certificate material does not match the active release")
 	}
 	vcts := make([]string, 0, len(activation.Types))
+	var docTypes []string
 	for _, t := range activation.Types {
 		vcts = append(vcts, t.VCT)
+		if docType := options.mdocDocType(t.Definition); docType != "" {
+			docTypes = append(docTypes, docType)
+		}
 	}
 	provision := "aspire/scripts/provision.sh wallet-registration SOURCE_ID=" + source.SourceID
-	if err := copyWalletRegistration(options, source.SourceID, source.CertificateSet.ID, vcts, &provider, provision); err != nil {
+	if err := copyWalletRegistration(options, source.SourceID, source.CertificateSet.ID, vcts, docTypes, &provider, provision); err != nil {
 		return provider, nil, err
 	}
 	if err := copyVerifierRegistration(options, source.SourceID, source.CertificateSet.ID, &provider, provision); err != nil {
@@ -577,6 +611,14 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 	}
 	if provider.Issuer, err = writeLeafAsPEM(options, source.SourceID, "issuer", artifacts.IssuerKeyReference, artifacts.IssuerCertReference); err != nil {
 		return provider, nil, err
+	}
+	if len(docTypes) > 0 {
+		// The issuer certificate has the Document Signer extended key usage
+		// and comes from the CA that issued the status certificate.
+		if err := checkDocumentSignerCountry(options, provider.Issuer, artifacts.IssuerCACertReference); err != nil {
+			return provider, nil, err
+		}
+		provider.DocumentSigner = &provider.Issuer
 	}
 	if provider.Status, err = writeLeafAsPEM(options, source.SourceID, "status", artifacts.StatusKeyReference, artifacts.StatusCertReference); err != nil {
 		return provider, nil, err
@@ -587,14 +629,18 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 		}
 		origin := source.SourceID + "/" + t.TypeID + " version " + t.TypeVersion
 		id := source.SourceID + "-" + t.TypeID
-		if earlier, ok := seen.ids[id]; ok {
-			return provider, nil, fmt.Errorf("credential configuration %s is derived from both %s and %s", id, earlier, origin)
+		if err := takeName(seen.ids, configurationKind, id, origin); err != nil {
+			return provider, nil, err
 		}
-		seen.ids[id] = origin
-		if earlier, ok := seen.vcts[t.VCT]; ok {
-			return provider, nil, fmt.Errorf("vct %s is activated for both %s and %s", t.VCT, earlier, origin)
+		if err := takeName(seen.vcts, "vct", t.VCT, origin); err != nil {
+			return provider, nil, err
 		}
-		seen.vcts[t.VCT] = origin
+		docType := options.mdocDocType(t.Definition)
+		if docType != "" {
+			if err := takeName(seen.docTypes, "doctype", docType, origin); err != nil {
+				return provider, nil, err
+			}
+		}
 		endpoint := *adapterBaseURL
 		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/attestations/" + source.SourceID + "/" + t.TypeID
 		// One configuration per offer (B26): a wallet that starts at the
@@ -603,10 +649,9 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 		// by the offer's label. The type's status list is shared.
 		for _, o := range t.Offers {
 			offerID := source.SourceID + "-" + o.ID
-			if earlier, ok := seen.ids[offerID]; ok {
-				return provider, nil, fmt.Errorf("credential configuration %s is derived from both %s and %s", offerID, earlier, origin)
+			if err := takeName(seen.ids, configurationKind, offerID, origin); err != nil {
+				return provider, nil, err
 			}
-			seen.ids[offerID] = origin
 			provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
 				ID: offerID, VCT: t.VCT, Scope: offerID, Display: []issuerDisplay{{Name: o.Label, Locale: "nl"}},
 				Claims: issuerClaims(t.Definition.Claims), ValidDays: credentialValidDays, StatusList: t.TypeID, SourceURL: endpoint.String(),
@@ -616,6 +661,20 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 				return provider, nil, fmt.Errorf("type %s: %w", t.TypeID, err)
 			}
 			offers = append(offers, offer)
+			if docType == "" {
+				continue
+			}
+			mdocID := offerID + mdocSuffix
+			if err := takeName(seen.ids, configurationKind, mdocID, origin); err != nil {
+				return provider, nil, err
+			}
+			claims, fullDates := mdocClaims(docType, t.Definition.Claims)
+			provider.CredentialConfigurations = append(provider.CredentialConfigurations, issuerConfigurationFile{
+				ID: mdocID, Format: mdoc.Format, DocType: docType, Scope: mdocID, Display: []issuerDisplay{{Name: o.Label + " (mdoc)", Locale: "nl"}},
+				Claims: claims, FullDates: fullDates, ValidDays: credentialValidDays, StatusList: t.TypeID, SourceURL: endpoint.String(),
+			})
+			offer.Key, offer.CredentialConfigurationIDs = o.ID+mdocSuffix, []string{mdocID}
+			offers = append(offers, offer)
 		}
 	}
 	return provider, offers, nil
@@ -624,7 +683,7 @@ func credentialIssuerProvider(options credentialIssuerOptions, source onboarding
 // copyWalletRegistration copies the WRPAC, the WRPRC and the request
 // encryption key that provisioning made for a provider, and names them in
 // provider; provision is the command that makes them.
-func copyWalletRegistration(options credentialIssuerOptions, name, certificateSet string, vcts []string, provider *issuerProviderFile, provision string) error {
+func copyWalletRegistration(options credentialIssuerOptions, name, certificateSet string, vcts, docTypes []string, provider *issuerProviderFile, provision string) error {
 	from := filepath.Join(options.secretsDir, certificateSet)
 	// Provisioned name to runtime name; keys stay private.
 	files := []struct {
@@ -641,7 +700,7 @@ func copyWalletRegistration(options credentialIssuerOptions, name, certificateSe
 			return fmt.Errorf("no wallet registration (%s); run %s", f.from, provision)
 		}
 	}
-	if err := checkWalletRegistration(from, vcts, options.now()); err != nil {
+	if err := checkWalletRegistration(from, vcts, docTypes, options.now()); err != nil {
 		return fmt.Errorf("%w; run %s again", err, provision)
 	}
 	dir := filepath.Join(options.outputDir, name)
@@ -666,7 +725,7 @@ func copyWalletRegistration(options credentialIssuerOptions, name, certificateSe
 // checkWalletRegistration refuses a WRPAC or WRPRC the issuer or a wallet
 // would refuse: expired, not bound to each other, or not naming every
 // activated type (the registration predates a newly activated type).
-func checkWalletRegistration(dir string, vcts []string, now time.Time) error {
+func checkWalletRegistration(dir string, vcts, docTypes []string, now time.Time) error {
 	wrpac, err := readKeyAndChain(filepath.Join(dir, "wrpac-key.pem"), filepath.Join(dir, "wrpac-chain.pem"))
 	if err != nil {
 		return fmt.Errorf("access certificate: %w", err)
@@ -693,8 +752,10 @@ func checkWalletRegistration(dir string, vcts []string, now time.Time) error {
 		Sub                  string `json:"sub"`
 		Exp                  int64  `json:"exp"`
 		ProvidesAttestations []struct {
-			Meta struct {
-				VCTValues []string `json:"vct_values"`
+			Format string `json:"format"`
+			Meta   struct {
+				VCTValues    []string `json:"vct_values"`
+				DocTypeValue string   `json:"doctype_value"`
 			} `json:"meta"`
 		} `json:"provides_attestations"`
 	}
@@ -707,13 +768,23 @@ func checkWalletRegistration(dir string, vcts []string, now time.Time) error {
 	if !now.Before(time.Unix(rc.Exp, 0)) {
 		return errors.New("the registration certificate has expired")
 	}
-	var provided []string
+	// Per format, as the issuer checks it at startup.
+	var providedVCTs, providedDocTypes []string
 	for _, a := range rc.ProvidesAttestations {
-		provided = append(provided, a.Meta.VCTValues...)
+		if a.Format == mdoc.Format {
+			providedDocTypes = append(providedDocTypes, a.Meta.DocTypeValue)
+		} else {
+			providedVCTs = append(providedVCTs, a.Meta.VCTValues...)
+		}
 	}
 	for _, vct := range vcts {
-		if !slices.Contains(provided, vct) {
+		if !slices.Contains(providedVCTs, vct) {
 			return fmt.Errorf("the registration certificate does not name the activated type %s", vct)
+		}
+	}
+	for _, docType := range docTypes {
+		if !slices.Contains(providedDocTypes, docType) {
+			return fmt.Errorf("the registration certificate does not name the activated type %s as an mdoc", docType)
 		}
 	}
 	return nil
@@ -761,6 +832,41 @@ func issuerClaims(claims sourceClaims) []issuerClaim {
 		out = append(out, claim)
 	}
 	return out
+}
+
+// checkDocumentSignerCountry refuses an issuer certificate that was
+// provisioned before it had the countryName that signing an mdoc requires, or
+// whose issuer CA has another country or a province: a verifier refuses the
+// mdocs it signs.
+func checkDocumentSignerCountry(options credentialIssuerOptions, files issuerKeyFiles, caFile string) error {
+	signer, err := readKeyAndChain(filepath.Join(options.outputDir, files.KeyFile), filepath.Join(options.outputDir, files.ChainFile))
+	if err != nil {
+		return err
+	}
+	if len(signer.chain[0].Subject.Country) == 0 {
+		return fmt.Errorf("the issuer certificate has no countryName, which an mdoc requires; start the AppHost again, whose provision-<source>-certificates step renews it before source-reconciler")
+	}
+	ca, err := loadDevelopmentCACertificate(caFile)
+	if err != nil {
+		return fmt.Errorf("issuer CA certificate: %w", err)
+	}
+	if err := mdoc.CheckSignerSubject(signer.chain[0], ca); err != nil {
+		return fmt.Errorf("the issuer certificate does not fit the issuer CA: %w", err)
+	}
+	return nil
+}
+
+// mdocClaims describes the claims as data elements in the doctype's
+// namespace, and names those that are a full-date: the source's dates.
+func mdocClaims(docType string, claims sourceClaims) (described []issuerClaim, fullDates []string) {
+	described = issuerClaims(claims)
+	for i, c := range claims {
+		described[i].Path = []string{docType, c.Name}
+		if c.Source.Datatype == "date" {
+			fullDates = append(fullDates, c.Name)
+		}
+	}
+	return described, fullDates
 }
 
 func parseAdapterBaseURL(raw string) (*url.URL, error) {

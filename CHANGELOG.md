@@ -10,6 +10,32 @@ and this project adheres to
 
 ### Added
 
+- **The income statement as an ISO mdoc** (#901). A source can name a `doctype`
+  for an attestation (`mdoc`, source metadata `schema_version` 1.2); behind an
+  https `ISSUER_PUBLIC_URL` it is then also issued as an mdoc, with the same
+  claims and status list, to the EUDI wallets and the NL Wallet (`nl` gives a
+  preview of it). Belastingdienst does so for `nl.ictu.gbo.inkomensverklaring.1`
+  (source metadata 2.6.0). `indieningsdatum` is a full-date (`full_dates` in the
+  issuer configuration). The mdoc is an offer of its own, `<offer>-mdoc`, which
+  `/eudi-offers.json` names as `mdoc_key`; only the developer portal shows it.
+  - Every mdoc now encodes a data element as `digestID`, `random`,
+    `elementIdentifier`, `elementValue`, no longer sorted: the NL Wallet v0.7.2
+    encodes it again in this order before it checks the digest.
+  - The issuer certificate of the source also signs its mdocs and now has a
+    `countryName`, as ISO/IEC 18013-5 requires. The status certificate gets the
+    same subject. A wallet that compares the two subjects cannot check the
+    status of a credential from before the renewal; issue it again.
+  - The registration certificate names each type with its format, also the mdoc
+    of the test PID, and the issuer refuses to start without its doctypes.
+  - In an existing environment, the AppHost renews the certificates and promotes
+    the new source metadata at its next start. Then run
+    `aspire/scripts/provision.sh demo-wallet-registrations`, and
+    `aspire/scripts/provision.sh test-pid` when the test PID is set up, and
+    start the AppHost again. Until then the issuer configuration is refused.
+  - A promotion with one doctype for two sources is refused, and the active
+    release stays.
+  - On Kubernetes the init container `materialize-credential-issuer` needs
+    `ISSUER_PUBLIC_URL` too, as the Helm example now has.
 - **The verifier checks the identifier list of an mdoc** (#855), the second
   revocation mechanism of CIR 2024/2979 Annex II as amended by CIR 2026/1731
   (EAA-6.2.10.1-05.1). `statuslist.VerifyIdentifierList` checks the list

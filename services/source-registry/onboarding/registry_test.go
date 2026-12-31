@@ -193,6 +193,20 @@ func TestSourceReleaseRejectsDuplicateOfferKeys(t *testing.T) {
 	}
 }
 
+// The key of an offer as an mdoc is an offer key too.
+func TestSourceReleaseRejectsAnOfferWithTheKeyOfAnMDoc(t *testing.T) {
+	now := time.Now().UTC()
+	withMDoc := registryTestCandidate("belastingdienst", "income", now)
+	withMDoc.Offers = json.RawMessage(`[{"key":"income","mdoc_key":"income-mdoc"}]`)
+	_, err := NewSourceRelease(now, []SourceCandidate{withMDoc, registryTestCandidate("rvig", "income-mdoc", now)})
+	if err == nil || !strings.Contains(err.Error(), "income-mdoc") {
+		t.Fatalf("NewSourceRelease error = %v, want a duplicate key", err)
+	}
+	if _, err := NewSourceRelease(now, []SourceCandidate{withMDoc, registryTestCandidate("rvig", "death", now)}); err != nil {
+		t.Fatalf("NewSourceRelease error = %v, want accepted", err)
+	}
+}
+
 func TestSourceReleaseValidationRejectsMutationAfterDigest(t *testing.T) {
 	now := time.Now().UTC()
 	release, err := NewSourceRelease(now, []SourceCandidate{registryTestCandidate("belastingdienst", "offer", now)})

@@ -68,7 +68,7 @@ func TestOneConfigurationPerOffer(t *testing.T) { // M1, M2, M7
 		t.Fatalf("disclosure offers %+v, want %+v", out.DisclosureOffers, want)
 	}
 	// M7: the registration check still names the type's vct, once.
-	if err := checkWalletRegistration(filepath.Join(f.options.secretsDir, "belastingdienst"), []string{testIncome}, time.Now()); err != nil {
+	if err := checkWalletRegistration(filepath.Join(f.options.secretsDir, "belastingdienst"), []string{testIncome}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }

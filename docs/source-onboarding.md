@@ -304,8 +304,10 @@ kan daardoor niet stil uit de walletproducten verdwijnen.
 ## Claims en Type Metadata
 
 Een attestation bestaat uit `type_id`, `type_version`, `offers`, `graphql`,
-`mapping_profile`, `display` en `claims`. Iedere claim staat precies één keer in
-`claims`; de sleutel is de claimnaam in het credential:
+`mapping_profile`, `display` en `claims`, en optioneel `mdoc` (zie
+[Een attestation ook als mdoc](#een-attestation-ook-als-mdoc)). Iedere claim
+staat precies één keer in `claims`; de sleutel is de claimnaam in het
+credential:
 
 ```json
 "display": {
@@ -372,16 +374,55 @@ Vastgelegde keuzes:
 - **Geen `unit`.** Niets las het veld en SD-JWT VC Type Metadata kent het niet.
   Een eenheid die de gebruiker moet zien hoort in de claim-`description`, zoals
   `"Bedrag in euro's"`.
-- **`schema_version` blijft `1.0`.** De vorm is in place gewijzigd, omdat er nog
-  geen externe bronnen waren; `mapping`, `attribute_schema` en `type_metadata`
-  worden niet meer geaccepteerd. Een registry die nog kandidaten van een oudere
-  adapter bevat (snapshot `schema_version` anders dan `3.0` of `4.0`), behandelt
-  die als afwezig: de reconciler haalt de metadata volledig opnieuw op en
-  activeert de bron opnieuw. Een kandidaat die daarna nog steeds niet laadbaar
-  is, wordt niet gepromoveerd. Tot de nieuwe release actief is, weigert de
-  issuance-runtime de oude release.
+- **De vorm van `claims` hoort bij `schema_version` `1.0`.** De vorm is in place
+  gewijzigd, omdat er nog geen externe bronnen waren; `mapping`,
+  `attribute_schema` en `type_metadata` worden niet meer geaccepteerd. Een
+  registry die nog kandidaten van een oudere adapter bevat (snapshot
+  `schema_version` anders dan `3.0` of `4.0`), behandelt die als afwezig: de
+  reconciler haalt de metadata volledig opnieuw op en activeert de bron opnieuw.
+  Een kandidaat die daarna nog steeds niet laadbaar is, wordt niet gepromoveerd.
+  Tot de nieuwe release actief is, weigert de issuance-runtime de oude release.
+- **Een uitbreiding krijgt een hogere `schema_version`.** `1.1` voegt de
+  capability `asi` toe, `1.2` het veld `mdoc`. Een document zonder die velden
+  hoeft niet mee; een adapter die een versie niet kent, weigert het document in
+  plaats van een veld stil over te slaan.
 - **`number` blijft geweigerd** voor de EUDI-capability: de NL Wallet (v0.7.2)
   kan geen niet-integrale waarden representeren.
+
+## Een attestation ook als mdoc
+
+Met `mdoc` geeft GBO een attestation ook uit als ISO mdoc, naast de SD-JWT VC:
+
+```json
+"schema_version": "1.2",
+...
+"mdoc": { "doctype": "nl.ictu.gbo.inkomensverklaring.1" }
+```
+
+- De bron kiest het `doctype`: een omgekeerde domeinnaam met een eigen
+  toevoeging. Het moet uniek zijn, ook over bronnen heen: hebben twee bronnen
+  hetzelfde `doctype`, dan wordt de promotie geweigerd en blijft de actieve
+  release staan. De doctypes van de PID zijn niet toegestaan. Het cijfer aan het
+  eind gaat alleen omhoog als bestaande lezers de mdoc niet meer begrijpen, los
+  van `type_version`.
+- De mdoc heeft dezelfde claims, met dezelfde namen, in de namespace met de naam
+  van het `doctype`. Een claim met datatype `date` wordt een `full-date`.
+- Iedere offer van het type krijgt een tweede configuratie en een tweede
+  uitgifteaanbod, met `-mdoc` achter de sleutel. `eudi-offers.json` noemt die
+  sleutel als `mdoc_key`. Alleen het developer-portal maakt er een eigen keuze
+  van; de landingspagina toont hem niet.
+- Het uitgiftecertificaat van de bron ondertekent ook de mdoc. ISO/IEC 18013-5
+  vraagt daarin een `countryName`; een certificaat van vóór die toevoeging moet
+  opnieuw worden gemaakt. Voor de demobronnen doet de AppHost dat bij de start.
+- Het registratiecertificaat noemt ieder type met zijn formaat. Voeg je `mdoc`
+  toe aan een bestaande bron, draai dan na de promotie
+  `aspire/scripts/provision.sh wallet-registration SOURCE_ID=<source_id>`
+  opnieuw. Tot die tijd weigert de materializer de issuerconfiguratie.
+- Beide vormen delen de statuslijst van het type.
+- Een bron met `mdoc` krijgt snapshotversie `5.0` in de Source Registry, met of
+  zonder `asi`. Een adapter van vóór `mdoc` haalt zo'n bron na een rollback
+  opnieuw op, in plaats van de kandidaat zonder `mdoc` te herschrijven.
+- Zonder https op `ISSUER_PUBLIC_URL` is er alleen een SD-JWT VC.
 
 Een wijziging van claims of display verandert de gepubliceerde Type Metadata en
 dus de integriteitswaarde. Verhoog daarom `type_version` (een nieuwe VCT), zodat
@@ -593,6 +634,12 @@ wijzigen. Releases van vóór snapshotschema `3.0` (de claims-once-vorm) blijven
 in PostgreSQL staan, maar zijn met deze adapter geen rollbackdoel. Wie naar zo'n
 release terug wil, moet ook de adapter terugzetten naar een versie die dat
 schema leest.
+
+Een release hoort bij de certificaten van toen. Zijn het uitgifte- of
+statuscertificaat van een bron daarna vernieuwd, dan weigert
+`credential-issuer-materialize` die release. Zet dan ook de oude
+certificaatbestanden terug, of promoveer de oude metadata opnieuw onder een
+hogere `version`.
 
 Een reconciler met `--watch --auto-promote` respecteert deze handmatige rollback
 zolang de bruikbare bronnen dezelfde release opleveren als die waarvan de

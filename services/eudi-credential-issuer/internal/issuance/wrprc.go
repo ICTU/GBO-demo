@@ -23,8 +23,10 @@ var oidOrganizationIdentifier = asn1.ObjectIdentifier{2, 5, 4, 97}
 type registrationCertificate struct {
 	Sub                  string `json:"sub"`
 	ProvidesAttestations []struct {
-		Meta struct {
-			VCTValues []string `json:"vct_values"`
+		Format string `json:"format"`
+		Meta   struct {
+			VCTValues    []string `json:"vct_values"`
+			DocTypeValue string   `json:"doctype_value"`
 		} `json:"meta"`
 	} `json:"provides_attestations"`
 	// Credentials are what a relying party may ask for; NL Wallet v0.6
@@ -46,20 +48,29 @@ type registrationCertificate struct {
 // checkRegistrationCertificate reads the provider's WRPRC without verifying
 // its signature (the wallet does that) and refuses one that a wallet would
 // refuse for this provider: its subject must be the organizationIdentifier
-// of the access certificate, and it must name every vct the provider
-// issues. Only the JWT form is read.
-func checkRegistrationCertificate(raw []byte, access *x509.Certificate, vcts []string) error {
+// of the access certificate, and it must name every vct
+// and, as mso_mdoc, every doctype the provider issues. Only the JWT form is read.
+func checkRegistrationCertificate(raw []byte, access *x509.Certificate, vcts, docTypes []string) error {
 	rc, err := readRegistrationCertificate(raw, access)
 	if err != nil {
 		return err
 	}
-	var provided []string
+	var provided, providedDocTypes []string
 	for _, a := range rc.ProvidesAttestations {
-		provided = append(provided, a.Meta.VCTValues...)
+		if a.Format == FormatMDoc {
+			providedDocTypes = append(providedDocTypes, a.Meta.DocTypeValue)
+		} else {
+			provided = append(provided, a.Meta.VCTValues...)
+		}
 	}
 	for _, vct := range vcts {
 		if !slices.Contains(provided, vct) {
 			return fmt.Errorf("the registration certificate does not list vct %q in provides_attestations", vct)
+		}
+	}
+	for _, docType := range docTypes {
+		if !slices.Contains(providedDocTypes, docType) {
+			return fmt.Errorf("the registration certificate does not list doctype %q in provides_attestations", docType)
 		}
 	}
 	return nil
