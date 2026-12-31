@@ -560,6 +560,7 @@ func TestUnsecuredSourceDataRejectsRedirect(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { targetCalled = true }))
 	defer target.Close()
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		w.Header().Set("Content-Length", "100") // the answer breaks off
 		http.Redirect(w, request, target.URL, http.StatusTemporaryRedirect)
 	}))
 	defer redirect.Close()
@@ -567,7 +568,7 @@ func TestUnsecuredSourceDataRejectsRedirect(t *testing.T) {
 	_, err := callSource(context.Background(), redirect.Client(), config{SourceDataTransport: sourceTransportUnsecured}, sourceQueryPlan{
 		Endpoint: redirect.URL, Query: "query Example { example { value } }",
 	})
-	if err == nil || !strings.Contains(err.Error(), "redirect") {
+	if err == nil || !strings.Contains(err.Error(), "redirect is not allowed: status 307") {
 		t.Fatalf("redirect error = %v", err)
 	}
 	if targetCalled {

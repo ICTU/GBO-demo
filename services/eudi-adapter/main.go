@@ -565,15 +565,15 @@ func callUnsecuredSource(ctx context.Context, client *http.Client, plan sourceQu
 		return fscResult{}, err
 	}
 	defer response.Body.Close()
-	responseBody, err := io.ReadAll(response.Body)
-	if err != nil {
-		return fscResult{}, fmt.Errorf("read the answer of the source: %w", err)
-	}
 	if response.StatusCode >= http.StatusMultipleChoices && response.StatusCode < http.StatusBadRequest {
-		return fscResult{}, fmt.Errorf("unsecured source redirect is not allowed")
+		return fscResult{}, fmt.Errorf("unsecured source redirect is not allowed: status %d", response.StatusCode)
 	}
 	if response.StatusCode != http.StatusOK {
 		return fscResult{}, fmt.Errorf("unsecured source status %d", response.StatusCode)
+	}
+	responseBody, err := io.ReadAll(response.Body)
+	if err != nil {
+		return fscResult{}, fmt.Errorf("read the answer of the source: %w", err)
 	}
 	var graphql graphqlResponse
 	if err := json.Unmarshal(responseBody, &graphql); err != nil {
@@ -649,6 +649,10 @@ func callViaFSC(ctx context.Context, client *http.Client, cfg config, plan sourc
 	}
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(resp.Body)
+	if err != nil && resp.StatusCode != http.StatusOK {
+		// Only the status is certain: a refusal counts only when it is complete.
+		return fscResult{}, errors.New(describeFSCFailure(resp.StatusCode, nil))
+	}
 	if err != nil {
 		return fscResult{}, fmt.Errorf("read the answer of the source: %w", err)
 	}

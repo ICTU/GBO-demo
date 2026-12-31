@@ -168,10 +168,12 @@ func TestARedirectOverFSCIsRefused(t *testing.T) {
 		name   string
 		status int
 		suffix string
+		length string
 	}{
-		{"302", http.StatusFound, ""},
-		{"307", http.StatusTemporaryRedirect, ""},
-		{"307 to an address that is no URL", http.StatusTemporaryRedirect, "/%zz"},
+		{"302", http.StatusFound, "", "0"},
+		{"307", http.StatusTemporaryRedirect, "", "0"},
+		{"307 to an address that is no URL", http.StatusTemporaryRedirect, "/%zz", "0"},
+		{"307 that breaks off", http.StatusTemporaryRedirect, "", "100"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var reached atomic.Bool
@@ -179,6 +181,7 @@ func TestARedirectOverFSCIsRefused(t *testing.T) {
 			defer elsewhere.Close()
 			url := issuanceUnderTestWithOutway(t, ldvtest.New(t, allGBOActivities()...), func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Location", elsewhere.URL+"/"+leakedName+tc.suffix)
+				w.Header().Set("Content-Length", tc.length) // the body is always empty
 				w.WriteHeader(tc.status)
 			})
 			logged := captureLog(t)
