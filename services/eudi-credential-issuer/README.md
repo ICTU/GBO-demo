@@ -522,7 +522,8 @@ by later ones. The purge removes that once the copy is revoked, or once no
 session is left and any refresh token expired two days ago, so that the
 credential cannot be issued again (ARF ISSU_35b: discard unique values "as soon
 as they are no longer needed"). The revocation reference stays until the copy is
-revoked. The index and its status always stay.
+revoked. A revoked copy also loses the check of its wallet. The index and its
+status always stay.
 
 Configuration file (paths relative to the file):
 
