@@ -508,6 +508,7 @@ func (s *Store) SaveRenewal(_ context.Context, r issuance.Renewal) error {
 	}
 	r.RealExpiresAt = realOr(r.RealExpiresAt, r.ExpiresAt)
 	s.renewals[key] = r
+	s.updateLineage(issuance.Batch{Lineage: r.Lineage, Configuration: r.Configuration}, issuance.RenewableDocuments)
 	return nil
 }
 

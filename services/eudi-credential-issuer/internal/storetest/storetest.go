@@ -60,6 +60,7 @@ func Run(t *testing.T, newStore func(t *testing.T) Store) {
 		{"an issued document loses its data", issuedDocument},
 		{"a re-issuance makes the claims of the first issuance out of date", supersededDocuments},
 		{"renewals are kept per lineage and configuration until they expire or end", renewals},
+		{"a renewal takes the source request over from the sessions of its lineage", renewalTakesTheRequest},
 		{"a re-issuance does not complete once its renewal has ended", endedRenewal},
 		{"a session is limited to credential configurations", limitSession},
 		{"a pending authorization is read without taking it", readPending},
@@ -987,6 +988,26 @@ func documentOf(t *testing.T, s Store, session, configuration string) issuance.D
 		t.Fatalf("session %s has no %s", session, configuration)
 	}
 	return got.Documents[i]
+}
+
+// renewalTakesTheRequest: the source request is kept once, with the refresh
+// token. The claims of the offer stay for the first issuance.
+func renewalTakesTheRequest(t *testing.T, s Store) {
+	lineageSessions(t, s)
+	if err := s.SaveRenewal(ctx, issuance.Renewal{Lineage: "s1", Configuration: "income", Request: "sealed", ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"s1", "r1"} {
+		if d := documentOf(t, s, id, "income"); d.Request != "" || d.Claims == nil {
+			t.Errorf("session %s: %+v; want the request gone and the claims kept", id, d)
+		}
+		if d := documentOf(t, s, id, "diploma"); d.Request == "" {
+			t.Errorf("session %s: the other configuration lost its request", id)
+		}
+	}
+	if d := documentOf(t, s, "x1", "income"); d.Request == "" {
+		t.Error("another offer lost its request")
+	}
 }
 
 // supersededDocuments: a re-issuance makes the claims that the sessions of

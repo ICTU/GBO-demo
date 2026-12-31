@@ -518,12 +518,13 @@ cd services/eudi-credential-issuer/interop && go test ./...
 `eudi-credential-issuer migrate` applies the migrations; `serve` (the default)
 does not. Expired state is purged every minute; sessions, which hold the fetched
 attributes until the credential is issued, are deleted once no access token can
-use them, and the sealed source requests when their refresh token expires. Each
-fetched document keeps the format and type it was checked against; a credential
-whose configuration has another one after a restart, or is no longer offered on
-its profile, is refused (`unknown_credential_identifier`;
-`credential_request_denied` for a deferred one, and for a re-issuance, before
-the source is asked). Claims are not checked again against a changed claim set.
+use them, and the sealed source requests when their refresh token expires: with
+a refresh token no session holds one. Each fetched document keeps the format and
+type it was checked against; a credential whose configuration has another one
+after a restart, or is no longer offered on its profile, is refused
+(`unknown_credential_identifier`; `credential_request_denied` for a deferred
+one, and for a re-issuance, before the source is asked). Claims are not checked
+again against a changed claim set.
 
 A status list entry records which copies were issued together, to replace them
 by later ones. The purge removes that once the copy is revoked, or once no

@@ -202,6 +202,9 @@ type issuing struct {
 	doc Document
 	// reissue tells that the wallet renews the credential.
 	reissue bool
+	// renewable tells that the wallet has, or had, a refresh token for the
+	// credential (Service.current).
+	renewable bool
 	// deferred tells that this is a deferred transaction: when the source
 	// is still away, the caller keeps it, and none is started.
 	deferred       bool
@@ -241,10 +244,13 @@ func (s *Service) issueOnce(ctx context.Context, i issuing, now time.Time) (Cred
 // reservation of owner. The response carries a notification id on the eudi
 // profile. When the source is away it defers the issuance.
 func (s *Service) issueReserved(ctx context.Context, i issuing, owner string, now time.Time) (CredentialResult, error) {
+	i, err := s.current(ctx, i, now)
+	if err != nil {
+		return CredentialResult{}, err
+	}
 	prov, c, session := i.prov, i.c, i.session
 	batch := session.batch(owner, i.doc)
 	doc := i.doc
-	var err error
 	if doc.Claims == nil {
 		doc, err = s.fromSource(ctx, i, now)
 		if errors.Is(err, ErrSourceUnavailable) && !i.deferred {
@@ -306,7 +312,7 @@ func (s *Service) issueReserved(ctx context.Context, i issuing, owner string, no
 	// got before; those of one that cannot have no successor. A request that
 	// took longer than its reservation may have lost it to another; then the
 	// other issues, and this one returns nothing.
-	completed, replaced, err := s.sessions.CompleteIssue(ctx, session.ID, doc.CredentialID, batch, doc.Request != "")
+	completed, replaced, err := s.sessions.CompleteIssue(ctx, session.ID, doc.CredentialID, batch, i.renewable)
 	if err != nil {
 		return CredentialResult{}, err
 	}

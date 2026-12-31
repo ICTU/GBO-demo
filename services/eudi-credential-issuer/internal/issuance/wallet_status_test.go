@@ -819,6 +819,31 @@ func deferredPID(t *testing.T, checks func(issuance.WalletChecks) issuance.Walle
 
 func keepChecks(c issuance.WalletChecks) issuance.WalletChecks { return c }
 
+// A deferred issuance whose refresh token has expired ends, also when the
+// wallet provider's status list cannot be read: there is nothing to wait for.
+func TestWalletStatusDeferredAfterTheRefreshTokenExpired(t *testing.T) {
+	status := &fakeWalletStatus{revoked: map[statuslist.Reference]bool{}, down: map[string]bool{}}
+	store, clock := newRecordingStore(), &testClock{}
+	f := startDeferred(t, store, &recordedEvents{}, deferredOptions{
+		edit: func(cfg *issuance.Config) {
+			cfg.Providers[0].ReferencePerLogin = true
+			pidMetadata(&cfg.Configurations[0])
+			cfg.WalletStatus, cfg.WalletChecks = status, store
+			cfg.RefreshTTL, cfg.TimerClock = time.Minute, clock
+		},
+		wia: maintained(wiaRef, farAway), ka: maintained(kaRef, farAway),
+	})
+	status.setDown(kaList, true)
+	if res, err := f.deferredRequest(t); err != nil || !res.Deferred {
+		t.Fatalf("before it expired: %+v, %v; want one more wait", res, err)
+	}
+	clock.set(2 * time.Minute)
+	_, err := f.deferredRequest(t)
+	refusedWith(t, err, oid4vci.ErrCredentialRequestDenied)
+	_, err = f.deferredRequest(t)
+	refusedWith(t, err, oid4vci.ErrInvalidTransactionID)
+}
+
 // Review of #845, second round: the deferred PID is checked again when it
 // is issued, and keeps its transaction on a store error.
 func TestWalletStatusDeferredPIDCheckedAgain(t *testing.T) {

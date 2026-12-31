@@ -121,7 +121,9 @@ type Sessions interface {
 	// unknown session.
 	LimitSession(ctx context.Context, id string, configurations []string) error
 	// SaveRenewal keeps what a refresh token needs to have a credential
-	// issued again, until it expires.
+	// issued again, until it expires. The source request moves to it: the
+	// lineage's sessions lose theirs for the configuration
+	// (RenewableDocuments), so that it does not outlive the refresh token.
 	SaveRenewal(ctx context.Context, r Renewal) error
 	// Renewals returns the unexpired renewals of a lineage that have not
 	// ended (StatusLists.RevokeHandedOut), by credential configuration.
@@ -356,8 +358,8 @@ type Document struct {
 	// at the login.
 	Claims map[string]any
 	// Request is the source request, sealed (sealRequest), for a credential
-	// that can be issued again. After a refresh it is empty: the Renewal has
-	// it.
+	// that can be issued again. With a refresh token it is empty: the
+	// Renewal has it.
 	Request string `json:",omitempty"`
 	// Reissue tells that the wallet may have copies already, so the source
 	// is asked for a re-issuance: after a refresh, and for a credential

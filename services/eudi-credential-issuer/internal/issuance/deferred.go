@@ -51,10 +51,8 @@ type deferral struct {
 // itself is then done with, so a wallet that asks for it again is refused.
 func (s *Service) deferCredential(ctx context.Context, i issuing, batch Batch, now time.Time) (CredentialResult, error) {
 	d := deferral{Lineage: batch.Lineage, ConfigurationID: i.c.ID, Reissue: i.reissue, WIA: i.wia, KAs: i.kas}
-	if _, err := s.sessions.Renewal(ctx, d.Lineage, d.ConfigurationID); errors.Is(err, ErrNotFound) {
+	if !i.renewable {
 		d.Request = i.doc.Request
-	} else if err != nil {
-		return CredentialResult{}, err
 	}
 	for _, k := range i.keys {
 		raw, err := k.MarshalJSON()
@@ -198,6 +196,23 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	for _, k := range keys {
 		ev.KeyFingerprints = append(ev.KeyFingerprints, KeyFingerprint(k))
 	}
+	c, ok := s.configs[d.ConfigurationID]
+	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
+		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the credential configuration is no longer offered")
+	}
+	// The transaction is reserved under a credential identifier of its own:
+	// the one the wallet asked for was done with when it was deferred.
+	doc := Document{CredentialID: "deferred " + hash(req.TransactionID), ConfigurationID: c.ID, Request: d.Request}
+	i, err := s.current(ctx, issuing{prov: prov, p: p, c: c, session: session, doc: doc, reissue: d.Reissue, deferred: true,
+		walletProvider: token.WalletProvider, keys: keys, encrypter: encrypter, wia: d.WIA, kas: d.KAs, ev: ev}, now)
+	if err != nil {
+		return CredentialResult{}, errors.Join(err, keep())
+	}
+	// What can no longer be issued has nothing to wait for, whatever else is
+	// away.
+	if i.doc.Request == "" {
+		return CredentialResult{}, noLongerIssued()
+	}
 	// The wallet provider may have revoked the Wallet Instance or the key
 	// storage while the issuance waited: read their status again before the
 	// source is asked. A list that cannot be read is one more wait.
@@ -211,15 +226,7 @@ func (s *Service) deferred(ctx context.Context, call DeferredCall, ev *Event) (C
 	case err != nil:
 		return CredentialResult{}, err
 	}
-	c, ok := s.configs[d.ConfigurationID]
-	if !ok || c.Provider != prov.Name || !c.offeredOn(p) {
-		return CredentialResult{}, refuse(oid4vci.ErrCredentialRequestDenied, "the credential configuration is no longer offered")
-	}
-	// The transaction is reserved under a credential identifier of its own:
-	// the one the wallet asked for was done with when it was deferred.
-	doc := Document{CredentialID: "deferred " + hash(req.TransactionID), ConfigurationID: c.ID, Request: d.Request}
-	out, err := s.issueOnce(ctx, issuing{prov: prov, p: p, c: c, session: session, doc: doc, reissue: d.Reissue, deferred: true,
-		walletProvider: token.WalletProvider, keys: keys, encrypter: encrypter, wia: d.WIA, kas: d.KAs, ev: ev}, now)
+	out, err := s.issueOnce(ctx, i, now)
 	var refusal *Error
 	switch {
 	case errors.Is(err, ErrSourceUnavailable):

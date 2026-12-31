@@ -111,11 +111,17 @@ func (s *Service) current(ctx context.Context, i issuing, now time.Time) (issuin
 	if err != nil {
 		return issuing{}, err
 	}
+	i.renewable = true
 	i.doc.Request, i.reissue = r.Request, i.reissue || r.HandedOut
 	if r.Ended || !s.timers(now).Before(r.ExpiresAt) || !now.Before(r.RealExpiresAt) {
 		i.doc.Request = ""
 	}
 	return i, nil
+}
+
+// noLongerIssued refuses a credential of which the source request is gone.
+func noLongerIssued() error {
+	return refuse(oid4vci.ErrCredentialRequestDenied, "this credential can no longer be issued; ask for a new offer")
 }
 
 // fromSource completes the document of i with a new answer of the source:
@@ -126,12 +132,8 @@ func (s *Service) fromSource(ctx context.Context, i issuing, now time.Time) (Doc
 	denied := func(description string) (Document, error) {
 		return Document{}, refuse(oid4vci.ErrCredentialRequestDenied, description)
 	}
-	i, err := s.current(ctx, i, now)
-	if err != nil {
-		return Document{}, err
-	}
 	if i.doc.Request == "" {
-		return denied("this credential can no longer be issued; ask for a new offer")
+		return Document{}, noLongerIssued()
 	}
 	req, err := unsealRequest(i.prov, i.session.lineage(), i.c, i.doc.Request)
 	if err != nil {
@@ -217,6 +219,12 @@ func Superseded(docs []Document, credentialID string, batch Batch) bool {
 // them the source has to be asked again. For the stores.
 func SupersededDocuments(docs []Document, configurationID string) []Document {
 	return updated(docs, configurationID, func(d *Document) { d.Claims, d.Reissue = nil, true })
+}
+
+// RenewableDocuments returns docs without the source request of the
+// credentials of a configuration: their Renewal has it. For the stores.
+func RenewableDocuments(docs []Document, configurationID string) []Document {
+	return updated(docs, configurationID, func(d *Document) { d.Request = "" })
 }
 
 // EndedDocuments returns docs without the claims and the source request of

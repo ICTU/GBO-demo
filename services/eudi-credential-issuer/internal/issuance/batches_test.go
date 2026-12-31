@@ -100,6 +100,45 @@ func TestWhatIsKeptForAReissuance(t *testing.T) {
 	}
 }
 
+// A wallet may refresh before it fetched the first credential. The session of
+// the offer then still has that credential to issue, without a source request
+// of its own: the request would outlive the refresh token there.
+func TestWhatIsKeptOfAnOfferThatWasNotFetched(t *testing.T) {
+	ctx := context.Background()
+	store := newRecordingStore()
+	cfg, provider := validConfig(t)
+	svc, err := issuance.New(cfg, &fakeSource{}, store, store, store, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, target := env{svc: svc, provider: provider}, tax("eudi")
+	offer, err := svc.CreateOffer(ctx, issuance.OfferRequest{Profile: "eudi", ConfigurationIDs: []string{"income"}, Subject: map[string]any{"bsn": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, dpopKey, err := token(t, e, "eudi", offer.CredentialOffer.Grants[oid4vci.GrantPreAuthorizedCode].(oid4vci.PreAuthorizedCodeGrant).PreAuthorizedCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func() issuance.Document {
+		return store.sessionWith(t, first.AuthorizationDetails[0].CredentialIdentifiers[0]).Documents[0]
+	}
+	if d := kept(); d.Request != "" || d.Claims == nil {
+		t.Errorf("after the token the session keeps %+v, want the claims without the request", d)
+	}
+	again := refresh(t, e, target, first.RefreshToken, dpopKey)
+	if _, err := credentialAt(t, e, target, again, dpopKey, attestedProof(t, e, target, newKeys(t, 1))); err != nil {
+		t.Fatal(err)
+	}
+	if d := kept(); d.Request != "" || d.Claims != nil {
+		t.Errorf("after the re-issuance the session of the offer keeps %+v", d)
+	}
+	// Its credential can still be issued, from a new answer of the source.
+	if _, err := credentialAt(t, e, target, first, dpopKey, attestedProof(t, e, target, newKeys(t, 1))); err != nil {
+		t.Error(err)
+	}
+}
+
 // awaySource is a source that can be away.
 type awaySource struct {
 	fakeSource

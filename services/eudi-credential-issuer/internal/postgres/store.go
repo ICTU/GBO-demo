@@ -781,9 +781,23 @@ func (s *Store) Session(ctx context.Context, id string) (issuance.Session, error
 }
 
 func (s *Store) SaveRenewal(ctx context.Context, r issuance.Renewal) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO renewals (lineage, configuration, request, expires_at, clock_expires_at) VALUES ($1, $2, $3, $4, $5)`,
-		r.Lineage, r.Configuration, r.Request, realOr(r.RealExpiresAt, r.ExpiresAt), r.ExpiresAt)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	batch := issuance.Batch{Lineage: r.Lineage, Configuration: r.Configuration}
+	if err := lockBatches(ctx, tx, batch); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO renewals (lineage, configuration, request, expires_at, clock_expires_at) VALUES ($1, $2, $3, $4, $5)`,
+		r.Lineage, r.Configuration, r.Request, realOr(r.RealExpiresAt, r.ExpiresAt), r.ExpiresAt); err != nil {
+		return err
+	}
+	if err := updateLineage(ctx, tx, batch, issuance.RenewableDocuments); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) Renewals(ctx context.Context, lineage string, now time.Time) ([]issuance.Renewal, error) {
